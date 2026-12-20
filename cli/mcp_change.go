@@ -61,7 +61,7 @@ func pendingLookup(served *servedStacks) approval.Lookup {
 			closeLedger()
 			return nil, err
 		}
-		if err := checkPendingPlan(draft, stack, hash); err != nil {
+		if err := checkPendingPlan(draft, st, hash); err != nil {
 			closeLedger()
 			return nil, err
 		}
@@ -73,10 +73,12 @@ func pendingLookup(served *servedStacks) approval.Lookup {
 // to approve it: it is the stack's, it hashes to the name it is filed
 // under, its cross-stack pins are still fresh, and its delta forms a
 // dependency graph. The same checks, in the same order, as `ubx ship`'s
-// own resolveAndValidatePlan and ValidateChangeGraph.
-func checkPendingPlan(draft *core.Proposal, stack, hash string) error {
-	if draft.Stack != stack {
-		return fmt.Errorf("plan %s is for stack %q, not %q", hash, draft.Stack, stack)
+// own resolveAndValidatePlan and ValidateChangeGraph, with one more: a
+// pin naming a ledger outside the served set is refused without that
+// ledger being opened (ADR 0010).
+func checkPendingPlan(draft *core.Proposal, st *servedStack, hash string) error {
+	if draft.Stack != st.Name {
+		return fmt.Errorf("plan %s is for stack %q, not %q", hash, draft.Stack, st.Name)
 	}
 	computed, err := core.Hash(draft)
 	if err != nil {
@@ -85,7 +87,7 @@ func checkPendingPlan(draft *core.Proposal, stack, hash string) error {
 	if computed != hash {
 		return fmt.Errorf("the plan filed as %s hashes to %s: it was edited or corrupted after it was made. Ask the agent to plan the change again", hash, computed)
 	}
-	if err := resolver.VerifyPins(draft); err != nil {
+	if err := resolver.VerifyPinsWithin(draft, st.set.ledgerScope()); err != nil {
 		return err
 	}
 	return executor.ValidateChangeGraph(draft)
@@ -168,7 +170,7 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 		}
 		defer closeLedger()
 
-		p, err := resolver.Resolve(ledger, providers, intent, knownDependentsFor(st.Cfg, nil))
+		p, err := resolver.Resolve(ledger, providers, intent, knownDependentsFor(st.Cfg, nil), resolver.WithLedgerScope(st.set.ledgerScope()))
 		if err != nil {
 			return nil, nil, fmt.Errorf("plan: %w", err)
 		}

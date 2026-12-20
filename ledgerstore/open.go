@@ -115,6 +115,27 @@ func transformStoreURI(storeURI string) (string, error) {
 	return opened.String(), nil
 }
 
+// CanonicalAddress is storeURI in the form two addresses of the same
+// ledger agree on: the bucket URL Open actually opens (path-style prefix
+// translated to ?prefix=), with the scheme lower-cased and the query in
+// sorted order. `ubx mcp` compares a $cross target with a served stack's
+// own address this way, so only what is opened counts, not how it was
+// spelled.
+func CanonicalAddress(storeURI string) (string, error) {
+	transformed, err := transformStoreURI(storeURI)
+	if err != nil {
+		return "", err
+	}
+	u, err := url.Parse(transformed)
+	if err != nil {
+		return "", fmt.Errorf("ledgerstore: parse store URI: %w", err)
+	}
+	u.Scheme = strings.ToLower(u.Scheme)
+	u.Host = strings.ToLower(u.Host)
+	u.RawQuery = u.Query().Encode()
+	return u.String(), nil
+}
+
 // WithStack appends stack as a further path segment onto baseStoreURI,
 // matching ubiquex-knowledge/records/retired/architecture.md's own addressing rule (`<base store>/
 // <stack>/`, derived, never separately configured). baseStoreURI is

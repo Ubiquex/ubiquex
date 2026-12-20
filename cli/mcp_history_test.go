@@ -2,7 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -44,10 +43,10 @@ func createThenDestroy(t *testing.T) (ledgerDir, addr string) {
 
 func TestMCP_History_AnswersWhatStatusCannot(t *testing.T) {
 	ledgerDir, addr := createThenDestroy(t)
-	session := connectMCPTestClient(t)
+	session := connectServingFixture(t, ledgerDir)
 
 	// The premise: status is genuinely empty here, and correct to be.
-	statusRes := callTool(t, session, "ubx_status", map[string]any{"ledger_dir": ledgerDir})
+	statusRes := callTool(t, session, "ubx_status", map[string]any{"stack": "payments"})
 	if statusRes.IsError {
 		t.Fatalf("ubx_status: %s", toolTextContent(t, statusRes))
 	}
@@ -65,7 +64,7 @@ func TestMCP_History_AnswersWhatStatusCannot(t *testing.T) {
 	}
 
 	// The answer itself.
-	histRes := callTool(t, session, "ubx_history", map[string]any{"ledger_dir": ledgerDir})
+	histRes := callTool(t, session, "ubx_history", map[string]any{"stack": "payments"})
 	if histRes.IsError {
 		t.Fatalf("ubx_history: %s", toolTextContent(t, histRes))
 	}
@@ -88,7 +87,7 @@ func TestMCP_History_AnswersWhatStatusCannot(t *testing.T) {
 	if len(id) != 64 {
 		t.Fatalf("expected a full proposal ID on the newest entry, got %q", id)
 	}
-	whyRes := callTool(t, session, "ubx_why", map[string]any{"query": id, "ledger_dir": ledgerDir})
+	whyRes := callTool(t, session, "ubx_why", map[string]any{"query": id, "stack": "payments"})
 	if whyRes.IsError {
 		t.Fatalf("a proposal ID from ubx_history was not accepted by ubx_why: %s", toolTextContent(t, whyRes))
 	}
@@ -101,9 +100,9 @@ func TestMCP_History_LimitReportsTruncation(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		seedShippedWidget(t, ledgerDir, "payments", fmt.Sprintf("w%d", i))
 	}
-	session := connectMCPTestClient(t)
+	session := connectServingFixture(t, ledgerDir)
 
-	res := callTool(t, session, "ubx_history", map[string]any{"ledger_dir": ledgerDir, "limit": 2})
+	res := callTool(t, session, "ubx_history", map[string]any{"stack": "payments", "limit": 2})
 	if res.IsError {
 		t.Fatalf("ubx_history: %s", toolTextContent(t, res))
 	}
@@ -120,7 +119,7 @@ func TestMCP_History_LimitReportsTruncation(t *testing.T) {
 	}
 
 	// An unshortened answer must not claim truncation.
-	full := callTool(t, session, "ubx_history", map[string]any{"ledger_dir": ledgerDir})
+	full := callTool(t, session, "ubx_history", map[string]any{"stack": "payments"})
 	fullPayload := full.StructuredContent.(map[string]any)
 	if fullPayload["truncated"] != false {
 		t.Fatalf("a complete list must not report truncation: %v", fullPayload)
@@ -146,19 +145,14 @@ func TestHistoryToolLimit(t *testing.T) {
 	}
 }
 
-// ubx_history is subject to the same ledger_dir rules as every other
-// tool that opens a ledger, rather than quietly reintroducing the empty
-// result for a wrong path that those rules removed.
-func TestMCP_History_RefusesNonRootLedgerDir(t *testing.T) {
-	session := connectMCPTestClient(t)
-	res := callTool(t, session, "ubx_history", map[string]any{
-		"ledger_dir": filepath.Join(t.TempDir(), "no-such-directory"),
-	})
-	if !res.IsError {
-		t.Fatalf("expected a path that is not a ubx root to be refused, got: %s", toolTextContent(t, res))
-	}
-	if !strings.Contains(toolTextContent(t, res), "not a ubx root") {
-		t.Fatalf("expected the ubx-root refusal, got: %s", toolTextContent(t, res))
+// ubx_history is subject to the same served-set rule as every other
+// tool that opens a ledger: an unserved stack is refused by name, never
+// answered with an empty history.
+func TestMCP_History_RefusesAnUnservedStack(t *testing.T) {
+	session := connectMCPTestClientServing(t, ubxRoot(t))
+	msg := callToolError(t, session, "ubx_history", map[string]any{"stack": "billing"})
+	if !strings.Contains(msg, `stack "billing" is not served here. Served stacks: payments`) {
+		t.Fatalf("expected the served-stack refusal, got: %s", msg)
 	}
 }
 

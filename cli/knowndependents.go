@@ -41,6 +41,15 @@ package cli
 // right way for this to be wrong: collapsing paths that only look
 // different would mean guessing that two strings name one ledger, and a
 // wrong guess there drops a neighbour from a safety check.
+//
+// These directories are opened whether or not they are served stacks.
+// That is the stated exception to "the served set is the only scope" in
+// ubiquex-knowledge/decisions/0010-the-served-set-is-the-only-scope.md:
+// known_dependents is operator-written configuration, not agent input,
+// and it is read only to refuse a destroy that would orphan a dependant,
+// so nothing from the other stack enters a proposal. If it ever starts
+// contributing data rather than a refusal, the exception ends and this
+// has to go through the served set's LedgerScope like $cross does.
 func knownDependentsFor(cfg *Config, flagValues []string) []string {
 	if cfg == nil {
 		return append([]string(nil), flagValues...)

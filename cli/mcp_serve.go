@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -13,23 +15,36 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/ubiquex/ubiquex/approval"
 	"github.com/ubiquex/ubiquex/core"
+	"github.com/ubiquex/ubiquex/core/resolver"
+	"github.com/ubiquex/ubiquex/ledgerstore"
 	"github.com/ubiquex/ubiquex/provider"
 )
 
-// servedStack is one stack `ubx mcp --serve` was started with (UBI-295).
+// servedStack is one stack in the served set: a --serve root, or the
+// working directory without --serve (UBI-295, UBI-302).
 //
-// The agent-facing change tools (plan, apply) and the read tools that
-// feed them (stacks, state, schema) see only these. An agent addresses a
-// stack by name and never by path, so it cannot point the server at a
-// stack nobody configured it to serve. Widening that later is painless;
-// narrowing it would break whatever had come to rely on it. The four
-// older tools (ubx_why, ubx_status, ubx_history, ubx_scan) keep taking a
-// ledger_dir per call, unchanged.
+// Every tool sees only these
+// (ubiquex-knowledge/decisions/0010-the-served-set-is-the-only-scope.md).
+// An agent addresses a stack by name and never by path: no tool takes a
+// ledger_dir, a $cross may read only a served stack's ledger
+// (servedStacks.ledgerScope, applied by plan), and a plan file whose
+// cross-stack pin names any other ledger is refused without that ledger
+// being opened (checkPendingPlan, used by the approval page and why). So
+// an agent cannot point the server at a stack nobody configured it to
+// serve. The one stated exception is known_dependents in a served
+// stack's own .ubx/config, opened only to refuse a destroy that would
+// orphan a dependant (knownDependentsFor). Widening any of this later is
+// painless; narrowing it would break whatever had come to rely on it.
 type servedStack struct {
 	Name string
 	Root string
 	Cfg  *Config
+
+	// set is the served set st belongs to: what a $cross from st, or a
+	// pin in one of st's plan files, may read (servedStacks.ledgerScope).
+	set *servedStacks
 
 	schemaMu sync.Mutex
 	schemas  []stackSchema
@@ -40,14 +55,52 @@ type servedStacks struct {
 	byName map[string]*servedStack
 }
 
-// loadServedStacks resolves each --serve root: it must be a ubx root (a
+// servedRoots is where the served set comes from (UBI-302, decided
+// 2026-11-15; ubiquex-knowledge/decisions/0010-the-served-set-is-the-only-scope.md).
+// With --serve it is exactly the roots named. Without it, it is the
+// server's own working directory, and only if that directory itself holds
+// .ubx/: there is no walk upward, because a server that quietly serves
+// some parent directory is serving a stack nobody named. Anywhere else the
+// server does not start, so there is no mode in which it serves nothing.
+func servedRoots(serve []string) ([]string, error) {
+	if len(serve) > 0 {
+		return serve, nil
+	}
+	cwd, err := configSearchStartDir()
+	if err != nil {
+		return nil, fmt.Errorf("resolve the server's own working directory: %w", err)
+	}
+	if abs, err := filepath.Abs(cwd); err == nil {
+		cwd = abs
+	}
+	if info, err := os.Stat(filepath.Join(cwd, ".ubx")); err == nil && info.IsDir() {
+		return []string{cwd}, nil
+	}
+	return nil, fmt.Errorf("ubx mcp was started in %s, which is not a ubx root. A ubx root is a stack's directory: "+
+		"it holds .ubx/, as `ubx init` writes it, and its .ubx/config sets stack = \"<name>\". "+
+		"Start the server in a stack's root, or name each stack it may serve with --serve <stack-root>, once per stack", cwd)
+}
+
+// loadServedSet is the served set the server starts with: servedRoots,
+// each loaded by loadServedStacks. It never returns an empty set.
+func loadServedSet(serve []string, warnOut io.Writer) (*servedStacks, error) {
+	roots, err := servedRoots(serve)
+	if err != nil {
+		return nil, err
+	}
+	return loadServedStacks(roots, warnOut)
+}
+
+// loadServedStacks resolves each served root: it must be a ubx root (a
 // directory holding .ubx/), and its .ubx/config must name its stack,
-// since that name is the only handle an agent gets. Two roots naming the
-// same stack are refused rather than one silently shadowing the other.
+// since that name is the only handle an agent gets. The refusal for a
+// config with no stack is the same whether the root came from --serve or
+// from the working directory. Two roots naming the same stack are refused
+// rather than one silently shadowing the other.
 func loadServedStacks(roots []string, warnOut io.Writer) (*servedStacks, error) {
 	out := &servedStacks{byName: map[string]*servedStack{}}
 	for _, r := range roots {
-		root, err := resolveLedgerDir(r)
+		root, err := resolveStackRoot(r)
 		if err != nil {
 			return nil, fmt.Errorf("--serve %s: %w", r, err)
 		}
@@ -56,12 +109,12 @@ func loadServedStacks(roots []string, warnOut io.Writer) (*servedStacks, error) 
 			return nil, fmt.Errorf("--serve %s: %w", r, err)
 		}
 		if cfg.Stack == "" {
-			return nil, fmt.Errorf("--serve %s: its .ubx/config names no stack. Set `stack = \"<name>\"` there: an agent addresses a served stack by that name and never by path", root)
+			return nil, fmt.Errorf("stack root %s: its .ubx/config names no stack. Set `stack = \"<name>\"` there: an agent addresses a served stack by that name and never by path", root)
 		}
 		if prev, ok := out.byName[cfg.Stack]; ok {
 			return nil, fmt.Errorf("--serve: stack %q is named by both %s and %s", cfg.Stack, prev.Root, root)
 		}
-		out.byName[cfg.Stack] = &servedStack{Name: cfg.Stack, Root: root, Cfg: cfg}
+		out.byName[cfg.Stack] = &servedStack{Name: cfg.Stack, Root: root, Cfg: cfg, set: out}
 	}
 	return out, nil
 }
@@ -96,6 +149,77 @@ func (s *servedStacks) get(name string) (*servedStack, error) {
 		return nil, fmt.Errorf("stack %q is not served here. Served stacks: %s. Call the stacks tool to see them", name, strings.Join(s.names(), ", "))
 	}
 	return st, nil
+}
+
+// ledgerScope is the served set as a resolver.LedgerScope: a neighbour
+// ledger may be read only if it is a served stack's own ledger (ADR
+// 0010). The refusal names the served stacks and what the person running
+// the server does to allow the read: serve that stack too. There is no
+// second list of permitted targets.
+func (s *servedStacks) ledgerScope() resolver.LedgerScope {
+	return func(ref string) error {
+		if s.servesLedger(ref) {
+			return nil
+		}
+		fix := "serve that stack too, by adding --serve <its stack root> where this server is started"
+		if !strings.Contains(ref, "://") {
+			abs, _ := filepath.Abs(ref)
+			fix = fmt.Sprintf("serve it too, by adding --serve %s where this server is started", abs)
+		}
+		return fmt.Errorf("that ledger is not a stack this server serves. Served stacks: %s. To reference it, the person running the server has to %s", strings.Join(s.names(), ", "), fix)
+	}
+}
+
+// servesLedger reports whether ref, a ledger address as core.OpenRef
+// takes it, is one of the served stacks' own ledgers: the same directory
+// for a git-local stack (symlinks resolved), or the same store and
+// prefix, once opened, for a remote one.
+func (s *servedStacks) servesLedger(ref string) bool {
+	if strings.Contains(ref, "://") {
+		want, err := ledgerstore.CanonicalAddress(ref)
+		if err != nil {
+			return false
+		}
+		for _, st := range s.byName {
+			if !st.remoteStore() {
+				continue
+			}
+			addr, err := ledgerstore.WithStack(st.Cfg.Ledger.Store, st.Name)
+			if err != nil {
+				continue
+			}
+			if got, err := ledgerstore.CanonicalAddress(addr); err == nil && got == want {
+				return true
+			}
+		}
+		return false
+	}
+	want := realPath(ref)
+	for _, st := range s.byName {
+		if !st.remoteStore() && realPath(st.Root) == want {
+			return true
+		}
+	}
+	return false
+}
+
+// remoteStore reports whether st's ledger lives in a remote store rather
+// than in its root, the same test openLedgerForStack makes.
+func (st *servedStack) remoteStore() bool {
+	return st.Cfg.Ledger.Store != "" && st.Cfg.Ledger.Store != "git"
+}
+
+// realPath is p absolute, cleaned and with symlinks resolved where it
+// exists, so two spellings of one directory compare equal.
+func realPath(p string) string {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return filepath.Clean(p)
+	}
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		return real
+	}
+	return abs
 }
 
 // openLedger opens st's ledger the same way every CLI verb does.
@@ -155,7 +279,9 @@ func registerStacksTool(server *mcp.Server, served *servedStacks) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "stacks",
 		Description: "List the stacks this server serves, with each one's current ledger head and the address of every live resource " +
-			"(<stack>.<type>.<name>). These are the only stacks state, schema, plan and apply accept; refer to a stack by the name given here. " +
+			"(<stack>.<type>.<name>). These are the only stacks any tool here accepts; refer to a stack by the name given here, since no tool takes a path. " +
+			"A $cross in a plan may read only these stacks' ledgers, and a pending plan whose cross-stack pin names any other ledger cannot be approved. " +
+			"The one exception: a destroy also reads the ledgers this stack's own .ubx/config lists as known_dependents, only to refuse a destroy that would orphan something there. " +
 			"Call this first: a modify or destroy in plan has to name an address that exists.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in stacksToolInput) (*mcp.CallToolResult, any, error) {
 		if len(served.byName) == 0 {
@@ -423,4 +549,20 @@ func nestingName(m provider.NestingMode) string {
 		return "group"
 	}
 	return "invalid"
+}
+
+// startServing is everything `ubx mcp` does before the MCP handshake: it
+// loads the served set and starts the approval page. The page always
+// starts, since the served set is never empty.
+func startServing(serve []string, approvalListen string, errOut io.Writer) (*servedStacks, *approval.Loopback, error) {
+	served, err := loadServedSet(serve, errOut)
+	if err != nil {
+		return nil, nil, err
+	}
+	page, err := approval.NewLoopback(approvalListen, pendingLookup(served), servedPlanConsumed(served))
+	if err != nil {
+		return nil, nil, err
+	}
+	fmt.Fprintf(errOut, "ubx mcp: approval page at %s, serving %s\n", page.URL(), strings.Join(served.names(), ", "))
+	return served, page, nil
 }

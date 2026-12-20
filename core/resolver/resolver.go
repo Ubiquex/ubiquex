@@ -700,12 +700,19 @@ func (e requiredAttributeError) Unwrap() error { return ErrMissingRequiredAttrib
 // resolve time) -- a git-directory path or a store URI alike, so
 // core.OpenRef handles both uniformly, no addressing metadata needed at
 // verify time. Wired into `ubx accept` (both acceptance tiers).
+//
+// VerifyPins opens whatever ledger each pin names. Where the proposal
+// came from an agent, use VerifyPinsWithin.
 func VerifyPins(p *core.Proposal) error {
+	return verifyPins(context.Background(), p)
+}
+
+func verifyPins(ctx context.Context, p *core.Proposal) error {
 	for _, in := range p.Resolution.Inputs {
 		if in.Kind != "cross_stack_pin" {
 			continue
 		}
-		neighbor, closeNeighbor, err := core.OpenRef(context.Background(), in.LedgerDir)
+		neighbor, closeNeighbor, err := core.OpenRef(ctx, in.LedgerDir)
 		if err != nil {
 			return fmt.Errorf("verify pin for %s: %w", in.Resource, err)
 		}
@@ -883,6 +890,7 @@ type ResolveOption func(*resolveOptions)
 
 type resolveOptions struct {
 	inferOp bool
+	scope   LedgerScope
 }
 
 // WithInferredOp derives each resource's op from whether the ledger
@@ -946,8 +954,14 @@ func Resolve(l *core.Ledger, providers []DeclaredProvider, intent *IntentFile, k
 	// sources exist to catch, reintroduced by the one mechanism meant to
 	// keep DoubleRun from misfiring on them.
 	dsCache := newDataSourceReadCache()
+	o := applyResolveOptions(opts)
+	// A $cross outside the scope is refused here, before any resource is
+	// resolved or any ledger but l is opened (WithLedgerScope).
+	if err := checkCrossScope(l, intent, o.scope); err != nil {
+		return nil, err
+	}
 	_, err := core.DoubleRun(func() ([]byte, error) {
-		p, err := resolveOnce(l, providers, intent, knownDependents, resolvedAt, dsCache, applyResolveOptions(opts))
+		p, err := resolveOnce(l, providers, intent, knownDependents, resolvedAt, dsCache, o)
 		if err != nil {
 			return nil, err
 		}
@@ -1125,7 +1139,7 @@ func resolveOnce(l *core.Ledger, providers []DeclaredProvider, intent *IntentFil
 		if err := json.Unmarshal(e.rawValue(), &raw); err != nil {
 			return nil, fmt.Errorf("resolve %s: decode %s: %w", e.addr, rawValueLabel(e), err)
 		}
-		resolvedVal, inputs, err := resolveValue(raw, "", e.typeName(), e.addr.String(), l, e.provider.Schema, batch, destroySet)
+		resolvedVal, inputs, err := resolveValue(raw, "", e.typeName(), e.addr.String(), l, e.provider.Schema, batch, destroySet, opts.scope)
 		if err != nil {
 			return nil, fmt.Errorf("resolve %s: %w", e.addr, err)
 		}

@@ -15,10 +15,9 @@ import (
 // config file, and no `ledger/` at all -- exactly what `ubx init`
 // leaves behind before anything has been accepted.
 //
-// Needed because a bare t.TempDir() is no longer a usable ledger_dir:
-// the MCP tools refuse a directory that is not a ubx root
-// (resolveLedgerDir, cli/mcp.go). That is the whole point of the check.
-// A scratch directory and a mistyped path were previously
+// Needed because a bare t.TempDir() cannot be served: --serve refuses a
+// directory that is not a ubx root (resolveStackRoot, cli/mcp.go). A
+// scratch directory and a mistyped path would otherwise be
 // indistinguishable from each other AND from a real stack that tracks
 // nothing, all three returning the same successful total: 0.
 func ubxRoot(t *testing.T) string {
@@ -31,6 +30,15 @@ func ubxRoot(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return dir
+}
+
+// connectServingFixture names root's stack payments in its .ubx/config,
+// as buildFixtureLedger's ledger does not, and connects a client to a
+// server serving exactly that root.
+func connectServingFixture(t *testing.T, root string) *mcp.ClientSession {
+	t.Helper()
+	writeConfig(t, root, "stack = \"payments\"\n")
+	return connectMCPTestClientServing(t, root)
 }
 
 // connectMCPTestClient wires an in-memory (never a real stdio
@@ -167,9 +175,9 @@ func TestMCP_ListTools(t *testing.T) {
 
 func TestMCP_Why_ResourceAddress(t *testing.T) {
 	ledgerDir, addr, _ := buildFixtureLedger(t)
-	session := connectMCPTestClient(t)
+	session := connectServingFixture(t, ledgerDir)
 
-	res := callTool(t, session, "ubx_why", map[string]any{"query": addr, "ledger_dir": ledgerDir})
+	res := callTool(t, session, "ubx_why", map[string]any{"query": addr})
 	if res.IsError {
 		t.Fatalf("expected success, got error: %s", toolTextContent(t, res))
 	}
@@ -185,9 +193,9 @@ func TestMCP_Why_ResourceAddress(t *testing.T) {
 
 func TestMCP_Why_ProposalID(t *testing.T) {
 	ledgerDir, _, proposalID := buildFixtureLedger(t)
-	session := connectMCPTestClient(t)
+	session := connectServingFixture(t, ledgerDir)
 
-	res := callTool(t, session, "ubx_why", map[string]any{"query": proposalID, "ledger_dir": ledgerDir})
+	res := callTool(t, session, "ubx_why", map[string]any{"query": proposalID, "stack": "payments"})
 	if res.IsError {
 		t.Fatalf("expected success, got error: %s", toolTextContent(t, res))
 	}
@@ -206,9 +214,9 @@ func TestMCP_Why_ProposalID(t *testing.T) {
 // error, not a silent empty/zero result.
 func TestMCP_Why_UnknownAddress(t *testing.T) {
 	ledgerDir, _, _ := buildFixtureLedger(t)
-	session := connectMCPTestClient(t)
+	session := connectServingFixture(t, ledgerDir)
 
-	res := callTool(t, session, "ubx_why", map[string]any{"query": "payments.fake_widget.does-not-exist", "ledger_dir": ledgerDir})
+	res := callTool(t, session, "ubx_why", map[string]any{"query": "payments.fake_widget.does-not-exist"})
 	if !res.IsError {
 		t.Fatal("expected an error result for an unknown address")
 	}
@@ -217,38 +225,33 @@ func TestMCP_Why_UnknownAddress(t *testing.T) {
 	}
 }
 
-// TestMCP_Why_NoLedger is the "no ledger" adversarial case: a ledger_dir
-// that doesn't exist (or was never initialized) must surface as a tool
-// error, not a panic or a silently-empty payload.
-//
-// This asserted only IsError until now, and passed for the wrong
-// reason: the error was "no proposals found for X", the SAME answer a
-// real, correctly-opened ledger gives for a proposal it genuinely does
-// not hold. The test was green while the defect it names was live. It
-// now asserts the error is about the path.
-func TestMCP_Why_NoLedger(t *testing.T) {
-	session := connectMCPTestClient(t)
-	res := callTool(t, session, "ubx_why", map[string]any{
-		"query":      "payments.fake_widget.anything",
-		"ledger_dir": filepath.Join(t.TempDir(), "no-such-ledger"),
-	})
+// TestMCP_Why_UnservedStack is what the old "no ledger" case became once
+// no tool takes a path: an address in a stack the server does not serve
+// must surface as a refusal naming the served stacks, not as the "no
+// proposals found" answer a served ledger gives for a proposal it simply
+// does not hold. That second answer would read as "the stack exists and
+// tracks nothing".
+func TestMCP_Why_UnservedStack(t *testing.T) {
+	ledgerDir, _, _ := buildFixtureLedger(t)
+	session := connectServingFixture(t, ledgerDir)
+	res := callTool(t, session, "ubx_why", map[string]any{"query": "billing.fake_widget.anything"})
 	if !res.IsError {
-		t.Fatal("expected an error result when the ledger doesn't exist")
+		t.Fatal("expected an error result for a stack this server does not serve")
 	}
 	text := toolTextContent(t, res)
-	if !strings.Contains(text, "not a ubx root") {
-		t.Fatalf("expected the error to say the path is not a ubx root, got: %s", text)
+	if !strings.Contains(text, `stack "billing" is not served here`) || !strings.Contains(text, "Served stacks: payments") {
+		t.Fatalf("expected a refusal naming the served stacks, got: %s", text)
 	}
 	if strings.Contains(text, "no proposals found") {
-		t.Fatalf("a nonexistent ledger_dir answered as though the ledger opened fine and simply held nothing: %s", text)
+		t.Fatalf("an unserved stack answered as though its ledger opened fine and simply held nothing: %s", text)
 	}
 }
 
 func TestMCP_Status_LedgerOnly(t *testing.T) {
 	ledgerDir, _, _ := buildFixtureLedger(t)
-	session := connectMCPTestClient(t)
+	session := connectServingFixture(t, ledgerDir)
 
-	res := callTool(t, session, "ubx_status", map[string]any{"ledger_dir": ledgerDir})
+	res := callTool(t, session, "ubx_status", map[string]any{"stack": "payments"})
 	if res.IsError {
 		t.Fatalf("expected success, got error: %s", toolTextContent(t, res))
 	}
@@ -271,9 +274,9 @@ func TestMCP_Status_LedgerOnly(t *testing.T) {
 // silently fall back to ledger-only behavior.
 func TestMCP_Status_DriftWithoutProvider(t *testing.T) {
 	ledgerDir, _, _ := buildFixtureLedger(t)
-	session := connectMCPTestClient(t)
+	session := connectServingFixture(t, ledgerDir)
 
-	res := callTool(t, session, "ubx_status", map[string]any{"ledger_dir": ledgerDir, "drift": true})
+	res := callTool(t, session, "ubx_status", map[string]any{"stack": "payments", "drift": true})
 	if !res.IsError {
 		t.Fatal("expected an error result when drift is requested with no provider identity")
 	}
@@ -284,10 +287,10 @@ func TestMCP_Status_DriftWithoutProvider(t *testing.T) {
 
 func TestMCP_Status_Drift_Clean(t *testing.T) {
 	ledgerDir, _, _ := buildFixtureLedger(t)
-	session := connectMCPTestClient(t)
+	session := connectServingFixture(t, ledgerDir)
 
 	res := callTool(t, session, "ubx_status", map[string]any{
-		"ledger_dir":    ledgerDir,
+		"stack":         "payments",
 		"drift":         true,
 		"provider_path": fakeProviderBinary,
 	})
@@ -306,8 +309,7 @@ func TestMCP_Status_Drift_Clean(t *testing.T) {
 
 func TestMCP_Scan_New(t *testing.T) {
 	t.Setenv("FAKEPROVIDER_MODE", "ok-v6")
-	ledgerDir := ubxRoot(t)
-	session := connectMCPTestClient(t)
+	session := connectMCPTestClientServing(t, ubxRoot(t))
 
 	res := callTool(t, session, "ubx_scan", map[string]any{
 		"stack":         "payments",
@@ -315,7 +317,6 @@ func TestMCP_Scan_New(t *testing.T) {
 		"name":          "scan-tool-fixture",
 		"lookup":        `{"name":"scan-tool-fixture","tags":{"env":"prod"}}`,
 		"provider_path": fakeProviderBinary,
-		"ledger_dir":    ledgerDir,
 	})
 	if res.IsError {
 		t.Fatalf("expected success, got error: %s", toolTextContent(t, res))
@@ -330,7 +331,7 @@ func TestMCP_Scan_New(t *testing.T) {
 	}
 	// ubx_scan must never accept anything -- confirm nothing was
 	// appended to the ledger by re-checking via ubx_status.
-	statusRes := callTool(t, session, "ubx_status", map[string]any{"ledger_dir": ledgerDir})
+	statusRes := callTool(t, session, "ubx_status", map[string]any{"stack": "payments"})
 	statusPayload := statusRes.StructuredContent.(map[string]any)
 	if resources, _ := statusPayload["resources"].([]any); len(resources) != 0 {
 		t.Fatalf("ubx_scan must never accept a proposal, but the ledger now has: %v", resources)
@@ -338,10 +339,10 @@ func TestMCP_Scan_New(t *testing.T) {
 }
 
 func TestMCP_Scan_MissingRequiredFields(t *testing.T) {
-	session := connectMCPTestClient(t)
-	// A real ledger_dir on purpose: without one this passes on the
-	// ledger_dir refusal instead of on the missing type/name it names.
-	res := callTool(t, session, "ubx_scan", map[string]any{"stack": "payments", "ledger_dir": ubxRoot(t)})
+	// A served stack on purpose: without one this passes on the
+	// served-stack refusal instead of on the missing type/name it names.
+	session := connectMCPTestClientServing(t, ubxRoot(t))
+	res := callTool(t, session, "ubx_scan", map[string]any{"stack": "payments"})
 	if !res.IsError {
 		t.Fatal("expected an error result when type/name are missing")
 	}
@@ -371,8 +372,8 @@ func TestMCP_ToolDescriptions_MentionWhatTheyAnswer(t *testing.T) {
 
 func TestMCP_OutputIsValidJSON(t *testing.T) {
 	ledgerDir, addr, _ := buildFixtureLedger(t)
-	session := connectMCPTestClient(t)
-	res := callTool(t, session, "ubx_why", map[string]any{"query": addr, "ledger_dir": ledgerDir})
+	session := connectServingFixture(t, ledgerDir)
+	res := callTool(t, session, "ubx_why", map[string]any{"query": addr})
 	var decoded map[string]any
 	if err := json.Unmarshal([]byte(toolTextContent(t, res)), &decoded); err != nil {
 		t.Fatalf("tool text content is not valid JSON: %v", err)
