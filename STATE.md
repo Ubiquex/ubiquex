@@ -30,7 +30,7 @@ rewrite of this file is UBI-299.
   newer-format proposal instead of warning (`warnIfNewerLedgerFormat`'s
   comment carries the reasoning).
 - **Cost (part 1):** a verified fold is about 3.5x an unverified one:
-  1,000 proposals x 10 resources, 131 ms to 497 ms; 5,000 x 5, 393 ms to
+  1,000 proposals x 10 resources, 131 ms to 499 ms; 5,000 x 5, 396 ms to
   1.46 s. `apply` now folds three times. Numbers on UBI-324.
 - **Docs debt (UBI-324).** Not written in-session because the ticket
   attached only `ubiquex` and `ubiquex-knowledge`. `ubx-docs-users`
