@@ -90,10 +90,11 @@ func TestMCPServe_Stacks(t *testing.T) {
 
 func TestMCPServe_NothingServed(t *testing.T) {
 	session := connectMCPTestClient(t)
-	var out stacksJSON
-	callToolJSON(t, session, "stacks", map[string]any{}, &out)
-	if len(out.Stacks) != 0 {
-		t.Fatalf("want no stacks, got %+v", out.Stacks)
+	// stacks refuses like every other served tool, rather than listing
+	// nothing (UBI-322): an empty list reads as a configured server that
+	// holds no stacks.
+	if msg := callToolError(t, session, "stacks", map[string]any{}); !strings.Contains(msg, "--serve") {
+		t.Fatalf("stacks on an unserved server should say how to serve a stack, got: %s", msg)
 	}
 	msg := callToolError(t, session, "state", map[string]any{"stack": "payments"})
 	if !strings.Contains(msg, "--serve") {

@@ -1,15 +1,16 @@
 // Package cli's mcp.go is UBI-25's `ubx mcp` verb: serves the Model
-// Context Protocol over stdio, so an AI assistant can call ubx's
-// read-only tools directly in conversation instead of a human already
-// knowing the CLI's own argument shapes (see ubiquex-knowledge/records/retired/architecture.md --
+// Context Protocol over stdio, so an AI assistant can call ubx's tools
+// directly in conversation instead of a human already knowing the CLI's
+// own argument shapes (see ubiquex-knowledge/records/retired/architecture.md --
 // "MCP server").
 //
 // One binary, not a second `cmd/ubx-mcp` executable -- `ubx mcp` is a
 // cobra subcommand like every other verb, just one that blocks serving
 // requests instead of running once and exiting.
 //
-// Three read/query tools (cli/mcp_why.go, cli/mcp_status.go,
-// cli/mcp_scan.go), each producing the exact same JSON shape the CLI's
+// Four older tools take a ledger_dir per call (cli/mcp_why.go,
+// cli/mcp_status.go, cli/mcp_history.go, cli/mcp_scan.go), each producing
+// the exact same JSON shape the CLI's
 // own --json output does -- never a parallel API, never a different
 // shape than UBI-20's format:1 contract already defines. Not literally
 // shared code with the CLI's own --json path, though: `cli/why.go`/
@@ -18,6 +19,10 @@
 // compute*JSON functions, which needed the identical fix applied here
 // separately (a real, if narrow, divergence this session found and
 // closed -- see each compute*JSON function's own doc comment).
+//
+// The served-stack tools (stacks, state, schema, why, plan, apply) take a
+// stack name instead and are in cli/mcp_serve.go, cli/mcp_change.go and
+// cli/mcp_why_served.go.
 //
 // Boundary by omission, stated here and in --help, not left to be
 // inferred: `ubx accept`/`ship`/`revert-plan` are deliberately NOT
@@ -51,8 +56,10 @@ func newMCPCmd() *cobra.Command {
 Desktop, any MCP client) can ask ubx questions directly in conversation -- "who changed this bucket and
 when" -- without the human already needing to know ubx's own command shapes.
 
-Four read-only tools, each a thin wrapper over the exact JSON payload the equivalent --json CLI command
-already produces:
+Four older tools take a ledger_dir per call, each a thin wrapper over the exact JSON payload the
+equivalent --json CLI command already produces. They never accept or ship anything and never append to
+a ledger. ubx_scan, and ubx_status with drift, do write one thing to the stack: the ledger's salt, created
+on first use if the stack has none, and either can fill the provider download cache:
 
   ubx_why      resource address or proposal ID -> its recorded history / one decision's full receipt
   ubx_status   optional stack filter, optional live-state drift check -> fleet report, as it stands now
@@ -81,7 +88,7 @@ of the proposal, stores those exact bytes, and on approval records an acceptance
 the hash of what was shown. ubx verify re-checks such an acceptance against the stored bytes.
 
 A stack is served only when named with --serve <stack-root> (repeatable), and its .ubx/config must
-set stack = "<name>". Without --serve these five report that nothing is served, no approval page is
+set stack = "<name>". Without --serve these six report that nothing is served, no approval page is
 started, and nothing else changes.
 
 Boundary by omission: ubx accept/revert-plan are NOT exposed here, deliberately, and no tool
@@ -127,6 +134,15 @@ ledger checkout to get the same defaults a human sitting there would (see ubx co
 	return cmd
 }
 
+// Before adding a tool here, or changing what one does or says: a tool
+// description is the only thing the model reasons from, and it cannot
+// check it. A description that states a safety property -- never writes,
+// never accepts, never contacts a provider, only reaches certain stacks --
+// is a claim under test. Add the phrase, and the test that proves it, to
+// TestMCP_DescriptionClaimsAreTested (cli/mcp_claims_test.go) in the same
+// change; that test fails when a listed claim or its test goes missing. A
+// claim that is not true yet is not written until it is (UBI-322).
+//
 // newMCPServer builds the ubx MCP server with every tool registered, the
 // served-stack tools over served (nil serves nothing) and plan/apply
 // handing approval to channel (nil when nothing is served). Factored out from
@@ -381,7 +397,8 @@ func registerStatusTool(server *mcp.Server) {
 			"provider identity supplied) \"has anything drifted since we last recorded it\". This is the CURRENT " +
 			"state, not the history: a resource that was created and later destroyed is gone from it while its " +
 			"proposals remain in the ledger permanently, so zero resources does NOT mean the ledger is empty. " +
-			"The summary's proposals_total says how many proposals the chain holds; if that is above zero and " +
+			"The summary's proposals_total says how many proposals the chain holds for the stack asked about " +
+			"(for every stack, when none is named); if that is above zero and " +
 			"resources is empty, call ubx_history to see what happened. Ledger-only mode (the default) is " +
 			"instant and needs no credentials; drift mode makes a real read against live infrastructure and " +
 			"needs the same provider identity ubx_scan does. A resource this tool can't read live state for is " +
@@ -532,9 +549,10 @@ func registerScanTool(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "ubx_scan",
 		Description: "Read one resource's LIVE state from its real provider (cloud API or cluster) and compare it " +
-			"against what the ledger last recorded, classifying it new/drifted/unchanged. This is the one tool that " +
-			"makes a real network read against live infrastructure -- it is still entirely read-only: it never " +
-			"ships, accepts, or writes anything to the ledger. On a new or drifted resource it returns the " +
+			"against what the ledger last recorded, classifying it new/drifted/unchanged. This makes a real network " +
+			"read against live infrastructure, and it never ships or accepts anything and never adds a proposal to " +
+			"the ledger. It does write one thing to the stack: the ledger's salt, created on first use if the stack " +
+			"has none (on a git store, .ubx/salt and a .gitignore line). On a new or drifted resource it returns the " +
 			"generated proposal inline (the exact JSON ubx accept would later sign, if a human decides to) -- " +
 			"reach for this to answer \"has this resource changed\", \"what would ubx propose if I scanned this " +
 			"right now\", or to onboard a resource ubx has never seen. A Sensitive-flagged attribute (a password, " +

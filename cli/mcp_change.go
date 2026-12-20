@@ -108,13 +108,33 @@ type planJSON struct {
 	Render       string           `json:"render"`
 }
 
+// planToolDescription is what the model knows about what plan does. Its
+// claims are listed, each with the test behind it, in
+// TestMCP_DescriptionClaimsAreTested (UBI-322).
+const planToolDescription = "Propose a change to a served stack. Resolves the intent against the stack's ledger and provider schema, " +
+	"and saves the result as a pending plan in the stack's .ubx/plans/ directory, named by its proposal_hash. It also deletes this stack's " +
+	"other plan files that the ledger has moved past, because those can never be approved. It returns the proposal_hash and an approval_url. " +
+	"No infrastructure is changed, nothing is added to the ledger, and no acceptance is created: a human has to open approval_url " +
+	"in a browser on the machine running this server and approve it there. You cannot approve it, and no tool can. " +
+	"render is exactly what the human will be shown. After the human says they have approved, call apply with the same proposal_hash."
+
+// planNext is the next string plan returns: what happened, then what the
+// agent asks the human to do.
+func planNext(stack, approvalURL string, pruned int) string {
+	removed := ""
+	if pruned > 0 {
+		removed = fmt.Sprintf(" and %d older plan file(s) for this stack that the ledger had moved past were deleted", pruned)
+	}
+	return "The plan was saved as a file in the stack's .ubx/plans/" + removed + ". No infrastructure has been changed and nothing has been " +
+		"approved. Ask the human to open " + approvalURL + " in a browser on the machine running ubx, " +
+		"read the change, and approve it there if it is right. You cannot approve it yourself. When they say they have, " +
+		"call apply with stack " + stack + " and this proposal_hash."
+}
+
 func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval.Channel) {
 	mcp.AddTool(server, &mcp.Tool{
-		Name: "plan",
-		Description: "Propose a change to a served stack. Resolves the intent against the stack's ledger and provider schema, records it as " +
-			"a pending proposal, and returns its proposal_hash and an approval_url. Nothing is changed: a human has to open approval_url " +
-			"in a browser on the machine running this server and approve it there. You cannot approve it, and no tool can. " +
-			"render is exactly what the human will be shown. After the human says they have approved, call apply with the same proposal_hash.",
+		Name:        "plan",
+		Description: planToolDescription,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in planToolInput) (*mcp.CallToolResult, any, error) {
 		if channel == nil {
 			return nil, nil, noChannelError
@@ -168,7 +188,7 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 		}
 		// The same tidy-up `ubx plan` does: a plan the ledger has moved
 		// past can never be approved, so it goes. Never fatal.
-		_, _ = pruneUnshippablePlans(st.Root, ledger, st.Name, hash)
+		pruned, _ := pruneUnshippablePlans(st.Root, ledger, st.Name, hash)
 
 		render, err := core.RenderProposal(p)
 		if err != nil {
@@ -184,10 +204,8 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 			ProposalHash: hash,
 			ApprovalURL:  handle.URL,
 			BlastRadius:  p.BlastRadius,
-			Next: "Nothing has been changed. Ask the human to open " + handle.URL + " in a browser on the machine running ubx, " +
-				"read the change, and approve it there if it is right. You cannot approve it yourself. When they say they have, " +
-				"call apply with stack " + st.Name + " and this proposal_hash.",
-			Render: string(render),
+			Next:         planNext(st.Name, handle.URL, pruned),
+			Render:       string(render),
 		}, nil
 	})
 }

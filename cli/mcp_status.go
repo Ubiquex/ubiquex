@@ -25,6 +25,24 @@ type statusJSONOptions struct {
 	Timeout         time.Duration
 }
 
+// stackProposalCount is how many proposals in chain belong to stack, or
+// all of them when stack is empty. One git-local ledger can hold more than
+// one stack's proposals, and a count for a named stack that included the
+// others is the number state and ubx_status tell an agent to rely on
+// (UBI-322).
+func stackProposalCount(chain []*core.Proposal, stack string) int {
+	if stack == "" {
+		return len(chain)
+	}
+	n := 0
+	for _, p := range chain {
+		if p.Stack == stack {
+			n++
+		}
+	}
+	return n
+}
+
 // computeStatusJSON is the `ubx_status` MCP tool's own "walk the fleet,
 // build the payload" logic. It produces the exact same *statusJSON shape
 // `ubx status --json` does, but is no longer literally shared code with
@@ -56,6 +74,7 @@ func computeStatusJSON(ctx context.Context, opts statusJSONOptions) (*statusJSON
 	if err != nil {
 		return nil, err
 	}
+	proposalsTotal := stackProposalCount(chain, opts.Stack)
 
 	if !opts.Drift {
 		resources := make([]statusResourceJSON, 0, len(fleet))
@@ -71,7 +90,7 @@ func computeStatusJSON(ctx context.Context, opts statusJSONOptions) (*statusJSON
 			Format:       jsonFormatVersion,
 			DriftChecked: false,
 			Resources:    resources,
-			Summary:      statusSummaryJSON{Total: len(fleet), ProposalsTotal: len(chain)},
+			Summary:      statusSummaryJSON{Total: len(fleet), ProposalsTotal: proposalsTotal},
 		}, nil
 	}
 
@@ -154,7 +173,7 @@ func computeStatusJSON(ctx context.Context, opts statusJSONOptions) (*statusJSON
 			Total:          len(fleet),
 			Drifted:        driftedCount,
 			Unreadable:     unreadableCount,
-			ProposalsTotal: len(chain),
+			ProposalsTotal: proposalsTotal,
 		},
 	}, nil
 }
