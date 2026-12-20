@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/ubiquex/ubiquex/approval"
 	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/provider"
 )
@@ -40,10 +43,48 @@ type servedStacks struct {
 	byName map[string]*servedStack
 }
 
-// loadServedStacks resolves each --serve root: it must be a ubx root (a
+// servedRoots is where the served set comes from (UBI-302, decided
+// 2026-11-15; ubiquex-knowledge/decisions/0010-the-served-set-is-the-only-scope.md).
+// With --serve it is exactly the roots named. Without it, it is the
+// server's own working directory, and only if that directory itself holds
+// .ubx/: there is no walk upward, because a server that quietly serves
+// some parent directory is serving a stack nobody named. Anywhere else the
+// server does not start, so there is no mode in which it serves nothing.
+func servedRoots(serve []string) ([]string, error) {
+	if len(serve) > 0 {
+		return serve, nil
+	}
+	cwd, err := configSearchStartDir()
+	if err != nil {
+		return nil, fmt.Errorf("resolve the server's own working directory: %w", err)
+	}
+	if abs, err := filepath.Abs(cwd); err == nil {
+		cwd = abs
+	}
+	if info, err := os.Stat(filepath.Join(cwd, ".ubx")); err == nil && info.IsDir() {
+		return []string{cwd}, nil
+	}
+	return nil, fmt.Errorf("ubx mcp was started in %s, which is not a ubx root. A ubx root is a stack's directory: "+
+		"it holds .ubx/, as `ubx init` writes it, and its .ubx/config sets stack = \"<name>\". "+
+		"Start the server in a stack's root, or name each stack it may serve with --serve <stack-root>, once per stack", cwd)
+}
+
+// loadServedSet is the served set the server starts with: servedRoots,
+// each loaded by loadServedStacks. It never returns an empty set.
+func loadServedSet(serve []string, warnOut io.Writer) (*servedStacks, error) {
+	roots, err := servedRoots(serve)
+	if err != nil {
+		return nil, err
+	}
+	return loadServedStacks(roots, warnOut)
+}
+
+// loadServedStacks resolves each served root: it must be a ubx root (a
 // directory holding .ubx/), and its .ubx/config must name its stack,
-// since that name is the only handle an agent gets. Two roots naming the
-// same stack are refused rather than one silently shadowing the other.
+// since that name is the only handle an agent gets. The refusal for a
+// config with no stack is the same whether the root came from --serve or
+// from the working directory. Two roots naming the same stack are refused
+// rather than one silently shadowing the other.
 func loadServedStacks(roots []string, warnOut io.Writer) (*servedStacks, error) {
 	out := &servedStacks{byName: map[string]*servedStack{}}
 	for _, r := range roots {
@@ -56,7 +97,7 @@ func loadServedStacks(roots []string, warnOut io.Writer) (*servedStacks, error) 
 			return nil, fmt.Errorf("--serve %s: %w", r, err)
 		}
 		if cfg.Stack == "" {
-			return nil, fmt.Errorf("--serve %s: its .ubx/config names no stack. Set `stack = \"<name>\"` there: an agent addresses a served stack by that name and never by path", root)
+			return nil, fmt.Errorf("stack root %s: its .ubx/config names no stack. Set `stack = \"<name>\"` there: an agent addresses a served stack by that name and never by path", root)
 		}
 		if prev, ok := out.byName[cfg.Stack]; ok {
 			return nil, fmt.Errorf("--serve: stack %q is named by both %s and %s", cfg.Stack, prev.Root, root)
@@ -423,4 +464,20 @@ func nestingName(m provider.NestingMode) string {
 		return "group"
 	}
 	return "invalid"
+}
+
+// startServing is everything `ubx mcp` does before the MCP handshake: it
+// loads the served set and starts the approval page. The page always
+// starts, since the served set is never empty.
+func startServing(serve []string, approvalListen string, errOut io.Writer) (*servedStacks, *approval.Loopback, error) {
+	served, err := loadServedSet(serve, errOut)
+	if err != nil {
+		return nil, nil, err
+	}
+	page, err := approval.NewLoopback(approvalListen, pendingLookup(served), servedPlanConsumed(served))
+	if err != nil {
+		return nil, nil, err
+	}
+	fmt.Fprintf(errOut, "ubx mcp: approval page at %s, serving %s\n", page.URL(), strings.Join(served.names(), ", "))
+	return served, page, nil
 }

@@ -87,9 +87,10 @@ of the proposal, stores those exact bytes, and on approval records an acceptance
 "loopback", approver "loopback:presence" (someone at this machine clicked; nothing about who) and
 the hash of what was shown. ubx verify re-checks such an acceptance against the stored bytes.
 
-A stack is served only when named with --serve <stack-root> (repeatable), and its .ubx/config must
-set stack = "<name>". Without --serve these six report that nothing is served, no approval page is
-started, and nothing else changes.
+The served stacks are the roots named with --serve <stack-root> (repeatable); each one's .ubx/config
+must set stack = "<name>". Without --serve the server serves one stack: the one whose root is its
+own working directory. Only that directory counts, with no walk upward to a parent. Started anywhere
+else, it exits non-zero before the MCP handshake and says why. The approval page always starts.
 
 Boundary by omission: ubx accept/revert-plan are NOT exposed here, deliberately, and no tool
 approves a proposal. Accepting a proposal is a recorded human decision -- never something an
@@ -109,21 +110,16 @@ ledger checkout to get the same defaults a human sitting there would (see ubx co
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			served, err := loadServedStacks(serve, cmd.ErrOrStderr())
+			// Everything that can refuse to start runs before the MCP
+			// handshake, so a client launching the server in the wrong
+			// place sees a non-zero exit and this message, not a server
+			// that starts and then serves nothing.
+			served, page, err := startServing(serve, approvalListen, cmd.ErrOrStderr())
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("mcp: %w", err)}
 			}
-			var channel approval.Channel
-			if len(served.byName) > 0 {
-				page, err := approval.NewLoopback(approvalListen, pendingLookup(served), servedPlanConsumed(served))
-				if err != nil {
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("mcp: %w", err)}
-				}
-				defer page.Close()
-				fmt.Fprintf(cmd.ErrOrStderr(), "ubx mcp: approval page at %s, serving %s\n", page.URL(), strings.Join(served.names(), ", "))
-				channel = page
-			}
-			if err := newMCPServer(served, channel).Run(cmd.Context(), &mcp.StdioTransport{}); err != nil {
+			defer page.Close()
+			if err := newMCPServer(served, page).Run(cmd.Context(), &mcp.StdioTransport{}); err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("mcp: %w", err)}
 			}
 			return nil
