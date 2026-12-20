@@ -25,12 +25,11 @@ func TestMCP_Scan_OutIsRefused(t *testing.T) {
 	inside := filepath.Join(ledgerDir, "written-by-scan.json")
 	for _, target := range []string{outside, inside, "~/written-by-scan.json"} {
 		res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "ubx_scan", Arguments: map[string]any{
-			"stack":         "payments",
-			"type":          "fake_widget",
-			"name":          "scan-out-fixture",
-			"lookup":        `{"name":"scan-out-fixture","tags":{"env":"prod"}}`,
-			"provider_path": fakeProviderBinary,
-			"out":           target,
+			"stack":  "payments",
+			"type":   "fake_widget",
+			"name":   "scan-out-fixture",
+			"lookup": `{"name":"scan-out-fixture","tags":{"env":"prod"}}`,
+			"out":    target,
 		}})
 		var refusal string
 		switch {

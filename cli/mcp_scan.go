@@ -7,28 +7,40 @@ import (
 	"time"
 
 	"github.com/ubiquex/ubiquex/core"
-	"github.com/ubiquex/ubiquex/provider"
 )
+
+// recordedProvider is the provider the ledger recorded for addr's live
+// resource, or nil if none is recorded (an adoption, or a resource the
+// ledger does not track).
+func recordedProvider(ledger *core.Ledger, addr core.Address) (*core.ProviderRef, error) {
+	fleet, err := ledger.Fleet(addr.Stack)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range fleet {
+		if e.Address == addr {
+			return e.Provider, nil
+		}
+	}
+	return nil, nil
+}
 
 // scanJSONOptions is computeScanJSON's input -- mirrors `ubx scan`'s own
 // single-resource flags (UBI-25, ubiquex-knowledge/records/retired/architecture.md -- MCP server).
 // Deliberately excludes --all (bulk onboarding) -- "boundary by
-// omission."
+// omission." Excludes the provider flags too: the provider comes from
+// Config, never from the call (stackReaders, UBI-328).
 type scanJSONOptions struct {
-	Config          *Config
-	Stack           string
-	ResourceType    string
-	ResourceName    string
-	Lookup          string
-	ProviderPath    string
-	Source          string
-	ProviderVersion string
-	ProviderConfig  string
-	LedgerDir       string
-	Timeout         time.Duration
-	NoAttribution   bool
-	Propose         string // "adopt" | "revert" | "both"; defaults to "adopt"
-	K8sAudit        K8sAuditConfig
+	Config        *Config
+	Stack         string
+	ResourceType  string
+	ResourceName  string
+	Lookup        string
+	LedgerDir     string
+	Timeout       time.Duration
+	NoAttribution bool
+	Propose       string // "adopt" | "revert" | "both"; defaults to "adopt"
+	K8sAudit      K8sAuditConfig
 }
 
 // computeScanJSON is the `ubx_scan` MCP tool's own "read live state,
@@ -65,32 +77,40 @@ func computeScanJSON(ctx context.Context, opts scanJSONOptions) (*scanJSON, erro
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	path, checksum, err := resolveProviderBinary(ctx, opts.ProviderPath, opts.Source, opts.ProviderVersion)
-	if err != nil {
-		return nil, fmt.Errorf("scan %s: %w", addr, err)
-	}
-	client, err := provider.Launch(ctx, path)
-	if err != nil {
-		return nil, fmt.Errorf("scan %s: %w", addr, err)
-	}
-	defer client.Close()
-
 	ledger, closeLedger, err := openLedgerForStack(ctx, opts.LedgerDir, opts.Stack, opts.Config)
 	if err != nil {
 		return nil, fmt.Errorf("scan %s: %w", addr, err)
 	}
 	defer closeLedger()
 
+	// The provider is resolved before the salt is read: a stack with no
+	// provider configured is refused without writing anything.
+	if err := requireStackProvider(opts.Config); err != nil {
+		return nil, fmt.Errorf("scan %s: %w", addr, err)
+	}
 	salt, err := ledger.Salt()
 	if err != nil {
 		return nil, fmt.Errorf("scan %s: %w", addr, err)
 	}
-	res, err := core.RunScan(ctx, newStateReader(client.Provider, salt, opts.Source), ledger, core.ScanRequest{
+	readers, err := newStackReaders(opts.Config, salt)
+	if err != nil {
+		return nil, fmt.Errorf("scan %s: %w", addr, err)
+	}
+	defer readers.Close()
+	recorded, err := recordedProvider(ledger, addr)
+	if err != nil {
+		return nil, fmt.Errorf("scan %s: %w", addr, err)
+	}
+	prov, err := readers.forResource(ctx, addr, recorded)
+	if err != nil {
+		return nil, fmt.Errorf("scan %s: %w", addr, err)
+	}
+	res, err := core.RunScan(ctx, prov.Reader, ledger, core.ScanRequest{
 		Address:          addr,
-		ProviderConfig:   json.RawMessage(opts.ProviderConfig),
+		ProviderConfig:   prov.Config,
 		CurrentState:     json.RawMessage(opts.Lookup),
-		ProviderChecksum: checksum,
-		ProviderSource:   opts.Source,
+		ProviderChecksum: prov.Checksum,
+		ProviderSource:   prov.Source,
 	})
 	if err != nil {
 		return nil, err
@@ -147,7 +167,7 @@ func computeScanJSON(ctx context.Context, opts scanJSONOptions) (*scanJSON, erro
 		}
 	}
 	if adoptProposal != nil && !opts.NoAttribution {
-		attributeDrift(ctx, ledger, addr, res, adoptProposal, json.RawMessage(opts.ProviderConfig), opts.Source, opts.K8sAudit)
+		attributeDrift(ctx, ledger, addr, res, adoptProposal, prov.Config, prov.Source, opts.K8sAudit)
 	}
 
 	kindLabel := "new"

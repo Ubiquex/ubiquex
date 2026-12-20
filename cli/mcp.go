@@ -119,7 +119,12 @@ a human accepted; the approval page, not any tool, appends acceptances.
 No tool takes a path to a stack. Each served stack's .ubx/config, read once at startup (cascading
 upward from its root, exactly like every other ubx command does from cwd), is the configuration
 every call against that stack runs under, so a call against one stack never inherits another
-stack's provider identity or ledger store.`,
+stack's provider identity or ledger store.
+
+No tool takes a provider either. Every tool that launches one (schema, plan, apply, ubx_scan, and
+ubx_status with drift) launches the provider the stack's .ubx/config names, with the configuration
+it gives: its [thirdparty_providers] and [providers] tables, or else [provider] and
+[provider_config]. An agent never names a binary for this server to run.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -324,15 +329,22 @@ func registerWhyTool(server *mcp.Server, served *servedStacks) {
 	})
 }
 
+// providerFromStackClaim is what ubx_scan and ubx_status say about where
+// the provider comes from. It is a claim under test
+// (TestMCP_DescriptionClaimsAreTested).
+const providerFromStackClaim = "The provider it launches, and that provider's configuration, come from the stack's own .ubx/config, " +
+	"exactly as for schema, plan and apply; no call can name a binary to run or supply provider configuration."
+
 // --- ubx_status ---
 
+// statusToolInput names no provider (UBI-328): with drift, the provider
+// and its configuration come from the served stack's .ubx/config
+// (stackReaders). An agent never names an executable (ADR 0010's
+// 2026-12-20 amendment), so the fields are gone from the schema, and the
+// MCP SDK refuses a call that still sends one before the handler runs.
 type statusToolInput struct {
-	Stack           string `json:"stack,omitempty" jsonschema:"a served stack name, as the stacks tool lists it (required)"`
-	Drift           bool   `json:"drift,omitempty" jsonschema:"also read each resource's current live state and classify it clean/drifted/unreadable (requires provider identity below); false (the default) is ledger-only -- fast, no credentials needed, reports what the ledger last recorded without checking whether it's still true"`
-	ProviderPath    string `json:"provider_path,omitempty" jsonschema:"path to a provider binary already on disk (mutually exclusive with source; only used when drift is true)"`
-	Source          string `json:"source,omitempty" jsonschema:"provider registry source, e.g. hashicorp/aws or hashicorp/kubernetes (mutually exclusive with provider_path; requires provider_version; only used when drift is true)"`
-	ProviderVersion string `json:"provider_version,omitempty" jsonschema:"explicit provider version to acquire, e.g. 6.54.0 (required with source)"`
-	ProviderConfig  string `json:"provider_config,omitempty" jsonschema:"JSON object configuring the provider, e.g. {\"region\":\"us-east-1\"} (only used when drift is true)"`
+	Stack string `json:"stack,omitempty" jsonschema:"a served stack name, as the stacks tool lists it (required)"`
+	Drift bool   `json:"drift,omitempty" jsonschema:"also read each resource's current live state, through the provider the stack's own .ubx/config names, and classify it clean/drifted/unreadable; false (the default) is ledger-only -- fast, no credentials needed, reports what the ledger last recorded without checking whether it's still true"`
 }
 
 func registerStatusTool(server *mcp.Server, served *servedStacks) {
@@ -340,15 +352,15 @@ func registerStatusTool(server *mcp.Server, served *servedStacks) {
 		Name: "ubx_status",
 		Description: "Report what a stack tracks RIGHT NOW: every resource currently in its ledger's folded " +
 			"state, with address, kind, and when it was accepted, optionally checked against live state. Reach " +
-			"for this to answer \"what does ubx track\", \"what's the current fleet\", or (with drift=true and " +
-			"provider identity supplied) \"has anything drifted since we last recorded it\". This is the CURRENT " +
+			"for this to answer \"what does ubx track\", \"what's the current fleet\", or (with drift=true) " +
+			"\"has anything drifted since we last recorded it\". This is the CURRENT " +
 			"state, not the history: a resource that was created and later destroyed is gone from it while its " +
 			"proposals remain in the ledger permanently, so zero resources does NOT mean the ledger is empty. " +
 			"The summary's proposals_total says how many proposals the chain holds for the stack asked about; " +
 			"if that is above zero and " +
 			"resources is empty, call ubx_history to see what happened. Ledger-only mode (the default) is " +
-			"instant and needs no credentials; drift mode makes a real read against live infrastructure and " +
-			"needs the same provider identity ubx_scan does. A resource this tool can't read live state for is " +
+			"instant and needs no credentials; drift mode makes a real read against live infrastructure. " +
+			providerFromStackClaim + " A resource this tool can't read live state for is " +
 			"reported \"unreadable\" with a reason, not silently dropped -- the walk always covers every " +
 			"resource.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in statusToolInput) (*mcp.CallToolResult, any, error) {
@@ -356,37 +368,11 @@ func registerStatusTool(server *mcp.Server, served *servedStacks) {
 		if err != nil {
 			return nil, nil, fmt.Errorf("ubx_status: %w", err)
 		}
-		cfg := st.Cfg
-		providerPath, source, providerVersion := in.ProviderPath, in.Source, in.ProviderVersion
-		if providerPath == "" && source == "" {
-			switch {
-			case cfg.Provider.Path != "":
-				providerPath = cfg.Provider.Path
-			case cfg.Provider.Source != "":
-				source = cfg.Provider.Source
-				if providerVersion == "" {
-					providerVersion = cfg.Provider.Version
-				}
-			}
-		}
-		providerConfig := in.ProviderConfig
-		if providerConfig == "" && len(cfg.ProviderConfig) > 0 {
-			b, err := providerConfigJSON(cfg.ProviderConfig)
-			if err != nil {
-				return nil, nil, fmt.Errorf("ubx_status: %w", err)
-			}
-			providerConfig = b
-		}
-
 		payload, err := computeStatusJSON(ctx, statusJSONOptions{
-			Config:          cfg,
-			LedgerDir:       st.Root,
-			Stack:           st.Name,
-			Drift:           in.Drift,
-			ProviderPath:    providerPath,
-			Source:          source,
-			ProviderVersion: providerVersion,
-			ProviderConfig:  providerConfig,
+			Config:    st.Cfg,
+			LedgerDir: st.Root,
+			Stack:     st.Name,
+			Drift:     in.Drift,
 		})
 		if err != nil {
 			return nil, nil, err
@@ -466,17 +452,19 @@ func historyToolLimit(requested int) int {
 // proposal is returned inline, so nothing was lost by removing it. The
 // MCP SDK refuses an argument the schema does not name, so a call that
 // still sends out is refused before the handler runs and writes nothing.
+//
+// It names no provider either (UBI-328), on the same reasoning one level
+// up: provider_path was a binary the server launched and source plus
+// provider_version a binary it acquired and launched, chosen by the
+// model, and provider_config was agent JSON handed to that binary. The
+// provider now comes from the served stack's .ubx/config (stackReaders).
 type scanToolInput struct {
-	Stack           string `json:"stack" jsonschema:"the served stack the resource belongs to, as the stacks tool lists it"`
-	Type            string `json:"type" jsonschema:"resource type, e.g. aws_s3_bucket, google_pubsub_topic, kubernetes_secret_v1, helm_release"`
-	Name            string `json:"name" jsonschema:"resource name within the stack"`
-	Lookup          string `json:"lookup" jsonschema:"JSON object identifying the resource to the provider. The shape is PER RESOURCE TYPE and is often not \"id\": an aws_sqs_queue is identified by queue_url. Guessing wrong is the common failure; the error names the attributes this provider expects, so read it rather than trying another guess."`
-	ProviderPath    string `json:"provider_path,omitempty" jsonschema:"path to a provider binary already on disk (mutually exclusive with source)"`
-	Source          string `json:"source,omitempty" jsonschema:"provider registry source, e.g. hashicorp/aws (mutually exclusive with provider_path; requires provider_version)"`
-	ProviderVersion string `json:"provider_version,omitempty" jsonschema:"explicit provider version to acquire, e.g. 6.54.0 (required with source; no \"latest\" resolution)"`
-	ProviderConfig  string `json:"provider_config,omitempty" jsonschema:"JSON object configuring the provider, e.g. {\"region\":\"us-east-1\"}"`
-	NoAttribution   bool   `json:"no_attribution,omitempty" jsonschema:"skip best-effort attribution (CloudTrail/GCP Cloud Audit Logs/EKS audit logs) for a drift finding"`
-	Propose         string `json:"propose,omitempty" jsonschema:"on drift, which resolution(s) to generate: adopt (record the new reality, default), revert (propose restoring the ledger's prior value), or both. No effect on a never-before-seen resource, which always generates an adoption"`
+	Stack         string `json:"stack" jsonschema:"the served stack the resource belongs to, as the stacks tool lists it"`
+	Type          string `json:"type" jsonschema:"resource type, e.g. aws_s3_bucket, google_pubsub_topic, kubernetes_secret_v1, helm_release"`
+	Name          string `json:"name" jsonschema:"resource name within the stack"`
+	Lookup        string `json:"lookup" jsonschema:"JSON object identifying the resource to the provider. The shape is PER RESOURCE TYPE and is often not \"id\": an aws_sqs_queue is identified by queue_url. Guessing wrong is the common failure; the error names the attributes this provider expects, so read it rather than trying another guess."`
+	NoAttribution bool   `json:"no_attribution,omitempty" jsonschema:"skip best-effort attribution (CloudTrail/GCP Cloud Audit Logs/EKS audit logs) for a drift finding"`
+	Propose       string `json:"propose,omitempty" jsonschema:"on drift, which resolution(s) to generate: adopt (record the new reality, default), revert (propose restoring the ledger's prior value), or both. No effect on a never-before-seen resource, which always generates an adoption"`
 }
 
 func registerScanTool(server *mcp.Server, served *servedStacks) {
@@ -491,36 +479,13 @@ func registerScanTool(server *mcp.Server, served *servedStacks) {
 			"reach for this to answer \"has this resource changed\", \"what would ubx propose if I scanned this " +
 			"right now\", or to onboard a resource ubx has never seen. A Sensitive-flagged attribute (a password, " +
 			"a key, a rendered Helm manifest that might carry one) is never returned as real material, only a " +
-			"salted fingerprint.",
+			"salted fingerprint. " + providerFromStackClaim,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in scanToolInput) (*mcp.CallToolResult, any, error) {
 		st, err := served.get(in.Stack)
 		if err != nil {
 			return nil, nil, fmt.Errorf("ubx_scan: %w", err)
 		}
 		cfg, stack := st.Cfg, st.Name
-		providerPath, source, providerVersion := in.ProviderPath, in.Source, in.ProviderVersion
-		if providerPath == "" && source == "" {
-			switch {
-			case cfg.Provider.Path != "":
-				providerPath = cfg.Provider.Path
-			case cfg.Provider.Source != "":
-				source = cfg.Provider.Source
-				if providerVersion == "" {
-					providerVersion = cfg.Provider.Version
-				}
-			}
-		}
-		providerConfig := in.ProviderConfig
-		if providerConfig == "" && len(cfg.ProviderConfig) > 0 {
-			b, err := providerConfigJSON(cfg.ProviderConfig)
-			if err != nil {
-				return nil, nil, fmt.Errorf("ubx_scan: %w", err)
-			}
-			providerConfig = b
-		}
-		if providerConfig == "" {
-			providerConfig = "{}"
-		}
 		lookup := in.Lookup
 		if lookup == "" {
 			lookup = "{}"
@@ -530,19 +495,15 @@ func registerScanTool(server *mcp.Server, served *servedStacks) {
 		}
 
 		payload, err := computeScanJSON(ctx, scanJSONOptions{
-			Config:          cfg,
-			Stack:           stack,
-			ResourceType:    in.Type,
-			ResourceName:    in.Name,
-			Lookup:          lookup,
-			ProviderPath:    providerPath,
-			Source:          source,
-			ProviderVersion: providerVersion,
-			ProviderConfig:  providerConfig,
-			LedgerDir:       st.Root,
-			NoAttribution:   in.NoAttribution,
-			Propose:         in.Propose,
-			K8sAudit:        cfg.K8sAudit,
+			Config:        cfg,
+			Stack:         stack,
+			ResourceType:  in.Type,
+			ResourceName:  in.Name,
+			Lookup:        lookup,
+			LedgerDir:     st.Root,
+			NoAttribution: in.NoAttribution,
+			Propose:       in.Propose,
+			K8sAudit:      cfg.K8sAudit,
 		})
 		if err != nil {
 			return nil, nil, err

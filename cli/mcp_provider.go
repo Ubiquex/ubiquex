@@ -1,0 +1,160 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/ubiquex/ubiquex/core"
+	"github.com/ubiquex/ubiquex/core/resolver"
+	"github.com/ubiquex/ubiquex/provider"
+)
+
+// stackReaders is how ubx_scan, and ubx_status with drift, reach a
+// provider: from the served stack's own .ubx/config and nothing else.
+//
+// An agent never names an executable
+// (ubiquex-knowledge/decisions/0010-the-served-set-is-the-only-scope.md,
+// 2026-12-20 amendment). These two tools used to take provider_path,
+// source, provider_version and provider_config per call, so the model
+// chose which binary ran on the operator's machine and what configuration
+// it got. Now the choice is the stack's, made the way apply makes it
+// (newShipPool): a [thirdparty_providers] or [providers] table goes
+// through a provider pool, with the resource's recorded provider or the
+// one inferred for its type; otherwise the single [provider] entry and
+// [provider_config]. The CLI's `ubx scan` and `ubx status` keep their
+// flags: a person typing a path is not the model choosing one.
+type stackReaders struct {
+	cfg  *Config
+	salt []byte
+
+	pool     *providerPool
+	declared []resolver.DeclaredProvider
+
+	single         core.StateReader
+	singleSource   string
+	singleChecksum string
+	singleConfig   json.RawMessage
+	singleClose    func() error
+}
+
+// stackProvider is the provider one resource is read through.
+type stackProvider struct {
+	Reader   core.StateReader
+	Config   json.RawMessage
+	Source   string
+	Checksum string
+}
+
+// errStackHasNoProvider is the refusal for a stack whose config names no
+// provider. It tells the agent who can fix it, since the agent cannot.
+func errStackHasNoProvider(stack string) error {
+	return fmt.Errorf("stack %s configures no provider, and the provider is never chosen by the tool call. "+
+		"Ask the person who runs this server to set [provider] (path, or source and version), or [thirdparty_providers] or [providers], in the stack's .ubx/config", stack)
+}
+
+// requireStackProvider refuses a stack whose config names no provider,
+// without launching or acquiring anything.
+func requireStackProvider(cfg *Config) error {
+	if hasProviderTable(cfg) || cfg.Provider.Path != "" || cfg.Provider.Source != "" {
+		return nil
+	}
+	return errStackHasNoProvider(cfg.Stack)
+}
+
+func newStackReaders(cfg *Config, salt []byte) (*stackReaders, error) {
+	if err := requireStackProvider(cfg); err != nil {
+		return nil, err
+	}
+	r := &stackReaders{cfg: cfg, salt: salt}
+	if hasProviderTable(cfg) {
+		pool, err := newProviderPool(salt, cfg.ThirdpartyProviders, cfg.Providers, cfg.ProviderConfigs)
+		if err != nil {
+			return nil, err
+		}
+		r.pool = pool
+		return r, nil
+	}
+	r.singleConfig = json.RawMessage("{}")
+	if len(cfg.ProviderConfig) > 0 {
+		b, err := providerConfigJSON(cfg.ProviderConfig)
+		if err != nil {
+			return nil, err
+		}
+		r.singleConfig = json.RawMessage(b)
+	}
+	return r, nil
+}
+
+// forResource returns the provider addr is read through. recorded is the
+// provider the ledger recorded for it, if any; otherwise the owner of
+// addr's type is inferred among the declared providers, as `ubx scan`
+// and `ubx status` do.
+func (r *stackReaders) forResource(ctx context.Context, addr core.Address, recorded *core.ProviderRef) (*stackProvider, error) {
+	if r.pool == nil {
+		if r.single == nil {
+			path, source, version := "", "", ""
+			switch {
+			case r.cfg.Provider.Path != "":
+				path = r.cfg.Provider.Path
+			default:
+				source, version = r.cfg.Provider.Source, r.cfg.Provider.Version
+			}
+			bin, checksum, err := resolveProviderBinary(ctx, path, source, version)
+			if err != nil {
+				return nil, err
+			}
+			client, err := provider.Launch(ctx, bin)
+			if err != nil {
+				return nil, err
+			}
+			r.single = newStateReader(client.Provider, r.salt, source)
+			r.singleSource, r.singleChecksum, r.singleClose = source, checksum, client.Close
+		}
+		return &stackProvider{Reader: r.single, Config: r.singleConfig, Source: r.singleSource, Checksum: r.singleChecksum}, nil
+	}
+
+	source, version := "", ""
+	if recorded != nil {
+		source, version = recorded.Source, recorded.Version
+	} else {
+		if r.declared == nil {
+			declared, err := declaredProvidersForInference(ctx, r.pool, resolvedProviderVersions(r.cfg))
+			if err != nil {
+				return nil, err
+			}
+			r.declared = declared
+		}
+		winner, err := resolver.InferProvider(r.declared, addr.Type, nil)
+		if err != nil {
+			return nil, err
+		}
+		source, version = winner.Source, winner.Version
+	}
+	app, config, err := r.pool.Get(ctx, source, version)
+	if err != nil {
+		return nil, err
+	}
+	reader, ok := app.(core.StateReader)
+	if !ok {
+		return nil, fmt.Errorf("provider %q cannot read state", source)
+	}
+	if len(config) == 0 {
+		config = json.RawMessage("{}")
+	}
+	// No checksum: nothing was acquired by path or flag here, matching
+	// `ubx scan`'s own pool branch.
+	return &stackProvider{Reader: reader, Config: config, Source: source}, nil
+}
+
+func (r *stackReaders) Close() error {
+	var errs []error
+	if r.pool != nil {
+		errs = append(errs, r.pool.Close())
+	}
+	if r.singleClose != nil {
+		errs = append(errs, r.singleClose())
+	}
+	return errors.Join(errs...)
+}

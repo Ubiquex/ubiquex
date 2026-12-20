@@ -2,27 +2,21 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"time"
 
 	"github.com/ubiquex/ubiquex/core"
-	"github.com/ubiquex/ubiquex/provider"
 )
 
 // statusJSONOptions is computeStatusJSON's input -- mirrors `ubx
 // status`'s own flags exactly (UBI-25, ubiquex-knowledge/records/retired/architecture.md -- MCP
-// server), since an MCP client has no `.ubx/config`/shell environment of
-// its own to fall back on the way a human's session might.
+// server), except the provider flags: with drift, the provider comes
+// from Config, never from the call (stackReaders, UBI-328).
 type statusJSONOptions struct {
-	Config          *Config
-	LedgerDir       string
-	Stack           string
-	Drift           bool
-	ProviderPath    string
-	Source          string
-	ProviderVersion string
-	ProviderConfig  string
-	Timeout         time.Duration
+	Config    *Config
+	LedgerDir string
+	Stack     string
+	Drift     bool
+	Timeout   time.Duration
 }
 
 // stackProposalCount is how many proposals in chain belong to stack, or
@@ -101,20 +95,18 @@ func computeStatusJSON(ctx context.Context, opts statusJSONOptions) (*statusJSON
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	path, _, err := resolveProviderBinary(ctx, opts.ProviderPath, opts.Source, opts.ProviderVersion)
-	if err != nil {
+	if err := requireStackProvider(opts.Config); err != nil {
 		return nil, err
 	}
-	client, err := provider.Launch(ctx, path)
-	if err != nil {
-		return nil, err
-	}
-	defer client.Close()
 	salt, err := ledger.Salt()
 	if err != nil {
 		return nil, err
 	}
-	stateReader := newStateReader(client.Provider, salt, opts.Source)
+	readers, err := newStackReaders(opts.Config, salt)
+	if err != nil {
+		return nil, err
+	}
+	defer readers.Close()
 
 	var driftedCount, unreadableCount int
 	resources := make([]statusResourceJSON, 0, len(fleet))
@@ -134,11 +126,19 @@ func computeStatusJSON(ctx context.Context, opts statusJSONOptions) (*statusJSON
 			continue
 		}
 
-		res, err := core.RunScan(ctx, stateReader, ledger, core.ScanRequest{
+		prov, err := readers.forResource(ctx, e.Address, e.Provider)
+		if err != nil {
+			unreadableCount++
+			entry.Status = "unreadable"
+			entry.Reason = err.Error()
+			resources = append(resources, entry)
+			continue
+		}
+		res, err := core.RunScan(ctx, prov.Reader, ledger, core.ScanRequest{
 			Address:        e.Address,
-			ProviderConfig: json.RawMessage(opts.ProviderConfig),
+			ProviderConfig: prov.Config,
 			CurrentState:   e.Lookup,
-			ProviderSource: opts.Source,
+			ProviderSource: prov.Source,
 		})
 		if err != nil {
 			unreadableCount++

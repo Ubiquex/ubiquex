@@ -32,6 +32,18 @@ func ubxRoot(t *testing.T) string {
 	return dir
 }
 
+// withFakeProvider rewrites root's .ubx/config.hcl to name stack payments
+// and the fake provider, which is now the only way a tool reaches a
+// provider: no call can name one (UBI-328).
+func withFakeProvider(t *testing.T, root string) string {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(root, ".ubx", "config.hcl"),
+		[]byte("stack = \"payments\"\n\nprovider = {\n  path = "+quoteHCL(fakeProviderBinary)+"\n}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
 // connectServingFixture names root's stack payments in its .ubx/config,
 // as buildFixtureLedger's ledger does not, and connects a client to a
 // server serving exactly that root.
@@ -278,21 +290,20 @@ func TestMCP_Status_DriftWithoutProvider(t *testing.T) {
 
 	res := callTool(t, session, "ubx_status", map[string]any{"stack": "payments", "drift": true})
 	if !res.IsError {
-		t.Fatal("expected an error result when drift is requested with no provider identity")
+		t.Fatal("expected an error result when drift is requested on a stack that configures no provider")
 	}
-	if text := toolTextContent(t, res); text == "" {
-		t.Fatal("expected a non-empty error message naming the missing provider identity")
+	if text := toolTextContent(t, res); !strings.Contains(text, "configures no provider") || !strings.Contains(text, ".ubx/config") {
+		t.Fatalf("the refusal should say the stack configures no provider and where to set one, got %q", text)
 	}
 }
 
 func TestMCP_Status_Drift_Clean(t *testing.T) {
 	ledgerDir, _, _ := buildFixtureLedger(t)
-	session := connectServingFixture(t, ledgerDir)
+	session := connectMCPTestClientServing(t, withFakeProvider(t, ledgerDir))
 
 	res := callTool(t, session, "ubx_status", map[string]any{
-		"stack":         "payments",
-		"drift":         true,
-		"provider_path": fakeProviderBinary,
+		"stack": "payments",
+		"drift": true,
 	})
 	if res.IsError {
 		t.Fatalf("expected success, got error: %s", toolTextContent(t, res))
@@ -309,14 +320,13 @@ func TestMCP_Status_Drift_Clean(t *testing.T) {
 
 func TestMCP_Scan_New(t *testing.T) {
 	t.Setenv("FAKEPROVIDER_MODE", "ok-v6")
-	session := connectMCPTestClientServing(t, ubxRoot(t))
+	session := connectMCPTestClientServing(t, withFakeProvider(t, ubxRoot(t)))
 
 	res := callTool(t, session, "ubx_scan", map[string]any{
-		"stack":         "payments",
-		"type":          "fake_widget",
-		"name":          "scan-tool-fixture",
-		"lookup":        `{"name":"scan-tool-fixture","tags":{"env":"prod"}}`,
-		"provider_path": fakeProviderBinary,
+		"stack":  "payments",
+		"type":   "fake_widget",
+		"name":   "scan-tool-fixture",
+		"lookup": `{"name":"scan-tool-fixture","tags":{"env":"prod"}}`,
 	})
 	if res.IsError {
 		t.Fatalf("expected success, got error: %s", toolTextContent(t, res))
