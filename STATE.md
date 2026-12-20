@@ -7,6 +7,37 @@
 
 ## In flight
 
+**2026-12-20: apply verifies before it ships (UBI-324, ADR 0009 parts
+1-3), PR open, not merged.** Added as one entry, not a rewrite: the
+rewrite of this file is UBI-299.
+- **What changed:** `Ledger.Read` refuses an entry that does not hash to
+  its id (`ErrLedgerEntryAltered`, or `ErrLedgerEntryNewerFormat` when
+  the entry carries fields this binary drops). `ubx verify` alone reads
+  unverified. `Ledger.ReadForExecution` gates MCP `apply`, `ubx ship` and
+  `executor.Ship`: chain intact, `loopback` render intact,
+  `local` as convenience tier, every other method refused. Apply records
+  carry `acceptance_tier`. Design record: docs/schema.md, "Amendment:
+  apply verifies before it ships".
+- **Finding against ADR 0009, flagged, not fixed:** its part 2 says
+  parts 1 and 2 leave "no third thing to check". There is one: whether
+  the stored render is a render of this proposal. An acceptance whose
+  `rendered_hash` names another proposal's genuine, intact render passes
+  parts 1-3 and applies (driven end to end, case c9 on the PR). `ubx
+  verify` catches it afterwards. It is the part 4 gap, but the ADR
+  describes part 2 as making a fabricated loopback acceptance "much
+  harder to use", and it needs only one real render to exist.
+- **Changed stance, flagged:** an older binary now refuses to read a
+  newer-format proposal instead of warning (`warnIfNewerLedgerFormat`'s
+  comment carries the reasoning).
+- **Cost (part 1):** a verified fold is about 3.5x an unverified one:
+  1,000 proposals x 10 resources, 131 ms to 499 ms; 5,000 x 5, 396 ms to
+  1.46 s. `apply` now folds three times. Numbers on UBI-324.
+- **Docs debt (UBI-324).** Not written in-session because the ticket
+  attached only `ubiquex` and `ubiquex-knowledge`. `ubx-docs-users`
+  needs the new apply/ship refusals and what to do about each, and the
+  `acceptance_tier` field. `ubiquex-internals` needs the verified read
+  and the execution gate (rule 10: a change to what the ledger records).
+
 **2026-11-15: `ubx server`, `vcs/` and the pull-request acceptance methods
 removed (UBI-300).**
 - **Gone:** `server/`, `vcs/`, the Dockerfile, `accept --from-merge`,

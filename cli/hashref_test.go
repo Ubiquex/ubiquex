@@ -1,11 +1,14 @@
 package cli
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ubiquex/ubiquex/core"
 )
 
 // The six commands that rejected a short hash, all resolving it now.
@@ -54,13 +57,14 @@ func TestShortHash_EverySurfaceResolvesAPrefix(t *testing.T) {
 }
 
 // Ambiguity refuses and names the candidates, rather than taking the
-// first match. Synthetic IDs, because two real proposals sharing four
-// hex characters cannot be arranged on demand.
+// first match. The fixture is two real proposals whose ids happen to
+// share four hex characters, found by searching summaries once; see
+// writeTwoProposalsSharingAPrefix.
 func TestShortHash_AmbiguousPrefixNamesCandidates(t *testing.T) {
 	dir := t.TempDir()
 	writeTwoProposalsSharingAPrefix(t, dir)
 
-	_, err := resolveProposalPrefix(dir, "abcd")
+	_, err := resolveProposalPrefix(dir, "fa18")
 	if err == nil {
 		t.Fatal("expected an ambiguous prefix to refuse")
 	}
@@ -71,7 +75,7 @@ func TestShortHash_AmbiguousPrefixNamesCandidates(t *testing.T) {
 		t.Errorf("expected the count named, got: %v", err)
 	}
 	// Both candidates must appear, or the reader cannot act on it.
-	for _, want := range []string{"abcd0", "abcd1"} {
+	for _, want := range []string{"fa18d", "fa186"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("expected candidate %s named, got: %v", want, err)
 		}
@@ -84,11 +88,11 @@ func TestShortHash_LongerPrefixDisambiguates(t *testing.T) {
 	dir := t.TempDir()
 	writeTwoProposalsSharingAPrefix(t, dir)
 
-	got, err := resolveProposalPrefix(dir, "abcd0")
+	got, err := resolveProposalPrefix(dir, "fa18d")
 	if err != nil {
 		t.Fatalf("a unique prefix should resolve: %v", err)
 	}
-	if !strings.HasPrefix(got, "abcd0") {
+	if !strings.HasPrefix(got, "fa18d") {
 		t.Errorf("resolved to %s, which does not carry the prefix", got)
 	}
 }
@@ -130,18 +134,34 @@ func TestIsHexRef(t *testing.T) {
 
 func writeTwoProposalsSharingAPrefix(t *testing.T, dir string) {
 	t.Helper()
-	// Two proposals whose IDs share "abcd" but diverge at the fifth
-	// character, chained so Chain() walks both.
-	a := "abcd0" + strings.Repeat("0", 59)
-	b := "abcd1" + strings.Repeat("0", 59)
+	// Two proposals whose ids share "fa18" and diverge at the fifth
+	// character, chained so Chain() walks both. Ids used to be invented
+	// ("abcd0…", "abcd1…"); Ledger.Read now refuses an entry that does not
+	// hash to its id (ADR 0009 part 1), so these are real. The second
+	// summary, "second 1971", is the first in a search over "second N"
+	// whose id shares four characters with the first proposal's.
+	const (
+		a = "fa18d90c00a9029a81bc6ecc1bdbb3ca67958adf7aa7524fd6567ece4d9b2bdf"
+		b = "fa1869827dc1d1003f8764ad264b45548ecc41dcb26a5c0df947a175554d1bb5"
+	)
+	entries := map[string]string{
+		a: `{"schema_version":2,"id":"` + a + `","stack":"payments","kind":"adoption","parent":"","intent":{"summary":"first"},"status":"accepted"}`,
+		b: `{"schema_version":2,"id":"` + b + `","stack":"payments","kind":"adoption","parent":"` + a + `","intent":{"summary":"second 1971"},"status":"accepted"}`,
+	}
 	props := filepath.Join(dir, "ledger", "proposals")
 	if err := os.MkdirAll(props, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(props, a+".prop.json"),
-		`{"schema_version":2,"id":"`+a+`","stack":"payments","kind":"adoption","parent":"","intent":{"summary":"first"},"status":"accepted"}`)
-	writeFile(t, filepath.Join(props, b+".prop.json"),
-		`{"schema_version":2,"id":"`+b+`","stack":"payments","kind":"adoption","parent":"`+a+`","intent":{"summary":"second"},"status":"accepted"}`)
+	for id, entry := range entries {
+		var p core.Proposal
+		if err := json.Unmarshal([]byte(entry), &p); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := core.Hash(&p); err != nil || got != id {
+			t.Fatalf("fixture %s hashes to %s (%v): the fixture no longer matches its id", id, got, err)
+		}
+		writeFile(t, filepath.Join(props, id+".prop.json"), entry)
+	}
 	if err := os.MkdirAll(filepath.Join(dir, ".ubx"), 0o755); err != nil {
 		t.Fatal(err)
 	}

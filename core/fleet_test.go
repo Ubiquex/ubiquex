@@ -157,7 +157,6 @@ func TestFleet_SkipsUnparseableAddressString(t *testing.T) {
 	// -- must be skipped, not crash the whole walk.
 	p := &Proposal{
 		SchemaVersion: SchemaVersion,
-		ID:            "0000000000000000000000000000000000000000000000000000000000000000",
 		Stack:         "payments",
 		Kind:          KindChange,
 		Intent:        Intent{Summary: "x"},
@@ -169,6 +168,11 @@ func TestFleet_SkipsUnparseableAddressString(t *testing.T) {
 		},
 		Status: StatusAccepted,
 	}
+	id, err := Hash(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.ID = id
 	if err := l.Append(p); err != nil {
 		t.Fatal(err)
 	}

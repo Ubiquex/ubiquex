@@ -30,6 +30,13 @@ type changeHarness struct {
 func newChangeHarness(t *testing.T) *changeHarness {
 	t.Helper()
 	root, addr := servedFixtureStack(t)
+	return newChangeHarnessFor(t, root, addr)
+}
+
+// newChangeHarnessFor serves an already-built stack at root, for a test
+// that needs to change the stack's config before the server reads it.
+func newChangeHarnessFor(t *testing.T, root, addr string) *changeHarness {
+	t.Helper()
 	ensureFakeProviderStateDir(t)
 	served, err := loadServedStacks([]string{root}, &bytes.Buffer{})
 	if err != nil {

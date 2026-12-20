@@ -146,11 +146,9 @@ func TestWhy_ResourceAddress_RendersBlueprintProvenance(t *testing.T) {
 // shape every other `ubx why` test already pins.
 func TestWhy_NonBlueprintResource_RendersUnchanged(t *testing.T) {
 	ledgerDir := t.TempDir()
-	id := strings.Repeat("7", 64)
 	ledger := core.Open(ledgerDir)
 	p := &core.Proposal{
 		SchemaVersion: core.SchemaVersion,
-		ID:            id,
 		Stack:         "payments",
 		Kind:          core.KindChange,
 		Intent:        core.Intent{Summary: "ordinary resource, no blueprint involved"},
@@ -160,11 +158,12 @@ func TestWhy_NonBlueprintResource_RendersUnchanged(t *testing.T) {
 		Acceptance: &core.Acceptance{Method: "local", Approvers: []string{"roozbeh"}, AcceptedAt: "2026-08-05T00:00:00Z"},
 		Status:     core.StatusAccepted,
 	}
+	setFixtureID(t, p)
 	if err := ledger.Append(p); err != nil {
 		t.Fatalf("append fixture proposal: %v", err)
 	}
 
-	out, err := runUbx(t, nil, "why", id, "--ledger-dir", ledgerDir)
+	out, err := runUbx(t, nil, "why", p.ID, "--ledger-dir", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx why: %v\noutput: %s", err, out)
 	}

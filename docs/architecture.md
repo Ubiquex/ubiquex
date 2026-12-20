@@ -2639,6 +2639,46 @@ page `ubx mcp` serves on a loopback IP (`--approval-listen`, default
 `ubx verify` re-checks the resulting acceptance from the ledger alone: it
 reads the stored render, checks its hash, and re-renders.
 
+### Apply verifies before it ships (ADR 0009, UBI-324)
+
+Until UBI-324 the binding above was created correctly and never checked
+again: `apply` tested only that an acceptance existed, so a proposal
+edited after approval, a rewritten `rendered_hash`, an overwritten render
+or an invented method all executed (UBI-323). `ubx verify` caught them
+afterwards. Now the check comes first, in three places that share one
+implementation:
+
+- **`Ledger.Read` verifies addressing.** It recomputes `Hash(p)` and
+  refuses (`ErrLedgerEntryAltered`) unless the content hashes to the id
+  it is filed under. Every reader gets this, not only apply. The one
+  unverified read, `readUnverified`, has one caller, `VerifyChain`, which
+  recomputes the hash itself so that it can report a mismatch with the
+  rest of its findings rather than stop at it.
+- **`Ledger.ReadForExecution` is the gate.** It reads the proposal, walks
+  the chain from the head so every entry the fold will read has been
+  checked before anything runs, then runs `CheckExecutable`: a `loopback`
+  acceptance must name a stored render whose bytes hash to its
+  `rendered_hash` (no re-render, so no coupling to renderer version);
+  `local` executes as the convenience tier; `pr_merge` and `pr_review`
+  are refused, naming the removal; anything else, the empty string
+  included, is refused.
+- **Who calls it.** The MCP `apply` handler, before it starts a provider;
+  `ubx ship`, before it launches one; and `executor.Ship` itself, which
+  also requires the proposal it was handed to hash to the ledger copy's
+  id, so a caller cannot execute an in-memory proposal that differs from
+  what was approved.
+
+The apply record says which tier it executed on (`acceptance_tier`:
+`loopback_render_checked` or `convenience`), inside its own hash.
+
+What this does not close is ADR 0009 part 4. `acceptance` is outside the
+content hash, so a fabricated acceptance still leaves the chain intact.
+A fabricated `loopback` acceptance has to name a render that is stored
+and intact, and nothing ties that render to this proposal at apply time,
+because apply does not re-render: pointing `rendered_hash` at another
+proposal's genuine render passes. Making the acceptance itself
+tamper-evident is a format change with its own ADR to come.
+
 ## HCL wrapper for calling blueprints (UBI-226)
 
 > **Removed (UBI-301, 2026-11-15):** `.ubx.hcl` and the `hclstack` package are gone. A stack can no longer be authored this way. Ledgers holding what a `.ubx.hcl` call produced still read: the call expanded into ordinary creates whose `sources` carry `kind: "blueprint"`, which nothing here removes (`cli/ledger_hcl_history_test.go` pins that against a hand-written entry). The text below is the historical design record.

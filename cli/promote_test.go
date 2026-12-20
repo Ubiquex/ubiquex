@@ -23,18 +23,18 @@ import (
 // fixture without running the full accept ceremony, since promote's own
 // adversarial tests care about intent.sources shape, not how a proposal
 // came to be accepted.
-func appendAcceptedProposal(t *testing.T, ledgerDir, id, stack string, sources []core.IntentSource) *core.Proposal {
+func appendAcceptedProposal(t *testing.T, ledgerDir, stack string, sources []core.IntentSource) *core.Proposal {
 	t.Helper()
 	ledger := core.Open(ledgerDir)
 	p := &core.Proposal{
 		SchemaVersion: core.SchemaVersion,
-		ID:            id,
 		Stack:         stack,
 		Kind:          core.KindChange,
 		Intent:        core.Intent{Summary: "test fixture", Sources: sources},
 		Acceptance:    &core.Acceptance{Method: "local", Approvers: []string{"test"}, AcceptedAt: "2026-07-30T00:00:00Z"},
 		Status:        core.StatusAccepted,
 	}
+	setFixtureID(t, p)
 	if err := ledger.Append(p); err != nil {
 		t.Fatalf("append fixture proposal: %v", err)
 	}
@@ -88,8 +88,7 @@ func TestPromote_NoReResolvableSource_Refused(t *testing.T) {
 	sourceDir := t.TempDir()
 	targetDir := t.TempDir()
 
-	id := strings.Repeat("b", 64)
-	appendAcceptedProposal(t, sourceDir, id, "payments", nil)
+	id := appendAcceptedProposal(t, sourceDir, "payments", nil).ID
 
 	_, err := runUbx(t, nil, "promote", id, "--ledger-dir", sourceDir, "--to", targetDir)
 	if err == nil {
@@ -112,10 +111,9 @@ func TestPromote_DialogueSource_Refused(t *testing.T) {
 	sourceDir := t.TempDir()
 	targetDir := t.TempDir()
 
-	sourceID := strings.Repeat("c", 64)
-	appendAcceptedProposal(t, sourceDir, sourceID, "payments", []core.IntentSource{
+	sourceID := appendAcceptedProposal(t, sourceDir, "payments", []core.IntentSource{
 		{Kind: "dialogue", Ref: "dialogues/does-not-exist.dlg.json", ContentHash: "sha256:deadbeef"},
-	})
+	}).ID
 
 	_, err := runUbx(t, nil, "promote", sourceID, "--ledger-dir", sourceDir, "--to", targetDir)
 	if err == nil {
@@ -153,10 +151,9 @@ func TestPromote_SDKAuthoredSource_ReResolvesAgainstTarget(t *testing.T) {
 	sourceDir := t.TempDir()
 	targetDir := t.TempDir()
 
-	id := strings.Repeat("d", 64)
-	appendAcceptedProposal(t, sourceDir, id, "payments", []core.IntentSource{
+	id := appendAcceptedProposal(t, sourceDir, "payments", []core.IntentSource{
 		{Kind: "document", Ref: sdkResolveTSEntryPath, ContentHash: sdkResolveTSContentHash},
-	})
+	}).ID
 
 	out, err := runUbx(t, []string{"FAKEPROVIDER_MODE=ok-v6"}, "promote", id,
 		"--ledger-dir", sourceDir, "--to", targetDir, "--provider", fakeProviderBinary, "--timeout", "60s")
@@ -200,11 +197,10 @@ func TestPromote_SDKAuthoredSource_ContentHashMismatch_Refused(t *testing.T) {
 	sourceDir := t.TempDir()
 	targetDir := t.TempDir()
 
-	id := strings.Repeat("d", 64)
 	staleHash := "sha256:" + strings.Repeat("0", 64)
-	appendAcceptedProposal(t, sourceDir, id, "payments", []core.IntentSource{
+	id := appendAcceptedProposal(t, sourceDir, "payments", []core.IntentSource{
 		{Kind: "document", Ref: sdkResolveTSEntryPath, ContentHash: staleHash},
-	})
+	}).ID
 
 	_, err := runUbx(t, nil, "promote", id, "--ledger-dir", sourceDir, "--to", targetDir)
 	if err == nil {
@@ -294,10 +290,9 @@ func TestPromote_SDKAuthoredSource_ContextAwareDrafting_DiffersByTarget(t *testi
 	sum := sha256.Sum256(entryBytes)
 	contentHash := "sha256:" + hex.EncodeToString(sum[:])
 
-	id := strings.Repeat("7", 64)
-	appendAcceptedProposal(t, sourceDir, id, "payments", []core.IntentSource{
+	id := appendAcceptedProposal(t, sourceDir, "payments", []core.IntentSource{
 		{Kind: "document", Ref: entryPath, ContentHash: contentHash},
-	})
+	}).ID
 
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 
@@ -348,10 +343,9 @@ func TestPromote_TargetDirWithNoConfig_Allowed(t *testing.T) {
 	sourceDir := t.TempDir()
 	targetDir := t.TempDir() // no .ubx/config ever written here
 
-	sourceID := strings.Repeat("e", 64)
-	appendAcceptedProposal(t, sourceDir, sourceID, "payments", []core.IntentSource{
+	sourceID := appendAcceptedProposal(t, sourceDir, "payments", []core.IntentSource{
 		{Kind: "document", Ref: sdkResolveTSEntryPath, ContentHash: sdkResolveTSContentHash},
-	})
+	}).ID
 
 	out, err := runUbx(t, []string{"FAKEPROVIDER_MODE=ok-v6"}, "promote", sourceID,
 		"--ledger-dir", sourceDir, "--to", targetDir, "--provider", fakeProviderBinary, "--timeout", "60s")
@@ -366,10 +360,9 @@ func TestPromote_ChainOfPromotionEvidence_WalksOneHopAtATime(t *testing.T) {
 	qaDir := t.TempDir()
 	prodDir := t.TempDir()
 
-	stagingID := strings.Repeat("1", 64)
-	appendAcceptedProposal(t, stagingDir, stagingID, "payments", []core.IntentSource{
+	stagingID := appendAcceptedProposal(t, stagingDir, "payments", []core.IntentSource{
 		{Kind: "document", Ref: sdkResolveTSEntryPath, ContentHash: sdkResolveTSContentHash},
-	})
+	}).ID
 
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 
@@ -431,10 +424,9 @@ func hasPromotionSourceRef(p *core.Proposal, want string) bool {
 
 func TestWhy_RendersPromotionSource(t *testing.T) {
 	ledgerDir := t.TempDir()
-	id := strings.Repeat("9", 64)
-	appendAcceptedProposal(t, ledgerDir, id, "payments", []core.IntentSource{
+	id := appendAcceptedProposal(t, ledgerDir, "payments", []core.IntentSource{
 		{Kind: "promotion", Ref: strings.Repeat("8", 64), Base: "staging"},
-	})
+	}).ID
 
 	out, err := runUbx(t, nil, "why", id, "--ledger-dir", ledgerDir)
 	if err != nil {
@@ -463,10 +455,9 @@ func TestPromote_SDKAuthoredSource_TargetAlreadyHoldsTheAddress(t *testing.T) {
 	targetDir := t.TempDir()
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 
-	id := strings.Repeat("e", 64)
-	appendAcceptedProposal(t, sourceDir, id, "payments", []core.IntentSource{
+	id := appendAcceptedProposal(t, sourceDir, "payments", []core.IntentSource{
 		{Kind: "document", Ref: sdkResolveTSEntryPath, ContentHash: sdkResolveTSContentHash},
-	})
+	}).ID
 
 	// First promotion, then ship it so the target ledger really holds
 	// the address rather than merely having seen a plan.

@@ -29,7 +29,7 @@ func Accept(l *Ledger, p *Proposal) (*Proposal, error) {
 		return nil, fmt.Errorf("accept: %w", err)
 	}
 	accepted, err := finalizeAndAppend(l, p, hash, &Acceptance{
-		Method:     "local",
+		Method:     MethodLocal,
 		Approvers:  []string{localApprover()},
 		AcceptedAt: time.Now().UTC().Format(time.RFC3339),
 	})
@@ -38,6 +38,11 @@ func Accept(l *Ledger, p *Proposal) (*Proposal, error) {
 	}
 	return accepted, nil
 }
+
+// MethodLocal is Acceptance.Method for the convenience tier Accept writes
+// (`ubx accept`, `ubx ship`). ADR 0009 keeps it executable and has apply
+// record that it executed on it (AcceptanceTierConvenience).
+const MethodLocal = "local"
 
 // MethodLoopback is Acceptance.Method for approval obtained on the local
 // MCP server's loopback page (UBI-294).
