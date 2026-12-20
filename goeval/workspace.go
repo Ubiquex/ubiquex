@@ -34,9 +34,8 @@ import (
 //	cannot find module providing package example.com/lib:
 //	module lookup disabled by GOPROXY=off
 //
-// Neither has anything to do with blueprints. A monorepo holding several
-// modules under one workspace, which is the ordinary reason to have one,
-// could not be evaluated at all.
+// A monorepo holding several modules under one workspace, which is the
+// ordinary reason to have one, could not be evaluated at all.
 //
 // The fix is the same shape rewriteLocalReplaces already uses for a
 // go.mod's own local replace targets: keep the directive, repoint it at
@@ -92,9 +91,9 @@ func findWorkspace(moduleRoot string) string {
 //
 // Returns the written path, or "" when the program is not in a
 // workspace at all, in which case nothing changes about the build.
-func writeBuildWorkspace(buildDir, moduleRoot, moduleCopy string, blueprintDirs []string) (string, error) {
+func writeBuildWorkspace(buildDir, moduleRoot, moduleCopy string) (string, error) {
 	workPath := findWorkspace(moduleRoot)
-	if workPath == "" && len(blueprintDirs) == 0 {
+	if workPath == "" {
 		return "", nil
 	}
 	// The copy's use entry is written with symlinks resolved.
@@ -121,111 +120,71 @@ func writeBuildWorkspace(buildDir, moduleRoot, moduleCopy string, blueprintDirs 
 	}
 	sawModule := false
 
-	// A program with no workspace of its own still gets one when it
-	// declares blueprints, because a workspace is how a blueprint
-	// becomes importable without touching the author's go.mod. Its only
-	// members are the module copy and the blueprints.
-	if workPath != "" {
-		data, err := os.ReadFile(workPath)
-		if err != nil {
-			// A GOWORK pointing at a file that is not there is the
-			// author's own misconfiguration, and reporting it is better
-			// than building something that silently ignores it.
-			return "", fmt.Errorf("read %s: %w", workPath, err)
-		}
-		wf, err := modfile.ParseWork(workPath, data, nil)
-		if err != nil {
-			return "", fmt.Errorf("parse %s: %w", workPath, err)
-		}
-		workDir := filepath.Dir(workPath)
+	data, err := os.ReadFile(workPath)
+	if err != nil {
+		// A GOWORK pointing at a file that is not there is the
+		// author's own misconfiguration, and reporting it is better
+		// than building something that silently ignores it.
+		return "", fmt.Errorf("read %s: %w", workPath, err)
+	}
+	wf, err := modfile.ParseWork(workPath, data, nil)
+	if err != nil {
+		return "", fmt.Errorf("parse %s: %w", workPath, err)
+	}
+	workDir := filepath.Dir(workPath)
 
-		if wf.Go != nil {
-			if err := out.AddGoStmt(wf.Go.Version); err != nil {
-				return "", err
-			}
+	if wf.Go != nil {
+		if err := out.AddGoStmt(wf.Go.Version); err != nil {
+			return "", err
 		}
-		for _, u := range wf.Use {
-			abs := u.Path
-			if !filepath.IsAbs(abs) {
-				abs = filepath.Join(workDir, abs)
-			}
-			abs = filepath.Clean(abs)
-			// The module being evaluated is the one that moved.
-			if abs == absModuleRoot {
-				abs = copyPath
-				sawModule = true
-			}
-			if err := out.AddUse(filepath.ToSlash(abs), u.ModulePath); err != nil {
-				return "", err
-			}
+	}
+	for _, u := range wf.Use {
+		abs := u.Path
+		if !filepath.IsAbs(abs) {
+			abs = filepath.Join(workDir, abs)
 		}
-		for _, r := range wf.Replace {
-			newPath := r.New.Path
-			// A filesystem replace target resolved relative to the
-			// original workspace directory, which the build directory is
-			// not. Same rewrite rewriteLocalReplaces performs for a
-			// go.mod.
-			if r.New.Version == "" && isLocalReplacePath(newPath) {
-				if !filepath.IsAbs(newPath) {
-					newPath = filepath.Join(workDir, newPath)
-				}
-				newPath = filepath.ToSlash(filepath.Clean(newPath))
+		abs = filepath.Clean(abs)
+		// The module being evaluated is the one that moved.
+		if abs == absModuleRoot {
+			abs = copyPath
+			sawModule = true
+		}
+		if err := out.AddUse(filepath.ToSlash(abs), u.ModulePath); err != nil {
+			return "", err
+		}
+	}
+	for _, r := range wf.Replace {
+		newPath := r.New.Path
+		// A filesystem replace target resolved relative to the
+		// original workspace directory, which the build directory is
+		// not. Same rewrite rewriteLocalReplaces performs for a
+		// go.mod.
+		if r.New.Version == "" && isLocalReplacePath(newPath) {
+			if !filepath.IsAbs(newPath) {
+				newPath = filepath.Join(workDir, newPath)
 			}
-			if err := out.AddReplace(r.Old.Path, r.Old.Version, newPath, r.New.Version); err != nil {
-				return "", err
-			}
+			newPath = filepath.ToSlash(filepath.Clean(newPath))
+		}
+		if err := out.AddReplace(r.Old.Path, r.Old.Version, newPath, r.New.Version); err != nil {
+			return "", err
 		}
 	}
 
 	// A workspace that does not list this module is legal (GOWORK can
-	// name any file), and a synthesized one has not listed it yet. The
-	// copy has to be usable either way.
+	// name any file). The copy has to be usable either way.
 	if !sawModule {
 		if err := out.AddUse(filepath.ToSlash(copyPath), ""); err != nil {
 			return "", err
 		}
 	}
 
-	// A workspace's go directive has to be at least the HIGHEST any of its
-	// members asks for, not the program's own.
-	//
-	// Without any directive it implicitly requires go 1.18 and refuses
-	// every module that asks for more ("module . listed in go.work file
-	// requires go >= 1.23, but go.work implicitly requires go 1.18"). The
-	// first version of this used the program's own directive, on the
-	// reasoning that a workspace cannot sensibly demand less than what
-	// the program was written against. That was right while the program
-	// was the only member, and became wrong the moment a blueprint
-	// joined: a blueprint built against a newer Go is refused by the same
-	// rule, one version number later.
-	//
-	//	go: module .../blueprint listed in go.work file requires
-	//	go >= 1.26.3, but go.work lists go 1.23
-	//
-	// A blueprint is published independently and may well be built
-	// against a newer toolchain than the stack calling it, so this is the
-	// ordinary case rather than an edge. Found by declaring one.
-	members := []string{filepath.Join(moduleCopy, "go.mod")}
-	for _, dir := range blueprintDirs {
-		members = append(members, filepath.Join(dir, "go.mod"))
-	}
-	if v := highestGoDirective(out.Go, members); v != "" {
+	// A workspace's go directive has to be at least what the program's
+	// own go.mod asks for. Without any directive it implicitly requires
+	// go 1.18 and refuses every module that asks for more ("module .
+	// listed in go.work file requires go >= 1.23, but go.work implicitly
+	// requires go 1.18").
+	if v := highestGoDirective(out.Go, []string{filepath.Join(moduleCopy, "go.mod")}); v != "" {
 		if err := out.AddGoStmt(v); err != nil {
-			return "", err
-		}
-	}
-
-	// Blueprints last, so a program's own workspace members keep
-	// precedence in the file's reading order.
-	for _, dir := range blueprintDirs {
-		abs, err := filepath.Abs(dir)
-		if err != nil {
-			return "", err
-		}
-		if resolved, err := filepath.EvalSymlinks(abs); err == nil {
-			abs = resolved
-		}
-		if err := out.AddUse(filepath.ToSlash(abs), ""); err != nil {
 			return "", err
 		}
 	}

@@ -9,7 +9,7 @@ import (
 // venv.go makes a project's own installed Python packages importable
 // inside the sandbox.
 //
-// The sandbox preopens the embedded runtime and each ExtraDep, and
+// The sandbox preopens the embedded runtime and each extraDep, and
 // nothing else, so a pip-installed distribution was invisible to an
 // evaluated program no matter what the host's own PYTHONPATH said.
 // docs' own Python hello world (`pip install ubx-sdk-aws`, then

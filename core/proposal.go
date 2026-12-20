@@ -155,7 +155,7 @@ type Question struct {
 // document/intent_provider/dialogue sources the fresh re-resolution
 // already produced, never replacing them -- see cli/promote.go.
 type IntentSource struct {
-	Kind        string `json:"kind"` // dialogue | manual_edit | issue | cloudtrail | cloudtrail_unattributed | gcp_audit | audit_unattributed | document | intent_provider | promotion | restore
+	Kind        string `json:"kind"` // dialogue | manual_edit | issue | cloudtrail | cloudtrail_unattributed | gcp_audit | audit_unattributed | document | intent_provider | promotion | restore | blueprint (history only, see below)
 	Ref         string `json:"ref,omitempty"`
 	ContentHash string `json:"content_hash,omitempty"`
 
@@ -169,6 +169,13 @@ type IntentSource struct {
 	// The following four are populated only for Kind == "blueprint"
 	// (UBI-282): what was declared, as against Ref above, which is what
 	// it resolved to.
+	//
+	// History only. Blueprints were removed in ADR 0008: nothing writes a
+	// "blueprint" source now (resolver.RefuseBlueprintContent refuses
+	// one), and blueprint.Pull, the blueprints table and the lock file
+	// this comment names went with them. The fields stay because they are
+	// hashed content of entries already written, which still read and
+	// verify.
 	//
 	// Ref answers "which bytes produced this resource". Until these
 	// existed, nothing in the ledger answered "which tag, URL or path

@@ -18,8 +18,7 @@ import (
 //	op "create" names an address the ledger already has -- use op "modify"
 //
 // advice the author of an SDK program cannot follow, since there is no
-// op in their source to change. A code blueprint author never sees one
-// at all.
+// op in their source to change.
 //
 // Found on a partially shipped stack, where it also meant the stack
 // could not be completed by re-running the program that made it.
@@ -43,7 +42,7 @@ func writeReshipStackWithValue(t *testing.T, dir, value string, names ...string)
 	}
 	goMod := "module reship-fixture\n\ngo 1.23\n\n" +
 		"require github.com/ubiquex/ubx-sdk-go v0.0.0\n\n" +
-		"replace github.com/ubiquex/ubx-sdk-go => " + blueprintCallSdkGoRoot(t) + "\n"
+		"replace github.com/ubiquex/ubx-sdk-go => " + sdkGoModuleRoot(t) + "\n"
 	if err := os.WriteFile(filepath.Join(stackDir, "go.mod"), []byte(goMod), 0o644); err != nil {
 		t.Fatal(err)
 	}

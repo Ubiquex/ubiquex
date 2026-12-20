@@ -8,7 +8,7 @@ import (
 
 // A pip-installed distribution was invisible to an evaluated program no
 // matter what the host's PYTHONPATH said, because the sandbox preopens
-// only the embedded runtime and each ExtraDep. The docs' own Python
+// only the embedded runtime and each extraDep. The docs' own Python
 // hello world failed on it (UBI-260).
 
 func mkVenv(t *testing.T, root, pyver string) string {

@@ -16,6 +16,12 @@ import (
 // shared for the same small-and-language-agnostic reasoning
 // provenance.go's own doc comment gives.
 func validateIntentShape(canon []byte) error {
+	// Before the strict decode, so a program still calling the SDK's
+	// blueprint functions hears that blueprints were removed rather than
+	// that the output has an unknown field.
+	if err := resolver.RefuseBlueprintContent(canon); err != nil {
+		return fmt.Errorf("goeval: %w", err)
+	}
 	dec := json.NewDecoder(bytes.NewReader(canon))
 	dec.DisallowUnknownFields()
 	var doc resolver.IntentFile

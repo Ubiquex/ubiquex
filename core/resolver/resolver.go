@@ -276,70 +276,17 @@ type IntentFile struct {
 	DataSources []DataSourceIntent `json:"data_sources,omitempty"`
 	Destroys    []string           `json:"destroys,omitempty"`
 
-	// BlueprintOutputs was added 2026-09-12 (ubiquex-knowledge/docs/engine/schema.md's own
-	// "Amendment: blueprint output addresses", UBI-261): output name ->
-	// the resolved "<stack>.<type>.<name>.<attr>" address that output's
-	// own Computed refers to, reported by a blueprint caller's own
-	// evaluation.
+	// Overrides was added 2026-08-06 (UBI-86 Part 2): one entry per
+	// attribute patch against a resource this same document names, by
+	// address. An SDK program's `override(address, {...})` call and a
+	// hand-written intent/v1 file's explicit entry both produce this shape.
+	// ApplyOverrides (override.go) merges every entry into its target
+	// resource's Config before Resolve sees the document, and every
+	// caller that resolves a document calls it first. Resolve itself does
+	// not read this field.
 	//
-	// It exists because that address is knowable only while a blueprint
-	// RUNS. An Ubxfile declared each output as a literal
-	// "<resource-slug>.<attribute>" target, readable without running
-	// anything; a blueprint that is code returns a Computed, and which
-	// attribute of which resource that points at can depend on the
-	// blueprint's own branching, so nothing outside the evaluation can
-	// derive it.
-	//
-	// Empty and omitted for every document except one a blueprint
-	// caller produced, which is every document a person ever writes.
-	BlueprintOutputs map[string]string `json:"blueprint_outputs,omitempty"`
-
-	// BlueprintCalls was added 2026-08-04 (UBI-74 Slice 5): one entry per
-	// blueprint invocation this document names -- a hand-written
-	// intent/v1 file's own explicit entry, the one real remaining
-	// producer since UBI-224 removed the diagram/md mediums that used to
-	// also reach this field. An SDK program's own direct function call
-	// to a blueprint package (UBI-74 Slice 2) never produces one -- the
-	// call already happened in-process by the time its own intent/v1 is
-	// emitted, so there is nothing left to expand.
-	//
-	// Purely additive and optional, matching DependsOn's own precedent
-	// (above): every OTHER producer of an intent file (a hand-written
-	// JSON file, ubx blueprint build's own draft, an SDK program's own
-	// evaluated output) leaves this nil and is completely unaffected.
-	// blueprint.ExpandCalls (the blueprint package -- core stays
-	// dependency-free of it, the same "core never imports a leaf
-	// package" discipline every other StateReader/EventLookup-shaped
-	// seam in this codebase already follows) expands every entry here
-	// into real Resources BEFORE Resolve (below) ever sees them --
-	// resolveOnce hard-refuses to run against a document that still
-	// carries an unexpanded entry, rather than silently ignoring it.
-	BlueprintCalls []BlueprintCall `json:"blueprint_calls,omitempty"`
-
-	// Overrides was added 2026-08-06 (UBI-86 Part 2, design comment on
-	// UBI-86 2026-08-04): one entry per caller-declared attribute patch
-	// against an already-resolved resource, by address -- the answer to
-	// "a blueprint's own internal resource attributes are owned by the
-	// blueprint's AUTHOR, not the caller; only call-site parameters are
-	// editable" (the design comment's own framing). An SDK program's
-	// direct `override(address, {...})` call (Go/TS/Python, zero AI) or
-	// a hand-written intent/v1 file's own explicit entry (UBI-224
-	// removed the diagram/md mediums that used to also reach this field)
-	// both compile down to this SAME shape.
-	//
-	// Purely additive and optional, matching BlueprintCalls' own
-	// precedent: every OTHER producer of an intent file leaves this nil
-	// and is completely unaffected. blueprint.ApplyOverrides expands
-	// every entry here into a patch against its own target
-	// ResourceIntent's Config BEFORE Resolve (below) ever sees them --
-	// applied immediately after blueprint.ExpandCalls (so an override
-	// can target a resource a blueprint call just produced), before ship.
-	// Unlike BlueprintCalls, resolveOnce does NOT hard-refuse an unexpanded
-	// entry left here -- a hand-written intent file naming an override
-	// against one of its OWN plain resources is legitimate even without
-	// ever going through blueprint.ApplyOverrides, so nothing here forces
-	// every caller through that one function the way ExpandCalls is
-	// forced.
+	// Purely additive and optional: a document with no overrides leaves it
+	// nil and is completely unaffected.
 	Overrides []Override `json:"overrides,omitempty"`
 }
 
@@ -363,86 +310,6 @@ type Override struct {
 	Config  map[string]json.RawMessage `json:"config"`
 }
 
-// BlueprintCall is one blueprint invocation an intent/v1 document names
-// -- see IntentFile.BlueprintCalls's own doc comment for the full
-// account of where this comes from and how it gets expanded. Args is
-// always string-keyed/string-valued regardless of a param's own real
-// declared type -- a hand-written intent/v1 file, this struct's own one real
-// remaining producer since UBI-224 removed diagram/md, has no reason to
-// know the target blueprint's own declared param types when it's
-// written, so type coercion (string -> the param's own real
-// string/number/bool type) is deferred entirely to expansion time, once
-// the target blueprint's own declared params are actually known.
-type BlueprintCall struct {
-	// Name is a short, human-readable label for this call -- used only
-	// for error messages and the synthesized calling stack's own
-	// intent.summary, never part of any resource's own address.
-	Name string `json:"name"`
-	// Blueprint names the blueprint to call -- an absolute or relative
-	// local filesystem path, a git repository URL (Ref/Path below name
-	// which ref/location within it), or a real "oci://registry/repo:tag"
-	// artifact reference (the tag already embedded, Ref/Path meaningless
-	// and refused for this form) -- mirroring blueprint.Pull's own
-	// parameter shape exactly (UBI-74 Slice 3 for local/git, Slice 7 for
-	// oci://), since this field is handed to Pull verbatim (blueprint/
-	// invoke.go's own invokeCall). An earlier version of this comment
-	// said OCI wasn't supported yet -- stale the moment Slice 7 shipped;
-	// Pull has taken all real source forms since, this field along with
-	// it, unchanged.
-	Blueprint string `json:"blueprint"`
-	// Ref is the git ref (branch/tag/commit) to check out -- ignored
-	// for a local Blueprint path, optional for a git one (empty means
-	// whatever `git clone` itself checks out by default, matching
-	// blueprint.Pull's own "ref" parameter).
-	Ref string `json:"ref,omitempty"`
-	// Path is the blueprint's own location within the git repo --
-	// ignored for a local Blueprint path, optional for a git one
-	// (empty/"." means the repo root IS the blueprint, matching
-	// blueprint.Pull's own "path" parameter).
-	Path string `json:"path,omitempty"`
-	// Args maps a declared param name to its own raw string value.
-	Args map[string]string `json:"args"`
-	// CallName was added 2026-08-06 (UBI-128): the caller-chosen name
-	// this specific call's own declared outputs (blueprint/ubxfile.go's
-	// outputs: key) can be referenced by, WITHIN THIS SAME DOCUMENT --
-	// a hand-written intent/v1 file's own explicit label for the call,
-	// never part of Name above, which is a free-text label only. Empty
-	// is legal -- a call whose own outputs are never referenced needs no
-	// CallName at all, and every producer of a BlueprintCall before this
-	// ticket (a direct SDK-import call has none of these at all; Slice
-	// 2's own calling convention isn't a BlueprintCall in the first
-	// place) leaves this empty and is completely unaffected. Purely
-	// additive, matching every other BlueprintCall field's own
-	// precedent -- resolveOnce itself has zero awareness this exists;
-	// blueprint.ExpandCalls is the only place it's ever read
-	// (blueprint/outputs.go).
-	//
-	// Deliberately NOT the same mechanism as @stack.type.name (UBI-47)
-	// cross-stack references: a CallName only ever resolves an output
-	// WITHIN the same proposal being resolved right now, never crosses a
-	// ledger/trust boundary, and carries no staleness/pinning concept at
-	// all -- the two are kept visibly, structurally distinct.
-	CallName string `json:"call_name,omitempty"`
-}
-
-// BlueprintOutputRefPrefix marks a PROVISIONAL $ref.to value -- not yet a
-// real resolved address -- naming a blueprint call's own declared output
-// (blueprint/ubxfile.go's outputs: key) rather than an ordinary resource
-// attribute. The full value is BlueprintOutputRefPrefix + "<CallName>:
-// <outputKey>". Exported here (rather than living privately in blueprint/
-// outputs.go, its only original owner) because BOTH producers of this
-// marker -- diagram/parse.go's own ref: sigil resolution (UBI-128) and
-// the md medium's own named-call grammar -- already depend on
-// core/resolver for BlueprintCall itself, while diagram deliberately does
-// NOT depend on the much heavier blueprint package (its own zero-I/O
-// parsing discipline). blueprint.ExpandCalls
-// (blueprint/outputs.go) is the sole CONSUMER, rewriting every instance
-// of this marker into a real resolved address once a call's own outputs
-// are actually known -- by the time core/resolver's own resolveRef (refs.
-// go) ever sees a $ref.to value, this marker has always already been
-// rewritten away.
-const BlueprintOutputRefPrefix = "$blueprint_output:"
-
 // ResourceIntent is one entry of IntentFile.Resources. Op is always
 // explicit ("create" | "modify"), never inferred from ledger presence --
 // see ubiquex-knowledge/docs/engine/resolver.md's own "op: explicit, not inferred" section for why.
@@ -463,24 +330,20 @@ const BlueprintOutputRefPrefix = "$blueprint_output:"
 // merges into the identical dependency graph $ref/$cross scanning
 // already builds, not a second one.
 //
-// Sources was added 2026-08-05 (UBI-74 Slice 6): per-RESOURCE provenance, reusing
-// core.IntentSource's own existing multi-kind shape verbatim (a new
-// "blueprint" kind value, additive, the same way every prior kind --
-// dialogue/document/intent_provider/promotion/... -- was added, never a
-// new field shape) rather than the DOCUMENT-level core.Intent.Sources
-// this same type already populates. A document-level source can't
-// express "resource A came from blueprint X, but sibling resource B in
-// the SAME document didn't" -- a real, ordinary shape once a diagram or
-// md document mixes a blueprint call with hand-authored resources
-// (confirmed real, not hypothetical: diagram/parse_test.go's own
-// TestParse_UbxBlueprint_MixedWithOrdinaryResource). Purely additive and
-// optional, matching DependsOn's own precedent exactly: every producer
-// except blueprint.ExpandCalls (which stamps every resource IT produces
-// with exactly one {Kind: "blueprint", Ref: "<name>:<content-hash>"}
-// entry) leaves this nil. Threaded into the resolved create node's own
-// "sources" key by resolveOnce, below -- resolver.Resolve otherwise has
-// zero awareness this field means anything blueprint-specific; it's
-// just data that rides along, the same way DependsOn already does.
+// Sources was added 2026-08-05 (UBI-74 Slice 6): per-RESOURCE
+// provenance, reusing core.IntentSource's existing multi-kind shape
+// rather than the DOCUMENT-level core.Intent.Sources this same type
+// already populates. A document-level source cannot say "resource A came
+// from X, but sibling resource B in the same document didn't". Purely
+// additive and optional, matching DependsOn's precedent: a producer with
+// nothing to say about one resource's origin leaves it nil. Threaded into
+// the resolved create node's own "sources" key by resolveOnce, below;
+// Resolve otherwise treats it as data that rides along, the same way
+// DependsOn does.
+//
+// The "blueprint" kind is no longer accepted here: RefuseBlueprintContent
+// refuses a document carrying one before it is decoded. Ledger entries
+// that recorded one still read, because core keeps the kind.
 type ResourceIntent struct {
 	Type      string              `json:"type"`
 	Name      string              `json:"name"`
@@ -489,70 +352,6 @@ type ResourceIntent struct {
 	Provider  *ProviderHint       `json:"provider,omitempty"`
 	DependsOn []string            `json:"depends_on,omitempty"`
 	Sources   []core.IntentSource `json:"sources,omitempty"`
-
-	// ForEach was added 2026-08-06 (UBI-129): the bare name of a
-	// declared list(string)/list(number) params: entry this resource
-	// TEMPLATE iterates over -- "" for an ordinary, non-iterating
-	// resource, the overwhelming common case and completely unaffected
-	// (every producer before this ticket leaves it empty, matching every
-	// other purely-additive ResourceIntent field's own precedent above).
-	// Set only by `ubx blueprint build`'s own intent-provider draft, when
-	// the Ubxfile's own resources: prose describes a "for each value in
-	// {list_param}, create..." iteration pattern -- never by a hand-
-	// written intent file, never by resolver.Resolve itself (which has
-	// zero awareness this field means anything -- it rides along exactly
-	// like DependsOn/Sources already do). Consumed exclusively by
-	// blueprint/decode.go's own decodeBlueprint, which validates it names
-	// a real declared list-typed param and is set on AT MOST one resource
-	// per blueprint, then by each language's own codegen (gogen.go/
-	// tsgen.go/pygen.go), which compiles this ONE ResourceIntent into a
-	// real for loop rather than a single resource-creation call. Never
-	// survives past BUILD-time codegen: once a built blueprint is
-	// actually INVOKED (direct SDK import, or blueprint.ExpandCalls'
-	// own synthesized caller -- Slice 5), the real for loop already
-	// executed inside the compiled program, emitting N ordinary
-	// ResourceIntent values with ForEach empty on every one of them, the
-	// same as if a caller had hand-written N separate resource() calls.
-	ForEach string `json:"for_each,omitempty"`
-
-	// CreateIf (UBI-125) is the set of declared bool params: entries that
-	// must ALL hold for this resource to be created at all -- empty for an
-	// ordinary, unconditional resource, which is every resource produced
-	// before this field existed.
-	//
-	// Each entry is a bare param name, or a param name prefixed with "!"
-	// meaning it must be false. A conjunction with optional negation, and
-	// nothing else: no disjunction, no comparison, no nesting.
-	//
-	// A closed list of signed names rather than an expression form,
-	// deliberately. terraform-aws-modules guards resources with exactly
-	// this shape (`var.create && var.create_dlq`,
-	// `var.create && !var.create_dlq`), so a conjunction reaches most of
-	// what real modules need, while an expression form would invite
-	// `length(x) > 0` and then arithmetic and then a language, and stop
-	// being something a converter can translate deterministically. What
-	// does not fit stays refused and surfaces as a question, which is
-	// honest; a form that grows to accept anything is not.
-	//
-	// It exists because Terraform's `count = var.create ? 1 : 0` is the
-	// house style across terraform-aws-modules, and blocked conversion of
-	// essentially that whole ecosystem: converting
-	// terraform-aws-modules/terraform-aws-sqs produced zero of eight
-	// resources, every one guarded by that shape.
-	//
-	// Deliberately its own field rather than desugaring into ForEach over
-	// a synthetic zero-or-one list. Both express "this resource may not
-	// exist", and ForEach could carry it, but the generated signature
-	// would then take a list where the module took a bool and callers
-	// would write ["x"] to mean true. A converter whose value is that
-	// your module comes across recognisably should not do that.
-	//
-	// Same lifecycle as ForEach in every other respect: set at build
-	// time, validated by blueprint/decode.go against the declared params,
-	// compiled by each language's own codegen into a real `if`, and never
-	// surviving past codegen -- an invoked blueprint emits either one
-	// ordinary ResourceIntent with CreateIf empty, or none at all.
-	CreateIf []string `json:"create_if,omitempty"`
 }
 
 const (
@@ -599,13 +398,6 @@ type DataSourceIntent struct {
 var (
 	// ErrUnknownIntentKind means IntentFile.Kind isn't "ubx:intent/v1".
 	ErrUnknownIntentKind = errors.New("resolve: unrecognized intent file kind")
-
-	// ErrUnexpandedBlueprintCalls means IntentFile.BlueprintCalls is
-	// still non-empty at Resolve time -- blueprint.ExpandCalls (or an
-	// equivalent) must run first and clear it; Resolve itself has no
-	// notion of a blueprint call at all (UBI-74 Slice 5), by design --
-	// see IntentFile.BlueprintCalls's own doc comment.
-	ErrUnexpandedBlueprintCalls = errors.New("resolve: intent file still has unexpanded blueprint_calls -- expand them into resources first")
 
 	// ErrInvalidOp means a resource intent's Op isn't "create" or "modify".
 	ErrInvalidOp = errors.New("resolve: resource op must be \"create\" or \"modify\"")
@@ -1175,9 +967,6 @@ func Resolve(l *core.Ledger, providers []DeclaredProvider, intent *IntentFile, k
 func resolveOnce(l *core.Ledger, providers []DeclaredProvider, intent *IntentFile, knownDependents []string, resolvedAt string, dsCache *dataSourceReadCache, opts resolveOptions) (*core.Proposal, error) {
 	if intent.Kind != IntentFileKind {
 		return nil, fmt.Errorf("%w: got %q", ErrUnknownIntentKind, intent.Kind)
-	}
-	if len(intent.BlueprintCalls) > 0 {
-		return nil, fmt.Errorf("%w (%d entries)", ErrUnexpandedBlueprintCalls, len(intent.BlueprintCalls))
 	}
 
 	batch := make(map[string]*batchEntry, len(intent.Resources)+len(intent.DataSources))

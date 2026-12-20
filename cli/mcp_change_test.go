@@ -373,6 +373,10 @@ func TestMCPChange_PlanRefusesBadIntent(t *testing.T) {
 		{map[string]any{"resourcez": []any{}}, "unknown field"},
 		{map[string]any{"stack": "billing", "resources": []any{}}, "names stack"},
 		{map[string]any{"resources": []any{map[string]any{"type": "nope_widget", "name": "x", "op": "create", "config": map[string]any{}}}}, "nope_widget"},
+		// Blueprint content is refused by name, not as an unknown field.
+		{map[string]any{"resources": []any{}, "blueprint_calls": []any{map[string]any{"name": "ci", "source": "./bp"}}}, "blueprints were removed in ADR 0008"},
+		{map[string]any{"resources": []any{map[string]any{"type": "fake_widget", "name": "x", "op": "create", "config": map[string]any{"name": "x"},
+			"sources": []any{map[string]any{"kind": "blueprint", "declared_source": "./bp"}}}}}, "Remove the push_blueprint_source call"},
 	} {
 		msg := callToolError(t, h.session, "plan", map[string]any{"stack": "payments", "intent": c.intent})
 		if !strings.Contains(msg, c.want) {

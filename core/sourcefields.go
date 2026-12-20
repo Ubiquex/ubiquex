@@ -43,7 +43,10 @@ import (
 // Kind, Ref and ContentHash are general and belong to every kind, so they
 // are not listed.
 var sourceFieldsByKind = map[string][]string{
-	"promotion":  {"base"},
+	"promotion": {"base"},
+	// No producer since ADR 0008 removed blueprints. Kept so that entries
+	// already written with a blueprint source still pass this check when
+	// read; resolver.RefuseBlueprintContent stops new ones earlier.
 	"blueprint":  {"declaration", "declared_source", "declared_rev", "declared_path", "declared_args", "withheld_args"},
 	"cloudtrail": {"event_id", "event_name", "event_time", "actor_arn", "source_ip", "session_context"},
 	// GCP reuses the same fields rather than declaring parallel ones, a

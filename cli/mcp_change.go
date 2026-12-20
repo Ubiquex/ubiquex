@@ -195,12 +195,16 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 // intentFromTool turns the plan tool's intent object into an
 // ubx:intent/v1 document for stack. Unknown fields are refused rather
 // than dropped, so a misspelled key is an error the agent sees and not a
-// silently different change. Blueprint calls are refused: resolving one
-// can fetch a blueprint over the network, and blueprints are outside this
-// surface for now.
+// silently different change. Blueprint content is refused by name
+// before the strict decode (resolver.RefuseBlueprintContent), so an agent
+// that still sends blueprint_calls hears that blueprints were removed,
+// not that a field is unknown.
 func intentFromTool(raw map[string]any, stack string) (*resolver.IntentFile, error) {
 	b, err := json.Marshal(raw)
 	if err != nil {
+		return nil, fmt.Errorf("intent: %w", err)
+	}
+	if err := resolver.RefuseBlueprintContent(b); err != nil {
 		return nil, fmt.Errorf("intent: %w", err)
 	}
 	dec := json.NewDecoder(bytes.NewReader(b))
@@ -220,9 +224,6 @@ func intentFromTool(raw map[string]any, stack string) (*resolver.IntentFile, err
 	}
 	if intent.SchemaVersion == 0 {
 		intent.SchemaVersion = 1
-	}
-	if len(intent.BlueprintCalls) > 0 || len(intent.BlueprintOutputs) > 0 {
-		return nil, errors.New("intent calls a blueprint, which plan does not support over MCP. Write the resources out directly")
 	}
 	return &intent, nil
 }

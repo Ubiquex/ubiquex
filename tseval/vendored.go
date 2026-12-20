@@ -13,9 +13,8 @@ import (
 // own Go package (github.com/ubiquex/ubiquex/sdk/ts) directly. That
 // worked from a working tree and nowhere else: the Go module proxy zips
 // a repository WITHOUT submodule contents, so every published version
-// of this module was missing sdk/ts and sdk/py entirely, and
-// github.com/ubiquex/ubiquex/blueprint could not be built by any
-// consumer outside this repository.
+// of this module was missing sdk/ts and sdk/py entirely, and the
+// evaluators could not be built by any consumer outside this repository.
 //
 // A copy is a real cost and is only defensible because
 // vendored_test.go proves the two agree, running for real in CI where

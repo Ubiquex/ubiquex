@@ -125,8 +125,6 @@ func TestMCP_ListTools(t *testing.T) {
 	}
 	want := map[string]bool{
 		"ubx_why": true, "ubx_status": true, "ubx_scan": true, "ubx_history": true,
-		"draft_ubxfile": true, "validate_ubxfile": true, "build_blueprint": true,
-		"list_blueprints": true, "describe_blueprint": true,
 		"stacks": true, "state": true, "schema": true, "plan": true, "apply": true,
 	}
 	if len(res.Tools) != len(want) {
@@ -152,6 +150,15 @@ func TestMCP_ListTools(t *testing.T) {
 		for _, tool := range res.Tools {
 			if tool.Name == forbidden {
 				t.Errorf("forbidden mutating tool %q is exposed", forbidden)
+			}
+		}
+	}
+	// The five blueprint tools went with blueprints (ADR 0008, UBI-320).
+	// Registration takes no mode, so this one list is every mode's.
+	for _, removed := range []string{"draft_ubxfile", "validate_ubxfile", "build_blueprint", "list_blueprints", "describe_blueprint"} {
+		for _, tool := range res.Tools {
+			if tool.Name == removed {
+				t.Errorf("removed blueprint tool %q is still registered", removed)
 			}
 		}
 	}

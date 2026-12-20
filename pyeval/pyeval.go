@@ -24,18 +24,12 @@ import (
 	"github.com/ubiquex/ubiquex/core"
 )
 
-// ExtraDep is one additional host directory pyeval's own WASI sandbox
+// extraDep is one additional host directory pyeval's own WASI sandbox
 // preopens (at a fresh, pyeval-assigned top-level guest path, "/ubxdep<i>")
 // and adds to the guest's own PYTHONPATH, ahead of the entry script's own
-// directory being mounted. UBI-130's own blueprint-dependency mechanism
-// (blueprint.ResolvePyDependencies) is the one real caller: it pulls +
-// verifies a requirements.txt-declared blueprint into ubx's own local
-// cache and passes its built py/ directory here so the calling script's
-// own plain `from <pkg> import ...` resolves -- pyeval itself has zero
-// knowledge of blueprints, pulling, caching, or verification (blueprint
-// already depends on pyeval, so the reverse dependency would be a cycle);
-// it only ever mounts whatever real host directory it's handed.
-type ExtraDep struct {
+// directory being mounted. A project's own virtualenv site-packages is
+// the one source of them (venv.go).
+type extraDep struct {
 	HostDir string
 }
 
@@ -45,31 +39,19 @@ type ExtraDep struct {
 // PYTHONHASHSEED finding) so the common nondeterminism source never
 // even reaches this backstop, but DoubleRun still catches anything else
 // (mirrors tseval.Evaluate/goeval.Evaluate's own structure exactly).
-// deps is optional and empty for every caller except UBI-130's own
-// blueprint-dependency resolution.
-func Evaluate(ctx context.Context, entryFile string, deps ...ExtraDep) ([]byte, error) {
-	return EvaluateWithBlueprintRoots(ctx, entryFile, nil, deps...)
-}
-
-// EvaluateWithBlueprintRoots is Evaluate with UBI-266's call-site
-// attribution enabled: roots names every blueprint whose code this
-// program can reach, by host directory. Nil disables it entirely, which
-// is what an ordinary stack importing no blueprint gets.
-func EvaluateWithBlueprintRoots(ctx context.Context, entryFile string, roots []BlueprintRoot, deps ...ExtraDep) ([]byte, error) {
+func Evaluate(ctx context.Context, entryFile string) ([]byte, error) {
 	// A project's own virtualenv, if it has one, is mounted like any
 	// other dependency directory so that `pip install`-ed packages are
-	// importable (UBI-260, pyeval/venv.go). Appended AFTER the caller's
-	// own deps so a blueprint dependency resolved by ubx still takes
-	// precedence on PYTHONPATH over a same-named package that happens to
-	// be installed in the venv.
+	// importable (UBI-260, pyeval/venv.go).
+	var deps []extraDep
 	if abs, err := filepath.Abs(entryFile); err == nil {
 		if sp := venvSitePackages(filepath.Dir(abs)); sp != "" {
-			deps = append(deps, ExtraDep{HostDir: sp})
+			deps = append(deps, extraDep{HostDir: sp})
 		}
 	}
 
 	rawCanon, err := core.DoubleRun(func() ([]byte, error) {
-		raw, errOut, err := runOnce(ctx, entryFile, deps, roots)
+		raw, errOut, err := runOnce(ctx, entryFile, deps)
 		if err != nil {
 			return nil, err
 		}

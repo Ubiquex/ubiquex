@@ -14,7 +14,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/ubiquex/ubiquex/blueprint"
 	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/core/resolver"
 )
@@ -155,7 +154,7 @@ the result is saved as a hash-addressed plan file under --to's own .ubx/plans/, 
 			case core.SourceKindDocument:
 				switch ext := strings.ToLower(filepath.Ext(authSource.Ref)); ext {
 				case ".go", ".ts", ".py":
-					intent, err = promoteSDKSource(ctx, cmd, authSource)
+					intent, err = promoteSDKSource(ctx, authSource)
 				default:
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("%s's own document source (%q) has an unrecognized extension %q -- expected .go, .ts, or .py", p.ID, authSource.Ref, ext)}
 				}
@@ -178,23 +177,10 @@ the result is saved as a hash-addressed plan file under --to's own .ubx/plans/, 
 			// what every other path already produces by construction.
 			intent.Stack = targetStack
 
-			// UBI-60: matches resolve.go's/plan.go's own shared convergence
-			// point exactly (blueprint_calls/overrides apply regardless of
-			// which medium produced the intent) -- a real, pre-existing gap
-			// found while building the SDK path (which needs this the same
-			// way --from-code already does): promote's own .md/.d2 paths
-			// never called either, so a blueprint-calling document/diagram
-			// promoted via `ubx promote` silently skipped expansion
-			// entirely. Fixed for all four paths at once, here, the one
-			// shared point every path already converges through.
-			callReceipts, err := blueprint.ExpandCalls(ctx, intent)
-			if err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}
-			}
-			for _, r := range callReceipts {
-				fmt.Fprintln(cmd.OutOrStdout(), r)
-			}
-			if err := blueprint.ApplyOverrides(intent); err != nil {
+			// UBI-60: the same call resolve.go and plan.go make before
+			// Resolve, so a promoted program's overrides apply exactly as
+			// they did when it was first planned.
+			if err := resolver.ApplyOverrides(intent); err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}
 			}
 
@@ -334,7 +320,7 @@ func findPromotableSource(p *core.Proposal) (*core.IntentSource, error) {
 // was edited since -- that's new intent, never silently promoted; refuse
 // by name, naming both hashes, exactly the same "explicit refusal,
 // never a silent guess" posture this whole command already holds to.
-func promoteSDKSource(ctx context.Context, cmd *cobra.Command, authSource *core.IntentSource) (*resolver.IntentFile, error) {
+func promoteSDKSource(ctx context.Context, authSource *core.IntentSource) (*resolver.IntentFile, error) {
 	data, err := os.ReadFile(authSource.Ref)
 	if err != nil {
 		return nil, fmt.Errorf("re-read SDK program %s: %w", authSource.Ref, err)
@@ -345,34 +331,16 @@ func promoteSDKSource(ctx context.Context, cmd *cobra.Command, authSource *core.
 		return nil, fmt.Errorf("%s has changed since the source proposal was drafted (was %s, now %s) -- promote only re-runs an UNCHANGED program; a changed program is new intent, not a promotion. Draft it fresh instead, e.g. \"ubx plan %s\"", authSource.Ref, authSource.ContentHash, currentHash, authSource.Ref)
 	}
 
-	canon, receipts, blueprintRefs, err := evaluateSDKProgram(ctx, authSource.Ref)
+	// The evaluator refuses blueprint content itself, before returning
+	// (resolver.RefuseBlueprintContent).
+	canon, err := evaluateSDKProgram(ctx, authSource.Ref)
 	if err != nil {
 		return nil, err
-	}
-	for _, r := range receipts {
-		fmt.Fprintln(cmd.OutOrStdout(), r)
 	}
 
 	var intent resolver.IntentFile
 	if err := json.Unmarshal(canon, &intent); err != nil {
 		return nil, fmt.Errorf("parse evaluated intent: %w", err)
-	}
-
-	// Matches resolve.go's own --from-code sequence exactly (per-language
-	// blueprint direct-call provenance completion).
-	switch strings.ToLower(filepath.Ext(authSource.Ref)) {
-	case ".go":
-		if err := blueprint.StampDirectCallProvenance(ctx, authSource.Ref, &intent); err != nil {
-			return nil, err
-		}
-	case ".ts":
-		if err := blueprint.StampDirectCallProvenanceTS(ctx, authSource.Ref, &intent); err != nil {
-			return nil, err
-		}
-	case ".py":
-		if err := blueprint.StampDirectCallProvenancePy(&intent, blueprintRefs); err != nil {
-			return nil, err
-		}
 	}
 	return &intent, nil
 }
