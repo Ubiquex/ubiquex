@@ -442,7 +442,7 @@ func TestMCPWhy_RestoreCarriesBlueprintSourceForward(t *testing.T) {
 // the constants the tool returns, so renaming a verdict fails here.
 func TestMCPWhy_DescriptionStaysTrue(t *testing.T) {
 	for _, s := range []string{verdictApproved, verdictPending, verdictUnapproved, verdictNotReverifiable, verdictFailed,
-		"approval_url", "chain_intact", "set_by", "aliases are not accepted", "`ubx verify`", "Reads the ledger only"} {
+		"approval_url", "chain_intact", "set_by", "aliases are not accepted", "`ubx verify`", "writes nothing"} {
 		if !strings.Contains(whyServedToolDescription, s) {
 			t.Errorf("description no longer mentions %q", s)
 		}

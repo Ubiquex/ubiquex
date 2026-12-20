@@ -172,11 +172,14 @@ const whyServedToolDescription = "Answer \"is this what someone approved, and wh
 	"a removed acceptance method, or a check that could not reach a conclusion), failed (the check found the record does not hold, " +
 	"or the ledger chain is broken), unapproved (the record carries no acceptance, or a plan at the gate can no longer be approved), " +
 	"or pending (a plan waiting at the gate: approval_url is where the human approves it, and there are no records yet). " +
-	"For an address the verdict is for the record behind the current value; with attribute, for the record that set that attribute. " +
+	"For an address the verdict is for the record behind the current value, or for a destroyed resource the record that destroyed it; " +
+	"with attribute, for the record that set that attribute (the weakest of them, for an object whose leaves were set by several). " +
 	"chain_intact is on every answer. On a broken chain the verdict is failed and there are no records: the ledger will not read past an entry altered after it was written. " +
 	"records, newest first, are the proposals that touched the subject, each with its acceptance, its own check (the same check `ubx verify` runs), " +
 	"its sources, drift attribution, apply outcome, and a captured `ubx chat` conversation where one is named and still matches its recorded hash. " +
-	"For an address, attributes lists every current attribute with set_by, the index of the record that set it. Reads the ledger only."
+	"For an address, attributes lists every current attribute with set_by, the index of the record that set it. " +
+	"It reads the stack's ledger, its pending plan files, and any dialogue file a record names; for a pending plan with a cross-stack pin, " +
+	"it also opens the ledger that pin names. It never contacts a provider and writes nothing."
 
 func registerServedWhyTool(server *mcp.Server, served *servedStacks, channel approval.Channel) {
 	mcp.AddTool(server, &mcp.Tool{

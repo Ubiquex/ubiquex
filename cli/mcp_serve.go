@@ -23,8 +23,9 @@ import (
 // feed them (stacks, state, schema) see only these. An agent addresses a
 // stack by name and never by path, so it cannot point the server at a
 // stack nobody configured it to serve. Widening that later is painless;
-// narrowing it would break whatever had come to rely on it. The nine
-// older tools keep taking a ledger_dir per call, unchanged.
+// narrowing it would break whatever had come to rely on it. The four
+// older tools (ubx_why, ubx_status, ubx_history, ubx_scan) keep taking a
+// ledger_dir per call, unchanged.
 type servedStack struct {
 	Name string
 	Root string
@@ -75,11 +76,17 @@ func (s *servedStacks) names() []string {
 	return names
 }
 
+// errNothingServed is what every served-stack tool says on a server
+// started without --serve. stacks says it too, rather than listing
+// nothing: an empty list reads as a server that is configured and holds
+// no stacks, and the agent cannot tell the two apart (UBI-322).
+var errNothingServed = errors.New("this server serves no stacks. It has to be started with `ubx mcp --serve <stack-root>`, once per stack; ask the person who configured it to add one")
+
 // get returns the served stack called name, or an error written for the
 // model that has to recover from it.
 func (s *servedStacks) get(name string) (*servedStack, error) {
 	if len(s.byName) == 0 {
-		return nil, errors.New("this server serves no stacks. It has to be started with `ubx mcp --serve <stack-root>`, once per stack; ask the person who configured it to add one")
+		return nil, errNothingServed
 	}
 	if name == "" {
 		return nil, fmt.Errorf("stack is required. Served stacks: %s", strings.Join(s.names(), ", "))
@@ -151,6 +158,9 @@ func registerStacksTool(server *mcp.Server, served *servedStacks) {
 			"(<stack>.<type>.<name>). These are the only stacks state, schema, plan and apply accept; refer to a stack by the name given here. " +
 			"Call this first: a modify or destroy in plan has to name an address that exists.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in stacksToolInput) (*mcp.CallToolResult, any, error) {
+		if len(served.byName) == 0 {
+			return nil, nil, errNothingServed
+		}
 		out := stacksJSON{Format: jsonFormatVersion, Stacks: []stackEntryJSON{}}
 		for _, name := range served.names() {
 			st := served.byName[name]
