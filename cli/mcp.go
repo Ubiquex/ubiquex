@@ -502,6 +502,14 @@ func historyToolLimit(requested int) int {
 
 // --- ubx_scan ---
 
+// scanToolInput has no out parameter (UBI-321). It had one, which wrote
+// the generated proposal to any path the model named, with no limit to
+// the stack root or anywhere else. On the CLI, --out is a path a human
+// typed; here the path and much of the content come from the model, so
+// it was an arbitrary file write on a tool described as read-only. The
+// proposal is returned inline, so nothing was lost by removing it. The
+// MCP SDK refuses an argument the schema does not name, so a call that
+// still sends out is refused before the handler runs and writes nothing.
 type scanToolInput struct {
 	Stack           string `json:"stack" jsonschema:"stack name the resource belongs to"`
 	Type            string `json:"type" jsonschema:"resource type, e.g. aws_s3_bucket, google_pubsub_topic, kubernetes_secret_v1, helm_release"`
@@ -512,7 +520,6 @@ type scanToolInput struct {
 	ProviderVersion string `json:"provider_version,omitempty" jsonschema:"explicit provider version to acquire, e.g. 6.54.0 (required with source; no \"latest\" resolution)"`
 	ProviderConfig  string `json:"provider_config,omitempty" jsonschema:"JSON object configuring the provider, e.g. {\"region\":\"us-east-1\"}"`
 	LedgerDir       string `json:"ledger_dir,omitempty" jsonschema:"root directory of a ubx stack: the directory holding its .ubx/ (and its ledger/, once anything has been accepted). This supplies BOTH the ledger and the .ubx/config the call runs under, so naming one stack never picks up another's provider identity or ledger store. A leading ~/ is expanded against the server's home directory; a path with no .ubx/ in it is refused rather than reported as an empty ledger. Default: the server's own current directory"`
-	Out             string `json:"out,omitempty" jsonschema:"optionally also write the generated proposal to this path on disk, exactly like ubx scan --out. The proposal is always returned inline regardless -- this never replaces the response, only additionally persists it"`
 	NoAttribution   bool   `json:"no_attribution,omitempty" jsonschema:"skip best-effort attribution (CloudTrail/GCP Cloud Audit Logs/EKS audit logs) for a drift finding"`
 	Propose         string `json:"propose,omitempty" jsonschema:"on drift, which resolution(s) to generate: adopt (record the new reality, default), revert (propose restoring the ledger's prior value), or both. No effect on a never-before-seen resource, which always generates an adoption"`
 }
@@ -533,10 +540,6 @@ func registerScanTool(server *mcp.Server) {
 		ledgerDir, err := resolveLedgerDir(in.LedgerDir)
 		if err != nil {
 			return nil, nil, fmt.Errorf("ubx_scan: %w", err)
-		}
-		out, err := expandTilde(in.Out)
-		if err != nil {
-			return nil, nil, fmt.Errorf("ubx_scan: out: %w", err)
 		}
 		cfg, err := loadConfigFromDir(ledgerDir, os.Stderr)
 		if err != nil {
@@ -588,7 +591,6 @@ func registerScanTool(server *mcp.Server) {
 			ProviderVersion: providerVersion,
 			ProviderConfig:  providerConfig,
 			LedgerDir:       ledgerDir,
-			Out:             out,
 			NoAttribution:   in.NoAttribution,
 			Propose:         in.Propose,
 			K8sAudit:        cfg.K8sAudit,
