@@ -97,7 +97,9 @@ func VerifyChain(l *Ledger) (*VerifyResult, error) {
 		}
 		seen[id] = true
 
-		p, rerr := l.Read(id)
+		// Unverified on purpose: the hash is recomputed below and a
+		// mismatch is a finding, not a reason to stop the walk.
+		p, _, rerr := l.readUnverified(id)
 		if rerr != nil {
 			kind := FindingCorruptEntry
 			detail := rerr.Error()

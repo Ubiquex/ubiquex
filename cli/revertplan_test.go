@@ -89,13 +89,13 @@ func TestRevertPlan_RejectsUnacceptedProposal(t *testing.T) {
 
 	p := &core.Proposal{
 		SchemaVersion: core.SchemaVersion,
-		ID:            "0000000000000000000000000000000000000000000000000000000000000000",
 		Stack:         "s",
 		Kind:          core.KindDriftRevert,
 		Intent:        core.Intent{Summary: "x"},
 		Resolution:    core.Resolution{ResolvedAt: "2026-07-11T00:00:00Z"},
 		Status:        core.StatusDraft,
 	}
+	setFixtureID(t, p)
 	if err := ledger.Append(p); err != nil {
 		t.Fatal(err)
 	}

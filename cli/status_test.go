@@ -165,7 +165,6 @@ func TestStatus_Drift_MissingLookup_Unreadable_ExitTwo(t *testing.T) {
 	// existed -- no Lookup field at all.
 	p := &core.Proposal{
 		SchemaVersion: core.SchemaVersion,
-		ID:            "0000000000000000000000000000000000000000000000000000000000000000",
 		Stack:         "payments",
 		Kind:          core.KindAdoption,
 		Intent:        core.Intent{Summary: "x"},
@@ -178,6 +177,7 @@ func TestStatus_Drift_MissingLookup_Unreadable_ExitTwo(t *testing.T) {
 		Acceptance: &core.Acceptance{Method: "local", Approvers: []string{"roozbeh"}, AcceptedAt: "2026-07-16T00:00:00Z"},
 		Status:     core.StatusAccepted,
 	}
+	setFixtureID(t, p)
 	if err := ledger.Append(p); err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +213,6 @@ func TestStatus_Drift_ProviderFailureMidFleet_ContinuesWalk(t *testing.T) {
 	unknownAddr := core.Address{Stack: "payments", Type: "aws_totally_made_up", Name: "widget-unknown-type"}
 	unknownProposal := &core.Proposal{
 		SchemaVersion: core.SchemaVersion,
-		ID:            "1111111111111111111111111111111111111111111111111111111111111111",
 		Stack:         "payments",
 		Parent:        mustHead(t, ledger),
 		Kind:          core.KindAdoption,
@@ -227,6 +226,7 @@ func TestStatus_Drift_ProviderFailureMidFleet_ContinuesWalk(t *testing.T) {
 		Acceptance: &core.Acceptance{Method: "local", Approvers: []string{"roozbeh"}, AcceptedAt: "2026-07-16T00:00:00Z"},
 		Status:     core.StatusAccepted,
 	}
+	setFixtureID(t, unknownProposal)
 	if err := ledger.Append(unknownProposal); err != nil {
 		t.Fatal(err)
 	}
@@ -272,7 +272,6 @@ func TestStatus_Drift_CleanHiddenByDefault_UnreadableStillShown(t *testing.T) {
 	unknownAddr := core.Address{Stack: "payments", Type: "aws_totally_made_up", Name: "widget-unknown-type2"}
 	unknownProposal := &core.Proposal{
 		SchemaVersion: core.SchemaVersion,
-		ID:            "4444444444444444444444444444444444444444444444444444444444444444",
 		Stack:         "payments",
 		Parent:        mustHead(t, ledger),
 		Kind:          core.KindAdoption,
@@ -286,6 +285,7 @@ func TestStatus_Drift_CleanHiddenByDefault_UnreadableStillShown(t *testing.T) {
 		Acceptance: &core.Acceptance{Method: "local", Approvers: []string{"roozbeh"}, AcceptedAt: "2026-07-16T00:00:00Z"},
 		Status:     core.StatusAccepted,
 	}
+	setFixtureID(t, unknownProposal)
 	if err := ledger.Append(unknownProposal); err != nil {
 		t.Fatal(err)
 	}
@@ -327,7 +327,6 @@ func TestStatus_MixedDriftedAndUnreadable_SummaryCorrectness(t *testing.T) {
 	ledger := core.Open(ledgerDir)
 	p := &core.Proposal{
 		SchemaVersion: core.SchemaVersion,
-		ID:            "2222222222222222222222222222222222222222222222222222222222222222",
 		Stack:         "payments",
 		Parent:        mustHead(t, ledger),
 		Kind:          core.KindAdoption,
@@ -341,6 +340,7 @@ func TestStatus_MixedDriftedAndUnreadable_SummaryCorrectness(t *testing.T) {
 		Acceptance: &core.Acceptance{Method: "local", Approvers: []string{"roozbeh"}, AcceptedAt: "2026-07-16T00:00:00Z"},
 		Status:     core.StatusAccepted,
 	}
+	setFixtureID(t, p)
 	if err := ledger.Append(p); err != nil {
 		t.Fatal(err)
 	}
@@ -489,7 +489,6 @@ func TestStatus_TTY_UnreadableNoLookupLine_AddressBrightMetadataDim(t *testing.T
 	ledger := core.Open(ledgerDir)
 	p := &core.Proposal{
 		SchemaVersion: core.SchemaVersion,
-		ID:            "3333333333333333333333333333333333333333333333333333333333333333",
 		Stack:         "payments",
 		Kind:          core.KindAdoption,
 		Intent:        core.Intent{Summary: "x"},
@@ -502,6 +501,7 @@ func TestStatus_TTY_UnreadableNoLookupLine_AddressBrightMetadataDim(t *testing.T
 		Acceptance: &core.Acceptance{Method: "local", Approvers: []string{"roozbeh"}, AcceptedAt: "2026-07-16T00:00:00Z"},
 		Status:     core.StatusAccepted,
 	}
+	setFixtureID(t, p)
 	if err := ledger.Append(p); err != nil {
 		t.Fatal(err)
 	}

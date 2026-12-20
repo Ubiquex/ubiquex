@@ -245,13 +245,24 @@ type applyJSON struct {
 	Note         string              `json:"note,omitempty"`
 }
 
+// applyToolDescription is everything the model knows about what apply
+// checks. Each safety claim in it is under test: see
+// TestMCPApply_DescriptionClaimsAreTested, which names the test behind
+// every claim (UBI-322).
+const applyToolDescription = "Apply a planned change that a human has already approved. Refuses, and changes nothing, until the stack's ledger holds " +
+	"an acceptance for exactly this proposal_hash; the refusal says what the human has to do. " +
+	"Before starting the provider it also checks the ledger, and refuses with nothing changed if any check fails: " +
+	"every proposal the change builds on, this one included, still hashes to its own id, so none was edited after it was written; " +
+	"the acceptance method is loopback (the approval page) or local (`ubx accept` or `ubx ship`), never a removed or unknown method; " +
+	"and for a loopback acceptance, the stored page the human was shown still hashes to the acceptance's rendered_hash. " +
+	"A local acceptance carries no record of what was shown, so the apply record's acceptance_tier says \"convenience\" for it, and \"loopback_render_checked\" otherwise. " +
+	"Safe to call again: a change already applied is reported, not applied twice. " +
+	"Returns the acceptance (who approved, how, and the hash of what they were shown) and the apply record."
+
 func registerApplyTool(server *mcp.Server, served *servedStacks, channel approval.Channel) {
 	mcp.AddTool(server, &mcp.Tool{
-		Name: "apply",
-		Description: "Apply a planned change that a human has already approved. Refuses, and changes nothing, until the stack's ledger holds " +
-			"an acceptance for exactly this proposal_hash; the refusal says what the human has to do. Safe to call again: a change already " +
-			"applied is reported, not applied twice. Returns the acceptance (who approved, how, and the hash of what they were shown) and " +
-			"the apply record.",
+		Name:        "apply",
+		Description: applyToolDescription,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in applyToolInput) (*mcp.CallToolResult, any, error) {
 		if channel == nil {
 			return nil, nil, noChannelError
@@ -274,7 +285,7 @@ func registerApplyTool(server *mcp.Server, served *servedStacks, channel approva
 			return nil, nil, notApprovedError(st, channel, in.ProposalHash)
 		}
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, fmt.Errorf("not applied: %w", err)
 		}
 		if p.Acceptance == nil {
 			return nil, nil, fmt.Errorf("proposal %s is in the ledger without an acceptance, which should not happen; nothing was applied", p.ID)
@@ -288,6 +299,13 @@ func registerApplyTool(server *mcp.Server, served *servedStacks, channel approva
 		}
 		if p.Kind != core.KindChange && p.Kind != core.KindDriftRevert {
 			return nil, nil, fmt.Errorf("proposal %s is kind %q, which apply does not execute", p.ID, p.Kind)
+		}
+		// ADR 0009, before a provider is started: the chain this change
+		// builds on hashes to its ids, and the acceptance is one that
+		// executes. executor.Ship runs the same gate again, so this is
+		// the early refusal, not the only one.
+		if _, _, err := ledger.ReadForExecution(p.ID); err != nil {
+			return nil, nil, fmt.Errorf("not applied: %w", err)
 		}
 
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)

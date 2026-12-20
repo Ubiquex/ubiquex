@@ -37,6 +37,15 @@ reason, not just sequencing convenience:
    docs/schema.md's "`Proposal.status` is never rewritten" note; ship reads
    the stored status directly here, since this check runs *before* any
    apply record exists to fold over).
+   Since UBI-324 (ADR 0009) "exists" is checked, not assumed:
+   `Ship` reads the proposal back through `Ledger.ReadForExecution`, which
+   refuses unless every proposal in the chain hashes to its id, the
+   proposal `Ship` was handed hashes to the same id as the ledger copy,
+   and the acceptance is executable (`loopback` with an intact stored
+   render, or `local`; never a removed or unknown method). This runs
+   before any provider is reached or any apply record is written. The
+   tier is recorded as the apply record's `acceptance_tier`
+   (docs/schema.md, "Amendment: apply verifies before it ships").
 2. It is not already fully applied — every resource address in
    `Delta.Modifies` already resolved to `applied` in some prior sealed
    apply record for this proposal. If so, `ship` is a no-op: it reports

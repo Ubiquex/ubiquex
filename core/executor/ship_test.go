@@ -578,6 +578,15 @@ func driftFake(t *testing.T, l *core.Ledger, fake *fakeApplier, addr core.Addres
 // docs/schema.md: "at least one delta.modifies entry," no upper bound).
 func acceptRevert(t *testing.T, l *core.Ledger, stack string, results ...*core.ScanResult) *core.Proposal {
 	t.Helper()
+	return acceptRevertWith(t, l, stack, nil, results...)
+}
+
+// acceptRevertWith is acceptRevert with a chance to change the proposal
+// before it is accepted. Changing it after is tampering, which Ship now
+// refuses (ADR 0009), so a test that needs an unusual revert builds it
+// here instead.
+func acceptRevertWith(t *testing.T, l *core.Ledger, stack string, mutate func(*core.Proposal), results ...*core.ScanResult) *core.Proposal {
+	t.Helper()
 	var modifies []core.Modification
 	var inputs []core.ResolutionInput
 	for _, res := range results {
@@ -603,6 +612,9 @@ func acceptRevert(t *testing.T, l *core.Ledger, stack string, results ...*core.S
 		CostDelta:     core.CostDelta{MonthlyUSD: json.RawMessage(`0`)},
 		BlastRadius:   core.BlastRadius{Modifies: int64(len(modifies))},
 		Status:        core.StatusDraft,
+	}
+	if mutate != nil {
+		mutate(combined)
 	}
 	accepted, err := core.Accept(l, combined)
 	if err != nil {
@@ -730,13 +742,24 @@ func singleResourceDestroy(t *testing.T) (l *core.Ledger, fake *fakeApplier, add
 // "v1", drifted to "v2", accepted drift_revert restoring back to "v1".
 func singleResourceRevert(t *testing.T) (*core.Ledger, *fakeApplier, core.Address, *core.Proposal) {
 	t.Helper()
+	return singleResourceRevertWith(t, nil)
+}
+
+func singleResourceRevertWith(t *testing.T, mutate func(*core.Proposal)) (*core.Ledger, *fakeApplier, core.Address, *core.Proposal) {
+	t.Helper()
 	l := core.Open(t.TempDir())
 	fake := newFakeApplier()
 	addr := core.Address{Stack: "payments", Type: "fake_widget", Name: "api-cache"}
 	adoptFake(t, l, fake, addr, "v1")
 	res := driftFake(t, l, fake, addr, "v2")
-	p := acceptRevert(t, l, "payments", res)
+	p := acceptRevertWith(t, l, "payments", mutate, res)
 	return l, fake, addr, p
+}
+
+// redactRestoreTarget makes a revert's restore value a $redacted marker,
+// as if the attribute were provider-Sensitive-flagged (UBI-23/24).
+func redactRestoreTarget(p *core.Proposal) {
+	p.Delta.Modifies[0].After["value"] = json.RawMessage(`{"$redacted":{"sha256":"deadbeef"}}`)
 }
 
 // fakeStateWithTags builds a fake_widget-shaped state that also carries a
@@ -920,12 +943,10 @@ func TestShip_RejectsUnacceptedProposal(t *testing.T) {
 // --- redacted after values are declined, never applied -------------------
 
 func TestShip_RedactedAfterValue_Declined_NeverAppliesOrReads(t *testing.T) {
-	l, fake, addr, p := singleResourceRevert(t)
-
 	// Simulate a redacted restore target -- as if the attribute being
 	// reverted were provider-Sensitive-flagged (UBI-23/24): mod.After holds
 	// a $redacted marker, never the real material.
-	p.Delta.Modifies[0].After["value"] = json.RawMessage(`{"$redacted":{"sha256":"deadbeef"}}`)
+	l, fake, addr, p := singleResourceRevertWith(t, redactRestoreTarget)
 
 	sealed, err := Ship(context.Background(), l, SingleApplierPool(fake, nil), "", p)
 	if err != nil {
@@ -962,8 +983,7 @@ func TestShip_RedactedAfterValue_RetriedForever_NeverSilentlySkipped(t *testing.
 	// declines it again identically rather than treating it as
 	// already-resolved -- the only way out is a human using `ubx
 	// revert-plan`'s manual path.
-	l, fake, _, p := singleResourceRevert(t)
-	p.Delta.Modifies[0].After["value"] = json.RawMessage(`{"$redacted":{"sha256":"deadbeef"}}`)
+	l, fake, _, p := singleResourceRevertWith(t, redactRestoreTarget)
 
 	for i := 0; i < 3; i++ {
 		sealed, err := Ship(context.Background(), l, SingleApplierPool(fake, nil), "", p)

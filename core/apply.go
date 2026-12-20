@@ -355,13 +355,19 @@ type ApplySummary struct {
 // are append-per-attempt: Ledger.SealApply is the only thing that ever
 // finalizes one; nothing ever edits an already-sealed record.
 type ApplyRecord struct {
-	SchemaVersion int64            `json:"schema_version"`
-	ID            string           `json:"id,omitempty"`
-	Proposal      string           `json:"proposal"`
-	Parent        string           `json:"parent"`
-	Attempt       int64            `json:"attempt"`
-	Resources     []*ResourceApply `json:"resources,omitempty"`
-	Summary       *ApplySummary    `json:"summary,omitempty"`
+	SchemaVersion int64  `json:"schema_version"`
+	ID            string `json:"id,omitempty"`
+	Proposal      string `json:"proposal"`
+	Parent        string `json:"parent"`
+	Attempt       int64  `json:"attempt"`
+	// AcceptanceTier says how the acceptance this attempt executed on was
+	// checked before anything ran (ADR 0009 part 3):
+	// AcceptanceTierLoopback or AcceptanceTierConvenience. Empty only on
+	// records written before the check existed. Hashed, like every other
+	// field but id.
+	AcceptanceTier string           `json:"acceptance_tier,omitempty"`
+	Resources      []*ResourceApply `json:"resources,omitempty"`
+	Summary        *ApplySummary    `json:"summary,omitempty"`
 }
 
 // Sealed reports whether r has been finalized -- an ID and summary are

@@ -2952,3 +2952,61 @@ re-deriving, failing or changing the exit code.
 No `schema_version` bump: nothing written changes shape, and nothing
 already written is reinterpreted.
 
+### Amendment: apply verifies before it ships (2026-12-20, UBI-324, ADR 0009)
+
+**One new, optional, additive field**, `ApplyRecord.acceptance_tier`, and
+two read-time refusals. No `schema_version` bump on either object family.
+
+#### Reads verify addressing
+
+`Ledger.Read` recomputes a proposal's content hash and refuses unless it
+equals both the id the entry is filed under and the entry's own `id`
+field. Two sentinels:
+
+- `ErrLedgerEntryAltered`: the content no longer hashes to its id. The
+  message names the file, says nothing depending on it was used or
+  applied, and says to run `ubx verify` and restore the file from version
+  control, or to plan an intended change rather than edit the ledger.
+- `ErrLedgerEntryNewerFormat`: the content does not hash to its id **and**
+  the entry carries fields this binary does not declare, so the mismatch
+  may be this binary's. Refused all the same, with "upgrade ubx".
+
+That second case is a change to forward compatibility. Before this
+amendment an older binary reading a newer ledger warned once and read on
+(`warnIfNewerLedgerFormat`); the hazard was confined to `ubx verify`
+mis-reporting. Now every reader of such an entry refuses until the binary
+is upgraded, because an entry that cannot be checked looks exactly like an
+altered one. `ubx verify` alone reads unverified and keeps its behaviour.
+
+#### What executes
+
+| `acceptance.method` | apply | checked first |
+|---|---|---|
+| `loopback` | executes | `ledger/rendered/<rendered_hash>.render` exists and its bytes hash to `rendered_hash`; not re-rendered |
+| `local` | executes, convenience tier | nothing beyond the chain: there is no record of what was shown |
+| `pr_merge`, `pr_review` | refused, naming the removal | — |
+| anything else, `""` included | refused | — |
+
+These are checked by `core.Ledger.CheckExecutable`, called through
+`ReadForExecution`, which also walks the chain first so that an altered
+ancestor is refused before a provider starts, not when the fold reaches
+it.
+
+#### `ApplyRecord.acceptance_tier`
+
+`"loopback_render_checked"` or `"convenience"`, set before the first
+provider call and sealed into the record's hash like every field but
+`id`. Absent only on records written before this amendment. Additive and
+`omitempty`, so a record without it hashes exactly as before; a binary
+predating the field drops it on read and recomputes a different hash for
+records that carry it, the same additive-field hazard `Modification.sources`
+documents (UBI-285).
+
+#### Not in this amendment
+
+ADR 0009 part 4. `acceptance` stays outside the content hash, so a
+fabricated acceptance leaves `ubx verify` reporting the chain intact, and
+a fabricated `loopback` acceptance passes apply if it names some other
+genuine, intact stored render. Covering the acceptance with something
+append-only changes the ledger format and gets its own ADR.
+

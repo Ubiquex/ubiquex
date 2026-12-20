@@ -445,17 +445,49 @@ func parseDebugDelay(envVar string) time.Duration {
 // every node.
 func Ship(ctx context.Context, l *core.Ledger, pool ApplierPool, providerSource string, p *core.Proposal) (*core.ApplyRecord, error) {
 	switch p.Kind {
+	case core.KindDriftRevert, core.KindChange:
+	default:
+		return nil, fmt.Errorf("%w: got %s", ErrUnsupportedKind, p.Kind)
+	}
+	tier, err := checkExecutable(l, p)
+	if err != nil {
+		return nil, err
+	}
+	switch p.Kind {
 	case core.KindDriftRevert:
 		app, providerConfig, err := pool.Get(ctx, providerSource, "")
 		if err != nil {
 			return nil, fmt.Errorf("ship: %w", err)
 		}
-		return shipDriftRevert(ctx, l, app, providerSource, providerConfig, p)
+		return shipDriftRevert(ctx, l, app, providerSource, providerConfig, p, tier)
 	case core.KindChange:
-		return shipChange(ctx, l, pool, providerSource, p)
+		return shipChange(ctx, l, pool, providerSource, p, tier)
 	default:
 		return nil, fmt.Errorf("%w: got %s", ErrUnsupportedKind, p.Kind)
 	}
+}
+
+// checkExecutable is ADR 0009's gate, run before any provider is reached
+// or any apply record is written (core.Ledger.ReadForExecution). It checks
+// the proposal as the ledger holds it, not as the caller passed it, and
+// requires the caller's copy to hash to the same id, so what executes is
+// exactly what the ledger holds and was approved. It returns the
+// acceptance tier for the apply record.
+func checkExecutable(l *core.Ledger, p *core.Proposal) (string, error) {
+	if p.Acceptance == nil {
+		return "", ErrNotAccepted
+	}
+	stored, tier, err := l.ReadForExecution(p.ID)
+	if errors.Is(err, core.ErrProposalNotFound) {
+		return "", ErrNotAccepted
+	}
+	if err != nil {
+		return "", fmt.Errorf("ship: nothing was applied: %w", err)
+	}
+	if h, herr := core.Hash(p); herr != nil || h != stored.ID {
+		return "", fmt.Errorf("ship: nothing was applied: %w: proposal %s as passed to ship does not match the ledger's copy, so it is not what was approved", core.ErrLedgerEntryAltered, p.ID)
+	}
+	return tier, nil
 }
 
 // shipDriftRevert executes an accepted drift_revert proposal's
@@ -465,7 +497,7 @@ func Ship(ctx context.Context, l *core.Ledger, pool ApplierPool, providerSource 
 // own prior attempts (if any). This is Ship's own pre-UBI-27 body, renamed
 // but otherwise unchanged -- see docs/executor.md for the full state
 // machine this implements.
-func shipDriftRevert(ctx context.Context, l *core.Ledger, app Applier, providerSource string, providerConfig json.RawMessage, p *core.Proposal) (*core.ApplyRecord, error) {
+func shipDriftRevert(ctx context.Context, l *core.Ledger, app Applier, providerSource string, providerConfig json.RawMessage, p *core.Proposal, tier string) (*core.ApplyRecord, error) {
 	if p.Acceptance == nil {
 		return nil, ErrNotAccepted
 	}
@@ -483,6 +515,10 @@ func shipDriftRevert(ctx context.Context, l *core.Ledger, app Applier, providerS
 
 	rec, err := l.BeginApply(p.ID)
 	if err != nil {
+		return nil, fmt.Errorf("ship: %w", err)
+	}
+	rec.AcceptanceTier = tier
+	if err := l.SaveApplyProgress(rec); err != nil {
 		return nil, fmt.Errorf("ship: %w", err)
 	}
 
@@ -1379,7 +1415,7 @@ func splitComputedFrom(s string) (addr, path string, err error) {
 // order matching this document's pre-UBI-67 topo order byte-for-byte,
 // even though the underlying provider work below is genuinely
 // concurrent.
-func shipChange(ctx context.Context, l *core.Ledger, pool ApplierPool, providerSource string, p *core.Proposal) (*core.ApplyRecord, error) {
+func shipChange(ctx context.Context, l *core.Ledger, pool ApplierPool, providerSource string, p *core.Proposal, tier string) (*core.ApplyRecord, error) {
 	if p.Acceptance == nil {
 		return nil, ErrNotAccepted
 	}
@@ -1431,6 +1467,10 @@ func shipChange(ctx context.Context, l *core.Ledger, pool ApplierPool, providerS
 
 	rec, err := l.BeginApply(p.ID)
 	if err != nil {
+		return nil, fmt.Errorf("ship: %w", err)
+	}
+	rec.AcceptanceTier = tier
+	if err := l.SaveApplyProgress(rec); err != nil {
 		return nil, fmt.Errorf("ship: %w", err)
 	}
 

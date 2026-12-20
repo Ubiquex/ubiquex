@@ -241,6 +241,11 @@ consistency shows its own work instead of sitting silent.`,
 				}
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: proposal %s is kind %q -- ship only executes drift_revert or change proposals", p.ID, p.Kind)}
 			}
+			// ADR 0009's gate, before a provider is launched. executor.Ship
+			// runs it again authoritatively; this is the early exit.
+			if _, _, err := ledger.ReadForExecution(p.ID); err != nil {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: nothing was applied: %w", err)}
+			}
 
 			ctx, cancel := context.WithTimeout(cmd.Context(), timeout)
 			defer cancel()

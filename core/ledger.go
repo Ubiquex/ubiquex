@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -104,6 +105,17 @@ var (
 	// aren't a well-formed proposal record (truncated write, disk
 	// corruption, hand-editing, ...).
 	ErrCorruptLedgerEntry = errors.New("corrupt ledger entry")
+
+	// ErrLedgerEntryAltered means a proposal entry parses but its content
+	// does not hash to the id it is filed under: it was changed after it
+	// was written (ADR 0009 part 1). Read refuses it.
+	ErrLedgerEntryAltered = errors.New("ledger entry altered after it was written")
+
+	// ErrLedgerEntryNewerFormat means a proposal entry does not hash to
+	// its id and also carries fields this binary does not declare, so the
+	// mismatch may be this binary's, not the entry's. Read refuses it all
+	// the same: an entry that cannot be checked is not used unchecked.
+	ErrLedgerEntryNewerFormat = errors.New("ledger entry was written by a newer ubx and cannot be checked by this one")
 
 	// ErrCorruptLedgerHead means the ledger's own head pointer exists but
 	// doesn't contain a well-formed hash.
@@ -235,23 +247,108 @@ func (l *Ledger) Append(p *Proposal) error {
 	return nil
 }
 
-// Read loads one proposal record by ID. A missing file reports
+// Read loads one proposal record by ID and checks that its content
+// hashes to that ID (ADR 0009 part 1). A missing file reports
 // ErrProposalNotFound; a truncated or otherwise malformed file reports
-// ErrCorruptLedgerEntry — never a panic or a silently-wrong partial value.
+// ErrCorruptLedgerEntry; content that no longer hashes to the ID it is
+// filed under reports ErrLedgerEntryAltered, or ErrLedgerEntryNewerFormat
+// when the entry carries fields this binary cannot read and so cannot
+// check. Never a panic or a silently-wrong partial value.
+//
+// The check lives here rather than in any one caller because every reader
+// of a proposal is entitled to it: a content-addressed store whose reads
+// do not verify addressing is not one. The single deliberate exception is
+// readUnverified, used only by VerifyChain, whose job is to report a bad
+// hash rather than stop at it.
 func (l *Ledger) Read(id string) (*Proposal, error) {
+	p, raw, err := l.readUnverified(id)
+	if err != nil {
+		return nil, err
+	}
+	if err := l.checkFiledUnder(p, raw, id); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+// readUnverified is Read without the content-hash check. It has exactly
+// one caller, VerifyChain, which recomputes the hash itself and reports a
+// mismatch as FindingHashMismatch with the rest of the chain's findings.
+// Routing verify through the verified Read would turn every hash mismatch
+// into a FindingCorruptEntry that stops the walk, which is the report
+// verify exists to make. Do not add callers: anything that uses a
+// proposal's content rather than auditing it goes through Read.
+func (l *Ledger) readUnverified(id string) (*Proposal, []byte, error) {
 	b, err := l.store.ReadProposal(context.Background(), id)
 	if errors.Is(err, ErrStoreObjectNotFound) {
-		return nil, fmt.Errorf("proposal %s: %w", id, ErrProposalNotFound)
+		return nil, nil, fmt.Errorf("proposal %s: %w", id, ErrProposalNotFound)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("read proposal %s: %w", id, err)
+		return nil, nil, fmt.Errorf("read proposal %s: %w", id, err)
 	}
 	var p Proposal
 	if err := json.Unmarshal(b, &p); err != nil {
-		return nil, fmt.Errorf("proposal %s: %w: %v", id, ErrCorruptLedgerEntry, err)
+		return nil, nil, fmt.Errorf("proposal %s: %w: %v", id, ErrCorruptLedgerEntry, err)
 	}
 	warnIfNewerLedgerFormat(b, id)
-	return &p, nil
+	return &p, b, nil
+}
+
+// checkFiledUnder is Read's ADR 0009 part 1 check: p, read from the entry
+// filed under id, must carry that id and hash to it.
+//
+// The refusal is written for the person who hits it, who is usually not
+// an attacker but someone whose ledger met a bad merge, a truncated sync
+// or a hand edit, and who until this check existed would have had the
+// entry used without complaint. So it says what is wrong, that nothing
+// built on the entry was used, and how to get back to a working ledger.
+func (l *Ledger) checkFiledUnder(p *Proposal, raw []byte, id string) error {
+	recomputed, herr := Hash(p)
+	if herr == nil && recomputed == id && p.ID == id {
+		return nil
+	}
+	if field, ok := unknownLedgerField(raw); ok {
+		return fmt.Errorf("proposal %s: %w: it carries %s, which this binary does not understand. "+
+			"Fields it cannot read are dropped, so it cannot check that the entry still hashes to its id, "+
+			"and it refuses to use an entry it cannot check. Nothing that depends on it was used or applied. "+
+			"Upgrade ubx and run the command again",
+			id, ErrLedgerEntryNewerFormat, field)
+	}
+	var what string
+	switch {
+	case herr != nil:
+		what = fmt.Sprintf("can no longer be hashed (%v)", herr)
+	case recomputed != id:
+		what = fmt.Sprintf("now hashes to %s, not to the id it is filed under", shortID(recomputed))
+	default:
+		what = fmt.Sprintf("is filed under this id but its own id field says %s", shortID(p.ID))
+	}
+	return fmt.Errorf("proposal %s: %w: %s %s. "+
+		"ubx will not use it, so nothing that depends on it was used or applied. %s",
+		id, ErrLedgerEntryAltered, l.proposalEntryName(id), what, l.alteredEntryRemedy(id))
+}
+
+// proposalEntryName names where the entry for id lives, as specifically
+// as the store allows.
+func (l *Ledger) proposalEntryName(id string) string {
+	if l.dir != "" {
+		return filepath.Join("ledger", "proposals", id+".prop.json")
+	}
+	return "the ledger store's entry for this proposal"
+}
+
+// alteredEntryRemedy is what to do about an altered entry. A ledger entry
+// is never edited, so the fix is always to put the original bytes back;
+// an intended change goes through plan and approval like any other.
+func (l *Ledger) alteredEntryRemedy(id string) string {
+	if l.dir != "" {
+		path := l.proposalEntryName(id)
+		return fmt.Sprintf("Run `ubx verify` to see every affected entry, then restore this one from version control "+
+			"(`git log -p -- %s` shows what changed, `git checkout <commit> -- %s` puts it back). "+
+			"If the edit was meant as a change, it cannot be made by editing the ledger: revert the file, then plan the change and approve it", path, path)
+	}
+	return "Run `ubx verify` to see every affected entry, then restore this one from the store's own versioning or backup. " +
+		"If the edit was meant as a change, it cannot be made by editing the ledger: restore the entry, then plan the change and approve it"
 }
 
 // ledgerFormatWarnWriter is where the newer-ledger advisory goes. A
@@ -295,12 +392,22 @@ const unknownFieldPrefix = "json: unknown field "
 // hashed content, so every binary predating each of them mis-reports
 // every ledger written since.
 //
-// # Why this is a warning and not a refusal
+// # Where this is a warning and where it is a refusal
 //
-// The complaint is invisibility, not incorrectness. Declining to verify,
-// or refusing to read, turns a silent problem into a hard stop for
-// someone whose ledger is fine, which is the worse trade. This changes
-// no outcome; it makes the outcome legible.
+// Here, on every read, it is a warning: it changes no outcome, it makes
+// the outcome legible. It used to be the whole story, on the reasoning
+// that refusing to read turns a silent problem into a hard stop for
+// someone whose ledger is fine.
+//
+// ADR 0009 part 1 changed that for Read. Read now checks that an entry
+// hashes to its id, and an older binary cannot do that for an entry
+// carrying fields it drops, so Read refuses such an entry with
+// ErrLedgerEntryNewerFormat and says to upgrade. The trade the old
+// reasoning weighed is real and was taken the other way: an entry that
+// cannot be checked is not used unchecked, because the same mismatch is
+// what an altered entry looks like. ubx verify reads through
+// readUnverified, so it keeps reporting, and keeps this warning, as
+// before.
 //
 // # Why schema_version cannot do this job
 //
@@ -314,16 +421,10 @@ const unknownFieldPrefix = "json: unknown field "
 // Costs one extra parse per proposal until it fires, measured at roughly
 // 39us on a 25-resource proposal, against file I/O that dwarfs it.
 func warnIfNewerLedgerFormat(raw []byte, id string) {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	var probe Proposal
-	err := dec.Decode(&probe)
-	if err == nil || !strings.HasPrefix(err.Error(), unknownFieldPrefix) {
-		// Anything else is either fine or a malformed entry the lenient
-		// decode above already rejected.
+	field, ok := unknownLedgerField(raw)
+	if !ok {
 		return
 	}
-	field := strings.TrimPrefix(err.Error(), unknownFieldPrefix)
 	warnedNewerLedger.Do(func() {
 		fmt.Fprintf(ledgerFormatWarnWriter,
 			"warning: this ledger was written by a newer ubx: proposal %s carries %s, which this binary does not understand.\n"+
@@ -331,6 +432,21 @@ func warnIfNewerLedgerFormat(raw []byte, id string) {
 				"  Upgrade ubx before trusting a verify result against this ledger.\n",
 			shortID(id), field)
 	})
+}
+
+// unknownLedgerField reports the first field in raw that the Proposal
+// structs do not declare, if any.
+func unknownLedgerField(raw []byte) (string, bool) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	var probe Proposal
+	err := dec.Decode(&probe)
+	if err == nil || !strings.HasPrefix(err.Error(), unknownFieldPrefix) {
+		// Anything else is either fine or a malformed entry the lenient
+		// decode already rejected.
+		return "", false
+	}
+	return strings.TrimPrefix(err.Error(), unknownFieldPrefix), true
 }
 
 // shortID trims a proposal id for a message a human reads, matching the
