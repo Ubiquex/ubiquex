@@ -363,14 +363,17 @@ func unionDependsOn(edges []string, dependsOn []string, batch map[string]*batchE
 // so resolveRef can refuse a $ref into a resource this same proposal is
 // removing (ErrRefToDestroyTarget); nil/empty for a proposal with no
 // destroys, same as always.
-func resolveValue(v interface{}, path, typeName, from string, l *core.Ledger, schema SchemaInspector, batch map[string]*batchEntry, destroyAddrs map[string]bool) (interface{}, []core.ResolutionInput, error) {
+//
+// scope is the WithLedgerScope check, nil when the caller set none;
+// resolveCross applies it before opening any neighbour ledger.
+func resolveValue(v interface{}, path, typeName, from string, l *core.Ledger, schema SchemaInspector, batch map[string]*batchEntry, destroyAddrs map[string]bool, scope LedgerScope) (interface{}, []core.ResolutionInput, error) {
 	switch t := v.(type) {
 	case map[string]interface{}:
 		if inner, ok := asMarker(t, markerRef); ok {
 			return resolveRef(inner, batch, destroyAddrs, l)
 		}
 		if inner, ok := asMarker(t, markerCross); ok {
-			return resolveCross(inner, from, l)
+			return resolveCross(inner, from, l, scope)
 		}
 		if inner, ok := asMarker(t, markerSecret); ok {
 			if !schema.IsSensitive(typeName, path) {
@@ -393,7 +396,7 @@ func resolveValue(v interface{}, path, typeName, from string, l *core.Ledger, sc
 			if path != "" {
 				childPath = path + "." + k
 			}
-			rv, inputs, err := resolveValue(t[k], childPath, typeName, from, l, schema, batch, destroyAddrs)
+			rv, inputs, err := resolveValue(t[k], childPath, typeName, from, l, schema, batch, destroyAddrs, scope)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -405,7 +408,7 @@ func resolveValue(v interface{}, path, typeName, from string, l *core.Ledger, sc
 		out := make([]interface{}, len(t))
 		var allInputs []core.ResolutionInput
 		for i, vv := range t {
-			rv, inputs, err := resolveValue(vv, path, typeName, from, l, schema, batch, destroyAddrs)
+			rv, inputs, err := resolveValue(vv, path, typeName, from, l, schema, batch, destroyAddrs, scope)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -414,7 +417,7 @@ func resolveValue(v interface{}, path, typeName, from string, l *core.Ledger, sc
 		}
 		return out, allInputs, nil
 	case string:
-		return resolveStringValue(t, path, typeName, from, l, schema, batch, destroyAddrs)
+		return resolveStringValue(t, path, typeName, from, l, schema, batch, destroyAddrs, scope)
 	default:
 		return v, nil, nil
 	}
@@ -451,7 +454,7 @@ func resolveValue(v interface{}, path, typeName, from string, l *core.Ledger, sc
 // template, filled in for real at ship time by core/executor. Only
 // unsafeToEmbedSecret gates this re-encode now; see its own doc comment
 // for why $computed was removed from that check and $secret wasn't.
-func resolveStringValue(t, path, typeName, from string, l *core.Ledger, schema SchemaInspector, batch map[string]*batchEntry, destroyAddrs map[string]bool) (interface{}, []core.ResolutionInput, error) {
+func resolveStringValue(t, path, typeName, from string, l *core.Ledger, schema SchemaInspector, batch map[string]*batchEntry, destroyAddrs map[string]bool, scope LedgerScope) (interface{}, []core.ResolutionInput, error) {
 	for _, key := range markerKeys {
 		prefix := key + ":"
 		if strings.HasPrefix(t, prefix) {
@@ -465,7 +468,7 @@ func resolveStringValue(t, path, typeName, from string, l *core.Ledger, schema S
 		return t, nil, nil
 	}
 
-	resolved, inputs, err := resolveValue(decoded, path, typeName, from, l, schema, batch, destroyAddrs)
+	resolved, inputs, err := resolveValue(decoded, path, typeName, from, l, schema, batch, destroyAddrs, scope)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -579,36 +582,15 @@ func resolveRef(inner map[string]interface{}, batch map[string]*batchEntry, dest
 // the referencing resource's own address string, stamped onto the
 // returned ResolutionInput's own From field (UBI-47 session 4) -- see
 // resolveValue's own doc comment for why this needed adding.
-func resolveCross(inner map[string]interface{}, from string, l *core.Ledger) (interface{}, []core.ResolutionInput, error) {
-	ledgerDir, _ := inner["ledger_dir"].(string)
-	stackName, _ := inner["stack"].(string)
-	to, _ := inner["to"].(string)
-	if ledgerDir != "" && stackName != "" {
-		return nil, nil, fmt.Errorf("%w: $cross takes exactly one of \"ledger_dir\" or \"stack\", not both", ErrRefNotFound)
-	}
-	if to == "" || (ledgerDir == "" && stackName == "") {
-		return nil, nil, fmt.Errorf("%w: $cross requires \"to\" and either \"ledger_dir\" (an explicit path) or \"stack\" (a name resolved against this stack's own base store)", ErrRefNotFound)
-	}
-	addrStr, attrPath, err := splitRefTarget(to)
+func resolveCross(inner map[string]interface{}, from string, l *core.Ledger, scope LedgerScope) (interface{}, []core.ResolutionInput, error) {
+	c, err := parseCross(inner, l)
 	if err != nil {
 		return nil, nil, err
 	}
-	addr, ok := core.ParseAddress(addrStr)
-	if !ok {
-		return nil, nil, fmt.Errorf("%w: %q is not a valid address", ErrRefNotFound, addrStr)
+	if err := c.inScope(scope); err != nil {
+		return nil, nil, err
 	}
-
-	ref := ledgerDir
-	if stackName != "" {
-		base := l.BaseStore()
-		if override, ok := l.ExternalStack(stackName); ok {
-			base = override
-		}
-		if base == "" {
-			return nil, nil, fmt.Errorf("%w: $cross \"stack\": %q has no base store to resolve against -- this stack's own [ledger] store is git-local (use \"ledger_dir\" directly instead), and no [ledger.external] entry names %q", ErrRefNotFound, stackName, stackName)
-		}
-		ref = deriveStackAddress(base, stackName)
-	}
+	to, addr, attrPath, ref := c.to, c.addr, c.attrPath, c.ref
 
 	neighbor, closeNeighbor, err := core.OpenRef(context.Background(), ref)
 	if err != nil {
@@ -658,6 +640,53 @@ func resolveCross(inner map[string]interface{}, from string, l *core.Ledger) (in
 		PinnedHead:   head,
 		LedgerDir:    ref,
 	}}, nil
+}
+
+// crossTarget is one $cross marker, parsed: what it reads (addr and
+// attrPath), and the address of the ledger it reads it from (ref).
+type crossTarget struct {
+	to       string
+	stack    string // the "stack" form's name; empty for "ledger_dir"
+	addr     core.Address
+	attrPath string
+	ref      string
+}
+
+// parseCross validates a $cross marker's inner object and derives the
+// ledger address it names, without opening anything. resolveCross and
+// the WithLedgerScope pre-pass (checkCrossScope) both use it, so the
+// address checked against the scope is exactly the one that is opened.
+func parseCross(inner map[string]interface{}, l *core.Ledger) (*crossTarget, error) {
+	ledgerDir, _ := inner["ledger_dir"].(string)
+	stackName, _ := inner["stack"].(string)
+	to, _ := inner["to"].(string)
+	if ledgerDir != "" && stackName != "" {
+		return nil, fmt.Errorf("%w: $cross takes exactly one of \"ledger_dir\" or \"stack\", not both", ErrRefNotFound)
+	}
+	if to == "" || (ledgerDir == "" && stackName == "") {
+		return nil, fmt.Errorf("%w: $cross requires \"to\" and either \"ledger_dir\" (an explicit path) or \"stack\" (a name resolved against this stack's own base store)", ErrRefNotFound)
+	}
+	addrStr, attrPath, err := splitRefTarget(to)
+	if err != nil {
+		return nil, err
+	}
+	addr, ok := core.ParseAddress(addrStr)
+	if !ok {
+		return nil, fmt.Errorf("%w: %q is not a valid address", ErrRefNotFound, addrStr)
+	}
+
+	ref := ledgerDir
+	if stackName != "" {
+		base := l.BaseStore()
+		if override, ok := l.ExternalStack(stackName); ok {
+			base = override
+		}
+		if base == "" {
+			return nil, fmt.Errorf("%w: $cross \"stack\": %q has no base store to resolve against -- this stack's own [ledger] store is git-local (use \"ledger_dir\" directly instead), and no [ledger.external] entry names %q", ErrRefNotFound, stackName, stackName)
+		}
+		ref = deriveStackAddress(base, stackName)
+	}
+	return &crossTarget{to: to, stack: stackName, addr: addr, attrPath: attrPath, ref: ref}, nil
 }
 
 // deriveStackAddress joins base and stack into <base>/<stack>/

@@ -255,7 +255,7 @@ func computeServedWhy(ctx context.Context, st *servedStack, channel approval.Cha
 	}
 	out.Subject.Proposal = id
 	if pending != nil {
-		if err := checkPendingPlan(pending, st.Name, id); err != nil {
+		if err := checkPendingPlan(pending, st, id); err != nil {
 			out.Verdict = verdictUnapproved
 			out.VerdictWhy = "a plan is filed under this hash but can no longer be approved: " + err.Error() + ". Call plan again to propose the change"
 			return out, nil

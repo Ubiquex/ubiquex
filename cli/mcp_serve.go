@@ -17,6 +17,8 @@ import (
 
 	"github.com/ubiquex/ubiquex/approval"
 	"github.com/ubiquex/ubiquex/core"
+	"github.com/ubiquex/ubiquex/core/resolver"
+	"github.com/ubiquex/ubiquex/ledgerstore"
 	"github.com/ubiquex/ubiquex/provider"
 )
 
@@ -33,6 +35,10 @@ type servedStack struct {
 	Name string
 	Root string
 	Cfg  *Config
+
+	// set is the served set st belongs to: what a $cross from st, or a
+	// pin in one of st's plan files, may read (servedStacks.ledgerScope).
+	set *servedStacks
 
 	schemaMu sync.Mutex
 	schemas  []stackSchema
@@ -102,7 +108,7 @@ func loadServedStacks(roots []string, warnOut io.Writer) (*servedStacks, error) 
 		if prev, ok := out.byName[cfg.Stack]; ok {
 			return nil, fmt.Errorf("--serve: stack %q is named by both %s and %s", cfg.Stack, prev.Root, root)
 		}
-		out.byName[cfg.Stack] = &servedStack{Name: cfg.Stack, Root: root, Cfg: cfg}
+		out.byName[cfg.Stack] = &servedStack{Name: cfg.Stack, Root: root, Cfg: cfg, set: out}
 	}
 	return out, nil
 }
@@ -137,6 +143,77 @@ func (s *servedStacks) get(name string) (*servedStack, error) {
 		return nil, fmt.Errorf("stack %q is not served here. Served stacks: %s. Call the stacks tool to see them", name, strings.Join(s.names(), ", "))
 	}
 	return st, nil
+}
+
+// ledgerScope is the served set as a resolver.LedgerScope: a neighbour
+// ledger may be read only if it is a served stack's own ledger (ADR
+// 0010). The refusal names the served stacks and what the person running
+// the server does to allow the read: serve that stack too. There is no
+// second list of permitted targets.
+func (s *servedStacks) ledgerScope() resolver.LedgerScope {
+	return func(ref string) error {
+		if s.servesLedger(ref) {
+			return nil
+		}
+		fix := "serve that stack too, by adding --serve <its stack root> where this server is started"
+		if !strings.Contains(ref, "://") {
+			abs, _ := filepath.Abs(ref)
+			fix = fmt.Sprintf("serve it too, by adding --serve %s where this server is started", abs)
+		}
+		return fmt.Errorf("that ledger is not a stack this server serves. Served stacks: %s. To reference it, the person running the server has to %s", strings.Join(s.names(), ", "), fix)
+	}
+}
+
+// servesLedger reports whether ref, a ledger address as core.OpenRef
+// takes it, is one of the served stacks' own ledgers: the same directory
+// for a git-local stack (symlinks resolved), or the same store and
+// prefix, once opened, for a remote one.
+func (s *servedStacks) servesLedger(ref string) bool {
+	if strings.Contains(ref, "://") {
+		want, err := ledgerstore.CanonicalAddress(ref)
+		if err != nil {
+			return false
+		}
+		for _, st := range s.byName {
+			if !st.remoteStore() {
+				continue
+			}
+			addr, err := ledgerstore.WithStack(st.Cfg.Ledger.Store, st.Name)
+			if err != nil {
+				continue
+			}
+			if got, err := ledgerstore.CanonicalAddress(addr); err == nil && got == want {
+				return true
+			}
+		}
+		return false
+	}
+	want := realPath(ref)
+	for _, st := range s.byName {
+		if !st.remoteStore() && realPath(st.Root) == want {
+			return true
+		}
+	}
+	return false
+}
+
+// remoteStore reports whether st's ledger lives in a remote store rather
+// than in its root, the same test openLedgerForStack makes.
+func (st *servedStack) remoteStore() bool {
+	return st.Cfg.Ledger.Store != "" && st.Cfg.Ledger.Store != "git"
+}
+
+// realPath is p absolute, cleaned and with symlinks resolved where it
+// exists, so two spellings of one directory compare equal.
+func realPath(p string) string {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return filepath.Clean(p)
+	}
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		return real
+	}
+	return abs
 }
 
 // openLedger opens st's ledger the same way every CLI verb does.
