@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"time"
 
 	"github.com/ubiquex/ubiquex/core"
@@ -26,7 +25,6 @@ type scanJSONOptions struct {
 	ProviderVersion string
 	ProviderConfig  string
 	LedgerDir       string
-	Out             string // optional: write the generated proposal here too, exactly like --out
 	Timeout         time.Duration
 	NoAttribution   bool
 	Propose         string // "adopt" | "revert" | "both"; defaults to "adopt"
@@ -139,11 +137,6 @@ func computeScanJSON(ctx context.Context, opts scanJSONOptions) (*scanJSON, erro
 		proposals = []*core.Proposal{adopt, revert}
 	}
 
-	if opts.Out != "" && len(proposals) > 1 {
-		return nil, fmt.Errorf("scan %s: out only supports a single generated proposal -- "+
-			"propose \"both\" on a drifted resource generates two; omit out to receive both inline", addr)
-	}
-
 	// CloudTrail/audit-k8s attribution is drift_adopt-specific (ubiquex-knowledge/docs/engine/schema.md),
 	// same as the CLI's own scan path -- apply it to whichever generated
 	// proposal is the drift_adopt, if any.
@@ -155,16 +148,6 @@ func computeScanJSON(ctx context.Context, opts scanJSONOptions) (*scanJSON, erro
 	}
 	if adoptProposal != nil && !opts.NoAttribution {
 		attributeDrift(ctx, ledger, addr, res, adoptProposal, json.RawMessage(opts.ProviderConfig), opts.Source, opts.K8sAudit)
-	}
-
-	if opts.Out != "" {
-		b, err := json.MarshalIndent(proposals[0], "", "  ")
-		if err != nil {
-			return nil, fmt.Errorf("scan %s: marshal proposal: %w", addr, err)
-		}
-		if err := os.WriteFile(opts.Out, b, 0o644); err != nil {
-			return nil, fmt.Errorf("scan %s: %w", addr, err)
-		}
 	}
 
 	kindLabel := "new"
