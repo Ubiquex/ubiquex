@@ -22,15 +22,21 @@ import (
 	"github.com/ubiquex/ubiquex/provider"
 )
 
-// servedStack is one stack `ubx mcp --serve` was started with (UBI-295).
+// servedStack is one stack in the served set: a --serve root, or the
+// working directory without --serve (UBI-295, UBI-302).
 //
-// The agent-facing change tools (plan, apply) and the read tools that
-// feed them (stacks, state, schema) see only these. An agent addresses a
-// stack by name and never by path, so it cannot point the server at a
-// stack nobody configured it to serve. Widening that later is painless;
-// narrowing it would break whatever had come to rely on it. The four
-// older tools (ubx_why, ubx_status, ubx_history, ubx_scan) address a
-// served stack by name too: no tool takes a ledger_dir (ADR 0010).
+// Every tool sees only these
+// (ubiquex-knowledge/decisions/0010-the-served-set-is-the-only-scope.md).
+// An agent addresses a stack by name and never by path: no tool takes a
+// ledger_dir, a $cross may read only a served stack's ledger
+// (servedStacks.ledgerScope, applied by plan), and a plan file whose
+// cross-stack pin names any other ledger is refused without that ledger
+// being opened (checkPendingPlan, used by the approval page and why). So
+// an agent cannot point the server at a stack nobody configured it to
+// serve. The one stated exception is known_dependents in a served
+// stack's own .ubx/config, opened only to refuse a destroy that would
+// orphan a dependant (knownDependentsFor). Widening any of this later is
+// painless; narrowing it would break whatever had come to rely on it.
 type servedStack struct {
 	Name string
 	Root string
@@ -273,7 +279,9 @@ func registerStacksTool(server *mcp.Server, served *servedStacks) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "stacks",
 		Description: "List the stacks this server serves, with each one's current ledger head and the address of every live resource " +
-			"(<stack>.<type>.<name>). These are the only stacks state, schema, plan and apply accept; refer to a stack by the name given here. " +
+			"(<stack>.<type>.<name>). These are the only stacks any tool here accepts; refer to a stack by the name given here, since no tool takes a path. " +
+			"A $cross in a plan may read only these stacks' ledgers, and a pending plan whose cross-stack pin names any other ledger cannot be approved. " +
+			"The one exception: a destroy also reads the ledgers this stack's own .ubx/config lists as known_dependents, only to refuse a destroy that would orphan something there. " +
 			"Call this first: a modify or destroy in plan has to name an address that exists.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in stacksToolInput) (*mcp.CallToolResult, any, error) {
 		if len(served.byName) == 0 {

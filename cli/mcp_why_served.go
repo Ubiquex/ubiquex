@@ -179,7 +179,8 @@ const whyServedToolDescription = "Answer \"is this what someone approved, and wh
 	"its sources, drift attribution, apply outcome, and a captured `ubx chat` conversation where one is named and still matches its recorded hash. " +
 	"For an address, attributes lists every current attribute with set_by, the index of the record that set it. " +
 	"It reads the stack's ledger, its pending plan files, and any dialogue file a record names; for a pending plan with a cross-stack pin, " +
-	"it also opens the ledger that pin names. It never contacts a provider and writes nothing."
+	"it also opens the ledger that pin names if that is a served stack's, and otherwise reports the plan unapproved without opening it. " +
+	"It never contacts a provider and writes nothing."
 
 func registerServedWhyTool(server *mcp.Server, served *servedStacks, channel approval.Channel) {
 	mcp.AddTool(server, &mcp.Tool{

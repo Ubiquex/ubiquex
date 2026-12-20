@@ -300,3 +300,31 @@ func TestServedStacks_ServesLedger(t *testing.T) {
 		}
 	}
 }
+
+// The exception ADR 0010 states rather than assumes: known_dependents in
+// the served stack's own .ubx/config is opened even when it is not
+// served, and only to refuse a destroy that would orphan a dependant.
+func TestMCPPlan_KnownDependentsExceptionOnlyRefusesAnOrphaningDestroy(t *testing.T) {
+	producer := t.TempDir()
+	consumer := t.TempDir()
+	target := seedShippedWidget(t, producer, "payments", "target")
+	pinAcross(t, consumer, "networking", producer, target)
+	writeConfig(t, producer, "stack = \"payments\"\nknown_dependents = [\""+consumer+"\"]\n\n[provider]\npath = \""+fakeProviderBinary+"\"\n")
+	t.Setenv("FAKEPROVIDER_MODE", "ok-v6")
+
+	consumerBefore := snapshot(t, consumer)
+	h := newChangeHarnessFor(t, producer, target)
+	msg := callToolError(t, h.session, "plan", map[string]any{"stack": "payments", "intent": map[string]any{
+		"intent":   map[string]any{"summary": "remove the target"},
+		"destroys": []any{target},
+	}})
+	if !strings.Contains(msg, "pinned by a cross-stack reference") {
+		t.Fatalf("the configured, unserved dependant did not refuse the orphaning destroy: %s", msg)
+	}
+	if got := planFiles(t, producer); len(got) != 0 {
+		t.Fatalf("a refused destroy left a plan: %v", got)
+	}
+	if got := changed(consumerBefore, snapshot(t, consumer)); len(got) != 0 {
+		t.Fatalf("the dependant's root changed: %v", got)
+	}
+}

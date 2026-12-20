@@ -46,6 +46,16 @@ import (
 	"github.com/ubiquex/ubiquex/core"
 )
 
+// serveFlagName and serveFlagUsage are --serve. The usage text's claims
+// are in TestMCP_DescriptionClaimsAreTested with the tools'.
+const (
+	serveFlagName  = "serve"
+	serveFlagUsage = "a stack root (a directory holding .ubx/, whose .ubx/config sets stack) for this server to serve; repeatable. " +
+		"Without --serve, the working directory, if it is a stack root. " +
+		"Every tool sees only the served stacks: none takes a path, and a $cross or cross-stack pin outside them is refused. " +
+		"The one exception is a destroy's known_dependents check, which reads what a served stack's own .ubx/config lists"
+)
+
 func newMCPCmd() *cobra.Command {
 	var (
 		serve          []string
@@ -95,6 +105,12 @@ must set stack = "<name>". Without --serve the server serves one stack: the one 
 own working directory. Only that directory counts, with no walk upward to a parent. Started anywhere
 else, it exits non-zero before the MCP handshake and says why. The approval page always starts.
 
+Every tool sees only the served stacks. None takes a path; a $cross in plan may read only a served
+stack's ledger and is refused, before anything is resolved, when it names any other; and the
+approval page and why refuse a plan whose cross-stack pin names an unserved ledger, without opening
+it. The one exception is known_dependents in a served stack's own .ubx/config: a destroy reads
+those ledgers, wherever they are, only to refuse a destroy that would orphan a dependant.
+
 Boundary by omission: ubx accept/revert-plan are NOT exposed here, deliberately, and no tool
 approves a proposal. Accepting a proposal is a recorded human decision -- never something an
 assistant does on a human's behalf mid-conversation. apply ships only what the ledger already shows
@@ -122,7 +138,7 @@ stack's provider identity or ledger store.`,
 			return nil
 		},
 	}
-	cmd.Flags().StringArrayVar(&serve, "serve", nil, "a stack root (a directory holding .ubx/, whose .ubx/config sets stack) that stacks, state, schema, why, plan and apply may see; repeatable. Nothing outside these is visible to them")
+	cmd.Flags().StringArrayVar(&serve, serveFlagName, nil, serveFlagUsage)
 	cmd.Flags().StringVar(&approvalListen, "approval-listen", "127.0.0.1:0", "where the approval page listens; must be a loopback IP. Port 0 picks a free port, printed to stderr at startup")
 	return cmd
 }

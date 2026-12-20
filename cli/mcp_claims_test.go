@@ -25,10 +25,10 @@ import (
 // in the same change. apply's claims have their own table in
 // TestMCPApply_DescriptionClaimsAreTested.
 //
-// Not listed, deliberately: stacks' "the only stacks state, schema, plan
-// and apply accept", and --serve's "Nothing outside these is visible to
-// them". Both are false for plan's $cross until UBI-302 makes them true,
-// and that ticket owns them.
+// The --serve flag's usage text says what every tool may reach, so it is
+// listed here too, as "--serve". Its claims and stacks' "only these
+// stacks" ones went under test with UBI-302, which made them true (ADR
+// 0010).
 func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 	claims := []struct{ tool, phrase, test string }{
 		{"plan", "saves the result as a pending plan in the stack's .ubx/plans/ directory", "TestMCPPlan_WritesOnlyPlanFiles"},
@@ -41,6 +41,20 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"why", "writes nothing", "TestMCPWhy_WritesNothing"},
 		{"ubx_scan", "it never ships or accepts anything and never adds a proposal to the ledger", "TestMCP_Scan_New"},
 		{"ubx_scan", "It does write one thing to the stack: the ledger's salt, created on first use", "TestMCP_Scan_WritesOnlyTheSalt"},
+		{"stacks", "These are the only stacks any tool here accepts", "TestMCP_UnservedStackIsRefusedByEveryTool"},
+		{"stacks", "since no tool takes a path", "TestMCP_LedgerDirIsNeverHonoured"},
+		{"stacks", "A $cross in a plan may read only these stacks' ledgers", "TestMCPPlan_CrossToAnUnservedStackIsRefused"},
+		{"stacks", "A $cross in a plan may read only these stacks' ledgers", "TestMCPPlan_CrossToAServedStackIsPlanned"},
+		{"stacks", "a pending plan whose cross-stack pin names any other ledger cannot be approved", "TestMCPApproval_PlanWithAForeignPinIsRefused"},
+		{"stacks", "only to refuse a destroy that would orphan something there", "TestMCPPlan_KnownDependentsExceptionOnlyRefusesAnOrphaningDestroy"},
+		{"why", "if that is a served stack's, and otherwise reports the plan unapproved without opening it", "TestMCPWhy_ReportsAForeignPinRatherThanOpeningIt"},
+		{"--serve", "Without --serve, the working directory, if it is a stack root", "TestMCPStartup_UbxRootWithoutServeServesThatStack"},
+		{"--serve", "Without --serve, the working directory, if it is a stack root", "TestMCPStartup_NoWalkUpwardFromASubdirectory"},
+		{"--serve", "Every tool sees only the served stacks", "TestMCP_UnservedStackIsRefusedByEveryTool"},
+		{"--serve", "none takes a path", "TestMCP_LedgerDirIsNeverHonoured"},
+		{"--serve", "a $cross or cross-stack pin outside them is refused", "TestMCPPlan_CrossToAnUnservedStackIsRefused"},
+		{"--serve", "a $cross or cross-stack pin outside them is refused", "TestMCPApproval_PlanWithAForeignPinIsRefused"},
+		{"--serve", "a destroy's known_dependents check", "TestMCPPlan_KnownDependentsExceptionOnlyRefusesAnOrphaningDestroy"},
 	}
 
 	session := connectMCPTestClient(t)
@@ -52,6 +66,7 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 	for _, tool := range res.Tools {
 		desc[tool.Name] = tool.Description
 	}
+	desc["--serve"] = newMCPCmd().Flags().Lookup(serveFlagName).Usage
 	tests := map[string]bool{}
 	files, _ := filepath.Glob("*_test.go")
 	decl := regexp.MustCompile(`(?m)^func (Test\w+)\(t \*testing\.T\)`)
@@ -275,17 +290,23 @@ func TestMCP_Scan_WritesOnlyTheSalt(t *testing.T) {
 	}
 }
 
-// TestMCP_ServedToolsAgreeWhetherAnythingIsServed: without --serve, every
-// served-stack tool says nothing is served, stacks included. There is no
-// mode where stacks lists nothing while the others refuse.
+// TestMCP_ServedToolsAgreeWhetherAnythingIsServed: `ubx mcp` never starts
+// with nothing served (TestMCPStartup_*), so no client can reach this
+// state. A server built with an empty set anyway still has every tool say
+// nothing is served, stacks included: there is no mode where stacks lists
+// nothing while the others refuse.
 func TestMCP_ServedToolsAgreeWhetherAnythingIsServed(t *testing.T) {
 	calls := map[string]map[string]any{
-		"stacks": {},
-		"state":  {"stack": "payments"},
-		"schema": {"stack": "payments"},
-		"why":    {"stack": "payments", "subject": "payments.fake_widget.a"},
-		"plan":   {"stack": "payments", "intent": map[string]any{}},
-		"apply":  {"stack": "payments", "proposal_hash": strings.Repeat("a", 64)},
+		"ubx_why":     {"query": "payments.fake_widget.a"},
+		"ubx_status":  {"stack": "payments"},
+		"ubx_history": {"stack": "payments"},
+		"ubx_scan":    {"stack": "payments", "type": "fake_widget", "name": "a", "lookup": `{"name":"a"}`},
+		"stacks":      {},
+		"state":       {"stack": "payments"},
+		"schema":      {"stack": "payments"},
+		"why":         {"stack": "payments", "subject": "payments.fake_widget.a"},
+		"plan":        {"stack": "payments", "intent": map[string]any{}},
+		"apply":       {"stack": "payments", "proposal_hash": strings.Repeat("a", 64)},
 	}
 
 	unserved := connectMCPTestClient(t)
