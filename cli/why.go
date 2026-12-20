@@ -365,12 +365,11 @@ func renderCreates(out io.Writer, st *styler, creates []json.RawMessage, indent 
 			fmt.Fprintln(out)
 		}
 		fmt.Fprintf(out, "%s%s\n", indent, st.GreenBold(fmt.Sprintf("+ %s.%s create", node.Type, node.Name)))
-		// UBI-74 Slice 6: a resource's own per-resource sources (today,
-		// only ever a "blueprint" kind -- blueprint.ExpandCalls is the
-		// one producer that ever populates ResourceIntent.Sources)
-		// render right under the create header, before its attributes --
-		// "which blueprint made this" is scannable at a glance, the same
-		// prominence the header line itself already gets.
+		// UBI-74 Slice 6: a resource's own per-resource sources render
+		// right under the create header, before its attributes, with the
+		// same prominence the header line gets. In entries written before
+		// ADR 0008 these are mostly "blueprint" sources, which a blueprint
+		// call stamped; nothing in ubx produces that kind now.
 		for _, s := range node.Sources {
 			renderIntentSource(out, st, s, indent+"  ")
 		}
@@ -419,8 +418,9 @@ func renderModifies(out io.Writer, st *styler, modifies []core.Modification, ind
 		// Under the header, before the attributes, exactly where
 		// renderCreates already puts them. Until UBI-281 a modify had no
 		// sources to render, and when the field arrived this renderer was
-		// not taught about it, so a blueprint-produced change showed the
-		// attributes that moved and nothing about what moved them.
+		// not taught about it, so a change with sources (then, a
+		// blueprint-produced one) showed the attributes that moved and
+		// nothing about what moved them.
 		//
 		// The asymmetry was invisible from the code: the two renderers sit
 		// next to each other, one loops over sources and the other does
@@ -548,13 +548,11 @@ func renderProposalCompact(out io.Writer, st *styler, ledger *core.Ledger, p *co
 	}
 	// UBI-74 Slice 6: the chain view (ubx why <address>) didn't render
 	// Acceptance at all before this -- only the single-proposal view
-	// (renderProposal, bare-proposal-id form) did. A blueprint-created
-	// resource's own "full provenance chain" needs this: it's the real,
-	// concrete half of the dual-signature story renderIntentSource's own
-	// "blueprint" case names (the calling stack's own instantiation
-	// signing) -- without it, `ubx why <address>` on a blueprint-created
-	// resource would show WHICH blueprint but never WHO signed off on
-	// actually calling it.
+	// (renderProposal, bare-proposal-id form) did. A resource's chain
+	// needs it: without it, `ubx why <address>` on a resource whose
+	// record carries a source (a pre-ADR 0008 blueprint source, say)
+	// would show where the change came from but never who signed it,
+	// which is the line renderIntentSource's "blueprint" case points at.
 	if p.Acceptance != nil {
 		fmt.Fprintf(out, "    accepted by %v via %s at %s\n", p.Acceptance.Approvers, methodLabel(p.Acceptance.Method), p.Acceptance.AcceptedAt)
 	}
@@ -608,23 +606,20 @@ func renderIntentSource(out io.Writer, st *styler, s core.IntentSource, indent s
 		// history.
 		fmt.Fprintf(out, "%s%s restored ledger head %s\n", indent, label, st.Hash(s.Ref))
 	case "blueprint":
-		// UBI-74 Slice 6: Ref is always "<name>:<content_hash>"
-		// (blueprint.ExpandCalls' own stamping) -- split so the hash
-		// portion gets the SAME short/full-hash styling every other
-		// hash in this command's output already gets (st.Hash,
-		// --full-hashes-aware), rather than a bare, un-styled string.
-		// The dual-signature story UBI-74's own design record names --
-		// the blueprint AUTHOR's own signing, separate from the CALLING
-		// stack's own instantiation signing -- is rendered honestly,
-		// not assumed: this build has no separate accept/sign ceremony
-		// for a blueprint's own definition at all (no `ubx blueprint
-		// accept`, no ledger entry for a blueprint by itself), so only
-		// the SECOND signature is real today -- the surrounding
-		// proposal's own "accepted by ... via ... at ..." line (already
-		// rendered elsewhere in this same `ubx why` output) IS that
-		// real, calling-stack signing. Named here explicitly rather
-		// than silently implying a blueprint-authorship signature
-		// exists when it doesn't.
+		// History only. Blueprints were removed in ADR 0008 and nothing
+		// writes this kind any more (resolver.RefuseBlueprintContent
+		// refuses it), but ledger entries written before then carry it
+		// and are read as recorded. Ref is "<name>:sha256:<hex>", the
+		// content hash of the blueprint the call expanded at the time,
+		// split so the hex gets the same --full-hashes-aware styling as
+		// every other hash here.
+		//
+		// The closing line says what such a record is and is not. The
+		// resource was signed by the acceptance of the proposal that
+		// carried it, which this output renders on its own line. The
+		// blueprint itself was never a ledger entry and never signed, and
+		// ubx can no longer fetch or expand it, so the hash is a record
+		// of what was used rather than something ubx can check again.
 		name, hash, ok := strings.Cut(s.Ref, ":")
 		hash = strings.TrimPrefix(hash, "sha256:") // truncate the hex itself, not the "sha256:" label eating into the budget
 		if !ok {
@@ -634,8 +629,8 @@ func renderIntentSource(out io.Writer, st *styler, s core.IntentSource, indent s
 		}
 		writeBlueprintDeclaration(out, indent, s)
 		writeBlueprintArgs(out, indent, s)
-		fmt.Fprintf(out, "%s  (this resource's own creation is signed by the CALLING stack's own acceptance below; "+
-			"the blueprint's own authorship has no separate signing ceremony in this build yet)\n", indent)
+		fmt.Fprintf(out, "%s  (recorded by a blueprint call before blueprints were removed in ADR 0008: the change was signed by "+
+			"its proposal's acceptance; the blueprint itself was never signed, and ubx can no longer fetch it to check this hash)\n", indent)
 	default:
 		fmt.Fprintf(out, "%s%s %s %s (content_hash=%s)\n", indent, label, s.Kind, s.Ref, s.ContentHash)
 	}
@@ -735,10 +730,10 @@ func writeBlueprintDeclaration(out io.Writer, indent string, s core.IntentSource
 	case s.Declaration != "":
 		fmt.Fprintf(out, "%s  declared as %s%s\n", indent, s.Declaration, declaredParts(s))
 	case s.DeclaredSource != "":
-		// No blueprints table entry: the call named its source inline, so
-		// there is no verbatim declaration to quote. Said differently
-		// rather than dressed up as one, since a reconciliation that
-		// treated this as a table entry would be wrong.
+		// The call named its source inline rather than through the
+		// blueprints table stack config had then, so there is no verbatim
+		// declaration to quote. Said differently rather than dressed up
+		// as one.
 		fmt.Fprintf(out, "%s  called directly: %s%s\n", indent, s.DeclaredSource, declaredParts(s))
 	default:
 		// Every proposal resolved before UBI-282. Named rather than left

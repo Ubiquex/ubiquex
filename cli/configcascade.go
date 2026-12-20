@@ -374,10 +374,17 @@ var knownTopLevelKeys = map[string]bool{
 	"provider": true, "provider_config": true,
 	"providers": true, "thirdparty_providers": true, "provider_configs": true,
 	"dynamic_providers": true, "dynamic_provider_groups": true,
-	"blueprints": true,
-	"k8s_audit":  true, "ledger": true, "root": true,
+	"k8s_audit": true, "ledger": true, "root": true,
 	"intent": true, "known_dependents": true,
 }
+
+// retiredTopLevelKeys are config keys an older ubx read and this one does
+// not, each with what to tell someone whose config still carries one. A
+// generic "unknown key" warning would read as a typo.
+var retiredTopLevelKeys = map[string]string{
+	"blueprints": "blueprints were removed in ADR 0008, so this table is no longer read and can be deleted",
+}
+
 var knownProviderKeys = map[string]bool{"path": true, "source": true, "version": true}
 var knownK8sAuditKeys = map[string]bool{"cluster": true, "region": true, "log_group": true}
 var knownLedgerKeys = map[string]bool{"store": true, "external": true}
@@ -404,6 +411,10 @@ var knownIntentKeys = map[string]bool{
 // exact file a typo came from -- never blurred by a later merge.
 func warnUnknownKeys(tree genericTree, file string, warnOut io.Writer) {
 	for _, k := range sortedKeys(tree) {
+		if why, retired := retiredTopLevelKeys[k]; retired {
+			fmt.Fprintf(warnOut, "warning: %s: config key %q is ignored: %s\n", file, k, why)
+			continue
+		}
 		if !knownTopLevelKeys[k] {
 			fmt.Fprintf(warnOut, "warning: %s: unknown config key %q (ignored)\n", file, k)
 			continue

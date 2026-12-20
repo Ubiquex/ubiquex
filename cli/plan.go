@@ -14,7 +14,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/ubiquex/ubiquex/blueprint"
 	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/core/resolver"
 )
@@ -49,7 +48,6 @@ func newPlanCmd() *cobra.Command {
 		timeout          time.Duration
 		knownDependents  []string
 		fromCode         string
-		updateLock       bool
 		fullHashes       bool
 		showDefaultsFlag bool
 		hideDefaultsFlag bool
@@ -164,84 +162,24 @@ propose-time PR trailer hash, etc.).`,
 			ctx, cancel := context.WithTimeout(cmd.Context(), timeout)
 			defer cancel()
 
-			// The lock policy has to be in place BEFORE anything
-			// evaluates, because the pull it governs happens during
-			// evaluation.
-			//
-			// That forces the lock's stack key to come from .ubx/config
-			// rather than from the document: an SDK program's own stack
-			// name is inside the program, and is therefore not known
-			// until after the evaluation this policy is meant to govern.
-			// Keying on the config's stack pairs the lock with the file
-			// the [blueprints] declaration itself lives in, which is the
-			// coherent reading, but it does mean a document declaring a
-			// different stack name records its blueprints under the
-			// config's. Same two-sources-of-truth shape #174 is about,
-			// and named here rather than discovered later.
-			lockMode := blueprint.LockWrite
-			if updateLock {
-				lockMode = blueprint.LockUpdate
-			}
-			ctx = blueprint.WithLockPolicy(ctx, blueprint.LockPolicy{
-				LedgerDir: ledgerDir,
-				Stack:     stackForLock(cmd, cfg),
-				Declared:  cfg.Blueprints,
-				Mode:      lockMode,
-			})
-
-			outWriter := cmd.OutOrStdout()
-
 			var intent resolver.IntentFile
 			var sourceLabel string
 			// UBI-267: whether this document was GENERATED rather than
 			// authored, which decides whether its op is a claim to check
-			// or a value to derive. Set only by the two branches that
-			// generate one; a hand-written intent file leaves it false
-			// and keeps today's strictness exactly.
+			// or a value to derive. Set only by the branch that generates
+			// one; a hand-written intent file leaves it false and keeps
+			// today's strictness exactly.
 			var generated bool
 			switch {
 			case fromCode != "":
-				canon, receipts, blueprintRefs, err := evaluateSDKProgram(ctx, fromCode)
+				// The evaluator refuses blueprint content itself, before
+				// returning (resolver.RefuseBlueprintContent).
+				canon, err := evaluateSDKProgram(ctx, fromCode)
 				if err != nil {
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: %w", err)}
 				}
-				// UBI-130: see cli/resolve.go's own identical comment --
-				// every blueprint dependency a Python program's own
-				// requirements.txt declared was already pulled+verified
-				// before evaluateSDKProgram ran the script; print its
-				// receipt line(s) now, before planning proceeds.
-				for _, r := range receipts {
-					fmt.Fprintln(outWriter, r)
-				}
 				if err := json.Unmarshal(canon, &intent); err != nil {
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: parse evaluated intent: %w", err)}
-				}
-				// UBI-257: the same direct-call provenance stamping
-				// cli/resolve.go has always done, which plan never wired
-				// in for any language.
-				//
-				// Without it, a resource built by importing a blueprint's
-				// package directly recorded a bare name and no content
-				// hash, so the ledger could say WHICH blueprint but never
-				// WHICH BYTES, and two versions of a blueprint were
-				// indistinguishable after the fact. That is the question a
-				// ledger exists to answer, and the hash is the thing a
-				// blueprint gives up full language power to buy.
-				//
-				// plan and resolve now agree: both stamp, and both refuse
-				// a blueprint they cannot hash rather than falling back to
-				// a bare name. A fallback would make the tamper-evidence
-				// optional, and collecting it only sometimes is worse than
-				// either alternative, since nothing downstream can tell a
-				// missing hash from a blueprint that never had one.
-				// One stamping pass, from the refs the evaluation
-				// already produced. Go and TS used to re-run discovery
-				// here, which cannot see a DECLARED blueprint: that one
-				// is resolved before the program runs and never appears
-				// in the program's own module graph.
-				lang := strings.TrimPrefix(strings.ToLower(filepath.Ext(fromCode)), ".")
-				if err := blueprint.StampDirectCallProvenanceRefs(&intent, blueprintRefs, lang); err != nil {
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: %w", err)}
 				}
 				sourceLabel = fromCode
 				generated = true
@@ -250,27 +188,22 @@ propose-time PR trailer hash, etc.).`,
 				if err != nil {
 					return &ExitCodeError{Code: 2, Err: err}
 				}
+				if err := resolver.RefuseBlueprintContent(data); err != nil {
+					return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: %s: %w", args[0], err)}
+				}
 				if err := json.Unmarshal(data, &intent); err != nil {
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: parse intent file: %w", err)}
 				}
 				sourceLabel = args[0]
 			}
 
-			// UBI-86: cli/resolve.go's own identical pair of calls,
-			// mirrored here so the override round trip works via
-			// `ubx plan`, not only `ubx resolve`.
-			callReceipts, err := blueprint.ExpandCalls(ctx, &intent)
-			if err != nil {
+			// UBI-86: the same call cli/resolve.go makes, so the override
+			// round trip works via `ubx plan`, not only `ubx resolve`.
+			if err := resolver.ApplyOverrides(&intent); err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: %w", err)}
 			}
-			// Every pull gets a visible receipt, the same discipline a
-			// declared dependency already had.
-			for _, r := range callReceipts {
-				fmt.Fprintln(cmd.OutOrStdout(), r)
-			}
-			if err := blueprint.ApplyOverrides(&intent); err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: %w", err)}
-			}
+
+			outWriter := cmd.OutOrStdout()
 
 			providers, err := loadResolveProviders(ctx, cmd, cfg, &providerPath, &source, &providerVersion)
 			if err != nil {
@@ -375,7 +308,6 @@ propose-time PR trailer hash, etc.).`,
 	cmd.Flags().DurationVar(&timeout, "timeout", 120*time.Second, "timeout for provider/schema acquisition and SDK program evaluation -- one shared budget for the whole command")
 	cmd.Flags().StringArrayVar(&knownDependents, "known-dependent", nil,
 		"ledger_dir of a neighbor stack to check for cross-stack orphan references before destroying (repeatable; adds to .ubx/config's own known_dependents list rather than replacing it)")
-	cmd.Flags().BoolVar(&updateLock, "update-lock", false, "record whatever each declared blueprint resolves to in .ubx/blueprints.lock, instead of refusing when it disagrees with what is locked -- the explicit way past a mismatch")
 	cmd.Flags().StringVar(&fromCode, "from-code", "", "evaluate a TypeScript (@ubx/sdk), Go (ubx-sdk-go), or Python (ubx_sdk) SDK program, dispatched by extension, instead of reading an intent file")
 	// --from-code is kept, hidden, as an alias for the positional form.
 	// It distinguishes nothing since UBI-224 removed the other authoring
@@ -883,25 +815,4 @@ func omittedAttributesNote(generated bool, modifies int) string {
 		return ""
 	}
 	return "attributes this program does not set are preserved, not removed: a change line shows only what it names"
-}
-
-// stackForLock picks the stack name .ubx/blueprints.lock keys on.
-//
-// The --stack flag if given, else .ubx/config's own stack key. NOT the
-// resolved document's stack, which is not knowable in time: an SDK
-// program declares its stack inside the program, and the lock has to be
-// in place before that program runs, because the pull it governs happens
-// during the run.
-//
-// "" is a legitimate answer for a stack that declares no blueprints, and
-// costs nothing: the lock is only consulted for declared dependencies,
-// and a stack with none never reaches it.
-func stackForLock(cmd *cobra.Command, cfg *Config) string {
-	if v, err := cmd.Flags().GetString("stack"); err == nil && v != "" {
-		return v
-	}
-	if cfg != nil {
-		return cfg.Stack
-	}
-	return ""
 }

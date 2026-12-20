@@ -14,10 +14,10 @@ import (
 	"github.com/ubiquex/ubiquex/core"
 )
 
-// newRenderCmd generates blueprint override statements from drift
-// (UBI-86): for one drifted resource (--from-drift) or every drifted
-// resource in a stack (--sync-overrides), an override in the calling
-// stack's own SDK language. Mechanical, never AI.
+// newRenderCmd generates override statements from drift (UBI-86): for
+// one drifted resource (--from-drift) or every drifted resource in a stack
+// (--sync-overrides), an override of that resource's resolved config, in
+// the stack's own SDK language. Mechanical, never AI.
 //
 // It used to be the command's secondary mode. Its primary one was a
 // projection of current state, the canonical D2 diagram or, with --md, a
@@ -27,8 +27,8 @@ import (
 // was left to read a committed projection. Override generation stays
 // because it was never about the projection. It sat behind --md only
 // because it grew out of the markdown medium, and it now stands on its
-// own flags. Whether it belongs here, or anywhere, is part of the open
-// blueprint question.
+// own flags. An override targets the stack's own resources
+// (resolver.ApplyOverrides), so it outlived blueprints (ADR 0008).
 func newRenderCmd() *cobra.Command {
 	var (
 		ledgerDir       string
@@ -44,7 +44,7 @@ func newRenderCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:           "render",
-		Short:         "Generate blueprint override statements from drift, in the calling stack's own SDK language",
+		Short:         "Generate override statements from drift, in the stack's own SDK language",
 		Args:          cobra.NoArgs,
 		SilenceUsage:  true,
 		SilenceErrors: true,

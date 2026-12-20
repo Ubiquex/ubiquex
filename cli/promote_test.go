@@ -212,9 +212,8 @@ func TestPromote_SDKAuthoredSource_ContentHashMismatch_Refused(t *testing.T) {
 }
 
 // promoteCrossStackTargetFixture sets up ONE independent, real remote
-// ledger store (a fresh in-memory bucket, stack-prefixed -- the exact
-// pattern cli/blueprint_crossref_test.go's own crossRefStoreFixture
-// established for UBI-134) for --to targetDir, seeded with a
+// ledger store (a fresh in-memory bucket, stack-prefixed -- the pattern
+// UBI-134 established) for --to targetDir, seeded with a
 // "networking.aws_vpc.main" neighbor whose own "id" is vpcID -- a real,
 // distinct value per call, so two calls produce two genuinely
 // independently-addressable targets. Both openRemoteLedgerStore (the

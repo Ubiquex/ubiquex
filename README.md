@@ -38,8 +38,6 @@ current behavior, never the other way around.
 - `cmd/`: the real `ubx` binary entry point
 - `sdk/`: the multi-language SDK monorepo (codegen, conformance, and
   the three runtime submodules, TypeScript/Go/Python)
-- `blueprint/`: reusable, parameterized proposal templates (Ubxfile
-  parsing, per-language codegen)
 - `github/`: acceptance derivation from a real, reviewed pull request
 - `audit/`: per-cloud drift/genesis attribution backends
 - `conformance/`: per-type registry and adversarial test harness

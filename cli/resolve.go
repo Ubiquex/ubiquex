@@ -12,9 +12,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/ubiquex/ubiquex/blueprint"
 	"github.com/ubiquex/ubiquex/core/resolver"
+	"github.com/ubiquex/ubiquex/goeval"
 	"github.com/ubiquex/ubiquex/provider"
+	"github.com/ubiquex/ubiquex/pyeval"
+	"github.com/ubiquex/ubiquex/tseval"
 )
 
 // newResolveCmd is UBI-27's resolver CLI surface: a new verb, not a flag
@@ -112,77 +114,23 @@ trailer hash, or "ubx accept" directly, exactly like a proposal ubx scan generat
 			ctx, cancel := context.WithTimeout(cmd.Context(), timeout)
 			defer cancel()
 
-			// Verify, never write. `ubx resolve` writes nothing today
-			// and this is not the change that should make it start: it
-			// prints a draft proposal and is reached by scripts that do
-			// not expect a working-tree mutation. `ubx plan` owns the
-			// writing, and already writes to .ubx/plans/.
-			//
-			// A stack whose lock has no entry for a declared blueprint
-			// is refused here rather than accepted, so "resolve passes"
-			// cannot mean less than "plan would pass". See
-			// stackForLock (plan.go) for why the key comes from config.
-			ctx = blueprint.WithLockPolicy(ctx, blueprint.LockPolicy{
-				LedgerDir: ledgerDir,
-				Stack:     stackForLock(cmd, cfg),
-				Declared:  cfg.Blueprints,
-				Mode:      blueprint.LockVerify,
-			})
-
 			var intent resolver.IntentFile
 			// UBI-267: whether this document was GENERATED rather than
 			// authored, which decides whether its op is a claim to check
-			// or a value to derive. Set only by the two branches that
-			// generate one; a hand-written intent file leaves it false
-			// and keeps today's strictness exactly.
+			// or a value to derive. Set only by the branch that generates
+			// one; a hand-written intent file leaves it false and keeps
+			// today's strictness exactly.
 			var generated bool
 			switch {
 			case fromCode != "":
-				canon, receipts, blueprintRefs, err := evaluateSDKProgram(ctx, fromCode)
+				// The evaluator refuses blueprint content itself, before
+				// returning (resolver.RefuseBlueprintContent).
+				canon, err := evaluateSDKProgram(ctx, fromCode)
 				if err != nil {
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("resolve: %w", err)}
 				}
-				// UBI-130: a Python program's own requirements.txt-declared
-				// blueprint dependencies were already pulled+verified BEFORE
-				// evaluateSDKProgram ever ran the script -- this project's
-				// own "never a silent network call" discipline means every
-				// one of those pulls gets a real, visible receipt line here,
-				// printed before resolution even starts. Empty for every
-				// other language, and for a Python program with no
-				// requirements.txt.
-				for _, r := range receipts {
-					fmt.Fprintln(cmd.OutOrStdout(), r)
-				}
 				if err := json.Unmarshal(canon, &intent); err != nil {
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("resolve: parse evaluated intent: %w", err)}
-				}
-				// UBI-126: a direct SDK-import call to a blueprint's own
-				// compiled function (Slice 2's own original calling
-				// convention -- distinct from blueprint_calls/ExpandCalls
-				// below, which only ever fires for a diagram/md call) gets
-				// each of its own blueprint-produced resources' bare,
-				// incomplete "sources" entry (sdk/go/runtime's own
-				// PushBlueprintSource / sdk/ts/runtime's own
-				// pushBlueprintSource / sdk/py/ubx_sdk's own
-				// push_blueprint_source, set by generated code with zero
-				// changes needed to the calling stack's own code) resolved
-				// to a real "name:content_hash" ref here, one discovery
-				// mechanism per language (a Go program's own module graph
-				// via `go list`; a TS program's own module graph via `deno
-				// info`; a Python program's own already-resolved
-				// requirements.txt dependency hashes, UBI-130, needing no
-				// separate discovery step at all). A no-op, and never
-				// spawns a subprocess, for any program that never imports a
-				// blueprint.
-				//
-				// UBI-266 made all three the same shape. Each language's
-				// discovery now runs BEFORE evaluation, because a runtime
-				// cannot attribute a call to a blueprint it was never told
-				// about, and hands its result forward as blueprintRefs.
-				// So completion is one call for every language, rather
-				// than a second per-language discovery pass here.
-				if err := blueprint.StampDirectCallProvenancePy(&intent, blueprintRefs); err != nil {
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("resolve: %w", err)}
 				}
 				generated = true
 			default:
@@ -190,34 +138,18 @@ trailer hash, or "ubx accept" directly, exactly like a proposal ubx scan generat
 				if err != nil {
 					return &ExitCodeError{Code: 2, Err: err}
 				}
+				if err := resolver.RefuseBlueprintContent(data); err != nil {
+					return &ExitCodeError{Code: 2, Err: fmt.Errorf("resolve: %s: %w", args[0], err)}
+				}
 				if err := json.Unmarshal(data, &intent); err != nil {
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("resolve: parse intent file: %w", err)}
 				}
 			}
 
-			// UBI-74 Slice 5: a hand-written file may carry blueprint_calls
-			// directly (a .ubx.hcl file did too, until UBI-301 removed that
-			// medium) -- an SDK program's own --from-code path never does, since a direct SDK-import call already happened
-			// in-process by the time that program's own intent/v1 is
-			// emitted. Expanded HERE, once, regardless of which medium
-			// produced them, before Resolve ever sees the document -- see
-			// resolver.IntentFile.BlueprintCalls's own doc comment for why
-			// this is the one shared splice point.
-			callReceipts, err := blueprint.ExpandCalls(ctx, &intent)
-			if err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("resolve: %w", err)}
-			}
-			for _, r := range callReceipts {
-				fmt.Fprintln(cmd.OutOrStdout(), r)
-			}
-
-			// UBI-86 Part 2: applied immediately after ExpandCalls (so an
-			// override can target a resource a blueprint call just
-			// produced) and before Resolve ever runs (so an override's
-			// own value flows through normal $ref/$cross resolution like
-			// any other config value) -- see resolver.IntentFile.
-			// Overrides's own doc comment for the full account.
-			if err := blueprint.ApplyOverrides(&intent); err != nil {
+			// UBI-86 Part 2: before Resolve runs, so an override's own
+			// value flows through normal $ref/$cross resolution like any
+			// other config value -- see resolver.IntentFile.Overrides.
+			if err := resolver.ApplyOverrides(&intent); err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("resolve: %w", err)}
 			}
 
@@ -283,30 +215,19 @@ trailer hash, or "ubx accept" directly, exactly like a proposal ubx scan generat
 // evaluator named by entryFile's own extension -- .ts to tseval (the
 // hermetic Deno evaluator), .go to goeval (compile + run under this
 // platform's own OS-level sandbox), .py to pyeval (run under WASI via
-// wasmtime), by way of blueprint.EvaluatePythonWithDeps (UBI-130: resolves
-// any requirements.txt-declared blueprint dependencies first). All three
-// return the identical canonical, provenance-stamped intent/v1 shape;
-// nothing downstream of this function needs to know which language
-// produced it. The returned receipt lines are non-empty only for a Python
-// program that declared at least one blueprint dependency -- every other
-// case returns nil, printing nothing. The returned blueprintRefs map
-// (UBI-126) is non-nil only for Python -- Go/TS complete their own
-// incomplete blueprint sources via a separate discovery step
-// (StampDirectCallProvenance/StampDirectCallProvenanceTS, called
-// directly by the two --from-code handlers below after unmarshaling,
-// never through this shared dispatch function) since neither needs
-// anything ELSE this function already computed the way Python's own
-// already-resolved dependency hashes are.
-func evaluateSDKProgram(ctx context.Context, entryFile string) (canon []byte, receipts []string, blueprintRefs map[string]blueprint.BlueprintProvenance, err error) {
+// wasmtime). All three return the identical canonical, provenance-stamped
+// intent/v1 shape; nothing downstream of this function needs to know
+// which language produced it.
+func evaluateSDKProgram(ctx context.Context, entryFile string) ([]byte, error) {
 	switch strings.ToLower(filepath.Ext(entryFile)) {
 	case ".go":
-		return blueprint.EvaluateGoWithBlueprints(ctx, entryFile)
+		return goeval.Evaluate(ctx, entryFile)
 	case ".py":
-		return blueprint.EvaluatePythonWithDeps(ctx, entryFile)
+		return pyeval.Evaluate(ctx, entryFile)
 	case ".ts":
-		return blueprint.EvaluateTSWithBlueprints(ctx, entryFile)
+		return tseval.Evaluate(ctx, entryFile)
 	default:
-		return nil, nil, nil, fmt.Errorf("--from-code: unrecognized entry file extension %q (%s) -- expected .ts, .go, or .py", filepath.Ext(entryFile), entryFile)
+		return nil, fmt.Errorf("--from-code: unrecognized entry file extension %q (%s) -- expected .ts, .go, or .py", filepath.Ext(entryFile), entryFile)
 	}
 }
 

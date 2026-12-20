@@ -1,14 +1,11 @@
 package cli
 
 import (
-	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/ubiquex/ubiquex/core"
 )
 
 const unshippedV1Intent = `{
@@ -56,15 +53,6 @@ func TestRestore_EmptyDeltaWhenTheChangeNeverShipped(t *testing.T) {
 	ledgerDir := t.TempDir()
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 
-	// A declared blueprint this head never used, so the reconciliation
-	// has something to report. Without it the receipt correctly says
-	// nothing, and the note under test would never fire: the note exists
-	// for the case where a difference IS reported beside an empty delta,
-	// which is what reads as a contradiction.
-	writeStackConfigWithBlueprints(t, ledgerDir, "payments", map[string]string{
-		"unused-bp": "oci://ghcr.io/ubx-blueprints/unused-bp:v1.0.0",
-	})
-
 	targetHead := resolveAcceptShip(t, dir, ledgerDir, env, unshippedV1Intent, "v1")
 
 	// Resolve and ACCEPT the v2 change, but never ship it. The proposal
@@ -98,15 +86,6 @@ func TestRestore_EmptyDeltaWhenTheChangeNeverShipped(t *testing.T) {
 	if n := len(doc.Delta.Creates) + len(doc.Delta.Modifies) + len(doc.Delta.Destroys); n != 0 {
 		t.Fatalf("an unshipped change left nothing to restore, so the delta must be empty, got %d entries:\n%s", n, raw)
 	}
-	// And the receipt SAYS the delta is empty on purpose, through the real
-	// command rather than the helper. Without this, unwiring the note from
-	// the receipt leaves every other assertion here green while a user
-	// sees an empty delta and no explanation, which is the failure this
-	// whole change is about.
-	if !strings.Contains(restoreOut, "empty even though a declaration differs") {
-		t.Errorf("the receipt does not explain its own empty delta:\n%s", restoreOut)
-	}
-
 	// And the same restore against a SHIPPED v2 does propose the change
 	// back, which is what makes the empty delta above meaningful rather
 	// than a restore that never proposes anything.
@@ -142,43 +121,4 @@ func parseRestoreDoc(t *testing.T, raw []byte) restorePlanDoc {
 		t.Fatalf("parse restore plan: %v\nraw: %s", err, raw)
 	}
 	return doc
-}
-
-// TestWriteNothingToRestoreNote_ExplainsTheApparentContradiction: a
-// reported difference beside an empty delta reads as a contradiction, and
-// a reader who concludes the restore is broken is drawing the reasonable
-// inference from what they were shown.
-func TestWriteNothingToRestoreNote_ExplainsTheApparentContradiction(t *testing.T) {
-	rec := blueprintReconcile{UsedAll: 1, Differs: []blueprintDiff{
-		{Name: "rev-bp", Declared: "oci://x/rev:v2", Used: "oci://x/rev:v1", FromLock: true},
-	}}
-
-	var empty bytes.Buffer
-	writeNothingToRestoreNote(&empty, &core.Proposal{}, rec)
-	for _, want := range []string{
-		"empty even though a declaration differs",
-		"both are", // and that both are correct
-		"nothing to move back",
-		"never shipped", // the usual cause, named without being asserted
-	} {
-		if !strings.Contains(empty.String(), want) {
-			t.Errorf("the note does not say %q:\n%s", want, empty.String())
-		}
-	}
-
-	// A restore that actually proposes something needs no explanation.
-	var withDelta bytes.Buffer
-	writeNothingToRestoreNote(&withDelta, &core.Proposal{
-		Delta: core.Delta{Modifies: []core.Modification{{Target: core.Address{Stack: "s", Type: "t", Name: "n"}}}},
-	}, rec)
-	if withDelta.String() != "" {
-		t.Errorf("a non-empty restore explained itself anyway:\n%s", withDelta.String())
-	}
-
-	// And neither does an empty restore with nothing else to explain.
-	var quiet bytes.Buffer
-	writeNothingToRestoreNote(&quiet, &core.Proposal{}, blueprintReconcile{})
-	if quiet.String() != "" {
-		t.Errorf("an ordinary empty restore gained a note:\n%s", quiet.String())
-	}
 }

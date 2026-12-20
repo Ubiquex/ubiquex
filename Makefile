@@ -34,9 +34,9 @@ submodules:
 # sdk/ts and sdk/py submodules (UBI-254).
 #
 # The copies exist because the Go module proxy zips a repository WITHOUT
-# submodule contents, so github.com/ubiquex/ubiquex/blueprint could not
-# be imported by anyone outside this repository at all: the packages it
-# needs were absent from every published version.
+# submodule contents, so tseval and pyeval could not be imported by
+# anyone outside this repository at all: the files they embed were
+# absent from every published version.
 #
 # The submodule is the source. Never edit a vendored copy: run this,
 # which is what tseval/pyeval's own drift tests tell you to do when they

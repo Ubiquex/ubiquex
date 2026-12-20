@@ -48,34 +48,8 @@ import (
 // (validate.go) if the result doesn't match ubx:intent/v1's own real
 // shape.
 func Evaluate(ctx context.Context, entryFile string) ([]byte, error) {
-	return EvaluateWithBlueprintRoots(ctx, entryFile, "")
-}
-
-// EvaluateWithBlueprintRoots is Evaluate with UBI-266's call-site
-// attribution enabled: blueprintRoots is the JSON manifest from
-// blueprint.BlueprintRootManifest, naming every blueprint whose code
-// this program can reach. Empty disables it entirely, which is what an
-// ordinary stack importing no blueprint gets.
-//
-// The manifest is passed as JSON rather than base64, unlike Go's: it is
-// written into a generated TypeScript file as a literal, where JSON is
-// already valid syntax and nothing splits it on a space.
-func EvaluateWithBlueprintRoots(ctx context.Context, entryFile, blueprintRoots string) ([]byte, error) {
-	return EvaluateWithBlueprints(ctx, entryFile, blueprintRoots, nil)
-}
-
-// EvaluateWithBlueprints is EvaluateWithBlueprintRoots plus the import
-// map entries a stack's own declared blueprints contribute, so a program
-// imports one by a bare specifier instead of a relative path into a
-// directory it pulled by hand.
-//
-// An explicit parameter rather than ambient context, matching
-// blueprintRoots beside it: this package threads what an evaluation
-// needs through its own signatures, and one convention is easier to
-// follow than two.
-func EvaluateWithBlueprints(ctx context.Context, entryFile, blueprintRoots string, blueprintImports []BlueprintImport) ([]byte, error) {
 	rawCanon, err := core.DoubleRun(func() ([]byte, error) {
-		raw, errOut, err := runOnce(ctx, entryFile, blueprintRoots, blueprintImports)
+		raw, errOut, err := runOnce(ctx, entryFile)
 		if err != nil {
 			return nil, err
 		}

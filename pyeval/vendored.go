@@ -11,8 +11,8 @@ import (
 // It really lives in ubx-sdk-python, checked out here as the sdk/py
 // submodule. See tseval/vendored.go for the full account: the short
 // version is that the Go module proxy zips a repository without
-// submodule contents, so importing this module's own blueprint package
-// from outside this repository failed to build.
+// submodule contents, so importing the evaluators from outside this
+// repository failed to build.
 //
 // The submodule stays the source. To change this file, change it there
 // and run `make vendor-assets`; vendored_test.go fails if the two ever

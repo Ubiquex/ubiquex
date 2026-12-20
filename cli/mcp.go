@@ -19,21 +19,10 @@
 // separately (a real, if narrow, divergence this session found and
 // closed -- see each compute*JSON function's own doc comment).
 //
-// Five more (cli/mcp_blueprint.go, UBI-223): draft_ubxfile,
-// validate_ubxfile, build_blueprint, list_blueprints, describe_blueprint
-// -- blueprint authoring, independent tools rather than a fixed
-// pipeline, matching that ticket's own name for itself.
-// push_blueprint is deliberately excluded (see cli/mcp_blueprint.go's
-// own package doc comment for the full account) -- publishing is the one
-// irreversible, externally-consumed step, and gets the identical
-// boundary-by-omission treatment as accept/ship below rather than a
-// runtime gate.
-//
 // Boundary by omission, stated here and in --help, not left to be
-// inferred: `ubx accept`/`ship`/`revert-plan` (and `blueprint push`) are
-// deliberately NOT exposed as tools. Accepting a proposal (or publishing a
-// blueprint) is a recorded human decision -- never something an assistant does on a
-// human's behalf mid-conversation.
+// inferred: `ubx accept`/`ship`/`revert-plan` are deliberately NOT
+// exposed as tools. Accepting a proposal is a recorded human decision --
+// never something an assistant does on a human's behalf mid-conversation.
 package cli
 
 import (
@@ -57,7 +46,7 @@ func newMCPCmd() *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "mcp",
-		Short: "Serve ubx's read-only and blueprint-authoring tools over MCP, for an AI assistant to call directly",
+		Short: "Serve ubx's read, stack and change tools over MCP, for an AI assistant to call directly",
 		Long: `Serves the Model Context Protocol (MCP) over stdio, so an AI assistant (Claude Code, Claude
 Desktop, any MCP client) can ask ubx questions directly in conversation -- "who changed this bucket and
 when" -- without the human already needing to know ubx's own command shapes.
@@ -92,18 +81,10 @@ A stack is served only when named with --serve <stack-root> (repeatable), and it
 set stack = "<name>". Without --serve these five report that nothing is served, no approval page is
 started, and nothing else changes.
 
-Five blueprint-authoring tools (UBI-223), independent, callable in any order:
-
-  draft_ubxfile      pieces you've already decided -> an assembled Ubxfile (mechanical, never AI drafting)
-  validate_ubxfile   an Ubxfile (a dir, or inline content) -> valid/invalid, cheap, no codegen
-  build_blueprint    an Ubxfile -> compiled Go/TS/Python source, returned inline, nothing written by default
-  list_blueprints    a directory tree -> every real Ubxfile found in it
-  describe_blueprint one already-known ref (git/oci/tarball/local) -> its name, params, resources
-
-Boundary by omission: ubx accept/revert-plan (and blueprint push) are NOT exposed here,
-deliberately, and no tool approves a proposal. Accepting a proposal (or publishing a blueprint) is
-a recorded human decision -- never something an assistant does on a human's behalf mid-conversation. apply ships only
-what the ledger already shows a human accepted; the approval page, not any tool, appends acceptances.
+Boundary by omission: ubx accept/revert-plan are NOT exposed here, deliberately, and no tool
+approves a proposal. Accepting a proposal is a recorded human decision -- never something an
+assistant does on a human's behalf mid-conversation. apply ships only what the ledger already shows
+a human accepted; the approval page, not any tool, appends acceptances.
 
 Every tool taking ledger_dir refuses a path that isn't a ubx stack root (a directory holding .ubx/)
 rather than reporting it as a ledger that happens to be empty, and expands a leading ~/ against this
@@ -162,11 +143,6 @@ func newMCPServer(served *servedStacks, channel approval.Channel) *mcp.Server {
 	registerStatusTool(server)
 	registerScanTool(server)
 	registerHistoryTool(server)
-	registerDraftUbxfileTool(server)
-	registerValidateUbxfileTool(server)
-	registerBuildBlueprintTool(server)
-	registerListBlueprintsTool(server)
-	registerDescribeBlueprintTool(server)
 	return server
 }
 

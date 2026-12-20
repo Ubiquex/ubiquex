@@ -3,7 +3,6 @@ package tseval
 import (
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,14 +30,9 @@ import (
 // A project remapping it is therefore overridden rather than honored,
 // deliberately.
 
-// RuntimeSpecifier is the bare name every program imports the embedded
+// runtimeSpecifier is the bare name every program imports the embedded
 // runtime by.
-//
-// Exported because it is a boundary rather than a detail: the blueprint
-// package has to know which specifier it must NOT resolve for itself
-// (blueprint/tsdeps.go), and the two agreeing by coincidence is how the
-// duplicate-runtime bug happened in the first place.
-const RuntimeSpecifier = "@ubx/sdk"
+const runtimeSpecifier = "@ubx/sdk"
 
 // denoConfigNames is the discovery order Deno itself uses.
 var denoConfigNames = []string{"deno.json", "deno.jsonc"}
@@ -113,52 +107,11 @@ func absolutizeRelative(target, configDir string) string {
 
 // writeMergedImportMap builds the import map for one evaluation: the
 // project's own entries, relative ones made absolute, with the embedded
-// runtime's "@ubx/sdk" layered over the top. Returns the path to write
-// and a cleanup func.
-// BlueprintImport is one declared blueprint's contribution to the map.
-type BlueprintImport struct {
-	// Specifier is the bare name the CONSUMER imports, and EntryFile is
-	// the file it resolves to.
-	Specifier string
-	EntryFile string
-
-	// Dir is the blueprint's own root, used as a scope prefix.
-	Dir string
-
-	// Imports is the blueprint's OWN import map, from its own deno.json,
-	// with every target already absolute. Applied only to modules under
-	// Dir, so it cannot reach the consumer's code.
-	Imports map[string]string
-}
-
-// writeMergedImportMap builds the import map for one evaluation: the
-// project's own entries, relative ones made absolute, blueprint
-// specifiers layered over those, and the embedded runtime's "@ubx/sdk"
-// over the top.
-//
-// Blueprint specifiers sit above the project's, because a stack
-// declaring a blueprint in .ubx/config has said which one it wants, and
-// a stale relative alias left in a deno.json should not quietly win over
-// it. "@ubx/sdk" stays absolute and last for the reason it always has:
-// the runtime is embedded in this binary so evaluation works offline and
-// against the runtime this binary shipped with.
-//
-// A blueprint's OWN imports go in a SCOPE rather than the top level.
-//
-// Scopes are what make a blueprint's dependency graph its own. A top
-// level map is one namespace shared by everything evaluated, so a
-// blueprint and the stack calling it would have to agree on every
-// specifier they both use, and whichever ubx merged last would silently
-// win for both. Scoped to the blueprint's own directory, each side
-// resolves its own, and a version disagreement stops being a conflict at
-// all.
-//
-// Python cannot do this: PYTHONPATH is one flat search order, so a
-// blueprint and its consumer necessarily share it and one of them loses.
-// Deno gives a better answer here and it is worth taking from the start,
-// rather than shipping the flat version and retrofitting scopes once
-// someone hits the collision.
-func writeMergedImportMap(entryDir, runtimePath string, blueprints []BlueprintImport, extra map[string]string) (string, func(), error) {
+// runtime's "@ubx/sdk" layered over the top. "@ubx/sdk" stays absolute
+// and last because the runtime is embedded in this binary, so evaluation
+// works offline and against the runtime this binary shipped with.
+// Returns the path to write and a cleanup func.
+func writeMergedImportMap(entryDir, runtimePath string) (string, func(), error) {
 	imports := map[string]string{}
 	if configPath := findDenoConfig(entryDir); configPath != "" {
 		configDir := filepath.Dir(configPath)
@@ -166,57 +119,11 @@ func writeMergedImportMap(entryDir, runtimePath string, blueprints []BlueprintIm
 			imports[specifier] = absolutizeRelative(target, configDir)
 		}
 	}
-	scopes := map[string]map[string]string{}
-	for _, bp := range blueprints {
-		imports[bp.Specifier] = absolutizeRelative(bp.EntryFile, entryDir)
-		if bp.Dir == "" {
-			continue
-		}
-		// A scope prefix is a directory URL and must end in "/", or it
-		// matches nothing.
-		prefix := (&url.URL{Scheme: "file", Path: ensureTrailingSlash(bp.Dir)}).String()
-		scoped := make(map[string]string, len(bp.Imports)+1)
-		for specifier, target := range bp.Imports {
-			scoped[specifier] = target
-		}
-		// The runtime is pinned INSIDE the scope, not left to the top
-		// level, because a scope is consulted first and because the
-		// blueprint may have a copy of the real package sitting in its own
-		// node_modules.
-		//
-		// There must be exactly one runtime instance in an evaluation. The
-		// collector that resource() writes into is module state, so a
-		// second instance is a second collector, and a blueprint holding
-		// one fails with the runtime's own message about there being no
-		// active stack:
-		//
-		//	Error: resource() called outside of an active stack() evaluation.
-		//	  at requireCollector (.../node_modules/.deno/@ubx+sdk@1.0.3/...)
-		//	  at tsBp (.../deps/sha256/.../blueprint.ts)
-		//
-		// The published package cannot serve here even setting that aside:
-		// it does not export __setBlueprintRoots, the channel the runner
-		// uses to attribute resources to the blueprint that produced them.
-		// A blueprint on its own copy of the runtime could not take part in
-		// provenance at all.
-		scoped[RuntimeSpecifier] = runtimePath
-		scopes[prefix] = scoped
-	}
-	// extra sits above the project's own and below "@ubx/sdk". It carries
-	// entries the CALLER resolved rather than any file declared, which is
-	// how a blueprint's own npm dependencies reach schema derivation: the
-	// blueprint's package.json is not discoverable from here, because
-	// deno doc runs with ubx's own working directory rather than the
-	// blueprint's.
-	for specifier, target := range extra {
-		imports[specifier] = target
-	}
-	imports[RuntimeSpecifier] = runtimePath
+	imports[runtimeSpecifier] = runtimePath
 
 	doc := struct {
-		Imports map[string]string            `json:"imports"`
-		Scopes  map[string]map[string]string `json:"scopes,omitempty"`
-	}{Imports: imports, Scopes: scopes}
+		Imports map[string]string `json:"imports"`
+	}{Imports: imports}
 
 	data, err := json.Marshal(doc)
 	if err != nil {
@@ -239,14 +146,4 @@ func writeMergedImportMap(entryDir, runtimePath string, blueprints []BlueprintIm
 		return "", nil, fmt.Errorf("tseval: build import map: %w", err)
 	}
 	return path, cleanup, nil
-}
-
-// ensureTrailingSlash makes a directory path usable as a scope prefix.
-// Deno matches a scope by string prefix against a module's URL, so
-// "file:///a/bp" would also match "file:///a/bpother/x.ts".
-func ensureTrailingSlash(dir string) string {
-	if strings.HasSuffix(dir, "/") {
-		return dir
-	}
-	return dir + "/"
 }

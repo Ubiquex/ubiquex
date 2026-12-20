@@ -42,43 +42,7 @@ import (
 // if the two runs disagree; a structural-validation error if the result
 // doesn't match ubx:intent/v1's own real shape.
 func Evaluate(ctx context.Context, entryFile string) ([]byte, error) {
-	return EvaluateWithBlueprintRoots(ctx, entryFile, "")
-}
-
-// blueprintRootsSymbol is the runtime variable the blueprint root
-// manifest is linked into. A string literal rather than a reference,
-// because this package cannot import the published runtime module: a
-// program brings its own version of it, and the two are deliberately
-// not coupled at compile time.
-//
-// A runtime that does not declare this variable is not an error. `go
-// build -ldflags -X` on an unknown symbol is silently ignored, so an
-// older SDK simply keeps the behaviour it always had, which is the
-// right failure mode for a mechanism that only ever ADDS provenance.
-const blueprintRootsSymbol = "github.com/ubiquex/ubx-sdk-go/runtime.blueprintRootsB64"
-
-// EvaluateWithBlueprintRoots is Evaluate with UBI-266's call-site
-// attribution enabled: blueprintRoots is the base64 manifest from
-// blueprint.EncodeBlueprintRootManifest, naming every blueprint whose
-// code this program can reach. Empty disables it entirely, which is
-// what an ordinary stack that imports no blueprint gets.
-func EvaluateWithBlueprintRoots(ctx context.Context, entryFile, blueprintRoots string) ([]byte, error) {
-	return EvaluateWithBlueprints(ctx, entryFile, blueprintRoots, nil)
-}
-
-// EvaluateWithBlueprints is EvaluateWithBlueprintRoots plus the module
-// directories a stack's own declared blueprints contribute to the build
-// workspace, so a program imports one by its module path instead of
-// wiring a require and replace into its own go.mod by hand.
-//
-// They become `use` entries, not `replace` ones. A replace only
-// redirects a module something already requires, and a stack that
-// declares a blueprint in .ubx/config has no require for it; a workspace
-// module is importable without one. The workspace is the file
-// writeBuildWorkspace already synthesizes in the build directory, so the
-// author's go.mod is never touched.
-func EvaluateWithBlueprints(ctx context.Context, entryFile, blueprintRoots string, blueprintDirs []string) ([]byte, error) {
-	binaryPath, cleanup, err := buildProgram(ctx, entryFile, blueprintRoots, blueprintDirs)
+	binaryPath, cleanup, err := buildProgram(ctx, entryFile)
 	if err != nil {
 		return nil, fmt.Errorf("goeval: %w", err)
 	}

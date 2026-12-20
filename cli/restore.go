@@ -4,14 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"sort"
 	"time"
 
 	"github.com/spf13/cobra"
 
-	"github.com/ubiquex/ubiquex/blueprint"
 	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/core/resolver"
 )
@@ -210,8 +208,10 @@ the result is saved as a hash-addressed plan file under .ubx/plans/, ready for
 				// the same fold. Restoring a resource's shape without its
 				// provenance would say the resource was declared by nothing,
 				// which is a claim rather than an absence: the fold treats a
-				// re-declaration naming no blueprint as a decision to stop
-				// being blueprint-managed.
+				// re-declaration that names no source as clearing the one
+				// recorded. The sources found here are whatever history
+				// recorded, including "blueprint" sources written before
+				// ADR 0008 removed blueprints, carried as recorded.
 				//
 				// Until this call existed, that is exactly what a restore
 				// did, to every resource it touched, silently. Unlike the
@@ -359,29 +359,6 @@ the result is saved as a hash-addressed plan file under .ubx/plans/, ready for
 			st := newStyler(cmd)
 			fmt.Fprintf(outWriter, "restoring %s -> ledger head %s\n", restoreStack, st.Hash(targetHead))
 			renderPlanReceipt(outWriter, st, p, planReceiptHeader(st, p.Stack, ""), true, nil)
-			// On the receipt rather than behind a flag. The failure this
-			// warns about is that the restore succeeds and the next `ubx
-			// plan` quietly undoes it, so it belongs where someone will
-			// hit it, not where they would have to know to look for it.
-			//
-			// Never fatal: a reconciliation that could not be computed
-			// must not cost someone a restore they already resolved.
-			// Both declaration sites, not just the config table: an HCL
-			// stack declares a blueprint inline on the block and has no
-			// table entry at all, and the lock is the only record of that
-			// reachable from here. A failure to read it is not fatal, for
-			// the same reason the reconciliation itself is not.
-			stackLock, lockErr := blueprint.LoadStackLock(ledgerDir)
-			if lockErr != nil {
-				fmt.Fprintf(cmd.ErrOrStderr(), "note: could not read the stack lock, so an inline blueprint declaration may be reported as missing: %v\n", lockErr)
-			}
-			declared := stackDeclarations(cfg.Blueprints, stackLock, restoreStack)
-			if rec, rerr := reconcileBlueprints(ledger, targetHead, restoreStack, declared); rerr == nil {
-				writeBlueprintReconcile(outWriter, st, rec)
-				writeNothingToRestoreNote(outWriter, p, rec)
-			} else {
-				fmt.Fprintf(cmd.ErrOrStderr(), "note: could not compare this head's blueprints against your table: %v\n", rerr)
-			}
 			fmt.Fprintf(outWriter, "\nplan: %s\nubx-proposal: %s\nnext: %s\n", planPath, st.Blue(hash), nextShipHint([]string{hash}, p.BlastRadius.Destroys > 0))
 			return nil
 		},
@@ -396,40 +373,4 @@ the result is saved as a hash-addressed plan file under .ubx/plans/, ready for
 	cmd.Flags().DurationVar(&timeout, "timeout", 2*time.Minute, "timeout for provider acquisition and schema fetch")
 	cmd.Flags().StringArrayVar(&knownDependents, "known-dependent", nil, "ledger_dir of a neighbor stack to check for cross-stack orphan references before destroying (repeatable; adds to .ubx/config's own known_dependents list rather than replacing it)")
 	return cmd
-}
-
-// writeNothingToRestoreNote explains an empty delta that arrives beside a
-// reported difference.
-//
-// A restore that proposes nothing is the worst failure this feature can
-// have, so the two ways it can happen must be distinguishable from the
-// output rather than from reading the code:
-//
-//   - the change this would undo never shipped, so the ledger already
-//     holds the target head's own shape and there is genuinely nothing to
-//     move
-//   - the change did ship and the restore failed to notice, which is a bug
-//
-// From a receipt those look identical, and the reconciliation above makes
-// it worse rather than better: it reports a real declaration difference,
-// and the delta underneath says +0 ~0 -0, which reads as a contradiction.
-// Both are correct, because they answer different questions. One compares
-// declarations, the other compares recorded state, and a declaration can
-// move long before anything ships.
-//
-// So the note says what the empty delta means. It does not assert why,
-// because the reasons are not distinguishable from here: an unshipped
-// change is the usual one, and a version whose output happens to be
-// identical is another.
-func writeNothingToRestoreNote(out io.Writer, p *core.Proposal, rec blueprintReconcile) {
-	if rec.Empty() {
-		return
-	}
-	if len(p.Delta.Creates) > 0 || len(p.Delta.Modifies) > 0 || len(p.Delta.Destroys) > 0 {
-		return
-	}
-	fmt.Fprintf(out, "\n  The delta above is empty even though a declaration differs, and both are\n"+
-		"  correct: this stack's recorded shape already matches this head, so there is\n"+
-		"  nothing to move back. A declaration can differ long before anything ships.\n"+
-		"  Most often that means the change was planned or accepted and never shipped.\n")
 }

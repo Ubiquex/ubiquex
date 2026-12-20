@@ -11,9 +11,9 @@ import (
 // tseval embeds a COPY of two files that really live in
 // ubx-sdk-typescript, checked out here as the sdk/ts submodule. The
 // copy exists because the Go module proxy zips a repository WITHOUT
-// submodule contents, so importing github.com/ubiquex/ubiquex/blueprint
-// from anywhere outside this repository failed to build: sdk/ts and
-// sdk/py were simply absent from the published module.
+// submodule contents, so importing the evaluators from anywhere outside
+// this repository failed to build: sdk/ts and sdk/py were simply absent
+// from the published module.
 //
 // Two copies of the same content is a real hazard, and this project has
 // been bitten by it before, so the copy is only defensible while
