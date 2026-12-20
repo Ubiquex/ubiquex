@@ -88,51 +88,28 @@ func newVerifyCmd() *cobra.Command {
 				if p.Acceptance == nil {
 					continue
 				}
-				switch p.Acceptance.Method {
-				case "local":
+				entry, err := checkAcceptance(ledger, p)
+				if err != nil {
+					return &ExitCodeError{Code: 2, Err: fmt.Errorf("verify: %w", err)}
+				}
+				switch {
+				case entry.Method == "local":
 					convenience++
-					checks = append(checks, acceptanceCheckJSON{
-						ProposalID: p.ID, Method: "local", OK: true,
-						Note: "convenience-tier acceptance -- nothing to independently re-derive it against",
-					})
-				case "pr_merge", "pr_review":
+				case entry.RemovedMethod:
 					removed++
-					checks = append(checks, acceptanceCheckJSON{
-						ProposalID: p.ID, Method: p.Acceptance.Method, RemovedMethod: true,
-						Note: core.RemovedAcceptanceMethod(p.Acceptance.Method),
-					})
-				case core.MethodLoopback:
-					// UBI-298: re-checked from the ledger alone -- the
-					// stored render, its hash, and a fresh render of the
-					// proposal. Counted with the other re-derived methods.
-					lc, lerr := core.VerifyLoopbackAcceptance(ledger, p)
-					if lerr != nil {
-						return &ExitCodeError{Code: 2, Err: fmt.Errorf("verify: %w", lerr)}
-					}
-					entry := acceptanceCheckJSON{
-						ProposalID: p.ID, Method: core.MethodLoopback,
-						Outcome: lc.Outcome, Note: lc.Detail,
-					}
-					switch {
-					case lc.Inconclusive():
-						entry.Inconclusive = true
+				case entry.Method == core.MethodLoopback:
+					// UBI-298: counted with the other re-derived methods,
+					// unless the re-check could not reach a conclusion.
+					if entry.Inconclusive {
 						inconclusive++
-					case lc.Failed():
+					} else {
 						derived++
-						if worst < 1 {
+						if !entry.OK && worst < 1 {
 							worst = 1
 						}
-					default:
-						entry.OK = true
-						derived++
 					}
-					checks = append(checks, entry)
-				default:
-					checks = append(checks, acceptanceCheckJSON{
-						ProposalID: p.ID, Method: string(p.Acceptance.Method),
-						Note: "unrecognized acceptance method -- not re-verified",
-					})
 				}
+				checks = append(checks, entry)
 			}
 
 			if jsonOut {
@@ -215,6 +192,51 @@ func countFailedAcceptance(checks []acceptanceCheckJSON) int {
 		}
 	}
 	return n
+}
+
+// checkAcceptance re-checks one proposal's acceptance from the ledger
+// alone. It is the whole of what `ubx verify` decides about an acceptance,
+// and the served why tool calls it for each record it returns (UBI-307),
+// so the two cannot come to different conclusions about the same entry.
+// p must carry an acceptance. err is a failure to read the ledger, never a
+// finding: a failed check is an entry with OK false.
+func checkAcceptance(ledger *core.Ledger, p *core.Proposal) (acceptanceCheckJSON, error) {
+	switch p.Acceptance.Method {
+	case "local":
+		return acceptanceCheckJSON{
+			ProposalID: p.ID, Method: "local", OK: true,
+			Note: "convenience-tier acceptance -- nothing to independently re-derive it against",
+		}, nil
+	case "pr_merge", "pr_review":
+		return acceptanceCheckJSON{
+			ProposalID: p.ID, Method: p.Acceptance.Method, RemovedMethod: true,
+			Note: core.RemovedAcceptanceMethod(p.Acceptance.Method),
+		}, nil
+	case core.MethodLoopback:
+		// UBI-298: re-checked from the ledger alone -- the stored
+		// render, its hash, and a fresh render of the proposal.
+		lc, err := core.VerifyLoopbackAcceptance(ledger, p)
+		if err != nil {
+			return acceptanceCheckJSON{}, err
+		}
+		entry := acceptanceCheckJSON{
+			ProposalID: p.ID, Method: core.MethodLoopback,
+			Outcome: lc.Outcome, Note: lc.Detail,
+		}
+		switch {
+		case lc.Inconclusive():
+			entry.Inconclusive = true
+		case lc.Failed():
+		default:
+			entry.OK = true
+		}
+		return entry, nil
+	default:
+		return acceptanceCheckJSON{
+			ProposalID: p.ID, Method: string(p.Acceptance.Method),
+			Note: "unrecognized acceptance method -- not re-verified",
+		}, nil
+	}
 }
 
 // exitCodeOf extracts an *ExitCodeError's own Code, defaulting to 2 for

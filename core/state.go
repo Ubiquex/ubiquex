@@ -313,7 +313,11 @@ type foldResult struct {
 	State           json.RawMessage
 	Sources         []IntentSource
 	LastContributor *Proposal
-	Found           bool
+	// SourcesFrom is the proposal whose entry Sources was read from. It
+	// differs from LastContributor when a later entry moved state without
+	// restating the declaration (a drift record; see restatesDeclaration).
+	SourcesFrom *Proposal
+	Found       bool
 }
 
 // LastContributor is the proposal that last set what this address holds.
@@ -381,6 +385,20 @@ func (l *Ledger) FoldSourcesAt(headID string, addr Address) (sources []IntentSou
 	}
 	r, ferr := l.foldStateOverChain(chain, addr)
 	return r.Sources, r.Found, ferr
+}
+
+// SourcesOriginAt is FoldSourcesAt that also names the proposal whose
+// entry the sources were read from, for a reader that has to say where a
+// carried-forward source came from (UBI-307: why, on a restore entry).
+// The same walk as FoldSourcesAt, so the two cannot disagree. from is nil
+// when found is false.
+func (l *Ledger) SourcesOriginAt(headID string, addr Address) (sources []IntentSource, from *Proposal, found bool, err error) {
+	chain, err := l.ChainFrom(headID)
+	if err != nil {
+		return nil, nil, false, fmt.Errorf("fold sources: %w", err)
+	}
+	r, ferr := l.foldStateOverChain(chain, addr)
+	return r.Sources, r.SourcesFrom, r.Found, ferr
 }
 
 // FoldStateAt is FoldState's own real implementation, generalized to fold
@@ -481,10 +499,11 @@ func createNodeSources(raw json.RawMessage) []IntentSource {
 // makes each one checkable against the others.
 func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult, error) {
 	var (
-		current map[string]interface{}
-		sources []IntentSource
-		last    *Proposal
-		found   bool
+		current     map[string]interface{}
+		sources     []IntentSource
+		sourcesFrom *Proposal
+		last        *Proposal
+		found       bool
 	)
 	for _, p := range chain {
 		for _, raw := range p.Delta.Creates {
@@ -501,6 +520,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 			if st, ok := node["state"].(map[string]interface{}); ok {
 				current = st
 				sources = createNodeSources(raw)
+				sourcesFrom = p
 				last = p
 				found = true
 				continue
@@ -517,6 +537,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 					}
 					current = seed
 					sources = createNodeSources(raw)
+					sourcesFrom = p
 					last = p
 					found = true
 				}
@@ -579,6 +600,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 			// restatesDeclaration.
 			if restatesDeclaration(&mod) {
 				sources = mod.Sources
+				sourcesFrom = p
 			}
 			last = p
 			found = true
@@ -595,6 +617,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 			if shipped {
 				current = nil
 				sources = nil
+				sourcesFrom = nil
 				last = nil
 				found = false
 			}
@@ -611,7 +634,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 	if err != nil {
 		return foldResult{}, fmt.Errorf("fold state: %w", err)
 	}
-	return foldResult{State: b, Sources: sources, LastContributor: last, Found: true}, nil
+	return foldResult{State: b, Sources: sources, LastContributor: last, SourcesFrom: sourcesFrom, Found: true}, nil
 }
 
 // dotSet applies a dot-notation path update onto a generic decoded-JSON

@@ -370,6 +370,14 @@ func unattributedNote(p *Proposal) (reason, backend string) {
 	return "", ""
 }
 
+// AttributedActors is attributedActors for a reader outside core: the
+// served why tool reports drift attribution per record (UBI-307), and has
+// to name the same actors blame does.
+func AttributedActors(p *Proposal) []string { return attributedActors(p) }
+
+// UnattributedNote is unattributedNote for the same reader.
+func UnattributedNote(p *Proposal) (reason, backend string) { return unattributedNote(p) }
+
 // attributedActors names every CloudTrail/GCP-audit actor p's own
 // intent.sources attributes a change to, newest event first (matching
 // AttributeDrift's own ordering, core/attribution.go) -- never collapsed
