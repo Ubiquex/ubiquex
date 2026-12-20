@@ -185,7 +185,7 @@ func Blame(l *Ledger, addr Address) (*BlameResult, error) {
 			// would attribute its own attempted value to "who set this"
 			// as if it had actually landed. drift_adopt/drift_revert stay
 			// unconditional -- same load-bearing distinction as FoldState
-			// (docs/architecture.md's own "Revert path": accepting either
+			// (ubiquex-knowledge/records/retired/architecture.md's own "Revert path": accepting either
 			// one IS the decision, independent of any later real apply).
 			if p.Kind == KindChange {
 				_, shipped, ferr := l.shippedModifyFold(p.ID, addr)
@@ -297,8 +297,8 @@ func stampGenesis(state map[string]interface{}, p *Proposal, setAt string, prove
 
 // stampPath attributes path -- and, if val is itself a nested object,
 // every leaf beneath it too -- to p. A Modification.After entry's own
-// established convention is already leaf-level dot-paths (docs/
-// schema.md: "tags.Environment", never nested "tags": {...}), so the
+// established convention is already leaf-level dot-paths (
+// ubiquex-knowledge/docs/engine/schema.md: "tags.Environment", never nested "tags": {...}), so the
 // common case is exactly one stamp; the recursive flattenLeaves call
 // only ever does real work for a value that deviates from that
 // convention (a provider-shaped block written wholesale at once), and

@@ -455,7 +455,7 @@ func walkNested(ref ir.TypeRef, fn func([]ir.Field)) {
 // typeRefString renders ref as a short, human-readable type description
 // -- the real "Type" signal describe.FieldContext's own doc comment
 // promises to send, deliberately independent of any per-language
-// template's own type-name rendering (docs/sdk.md's own "no per-language
+// template's own type-name rendering (ubiquex-knowledge/records/retired/sdk.md's own "no per-language
 // convention belongs in a shared layer" rule, applied here too).
 func typeRefString(ref ir.TypeRef) string {
 	switch ref.Kind {

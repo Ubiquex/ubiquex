@@ -109,7 +109,7 @@ func TestBuildLookup_TierB(t *testing.T) {
 // TestBuildLookup_TierC_SQSQueueURL is this arc's own live-confirmed
 // worked example: an SQS ARN's own real lookup id is the queue URL, not
 // the ARN, confirmed against a real, throwaway queue this session
-// (docs/discovery.md).
+// (ubiquex-knowledge/docs/engine/discovery.md).
 func TestBuildLookup_TierC_SQSQueueURL(t *testing.T) {
 	a, err := ParseARN("arn:aws:sqs:us-east-1:839333509514:ubx-discovery-1785357707")
 	if err != nil {

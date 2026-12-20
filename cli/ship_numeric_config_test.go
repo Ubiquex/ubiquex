@@ -34,9 +34,7 @@ import (
 // i.e. 60 seconds to 14 days -- confirmed against AWS's own SetQueueAttributes
 // API reference) rejecting a value the blueprint's own retention_days=30
 // input converts to (2,592,000 seconds = 30 days) -- not a wire-encoding
-// bug at all. See docs/blueprint.md's own UBI-123 log entry for the full
-// account of how this was distinguished from the encode-corruption
-// hypothesis, not just asserted.
+// bug at all.
 func TestResolveAcceptShip_NumericConfig_SurvivesEncodeUnchanged(t *testing.T) {
 	ledgerDir := t.TempDir()
 	env := []string{

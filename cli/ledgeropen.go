@@ -9,14 +9,14 @@ import (
 )
 
 // openLedgerForStack opens the Ledger a command should use, per
-// .ubx/config's own [ledger] table (UBI-32 Arc B, docs/architecture.md --
+// .ubx/config's own [ledger] table (UBI-32 Arc B, ubiquex-knowledge/records/retired/architecture.md --
 // "Ledger stores"): cfg.Ledger.Store empty or "git" is today's exact
 // behavior, unchanged -- core.Open(ledgerDir), never touching the
 // LedgerStore/remote-store machinery at all. A non-git store opens a
 // remote LedgerStore at <cfg.Ledger.Store>/<stack>/
-// (docs/architecture.md's own addressing rule) and requires stack to be
+// (ubiquex-knowledge/records/retired/architecture.md's own addressing rule) and requires stack to be
 // non-empty -- a real, deliberate consequence of that addressing, named
-// in docs/ledgerstore-adversarial.md: a remote store's own per-stack
+// in ubiquex-knowledge/records/ledgerstore-adversarial.md: a remote store's own per-stack
 // chain means opening one at all requires knowing which stack first,
 // unlike git-local's flat, shared-chain legacy layout.
 //

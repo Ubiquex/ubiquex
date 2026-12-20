@@ -24,7 +24,7 @@ import (
 )
 
 // newSDKCmd is UBI-33/34's own CLI entry point -- a parent command, not
-// a single leaf verb, matching docs/sdk.md's own naming ("ubx sdk gen")
+// a single leaf verb, matching ubiquex-knowledge/records/retired/sdk.md's own naming ("ubx sdk gen")
 // and leaving room for a future "ubx sdk eval"/"ubx resolve --from-code"
 // sibling without renaming anything already shipped (slice 4/5, not this
 // session's).
@@ -38,7 +38,7 @@ func newSDKCmd() *cobra.Command {
 	return cmd
 }
 
-// newSDKGenCmd is docs/sdk.md's own "ubx sdk gen: local, pinned,
+// newSDKGenCmd is ubiquex-knowledge/records/retired/sdk.md's own "ubx sdk gen: local, pinned,
 // offline-after-generation" design, built for real this session (slice
 // 2). Deliberately has no legacy single-provider (--provider/--source)
 // fallback the way "ubx resolve"/"ubx ship" still carry for pre-UBI-43
@@ -47,11 +47,11 @@ func newSDKCmd() *cobra.Command {
 // stay compatible with; requiring a real [thirdparty_providers] table is
 // a real, deliberate scope decision, not an oversight.
 //
-// Two CLI details docs/sdk.md's own "Out of scope" list named as
+// Two CLI details ubiquex-knowledge/records/retired/sdk.md's own "Out of scope" list named as
 // "deliberately left to the session that builds it" are decided here,
 // for real, not still open: --out defaults to sdk/generated (a sibling
 // of ledger/ and dialogues/, matching those authoring-medium
-// directories' own top-level placement -- docs/architecture.md's Ledger
+// directories' own top-level placement -- ubiquex-knowledge/records/retired/architecture.md's Ledger
 // stores section), and one file per declared provider SOURCE for --lang
 // ts/py -- a real provider can own dozens to hundreds of types; one
 // cohesive, git-reviewable file per source keeps that from becoming a
@@ -113,7 +113,7 @@ their manifests/source trees into one directory.
 Always regenerates from the exact config-pinned version's real, freshly-acquired schema -- never a stale cache
 from a different version (the same provider.Acquire version-pinned cache discipline "ubx scan"/"ubx accept
 --reverify-with" already trust). Generated files are meant to be committed to git like any other reviewable
-generated code (docs/sdk.md); re-run this command after bumping a provider's pinned version in [thirdparty_providers].`,
+generated code (ubiquex-knowledge/records/retired/sdk.md); re-run this command after bumping a provider's pinned version in [thirdparty_providers].`,
 		Args:          cobra.NoArgs,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -1003,7 +1003,7 @@ func writeGeneratedSDK(ctx context.Context, schemas *provider.Schemas, shortName
 	// package's own real, already-tested logic -- a second, drifted
 	// copy of AWS-service-boundary-splitting in a docs script is
 	// exactly the kind of duplication this codebase's own conventions
-	// (docs/architecture.md) warn against.
+	// (ubiquex-knowledge/records/retired/architecture.md) warn against.
 	if dumpIRDir != "" {
 		dumpDir := filepath.Join(dumpIRDir, shortName)
 		if err := os.MkdirAll(dumpDir, 0o755); err != nil {
@@ -1019,7 +1019,7 @@ func writeGeneratedSDK(ctx context.Context, schemas *provider.Schemas, shortName
 			// its WireType with a resource of the same name
 			// (hashicorp/aws's own "aws_instance" is both) -- dumpKey
 			// disambiguates with the identical "data_" prefix
-			// docs/schema.md's own "Amendment: data sources" already
+			// ubiquex-knowledge/docs/engine/schema.md's own "Amendment: data sources" already
 			// established for the resolver's own intent-document Type
 			// convention, rather than inventing a second, different one
 			// here. A resource's own dumpKey is untouched (bare
@@ -1237,7 +1237,7 @@ func providerShortName(source string) string {
 
 // sanitizeSourceForFilename turns a provider source ("hashicorp/aws")
 // into a filesystem-safe, import-friendly module name
-// ("hashicorp-aws") -- the exact convention docs/sdk.md's own runtime
+// ("hashicorp-aws") -- the exact convention ubiquex-knowledge/records/retired/sdk.md's own runtime
 // surface example already shows (`import ... from
 // './generated/hashicorp-aws'`).
 func sanitizeSourceForFilename(source string) string {

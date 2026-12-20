@@ -9,7 +9,7 @@ import (
 )
 
 // Tier classifies how a Terraform resource type's own provider lookup
-// shape relates to its AWS ARN — docs/discovery.md's own "three real
+// shape relates to its AWS ARN — ubiquex-knowledge/docs/engine/discovery.md's own "three real
 // tiers, empirically confirmed" section, checked directly against
 // conformance.Registry's live-verified entries rather than assumed.
 type Tier int
@@ -61,7 +61,7 @@ type typeSpec struct {
 	// CreationVerbs names the CloudTrail EventName(s) that mean "this
 	// resource was just created" (e.g. "CreateQueue") — the genesis-
 	// attribution bonus's own small, curated per-type knowledge
-	// (session 3, docs/discovery.md's "attribution bonus"), reusing
+	// (session 3, ubiquex-knowledge/docs/engine/discovery.md's "attribution bonus"), reusing
 	// this same per-type table rather than a fifth separately-
 	// maintained one. Empty means genesis attribution isn't attempted
 	// for this type at all yet (core.AttributeGenesis's own
@@ -71,7 +71,7 @@ type typeSpec struct {
 
 // tierTable is keyed by (service, resourceTypePrefix) — see ARN.classKey
 // — seeded from this arc's own session-1 empirical findings
-// (docs/discovery.md). Deliberately small: every entry here is either
+// (ubiquex-knowledge/docs/engine/discovery.md). Deliberately small: every entry here is either
 // live-verified in conformance.Registry (RealSafe/Implemented) or
 // confirmed directly this session (aws_sqs_queue) — this table never
 // guesses a tier from a type's name or category alone. CreationVerbs are
@@ -102,7 +102,7 @@ func sqsQueueURL(a ARN) (string, error) {
 
 // ErrNotYetAdoptable means a discovered ARN's (service, resource-type-
 // prefix) pair isn't in tierTable at all, or its tier's own Construct
-// function failed — docs/discovery.md's own "coverage gaps surface
+// function failed — ubiquex-knowledge/docs/engine/discovery.md's own "coverage gaps surface
 // honestly" requirement: never silently dropped, always a named,
 // distinct reason a caller can report and a future session can close
 // for one more type.
@@ -155,7 +155,7 @@ func ClassifyARN(a ARN) (spec typeSpec, ok bool) {
 // terraformTypeToClassKey is tierTable's own reverse index, built once —
 // lets Discover's own --type allowlist (Terraform type names) narrow
 // which (service, resourceTypePrefix) ARNs to even consider, without a
-// second hand-maintained table (docs/discovery.md's own "one ARN-parsing
+// second hand-maintained table (ubiquex-knowledge/docs/engine/discovery.md's own "one ARN-parsing
 // pass answers both 'which tier' and 'does this match --type'").
 var terraformTypeToClassKey = func() map[string]string {
 	m := make(map[string]string, len(tierTable))

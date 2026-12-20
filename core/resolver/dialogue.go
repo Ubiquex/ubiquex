@@ -24,8 +24,7 @@ type Turn struct {
 // intent/v1 draft, written to dialogues/<hash>.dlg.json exactly once by
 // the chat medium this project no longer supports authoring through.
 // Draft is the FINAL intent/v1 draft the dialogue produced, embedded
-// verbatim, deliberately the pre-provenance version (see the historical
-// design record in docs/intent-provider.md for why).
+// verbatim, deliberately the pre-provenance version.
 type Dialogue struct {
 	SchemaVersion int64       `json:"schema_version"`
 	Stack         string      `json:"stack"`

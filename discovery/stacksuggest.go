@@ -6,7 +6,7 @@ import (
 )
 
 // StackGroup is one --suggest-stacks report entry — a suggestion, never
-// an assignment (docs/discovery.md's own "stack-grouping inference,
+// an assignment (ubiquex-knowledge/docs/engine/discovery.md's own "stack-grouping inference,
 // human-reviewable, never auto-assigned," directly following UBI-18's
 // own established "a Terraform module path is a hint, never a silent
 // stack split" precedent). Suggestion is "" for the ungrouped bucket —

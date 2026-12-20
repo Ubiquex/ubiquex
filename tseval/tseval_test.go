@@ -16,7 +16,7 @@ import (
 
 // requireDeno skips a test when the real deno binary isn't on PATH --
 // slice 4's whole job is proving the REAL sandbox holds under a REAL
-// deno subprocess (docs/sdk.md's own "verify before implementing"
+// deno subprocess (ubiquex-knowledge/records/retired/sdk.md's own "verify before implementing"
 // discipline, applied to the evaluator itself, not just its design), so
 // these tests deliberately do not mock deno the way conformance/'s own
 // FakeOnly types mock a provider. Unlike git (already an assumed
@@ -126,7 +126,7 @@ func TestEvaluate_Row1_DenoPid_CaughtByDoubleRunBackstop(t *testing.T) {
 	// but it genuinely differs between DoubleRun's own two separate
 	// subprocess runs. This is the concrete test for "the override can't
 	// foresee everything, core.DoubleRun is the backstop"
-	// (docs/sdk.md's own "clock/random gap" section).
+	// (ubiquex-knowledge/records/retired/sdk.md's own "clock/random gap" section).
 	_, err := Evaluate(evalCtx(t), "testdata/nondeterministic_pid.ts")
 	if err == nil {
 		t.Fatal("Evaluate: got nil error for a program leaking Deno.pid across two double-run subprocesses, want ErrDoubleRunMismatch")

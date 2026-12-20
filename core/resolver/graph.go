@@ -6,7 +6,7 @@ import (
 )
 
 // topoSort orders nodes (canonical address strings) so every node appears
-// after every node its own edges point at -- docs/resolver.md's own
+// after every node its own edges point at -- ubiquex-knowledge/docs/engine/resolver.md's own
 // "dependency graph" section: v1 XCL's single-stack resource graph never
 // actually detected cycles (only its separate workspace-level multi-stack
 // one did, via a path/inStack DFS reporting the full cycle on first

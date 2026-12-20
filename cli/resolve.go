@@ -29,7 +29,7 @@ import (
 // a draft proposal, which `ubx propose`/`ubx accept` then take unchanged.
 //
 // Unlike scan/status/ship, resolve never reads live provider state at all
-// -- docs/resolver.md's own contract names "live state via
+// -- ubiquex-knowledge/docs/engine/resolver.md's own contract names "live state via
 // core.StateReader" as an input, but the actual implementation (UBI-27
 // session 2) never needed it: a change proposal's "before" comes from the
 // ledger's own FoldState, not a fresh cloud read (that happens later, at
@@ -52,7 +52,7 @@ func newResolveCmd() *cobra.Command {
 		Use:   "resolve <intent-file>",
 		Short: "Resolve an ubx:intent/v1 file or a TypeScript/Go/Python SDK program into a draft change proposal",
 		Long: `Resolves a hand-written, machine-shaped intent file (ubx:intent/v1) into a draft
-kind:"change" proposal -- creates, modifies, and destroys (docs/resolver.md).
+kind:"change" proposal -- creates, modifies, and destroys (ubiquex-knowledge/docs/engine/resolver.md).
 Intra-stack references are checked against the ledger's own dependency graph (with real cycle
 detection) and emitted in dependency order; cross-stack references are pinned against a neighbor
 ledger's current head, activating neighbor-advance staleness for real once the proposal is accepted
@@ -62,7 +62,7 @@ The file argument is dispatched by its own extension. .ts/.go/.py evaluate a rea
 .ts through the hermetic Deno evaluator (tseval, @ubx/sdk), .go by compiling the program to a real
 binary and running it under this platform's own OS-level sandbox (goeval, github.com/ubiquex/
 ubx-sdk-go; sandbox-exec on macOS, bubblewrap on Linux), .py under WASI (pyeval, ubx_sdk; wasmtime
-running a real CPython-WASI build -- see docs/sdk.md's own "The Go evaluator" and "The Python
+running a real CPython-WASI build -- see ubiquex-knowledge/records/retired/sdk.md's own "The Go evaluator" and "The Python
 evaluator: decided empirically" sections for the full account of each). The resulting intent/v1
 document, provenance-stamped with the entry file's own content hash (intent.sources:
 {"kind":"document", "ref", "content_hash"}), is handed to the exact same, completely unmodified
@@ -346,7 +346,7 @@ var fetchThirdpartySchema = func(ctx context.Context, source, version string) (*
 var fetchDynamicSchema = loadDynamicProviderSchema
 
 // loadResolveProviders is `ubx resolve`'s own provider-loading logic
-// (docs/resolver.md's "Amendment (UBI-43): multi-provider stacks"),
+// (ubiquex-knowledge/docs/engine/resolver.md's "Amendment (UBI-43): multi-provider stacks"),
 // extracted so `ubx plan` (UBI-49) can resolve any medium input through
 // the identical, unmodified path rather than a second copy of it: a stack
 // with a real [thirdparty_providers] and/or [providers] table in

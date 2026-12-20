@@ -417,7 +417,7 @@ func TestStatus_TTY_LedgerOnlyLine_AddressBrightMetadataDim(t *testing.T) {
 		t.Fatalf("the address should not be dimmed, got line: %q", line)
 	}
 	// Kind and timestamp are dim, and the hash is yellow per the ratified
-	// palette (docs/cli-output-spec.md).
+	// palette (ubiquex-knowledge/records/retired/cli-output-spec.md).
 	if !strings.Contains(line, ansiDim+"adoption") {
 		t.Fatalf("expected the kind to render dim, got: %q", line)
 	}

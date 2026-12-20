@@ -195,7 +195,7 @@ func TestParse_UnsupportedVersion(t *testing.T) {
 }
 
 // TestParse_HugeState verifies a synthetic 1000-resource state file parses
-// correctly and completely -- docs/architecture.md's "Scale: bounded
+// correctly and completely -- ubiquex-knowledge/records/retired/architecture.md's "Scale: bounded
 // memory, not streaming" accepts one json.Unmarshal of the whole file at
 // foundational-slice scale; this proves that scale is handled correctly,
 // not just assumed fast enough.

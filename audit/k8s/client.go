@@ -11,7 +11,7 @@
 // at the boundary. core itself never imports an AWS SDK or knows anything
 // about Kubernetes.
 //
-// Scope, deliberately narrow (docs/architecture.md — Kubernetes support):
+// Scope, deliberately narrow (ubiquex-knowledge/records/retired/architecture.md — Kubernetes support):
 // this attributes drift on Kubernetes/Helm-managed objects (Deployments,
 // Secrets, helm_release, ...) using the cluster's own control-plane audit
 // log — it says nothing about, and never touches, CloudTrail's own view
@@ -68,7 +68,7 @@ var Backend = core.AttributionBackend{
 // against is unverified until this project's own Stage 2 live-cluster
 // work — core.AttributeDrift's identityCandidates only offers a
 // kubernetes_*-typed resource's top-level "id" (name/namespace/uid live
-// nested inside metadata[0], see docs/architecture.md's "Kubernetes
+// nested inside metadata[0], see ubiquex-knowledge/records/retired/architecture.md's "Kubernetes
 // support" §1). LookupEvents compensates defensively by offering every
 // plausible Resources shape (bare name, namespace/name, uid) rather than
 // picking one -- a mitigation, not a confirmed fix.

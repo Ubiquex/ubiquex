@@ -79,7 +79,7 @@ func TestPlanShip_SimpleCreate_FusedAcceptApply(t *testing.T) {
 		t.Fatalf("ubx ship <hash> (no prior accept): %v\noutput: %s", err, shipOut)
 	}
 	// UBI-49 polish: ship's own "accepted" line shows the short hash form
-	// now (docs/cli-output-spec.md principle 3), not the full one.
+	// now (ubiquex-knowledge/records/retired/cli-output-spec.md principle 3), not the full one.
 	if !strings.Contains(shipOut, "accepted "+displayHash(hash, false)+" (stack payments) via local plan") {
 		t.Fatalf("expected ship to report inline local-tier acceptance, got: %s", shipOut)
 	}
@@ -102,7 +102,7 @@ func TestPlanShip_SimpleCreate_FusedAcceptApply(t *testing.T) {
 // TestPlanShip_DestroysRequireConfirmFlag mirrors
 // TestAccept_DestroysRequireConfirmFlag_Refused for the fused ship path:
 // inline local-tier acceptance is still subject to the same
-// --confirm-destroys friction (docs/schema.md) as standalone `ubx accept`.
+// --confirm-destroys friction (ubiquex-knowledge/docs/engine/schema.md) as standalone `ubx accept`.
 func TestPlanShip_DestroysRequireConfirmFlag(t *testing.T) {
 	ledgerDir := t.TempDir()
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
@@ -368,7 +368,7 @@ func readLedgerHead(t *testing.T, ledgerDir string) string {
 // output, plan's own hash line follows a full receipt, so this scans for
 // the line rather than assuming it's the entire output. UBI-49 polish:
 // the line itself only ever shows the short (12-char + "…") form now
-// (docs/cli-output-spec.md principle 3 -- the full hash is no longer
+// (ubiquex-knowledge/records/retired/cli-output-spec.md principle 3 -- the full hash is no longer
 // printed anywhere in human-text output at all), so this resolves it
 // back to the real, full hash via resolvePlanHash -- the exact same
 // prefix-resolution `ubx ship`/`ubx accept` themselves use, not a

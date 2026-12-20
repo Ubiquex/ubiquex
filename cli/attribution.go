@@ -66,7 +66,7 @@ func attributeDrift(ctx context.Context, ledger *core.Ledger, addr core.Address,
 }
 
 // attributeGenesis best-effort attaches genesis-attribution audit-log
-// evidence (UBI-45, docs/discovery.md's own "attribution bonus") to a
+// evidence (UBI-45, ubiquex-knowledge/docs/engine/discovery.md's own "attribution bonus") to a
 // freshly discovered resource's own new adoption proposal, before it's
 // printed/written -- the exact same best-effort, never-blocking posture
 // attributeDrift already established for drift, reusing
@@ -103,14 +103,14 @@ func attributeGenesis(ctx context.Context, addr core.Address, observed json.RawM
 }
 
 // newAttributionBackend picks the right core.EventLookup/
-// core.AttributionBackend pair for providerSource (UBI-21, docs/
-// architecture.md — GCP support: "a small registry mapping provider
+// core.AttributionBackend pair for providerSource (UBI-21,
+// ubiquex-knowledge/records/retired/architecture.md — GCP support: "a small registry mapping provider
 // source -> attribution backend"; UBI-22 adds a third entry). Dispatch is
 // by which provider *scanned* the drifted resource, not by which cloud
 // hosts it -- a kubernetes_*/helm_release resource is only ever scanned
 // via --source hashicorp/kubernetes or hashicorp/helm, which is exactly
 // what disambiguates it from an aws_eks_cluster's own CloudTrail-attributable
-// drift (docs/architecture.md — Kubernetes support §3). "hashicorp/google"
+// drift (ubiquex-knowledge/records/retired/architecture.md — Kubernetes support §3). "hashicorp/google"
 // gets audit/gcp; "hashicorp/kubernetes"/"hashicorp/helm" get audit/k8s,
 // returning errK8sAuditNotConfigured if .ubx/config's [k8s_audit].cluster
 // is unset -- never blocking, degrading to audit_unattributed/not_configured
@@ -224,7 +224,7 @@ func recordedUnattributedReason(sources []core.IntentSource) (reason, backend st
 // lastRecordedAttribution finds addr's own most recent drift_adopt/
 // adoption proposal and surfaces its recorded attribution, if any --
 // UBI-49 residual round 1 finding #3's own reconciliation of
-// docs/cli-output-spec.md's status --drift mockup (which shows a "who:"
+// ubiquex-knowledge/records/retired/cli-output-spec.md's status --drift mockup (which shows a "who:"
 // line for the drift being displayed) against the real architecture
 // (attribution only ever happens at scan-propose time, a fresh CloudTrail
 // lookback with its own correlation window -- status --drift has no
@@ -257,7 +257,7 @@ func lastRecordedAttribution(st *styler, ledger *core.Ledger, addr core.Address)
 }
 
 // attributionCardLine renders sources' own attribution outcome as one
-// display line for a scan card (docs/cli-output-spec.md's own "who:"
+// display line for a scan card (ubiquex-knowledge/records/retired/cli-output-spec.md's own "who:"
 // line) -- "" if sources carries no attribution info at all (attribution
 // was never attempted for this proposal's kind, or --no-attribution was
 // given). UBI-49 residual #5's correction made this necessary: before,

@@ -93,8 +93,7 @@ func TestRegistry_NoThirdState(t *testing.T) {
 	}
 }
 
-// TestRegistry_ApproximatelyFifty_AWS locks in the "~50" scope from
-// docs/plan.md §M1-2 — not an exact count (the list may grow/shrink a
+// TestRegistry_ApproximatelyFifty_AWS locks in the "~50" scope — not an exact count (the list may grow/shrink a
 // little as batches proceed), just a sanity bound against the registry
 // silently ballooning or shrinking far from what was actually scoped.
 // Scoped to hashicorp/aws specifically (UBI-21 split this bound by
@@ -108,8 +107,7 @@ func TestRegistry_ApproximatelyFifty_AWS(t *testing.T) {
 }
 
 // TestRegistry_ApproximatelyForty_GCP is the GCP counterpart, locking in
-// docs/plan.md §M1-2 GCP resource type list's own ~40-type scope (UBI-21
-// Stage 1).
+// the GCP resource type list's own ~40-type scope (UBI-21 Stage 1).
 func TestRegistry_ApproximatelyForty_GCP(t *testing.T) {
 	n := countBySource(t, "hashicorp/google")
 	if n < 30 || n > 50 {

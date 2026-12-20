@@ -10,7 +10,7 @@ import (
 
 // registryAPIBase is where ubx fetches provider release metadata and
 // binaries from. Deliberately NOT registry.terraform.io — see
-// docs/architecture.md's provider acquisition section for the rationale
+// ubiquex-knowledge/records/retired/architecture.md's provider acquisition section for the rationale
 // (ToS, and OpenTofu's registry mirrors the same provider set via the same
 // protocol). Provider source *identity* (Source, above) stays the
 // Terraform-canonical hostname regardless; this is purely about which

@@ -9,7 +9,7 @@ import (
 )
 
 // formatConfigValueV2 renders raw (one config attribute's value from a
-// resolved Delta.Creates node) for docs/cli-output-spec.md §v2's own
+// resolved Delta.Creates node) for ubiquex-knowledge/records/retired/cli-output-spec.md §v2's own
 // receipt format (UBI-63): a resolved $computed marker renders as the
 // friendly `$ref:<stack>.<type>.<name>.<attr>` notation the founder's
 // markup specifies (never the raw {"$computed":{"from":"..."}}
@@ -17,7 +17,7 @@ import (
 // renders as a formatted, multi-line JSON block instead of an escaped
 // single-line string, and everything else renders as ordinary indented
 // JSON -- recursing into a JSON-embedded string exactly like core/
-// resolver's own JSON-embedded-refs mechanism (docs/schema.md's UBI-63
+// resolver's own JSON-embedded-refs mechanism (ubiquex-knowledge/docs/engine/schema.md's UBI-63
 // amendment) walks one, so a $ref/$computed buried inside a policy
 // document's own string content gets the identical friendly rendering.
 func formatConfigValueV2(indent string, raw json.RawMessage) string {
@@ -35,7 +35,7 @@ func formatConfigValueV2(indent string, raw json.RawMessage) string {
 }
 
 // computedFromV2 reports the `from` address a resolved $computed marker
-// ({"$computed": {"from": "<address>.<path>"}}, docs/resolver.md) names,
+// ({"$computed": {"from": "<address>.<path>"}}, ubiquex-knowledge/docs/engine/resolver.md) names,
 // if v is exactly that shape.
 func computedFromV2(v interface{}) (string, bool) {
 	m, ok := v.(map[string]interface{})
@@ -63,7 +63,7 @@ func formatValueV2(indent string, v interface{}) string {
 	}
 	switch t := v.(type) {
 	case string:
-		// A JSON-embedded value (docs/schema.md's UBI-63 amendment): an
+		// A JSON-embedded value (ubiquex-knowledge/docs/engine/schema.md's UBI-63 amendment): an
 		// attribute the provider schema types as a plain string but that
 		// the resource itself treats as nested JSON (an IAM/trust policy
 		// document). Rendered as a formatted block, not the escaped

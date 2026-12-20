@@ -9,7 +9,7 @@ import (
 	_ "gocloud.dev/blob/memblob"
 )
 
-// TestWithStack_AppendsAsPathSegment confirms docs/architecture.md's own
+// TestWithStack_AppendsAsPathSegment confirms ubiquex-knowledge/records/retired/architecture.md's own
 // addressing rule (<base store>/<stack>/, derived, never separately
 // configured) at the string level, independent of any real bucket.
 func TestWithStack_AppendsAsPathSegment(t *testing.T) {

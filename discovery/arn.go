@@ -1,13 +1,13 @@
 // Package discovery is UBI-45's own cloud-side discovery mechanism:
 // enumerating real AWS resources via the Resource Groups Tagging API
 // (chosen empirically over AWS Config and the tfplugin ListResource RPC,
-// see docs/discovery.md's own "mechanism decision" section) and bridging
+// see ubiquex-knowledge/docs/engine/discovery.md's own "mechanism decision" section) and bridging
 // each returned ARN into the provider lookup shape core.RunScan already
 // needs — the identity bridge, this arc's actual hard problem. Discovery
 // only ever produces identity; a resource's recorded content still comes
 // from the exact same, completely unmodified core.RunScan/core.
-// GenerateProposal pipeline UBI-7/UBI-18 already built (docs/
-// architecture.md's "state provides identity, never truth" principle,
+// GenerateProposal pipeline UBI-7/UBI-18 already built (
+// ubiquex-knowledge/records/retired/architecture.md's "state provides identity, never truth" principle,
 // applied to a new identity source).
 package discovery
 
@@ -38,7 +38,7 @@ type ARN struct {
 	// colon-form ARN with no '/' at all (e.g. an SQS queue's own
 	// "arn:aws:sqs:region:account:queue-name") has an empty
 	// ResourceTypePrefix and ResourceID equal to the whole Resource —
-	// this is the "bare-colon-form" shape docs/discovery.md's own
+	// this is the "bare-colon-form" shape ubiquex-knowledge/docs/engine/discovery.md's own
 	// tier table keys off of exactly like ResourceTypePrefix present.
 	ResourceTypePrefix string
 	ResourceID         string
@@ -77,7 +77,7 @@ func (a ARN) String() string {
 }
 
 // classKey is the tier table's own lookup key — (service,
-// resourceTypePrefix), matching docs/discovery.md's own finding that an
+// resourceTypePrefix), matching ubiquex-knowledge/docs/engine/discovery.md's own finding that an
 // ARN's resource-type prefix (when present) already disambiguates
 // same-service Terraform types (aws_iam_role/aws_iam_user/aws_iam_policy
 // all share the "iam" service but have distinct "role"/"user"/"policy"

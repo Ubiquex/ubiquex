@@ -10,7 +10,7 @@ import (
 
 // awsSchema/helmSchema are two disjoint fakeSchemas -- neither owns the
 // other's types -- standing in for two genuinely different declared
-// providers (docs/architecture.md §Multi-provider stacks). k8sSchema owns
+// providers (ubiquex-knowledge/records/retired/architecture.md §Multi-provider stacks). k8sSchema owns
 // neither aws_db_instance nor helm_release -- used as a third declared
 // provider that's never an owner, for the hint-names-a-real-but-wrong
 // provider case.
@@ -37,7 +37,7 @@ func k8sSchema() *fakeSchema {
 }
 
 // ambiguousSchema advertises the same type name a sibling provider also
-// advertises -- docs/multi-provider-adversarial.md row 1's own fixture: a
+// advertises -- ubiquex-knowledge/records/multi-provider-adversarial.md row 1's own fixture: a
 // forked/vendored provider whose schema happens to claim a type another
 // declared provider also claims.
 func ambiguousSchema() *fakeSchema {
@@ -109,7 +109,7 @@ func TestResolve_Modify_RecordsProvider(t *testing.T) {
 	}
 }
 
-// --- docs/multi-provider-adversarial.md row 1: ambiguous type, no hint ---
+// --- ubiquex-knowledge/records/multi-provider-adversarial.md row 1: ambiguous type, no hint ---
 
 func TestResolve_AmbiguousType_NoHint_Refused(t *testing.T) {
 	l := core.Open(t.TempDir())
@@ -211,7 +211,7 @@ func TestResolve_UnownedType_Refused(t *testing.T) {
 // --- row 5: a cross-provider $ref chain -----------------------------------
 
 // TestResolve_CrossProviderRef_ComputedSubstitution proves refs.go's own
-// fix (docs/resolver.md's amendment): a $ref's IsComputed check must
+// fix (ubiquex-knowledge/docs/engine/resolver.md's amendment): a $ref's IsComputed check must
 // consult the REFERENCED sibling's own provider schema, not the
 // referencing entry's -- helmSchema (the referencing entry's own provider
 // here) doesn't even know aws_db_instance exists at all; if resolveRef

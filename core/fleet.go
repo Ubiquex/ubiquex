@@ -7,7 +7,7 @@ import (
 )
 
 // FleetEntry is one resource's ledger-recorded state, as `ubx status`
-// reports it (docs/architecture.md — Fleet status). Kind/ProposalID/
+// reports it (ubiquex-knowledge/records/retired/architecture.md — Fleet status). Kind/ProposalID/
 // AcceptedAt describe the *latest* proposal that touched Address, not
 // Ledger.Head() (the single global chain head, an unrelated concept) — see
 // Ledger.Fleet's own doc comment for why "latest per address" and "global
@@ -17,9 +17,9 @@ type FleetEntry struct {
 	Kind       ProposalKind
 	ProposalID string
 	AcceptedAt string          // "" if the latest touching proposal was somehow never accepted (shouldn't happen via Accept/AcceptFromMerge, kept defensive)
-	Lookup     json.RawMessage // from the latest resolution.inputs entry recorded for Address; nil if none was ever recorded (see docs/schema.md's lookup amendment)
+	Lookup     json.RawMessage // from the latest resolution.inputs entry recorded for Address; nil if none was ever recorded (see ubiquex-knowledge/docs/engine/schema.md's lookup amendment)
 
-	// Provider is docs/schema.md's own "Amendment: the provider field
+	// Provider is ubiquex-knowledge/docs/engine/schema.md's own "Amendment: the provider field
 	// returns" (UBI-43), read back the same "most recent wins, falling
 	// back to the shipped create's own recorded value" way Lookup already
 	// is: a KindChange proposal's own Delta.Modifies/Delta.Destroys entry
@@ -30,7 +30,7 @@ type FleetEntry struct {
 	// falling through here is the common case for any address that's ever
 	// drifted after its own creation, not an edge case). Nil for a
 	// resource this ledger only ever adopted or drift-recorded, or one
-	// created before this amendment -- see docs/executor.md's own
+	// created before this amendment -- see ubiquex-knowledge/docs/engine/executor.md's own
 	// "Scan/status/fleet" section for how a caller is expected to handle
 	// that: attribute it to whichever single provider the invocation's
 	// own --source/--provider named, or, for a genuinely multi-provider
@@ -43,14 +43,14 @@ type FleetEntry struct {
 // ever recorded and NOT since tombstoned — discovered via
 // resolution.inputs[].resource, the same field Ledger.LastObservedHash/
 // LastObservationTime/ProposalsForAddress already key off
-// (docs/architecture.md — Fleet status), plus (UBI-29, docs/schema.md's
+// (ubiquex-knowledge/records/retired/architecture.md — Fleet status), plus (UBI-29, ubiquex-knowledge/docs/engine/schema.md's
 // "Amendment: apply-record lookup key + Fleet discovery") a change
 // proposal's own shipped create, which never gets a resolution.inputs
 // entry for its own address at all — sorted by canonical address string
 // for stable, readable output. If stack is non-empty, only addresses in
 // that stack are returned; addresses from every stack the ledger holds
 // are returned otherwise (a single ledger directory can legitimately hold
-// an interleaved chain spanning multiple stacks — see docs/architecture.md).
+// an interleaved chain spanning multiple stacks — see ubiquex-knowledge/records/retired/architecture.md).
 //
 // The walk is a single pass over Chain(): later proposals overwrite
 // earlier ones for the same address, so the result reflects each
@@ -60,7 +60,7 @@ type FleetEntry struct {
 // (a resolution.inputs entry for an address can never exist before that
 // address's own create, so there's no real ordering hazard), but keeps the
 // "most recent wins" reasoning simple to state. A resolution.inputs entry
-// whose Resource string doesn't parse as a valid address (docs/schema.md's
+// whose Resource string doesn't parse as a valid address (ubiquex-knowledge/docs/engine/schema.md's
 // canonical "<stack>.<type>.<name>" form) is skipped rather than guessed
 // at — the same defensive posture ParseAddress's own ok return already
 // establishes elsewhere (e.g. `ubx why`). A create that hasn't shipped
@@ -209,9 +209,9 @@ func nodeProviderForAddress(p *Proposal, addr Address) *ProviderRef {
 // resolve time, before that same proposal ever shipped), which is only
 // ever a fallback for a not-yet-shipped proposal or a legacy apply record
 // that predates lookup capture entirely. Added for core/resolver (UBI-30,
-// docs/schema.md's "Amendment: destroys"): a delta.destroys entry's own
+// ubiquex-knowledge/docs/engine/schema.md's "Amendment: destroys"): a delta.destroys entry's own
 // resolution.inputs["destroy_target"] requires a Lookup, and a destroy
-// target is, by construction, already-ledgered (docs/resolver.md's own
+// target is, by construction, already-ledgered (ubiquex-knowledge/docs/engine/resolver.md's own
 // resolve-time presence validation) — its lookup key was already recorded
 // when it was first observed/adopted/shipped, so this never derives a new
 // one at need-time (Slice 3's own lesson, reused again). found is false if
@@ -226,7 +226,7 @@ func nodeProviderForAddress(p *Proposal, addr Address) *ProviderRef {
 // at all, so a modify's own fresh post-apply lookup (core/executor's
 // shipModifyNode, since UBI-238) could never actually surface here. A
 // resource type whose provider-required lookup key includes an attribute
-// a modify can change (see docs/architecture.md's own "Lookup keys must
+// a modify can change (see ubiquex-knowledge/records/retired/architecture.md's own "Lookup keys must
 // be derivable from immutable attributes" invariant) would accumulate a
 // lookup frozen at create time forever, and every later freshness check
 // would compare against it -- confirmed live, fake_widget's own

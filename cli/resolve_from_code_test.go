@@ -61,7 +61,7 @@ func TestResolveFromCode_SimpleCreate(t *testing.T) {
 	}
 
 	// The provenance stamp: a real "document" source naming the real
-	// entry file and its own real content hash (docs/sdk.md's own
+	// entry file and its own real content hash (ubiquex-knowledge/records/retired/sdk.md's own
 	// slice-5 decision -- a single "document" entry, the same kind the
 	// md medium already uses, not a bespoke "sdk"/"sdk_evaluator" pair).
 	if !strings.Contains(resolved, `"kind": "document"`) {

@@ -10,7 +10,7 @@ import (
 // Validate.
 var ErrInvalidProposal = errors.New("invalid proposal")
 
-// Validate enforces propose-time structural rules from docs/schema.md that
+// Validate enforces propose-time structural rules from ubiquex-knowledge/docs/engine/schema.md that
 // go beyond what the Go type system captures on its own:
 //
 //   - every Delta.Modifies entry must have a matching Resolution.Inputs
@@ -18,11 +18,11 @@ var ErrInvalidProposal = errors.New("invalid proposal")
 //     is provable against what was actually observed, not just asserted;
 //   - every Delta.Destroys entry must have a matching Resolution.Inputs
 //     entry of kind "destroy_target" with a non-empty ObservedHash AND
-//     Lookup (docs/schema.md — "Amendment: destroys", UBI-30) — a destroy
+//     Lookup (ubiquex-knowledge/docs/engine/schema.md — "Amendment: destroys", UBI-30) — a destroy
 //     target needs a lookup key the way a modify's own "before" doesn't,
 //     since the executor's freshness recheck and reconcile-by-query have
 //     no other way to find the resource again;
-//   - kind-specific rules: KindAdoption must be record-only (docs/schema.md:
+//   - kind-specific rules: KindAdoption must be record-only (ubiquex-knowledge/docs/engine/schema.md:
 //     all-zero blast_radius, no modifies/destroys). KindDriftAdopt is also
 //     record-only against the cloud (all-zero blast_radius, no destroys) but
 //     — unlike adoption — is expected to carry delta.modifies, since its
@@ -60,7 +60,7 @@ func validateModifiesHaveResolutionInputs(p *Proposal) error {
 		hash, ok := observedHash[addr]
 		if !ok {
 			return fmt.Errorf("delta.modifies entry for %q has no matching resolution.inputs entry "+
-				"(docs/schema.md requires one, with an observed_hash, for every modified resource)", addr)
+				"(ubiquex-knowledge/docs/engine/schema.md requires one, with an observed_hash, for every modified resource)", addr)
 		}
 		if hash == "" {
 			return fmt.Errorf("resolution.inputs entry for %q has an empty observed_hash", addr)
@@ -69,7 +69,7 @@ func validateModifiesHaveResolutionInputs(p *Proposal) error {
 	return nil
 }
 
-// validateDestroysHaveResolutionInputs enforces docs/schema.md's
+// validateDestroysHaveResolutionInputs enforces ubiquex-knowledge/docs/engine/schema.md's
 // "Amendment: destroys" (UBI-30): every delta.destroys entry needs its own
 // dedicated resolution.inputs entry, kind "destroy_target" specifically
 // (not just any entry sharing its Resource string, unlike modifies' looser
@@ -95,7 +95,7 @@ func validateDestroysHaveResolutionInputs(p *Proposal) error {
 		ev, ok := evidence[addr]
 		if !ok {
 			return fmt.Errorf("delta.destroys entry for %q has no matching resolution.inputs entry with kind \"destroy_target\" "+
-				"(docs/schema.md requires one, with an observed_hash and lookup, for every destroy target)", addr)
+				"(ubiquex-knowledge/docs/engine/schema.md requires one, with an observed_hash and lookup, for every destroy target)", addr)
 		}
 		if ev.observedHash == "" {
 			return fmt.Errorf("resolution.inputs destroy_target entry for %q has an empty observed_hash", addr)
@@ -138,14 +138,14 @@ func validateKind(p *Proposal) error {
 	return nil
 }
 
-// validateChange enforces docs/schema.md's "Amendment: intent files and
+// validateChange enforces ubiquex-knowledge/docs/engine/schema.md's "Amendment: intent files and
 // resolved change proposals" (UBI-27) together with its later "Amendment:
 // destroys" (UBI-30): a change proposal's blast radius is real (like
 // drift_revert's — accepting one is a decision to actually change cloud),
 // across all three delta arrays now, not just creates/modifies. Destroys
 // were forbidden unconditionally for a change proposal from UBI-27 until
-// this session (docs/resolver.md's own v1 scope line, superseded by
-// docs/resolver.md's "Amendment (UBI-30): destroys") — that restriction is
+// this session (ubiquex-knowledge/docs/engine/resolver.md's own v1 scope line, superseded by
+// ubiquex-knowledge/docs/engine/resolver.md's "Amendment (UBI-30): destroys") — that restriction is
 // gone; a change proposal may now legitimately carry delta.destroys.
 func validateChange(p *Proposal) error {
 	if want := int64(len(p.Delta.Creates)); p.BlastRadius.Creates != want {
@@ -160,10 +160,10 @@ func validateChange(p *Proposal) error {
 	return nil
 }
 
-// validateDriftRevert enforces docs/schema.md's "Amendment: drift_revert
+// validateDriftRevert enforces ubiquex-knowledge/docs/engine/schema.md's "Amendment: drift_revert
 // proposals": drift_revert is the one kind whose blast_radius is real, not
 // all-zero -- accepting it is a decision to actually change cloud (see
-// docs/architecture.md's Revert path), not a record of something that
+// ubiquex-knowledge/records/retired/architecture.md's Revert path), not a record of something that
 // already happened.
 func validateDriftRevert(p *Proposal) error {
 	if len(p.Delta.Creates) != 0 {

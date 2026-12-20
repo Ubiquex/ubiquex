@@ -12,7 +12,7 @@ import (
 )
 
 // scanJSONOptions is computeScanJSON's input -- mirrors `ubx scan`'s own
-// single-resource flags (UBI-25, docs/architecture.md -- MCP server).
+// single-resource flags (UBI-25, ubiquex-knowledge/records/retired/architecture.md -- MCP server).
 // Deliberately excludes --all (bulk onboarding) -- "boundary by
 // omission."
 type scanJSONOptions struct {
@@ -144,7 +144,7 @@ func computeScanJSON(ctx context.Context, opts scanJSONOptions) (*scanJSON, erro
 			"propose \"both\" on a drifted resource generates two; omit out to receive both inline", addr)
 	}
 
-	// CloudTrail/audit-k8s attribution is drift_adopt-specific (docs/schema.md),
+	// CloudTrail/audit-k8s attribution is drift_adopt-specific (ubiquex-knowledge/docs/engine/schema.md),
 	// same as the CLI's own scan path -- apply it to whichever generated
 	// proposal is the drift_adopt, if any.
 	var adoptProposal *core.Proposal

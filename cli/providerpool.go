@@ -14,7 +14,7 @@ import (
 )
 
 // providerPool is the concrete, cli-side implementation of
-// executor.ApplierPool (docs/executor.md's own "Amendment (2026-07-18,
+// executor.ApplierPool (ubiquex-knowledge/docs/engine/executor.md's own "Amendment (2026-07-18,
 // UBI-43): multi-provider stacks" client pool) -- the one place that
 // bridges core/executor's provider-import-free ApplierPool interface and
 // the real provider.Acquire/provider.Launch machinery, driven by
@@ -22,7 +22,7 @@ import (
 // tables (cli/config.go). Launches lazily, on the first Get for a given
 // source@version, and never
 // more than once per invocation; hands back that provider's own resolved
-// config alongside its Applier every time (docs/architecture.md
+// config alongside its Applier every time (ubiquex-knowledge/records/retired/architecture.md
 // §Multi-provider stacks' own per-provider configuration, this session's
 // amendment) -- never a single global blob assumed correct for every
 // provider.
@@ -109,7 +109,7 @@ func newRealLaunchFunc(salt []byte) launchFunc {
 
 // Get satisfies executor.ApplierPool. version is the (source, version)
 // pair the resolved proposal itself recorded (core/resolver's own
-// inference, docs/resolver.md's amendment) -- version-empty means the
+// inference, ubiquex-knowledge/docs/engine/resolver.md's amendment) -- version-empty means the
 // caller doesn't know or doesn't care (drift_revert's own single-provider
 // call shape), never a real request for "any version." A recorded version
 // that no longer matches this stack's own currently-pinned one is refused

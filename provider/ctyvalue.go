@@ -143,7 +143,7 @@ func encodeValueForWire(block Block, in json.RawMessage, priorState bool) ([]byt
 }
 
 // computedMarkerKey mirrors core/resolver's own "$computed" marker key
-// (docs/schema.md's value-encoding conventions). provider and core/resolver
+// (ubiquex-knowledge/docs/engine/schema.md's value-encoding conventions). provider and core/resolver
 // don't import each other -- this string is the wire-format convention
 // both independently conform to, the same pattern provider/redact.go's
 // redactedMarkerKey already establishes for "$redacted".
@@ -162,7 +162,7 @@ func isComputedMarker(v interface{}) bool {
 }
 
 // encodeUnknownAwareDynamicValue is encodeDynamicValue's own JSON-path,
-// unknown-aware sibling (docs/executor.md's UBI-27 amendment) -- used only
+// unknown-aware sibling (ubiquex-knowledge/docs/engine/executor.md's UBI-27 amendment) -- used only
 // for constructing a `change` proposal's PlannedState/Config, never for
 // ReadResource's currentState/Configure's config (where an attribute
 // simply absent from the caller's JSON genuinely means "unknown to ubx,
@@ -179,10 +179,10 @@ func isComputedMarker(v interface{}) bool {
 // resolved config against the schema's own Block (not just its flattened
 // cty.Type, which erases the Computed flag): an explicit
 // {"$computed": {...}} marker (a same-batch dependency's not-yet-applied
-// output, docs/resolver.md), and any schema-Computed attribute the
+// output, ubiquex-knowledge/docs/engine/resolver.md), and any schema-Computed attribute the
 // resolved config simply never set at all (a brand-new resource's own
 // id/arn/url on a from-scratch create) -- the second case is NOT named in
-// docs/executor.md's original amendment text, which only describes the
+// ubiquex-knowledge/docs/engine/executor.md's original amendment text, which only describes the
 // marker case; it was found empirically while actually wiring this up
 // (core/executor session, UBI-27) and is recorded as a real, load-bearing
 // correction to that design, not silently patched in.

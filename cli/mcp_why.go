@@ -8,7 +8,7 @@ import (
 )
 
 // computeWhyJSON is the `ubx_why` MCP tool's own "do the lookup, build the
-// payload" logic (UBI-25, docs/architecture.md -- MCP server). It produces
+// payload" logic (UBI-25, ubiquex-knowledge/records/retired/architecture.md -- MCP server). It produces
 // the exact same *whyJSON shape `ubx why --json` does, but is no longer
 // literally shared code with it -- `cli/why.go`'s own RunE grew its own
 // [ledger]-aware lookup (openLedgerForStack, UBI-32) independently, and
@@ -19,7 +19,7 @@ import (
 // genuine failure (bad argument, unreadable ledger, no proposals found).
 func computeWhyJSON(ctx context.Context, cfg *Config, ledgerDir, stack, arg string) (*whyJSON, error) {
 	if proposalIDPattern.MatchString(arg) {
-		// A bare proposal ID carries no stack of its own (docs/architecture.md
+		// A bare proposal ID carries no stack of its own (ubiquex-knowledge/records/retired/architecture.md
 		// -- Addressing) -- the caller-supplied stack is what a remote store
 		// needs to know which chain to open at all, exactly like `ubx why
 		// --stack`.

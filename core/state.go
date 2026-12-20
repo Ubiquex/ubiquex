@@ -59,7 +59,7 @@ func (l *Ledger) ChainFrom(headID string) ([]*Proposal, error) {
 // createNodeAddress decodes a Delta.Creates entry's stack/type/name fields
 // -- shared by every UBI-29 discovery fold below and FoldState, since both
 // adoption's {stack,type,name,state} shape and a change proposal's
-// {stack,type,name,config,depends_on} shape (docs/schema.md's amendment)
+// {stack,type,name,config,depends_on} shape (ubiquex-knowledge/docs/engine/schema.md's amendment)
 // carry these three fields identically. ok is false if raw isn't shaped
 // like a resource node at all, or any of the three fields is empty.
 func createNodeAddress(raw json.RawMessage) (addr Address, ok bool) {
@@ -77,7 +77,7 @@ func createNodeAddress(raw json.RawMessage) (addr Address, ok bool) {
 }
 
 // createNodeProvider decodes a change-proposal create node's own
-// "provider" key (docs/schema.md's "Amendment: the provider field
+// "provider" key (ubiquex-knowledge/docs/engine/schema.md's "Amendment: the provider field
 // returns", UBI-43) -- nil, not an error, for a create node predating
 // that amendment (the field is additive) or a raw value that doesn't
 // decode into the expected {source, version} shape at all. Mirrors
@@ -95,7 +95,7 @@ func createNodeProvider(raw json.RawMessage) *ProviderRef {
 }
 
 // isChangeCreateNode reports whether raw is a change-proposal create node
-// (docs/schema.md's amendment: {stack,type,name,config,depends_on}) rather
+// (ubiquex-knowledge/docs/engine/schema.md's amendment: {stack,type,name,config,depends_on}) rather
 // than adoption's own {stack,type,name,state} shape -- recognized by the
 // "config" key's presence, never confused with "state".
 func isChangeCreateNode(raw json.RawMessage) bool {
@@ -111,7 +111,7 @@ func isChangeCreateNode(raw json.RawMessage) bool {
 // addr — the newest resolution.inputs entry, across the whole ledger
 // chain, whose resource matches addr's canonical address string; falling
 // back (UBI-29) to a change proposal's own shipped-create apply record
-// (docs/schema.md's "Amendment: apply-record lookup key + Fleet
+// (ubiquex-knowledge/docs/engine/schema.md's "Amendment: apply-record lookup key + Fleet
 // discovery") when no resolution.inputs entry exists at all -- a create
 // was never observed via a resolution input, but its real applied result
 // is exactly as good a baseline hash. found is false if the ledger has
@@ -261,14 +261,14 @@ func (l *Ledger) ProposalsForAddress(addr Address) ([]*Proposal, error) {
 // the state from its full snapshot (Delta.Creates); each subsequent
 // drift_adopt (or any Delta.Modifies touching addr) applies its After diff
 // on top, in ledger order. A change proposal's own create (UBI-29,
-// docs/schema.md's amendment) seeds state the same way, once shipped --
+// ubiquex-knowledge/docs/engine/schema.md's amendment) seeds state the same way, once shipped --
 // from that proposal's own apply record (the resource's real, concrete
 // post-apply attributes), never from Delta.Creates' own config (which may
 // still carry now-stale $computed markers, or simply predates the real
 // applied values entirely). found is false if addr was never adopted, or
 // was created via a change proposal that hasn't shipped (successfully) yet.
 //
-// A shipped Delta.Destroys entry (UBI-30, docs/schema.md's "Amendment:
+// A shipped Delta.Destroys entry (UBI-30, ubiquex-knowledge/docs/engine/schema.md's "Amendment:
 // destroys" -- the tombstone posture) folds addr back to !found, the
 // mirror image of a shipped create seeding it: current is reset to nil
 // the moment shippedDestroyFold confirms the destroy actually landed
@@ -280,7 +280,7 @@ func (l *Ledger) ProposalsForAddress(addr Address) ([]*Proposal, error) {
 // never been recorded before that later create at all. The ledger's own
 // chain is never rewritten to make this true -- only FoldState's own
 // derived, current-truth view folds through the tombstone; `ubx why`'s
-// full biography (docs/schema.md's own "permanent history" posture) keeps
+// full biography (ubiquex-knowledge/docs/engine/schema.md's own "permanent history" posture) keeps
 // showing the destroy proposal, and everything before and after it,
 // unchanged.
 //
@@ -536,7 +536,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 			// `ubx ship` ever follows (cli/ship.go's own isRecordOnlyKind),
 			// so it's trusted the moment it's accepted, same as always.
 			// drift_revert is ALSO deliberately excluded here -- confirmed
-			// via docs/architecture.md's own "Revert path" section, load-
+			// via ubiquex-knowledge/records/retired/architecture.md's own "Revert path" section, load-
 			// bearing, not incidental: "accepting a drift_revert is a
 			// decision to change cloud... ubx itself never applies it" --
 			// FoldState folding a drift_revert's own `after` (the ledger's
@@ -615,7 +615,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 }
 
 // dotSet applies a dot-notation path update onto a generic decoded-JSON
-// map, creating intermediate objects as needed (docs/schema.md — Delta
+// map, creating intermediate objects as needed (ubiquex-knowledge/docs/engine/schema.md — Delta
 // element shapes: Modification.Before/After are dot-notation keyed).
 func dotSet(m map[string]interface{}, path string, val interface{}) {
 	parts := strings.Split(path, ".")
@@ -695,7 +695,7 @@ func dotGetGeneric(m map[string]interface{}, path string) (interface{}, bool) {
 
 // DiffAttributes computes the dot-notation attribute diff between two full
 // resource states, restricted to attributes that actually changed —
-// docs/schema.md's pinned Modification shape ("before/after hold only the
+// ubiquex-knowledge/docs/engine/schema.md's pinned Modification shape ("before/after hold only the
 // attributes that changed, not full resource state"). Nested objects
 // recurse (producing dot-paths); arrays and scalars are compared as
 // atomic values. Exported (2026-07-17, UBI-27) so core/resolver can reuse
@@ -735,7 +735,7 @@ func diffObjects(prefix string, b, a map[string]interface{}, beforeOut, afterOut
 		av, aok := a[k]
 		bObj, bIsObj := bv.(map[string]interface{})
 		aObj, aIsObj := av.(map[string]interface{})
-		// A $redacted marker (UBI-23, docs/schema.md's value-encoding
+		// A $redacted marker (UBI-23, ubiquex-knowledge/docs/engine/schema.md's value-encoding
 		// amendment) is atomic -- never recursed into, even though it
 		// decodes to a map[string]interface{} like any other nested
 		// object. Recursing would produce a spurious sub-path diff

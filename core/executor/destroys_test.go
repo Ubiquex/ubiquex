@@ -309,7 +309,7 @@ func TestShipDestroy_AlreadyAbsent_ResolvesWithoutInFlight(t *testing.T) {
 
 // --- row 8: mixed create+destroy proposal ordering --------------------------
 
-// TestShipDestroy_MixedProposal_ReversedOrder proves docs/executor.md's own
+// TestShipDestroy_MixedProposal_ReversedOrder proves ubiquex-knowledge/docs/engine/executor.md's own
 // "one combined topological walk, not two" claim directly: one proposal
 // creates a replacement resource, repoints a dependent modify at it, and
 // destroys the original -- all three interleaved via depends_on, never
@@ -423,7 +423,7 @@ func shrinkDestroyReconcileBackoff(t *testing.T) {
 // --- UBI-44: a clean ApplyResourceChange response is never sufficient ------
 
 // TestShipDestroy_LyingApplySuccess_NeverResolvesDestroyed proves
-// docs/executor.md's own UBI-44 amendment directly: a provider that
+// ubiquex-knowledge/docs/engine/executor.md's own UBI-44 amendment directly: a provider that
 // reports a clean destroy success (nil error, the correct "null"
 // NewState) while never actually deleting the resource -- the exact shape
 // found live against a real google_pubsub_topic, confirmed via Cloud Audit

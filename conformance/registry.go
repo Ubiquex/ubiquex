@@ -1,12 +1,12 @@
 // Package conformance is UBI-9's per-resource-type conformance harness: a
-// table-driven registry of provider resource types (docs/plan.md §M1-2,
-// "top ~50 AWS resource types"; §M1-2 GCP resource type list, UBI-21) plus
+// table-driven registry of provider resource types (the top ~50 AWS
+// resource types; the GCP resource type list, UBI-21) plus
 // a reusable adopt→mutate→scan-diff test pattern that exercises
 // core.RunScan/GenerateProposal against each type — the real provider
 // where cheap/safe, fakeprovider fixtures otherwise.
 //
 // Registry entries are keyed by (provider source, type), not bare type
-// name (UBI-21, docs/architecture.md — GCP support): a second provider
+// name (UBI-21, ubiquex-knowledge/records/retired/architecture.md — GCP support): a second provider
 // makes "there's only one provider" an assumption worth naming rather
 // than leaving implicit, even though today's aws_*/google_* type-name
 // prefixes don't actually collide in practice.
@@ -74,7 +74,7 @@ func (s Safety) String() string {
 type TypeSpec struct {
 	// Source is the type's provider, in Terraform-source form (e.g.
 	// "hashicorp/aws", "hashicorp/google") — part of this entry's
-	// identity, not metadata about it (UBI-21, docs/architecture.md — GCP
+	// identity, not metadata about it (UBI-21, ubiquex-knowledge/records/retired/architecture.md — GCP
 	// support): Registry entries and core/lookuphints are both keyed by
 	// (Source, Type), never bare Type alone.
 	Source   string
@@ -122,9 +122,7 @@ type TypeSpec struct {
 	Implemented bool
 }
 
-// Registry is the ~50-type list, docs/plan.md §M1-2's own copy of which is
-// the canonical rationale/source of truth — this is the executable
-// counterpart. Biased toward what real Terraform shops actually run:
+// Registry is the ~50-type list. Biased toward what real Terraform shops actually run:
 // compute, network, IAM, storage, database, DNS, plus a handful of
 // messaging/observability/secrets types that show up in nearly every real
 // account too.
@@ -475,7 +473,7 @@ var Registry = []TypeSpec{
 	// --- hashicorp/google (UBI-21 Stage 1) ---
 	//
 	// Session bootstrapping, same posture as UBI-9 session 1's own AWS
-	// seeding (see docs/plan.md §M1-2 GCP resource type list): every entry
+	// seeding: every entry
 	// below is Safety: FakeOnly, Implemented: false. IdentityFields come
 	// from a real GetProviderSchema call against the acquired
 	// hashicorp/google 7.40.0 binary (free, no credentials, no live GCP
@@ -664,13 +662,13 @@ var Registry = []TypeSpec{
 	// assumed) by checking that "timeouts", present on several of these
 	// same types, IS NestingSingle. name/namespace/uid live nested inside
 	// metadata[0], not as flat top-level attributes the way every AWS/GCP
-	// type in this registry has -- see docs/architecture.md's
+	// type in this registry has -- see ubiquex-knowledge/records/retired/architecture.md's
 	// "Kubernetes support" §1 for the full finding. IdentityFields is
 	// "id" alone -- confirmed by Stage 2 (a real, if local, `kind`
 	// cluster) to be genuinely sufficient on its own for every live-verified
 	// type below, a real correction to the Stage-1 guess that metadata's
 	// own nesting might require more (see the five RealSafe entries'
-	// own Notes, and docs/architecture.md). Both a bare
+	// own Notes, and ubiquex-knowledge/records/retired/architecture.md). Both a bare
 	// ("kubernetes_secret") and a "_v1"-suffixed ("kubernetes_secret_v1")
 	// form of most of these types exist with byte-for-byte identical
 	// schemas (confirmed for kubernetes_secret specifically); only the
@@ -797,7 +795,7 @@ var Registry = []TypeSpec{
 			"{\"replicaCount\":3} in the generated drift_adopt proposal. " +
 			"Chart-aware diffing (tracking the individual Kubernetes objects a " +
 			"release manages, or diffing inside rendered manifests) is " +
-			"explicitly out of scope -- see docs/architecture.md's " +
+			"explicitly out of scope -- see ubiquex-knowledge/records/retired/architecture.md's " +
 			"\"Kubernetes support\" §4.",
 		Implemented: true,
 	},
@@ -810,7 +808,7 @@ var Registry = []TypeSpec{
 // long doc comment on azureRegistry's own section header below), the
 // same "documented as parked, not silently skipped" discipline every
 // earlier platform's own seed note follows.
-const azureSeedNote = "Seeded for UBI-37 Stage 1 (docs/plan.md's Azure resource type list): " +
+const azureSeedNote = "Seeded for UBI-37 Stage 1 (the Azure resource type list): " +
 	"IdentityFields verified against the real hashicorp/azurerm 5.0.0 schema " +
 	"(GetProviderSchema, free, no credentials, no live Azure API call) -- " +
 	"both \"id\" and \"name\" are flat top-level attributes on every azurerm " +
@@ -997,7 +995,7 @@ func init() {
 // (everything else), the same "documented as parked, not silently
 // skipped" discipline UBI-9's own PARKED entries follow, just for "not
 // started yet" rather than "can't be conformance-tested at all."
-const gcpSeedNote = "Seeded for UBI-21 Stage 1 (docs/plan.md §M1-2 GCP resource type list): " +
+const gcpSeedNote = "Seeded for UBI-21 Stage 1 (the GCP resource type list): " +
 	"IdentityFields verified against the real hashicorp/google 7.40.0 schema " +
 	"(GetProviderSchema, free, no credentials, no live GCP API call). Not yet " +
 	"implemented -- no fakeprovider fixture, no live-account verification, " +
@@ -1007,7 +1005,7 @@ const gcpSeedNote = "Seeded for UBI-21 Stage 1 (docs/plan.md §M1-2 GCP resource
 // k8sSeedNote is the shared "not yet worked through" note for UBI-22 Stage
 // 1's kubernetes_* entries -- same honest "verified schema shape, nothing
 // live yet" posture as gcpSeedNote.
-const k8sSeedNote = "Seeded for UBI-22 Stage 1 (docs/architecture.md -- Kubernetes support): " +
+const k8sSeedNote = "Seeded for UBI-22 Stage 1 (ubiquex-knowledge/records/retired/architecture.md -- Kubernetes support): " +
 	"IdentityFields verified against the real hashicorp/kubernetes 2.35.1 " +
 	"schema (GetProviderSchema, free, no credentials, no live cluster call). " +
 	"Not yet implemented -- no fakeprovider fixture, no live-cluster " +

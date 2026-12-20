@@ -291,7 +291,7 @@ func TestAttributeDrift_GCPBackend_Unattributed_CarriesBackendField(t *testing.T
 }
 
 // TestAttributeDrift_AWSBackend_Unattributed_NeverCarriesBackendField is
-// the back-compat guarantee docs/schema.md's audit_unattributed amendment
+// the back-compat guarantee ubiquex-knowledge/docs/engine/schema.md's audit_unattributed amendment
 // makes explicit: cloudtrail_unattributed sources never gain a Backend
 // value, preserving every existing ledger entry's exact shape.
 func TestAttributeDrift_AWSBackend_Unattributed_NeverCarriesBackendField(t *testing.T) {

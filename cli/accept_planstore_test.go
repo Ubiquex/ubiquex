@@ -58,7 +58,7 @@ func TestAccept_ShortHashFromPlanStore_Accepts(t *testing.T) {
 // TestAccept_GarbageArg_TeachingErrorNamesBothInterpretations is UBI-49
 // finding #6's own error-message requirement: given something that's
 // neither a real file nor a real plan-store hash, accept's error must
-// name both interpretations (docs/cli-output-spec.md principle 6).
+// name both interpretations (ubiquex-knowledge/records/retired/cli-output-spec.md principle 6).
 func TestAccept_GarbageArg_TeachingErrorNamesBothInterpretations(t *testing.T) {
 	ledgerDir := t.TempDir()
 	_, err := runUbx(t, nil, "accept", "not-a-real-file-or-hash", "--ledger-dir", ledgerDir)

@@ -140,7 +140,7 @@ func TestMCP_ListTools(t *testing.T) {
 			t.Errorf("tool %q has no description", tool.Name)
 		}
 	}
-	// Boundary by omission (docs/architecture.md -- MCP server): confirm
+	// Boundary by omission (ubiquex-knowledge/records/retired/architecture.md -- MCP server): confirm
 	// none of the mutating verbs are exposed, not just that the expected
 	// tools are present. push_blueprint (UBI-223) gets the identical
 	// treatment as accept/ship/writeback -- irreversible, externally
@@ -344,7 +344,7 @@ func TestMCP_Scan_MissingRequiredFields(t *testing.T) {
 
 // TestMCP_ToolDescriptions_MentionWhatTheyAnswer is a light content
 // check on the "tool descriptions are the model's UX" design goal
-// (docs/architecture.md -- MCP server) -- not exhaustive, just confirms
+// (ubiquex-knowledge/records/retired/architecture.md -- MCP server) -- not exhaustive, just confirms
 // each description actually explains the tool's purpose in plain
 // language rather than being a bare mechanical restatement of its name.
 func TestMCP_ToolDescriptions_MentionWhatTheyAnswer(t *testing.T) {

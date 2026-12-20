@@ -12,8 +12,8 @@ import (
 	"github.com/ubiquex/ubiquex/core"
 )
 
-// newRevertPlanCmd is UBI-16's "revert emits plan" (docs/plan.md M3-4,
-// docs/architecture.md's Revert path): takes an already-accepted
+// newRevertPlanCmd is UBI-16's "revert emits plan"
+// (ubiquex-knowledge/records/retired/architecture.md's Revert path): takes an already-accepted
 // drift_revert proposal and prints the reconciliation artifact a human (or
 // their own tooling) needs to actually fix cloud. It never writes a file,
 // never touches cloud, and has no --write flag at all. Applying the
@@ -32,8 +32,8 @@ func newRevertPlanCmd() *cobra.Command {
 list of what changed and what restoring it requires.
 
 ubx revert-plan NEVER writes a file and NEVER touches cloud. Making the correction to the live
-resource is the operator's own tooling to run (docs/plan.md's M3-4: "revert emits plan"; executor
-trust comes later). The corrective .tf diff it once offered with --tf-dir went with writeback
+resource is the operator's own tooling to run ("revert emits plan"; executor trust comes
+later). The corrective .tf diff it once offered with --tf-dir went with writeback
 (UBI-301): there are no source files for it to correct.`,
 		Args: cobra.ExactArgs(1),
 		// Exit code is a CI contract (UBI-20, docs/exit-codes.mdx): 0 (the
@@ -50,7 +50,7 @@ trust comes later). The corrective .tf diff it once offered with --tf-dir went w
 			}
 			applyStackDefault(cmd, &stack, cfg)
 
-			// A bare proposal ID carries no stack of its own (docs/architecture.md
+			// A bare proposal ID carries no stack of its own (ubiquex-knowledge/records/retired/architecture.md
 			// -- Addressing) -- --stack (or its config default) is what a
 			// remote store needs to know which chain to open at all, exactly
 			// like `ubx why`/`ubx ship`.
@@ -128,7 +128,7 @@ func sortedAttributePaths(before, after map[string]json.RawMessage) []string {
 
 // rawOrAbsent renders a Modification.Before/After entry for display,
 // distinguishing "absent" (attribute didn't exist on this side) from an
-// actual JSON value. A $redacted value (UBI-23, docs/architecture.md --
+// actual JSON value. A $redacted value (UBI-23, ubiquex-knowledge/records/retired/architecture.md --
 // Secrets) renders as "(redacted)" rather than its raw JSON -- the salted
 // hash isn't secret material itself, but it has no business appearing
 // inline next to a human-readable attribute name either. Always compacted

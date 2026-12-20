@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// TestPlan_ReceiptV2_Format is docs/cli-output-spec.md §v2's own receipt
+// TestPlan_ReceiptV2_Format is ubiquex-knowledge/records/retired/cli-output-spec.md §v2's own receipt
 // format, end to end (UBI-63): no AI summary sentence under the header,
 // a JSON-valued (map) attribute renders as a formatted multi-line block
 // rather than an escaped single-line string, a JSON-embedded string

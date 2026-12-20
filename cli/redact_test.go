@@ -107,7 +107,7 @@ func TestScan_RedactsSensitiveAttribute_AdoptionAndDriftBothDirections(t *testin
 
 	// The drift proposal's delta must show a redacted before/after, not a
 	// missing/empty one, and its persisted lookup key (needed verbatim for
-	// future re-verification, docs/schema.md's own lookup-key amendment)
+	// future re-verification, ubiquex-knowledge/docs/engine/schema.md's own lookup-key amendment)
 	// must never itself carry the secret -- confirming the realistic case
 	// (identity fields are never Sensitive-flagged, empirically) holds.
 	raw, err := os.ReadFile(driftPath)

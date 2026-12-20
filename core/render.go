@@ -33,7 +33,7 @@ const RendererVersion = "ubx-render proposal/v1"
 //     environment reaches the output.
 //   - It renders every value the proposal holds. Nothing is summarised,
 //     truncated or redacted. Secrets are references by construction
-//     (docs/schema.md, value encoding), so a $secret marker renders as the
+//     (ubiquex-knowledge/docs/engine/schema.md, value encoding), so a $secret marker renders as the
 //     reference it is. A render showing less than the ledger stores would
 //     have a human approving a summary while the record holds the real
 //     thing. Fields this renderer has no layout for still render, in the
@@ -272,7 +272,7 @@ func flattenObject(obj map[string]interface{}) []string {
 
 // flatten renders v as one "path = value" line per leaf. Objects descend by
 // key, arrays by index. A marker object ($secret, $computed and the other
-// single-key "$" envelopes from docs/schema.md's value encoding) is a leaf:
+// single-key "$" envelopes from ubiquex-knowledge/docs/engine/schema.md's value encoding) is a leaf:
 // it renders whole, as the reference it is, rather than as its parts.
 // Empty objects and arrays render as {} and [], so their presence is not
 // lost.

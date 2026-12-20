@@ -70,7 +70,7 @@ func TestDiffAttributes_NoChangesProducesEmptyDiff(t *testing.T) {
 
 // TestDiffAttributes_RedactedValueUnchangedProducesNoDiff and
 // TestDiffAttributes_RedactedValueChangedIsAtomic are UBI-23's core
-// adversarial cases: a $redacted marker (docs/schema.md's value-encoding
+// adversarial cases: a $redacted marker (ubiquex-knowledge/docs/engine/schema.md's value-encoding
 // amendment) must never be recursed into by diffObjects -- an unchanged
 // redacted value (same hash) must diff as nothing, and a changed one
 // (different hash -- the real underlying secret changed) must diff as one

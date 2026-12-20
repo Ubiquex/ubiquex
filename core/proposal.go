@@ -1,5 +1,5 @@
 // Package core implements the proposal ledger: the typed proposal object,
-// canonical hashing (docs/schema.md — Canonical hashing, RATIFIED v1), and
+// canonical hashing (ubiquex-knowledge/docs/engine/schema.md — Canonical hashing, RATIFIED v1), and
 // the append-only per-stack ledger it's recorded in.
 package core
 
@@ -10,9 +10,9 @@ import (
 
 // SchemaVersion is the current schema_version for Proposal objects. The
 // ledger is forever; any change to hashed-content shape requires bumping
-// this and providing a migration (docs/schema.md Ratification note).
+// this and providing a migration (ubiquex-knowledge/docs/engine/schema.md Ratification note).
 //
-// Bumped 1 -> 2 (2026-07-17, UBI-30, docs/schema.md "Amendment: destroys"):
+// Bumped 1 -> 2 (2026-07-17, UBI-30, ubiquex-knowledge/docs/engine/schema.md "Amendment: destroys"):
 // Delta.Destroys' own element shape changed from a bare Address to
 // DestroyEntry (address + full folded state + depends_on) -- a real,
 // hashed-content shape change, not an additive field. The migration cost
@@ -23,7 +23,7 @@ import (
 // populated to migrate.
 const SchemaVersion = 2
 
-// Proposal is the typed proposal object per docs/schema.md §Proposal.
+// Proposal is the typed proposal object per ubiquex-knowledge/docs/engine/schema.md §Proposal.
 type Proposal struct {
 	SchemaVersion     int64            `json:"schema_version"`
 	ID                string           `json:"id,omitempty"`
@@ -67,13 +67,12 @@ const (
 // Intent is Proposal.Intent.
 //
 // Assumptions, Defaults, and Questions were added 2026-07-27 (UBI-41,
-// docs/schema.md's own "Amendment: intent-provider drafts" amendment): an
+// ubiquex-knowledge/docs/engine/schema.md's own "Amendment: intent-provider drafts" amendment): an
 // intent-provider draft's ambiguity content, ridden unchanged through
 // resolve/accept into the final hashed, signed proposal -- the same
 // struct a hand-written intent file's own Intent already occupies, so
 // this content is reviewable and signed by construction, never a
-// separate unsigned side-channel (docs/intent-provider.md's own
-// "ambiguity as visible content" design center). Purely additive/
+// separate unsigned side-channel: ambiguity is visible content. Purely additive/
 // optional; a proposal recorded before this amendment simply has all
 // three empty/absent, same reasoning as every other additive amendment
 // to this struct.
@@ -88,7 +87,7 @@ type Intent struct {
 // AmbiguityNote is one entry of Intent.Assumptions (a real interpretive
 // choice made where a source document was genuinely ambiguous) or
 // Intent.Defaults (a gap the document left unaddressed entirely, filled
-// from context) -- docs/schema.md's UBI-41 amendment. Affects is a list
+// from context) -- ubiquex-knowledge/docs/engine/schema.md's UBI-41 amendment. Affects is a list
 // of canonical address+path strings ("<stack>.<type>.<name>.<path>", the
 // same dot-path convention Modification.Before/.After and $ref's own
 // "to" field already use), never a free-text pointer, so a review
@@ -101,12 +100,11 @@ type AmbiguityNote struct {
 // Question is one entry of Intent.Questions -- an unresolved tension (a
 // genuine contradiction, or an ambiguity too open-ended to responsibly
 // guess at) a draft still had to produce some concrete resolution for
-// (docs/schema.md's UBI-41 amendment). Blocking is a review-affordance
+// (ubiquex-knowledge/docs/engine/schema.md's UBI-41 amendment). Blocking is a review-affordance
 // signal only -- it carries zero resolver-side enforcement; core.Validate
 // and core/resolver never inspect it, never refuse a proposal because of
-// it. docs/intent-provider.md's own "Component 3" section names the
-// considered-and-rejected alternative (auto-refusing resolve on a
-// blocking question) explicitly: it would hand an LLM veto power over
+// it. The considered-and-rejected alternative (auto-refusing resolve on
+// a blocking question) would hand an LLM veto power over
 // what a human is allowed to review and sign, inverting the trust chain
 // this whole field exists to preserve.
 type Question struct {
@@ -117,17 +115,17 @@ type Question struct {
 
 // IntentSource is one entry of Intent.Sources. ContentHash is a
 // "sha256:<hex>" content hash of the referenced dialogue/PR/issue at
-// resolution time (docs/schema.md — tamper-evidence for intent evidence
+// resolution time (ubiquex-knowledge/docs/engine/schema.md — tamper-evidence for intent evidence
 // that otherwise lives outside the proposal's own hash chain).
 //
-// CloudTrailEvent/Unattributed fields were added 2026-07-10 (docs/schema.md
+// CloudTrailEvent/Unattributed fields were added 2026-07-10 (ubiquex-knowledge/docs/engine/schema.md
 // — "Amendment: CloudTrail attribution intent sources", UBI-10) for two new
 // kinds, "cloudtrail" and "cloudtrail_unattributed" — see AttributeDrift
 // (attribution.go). Purely additive/optional, same reasoning as every
 // other schema.md amendment since the hashing ratification: existing
 // proposals with only dialogue/manual_edit/issue sources are unaffected.
 //
-// UBI-21 (docs/architecture.md — GCP support) adds two more kinds for the
+// UBI-21 (ubiquex-knowledge/records/retired/architecture.md — GCP support) adds two more kinds for the
 // GCP Cloud Audit Logs backend: "gcp_audit" (a matched event, GCP's
 // counterpart to "cloudtrail") and "audit_unattributed" (a generalized,
 // backend-tagged counterpart to "cloudtrail_unattributed" -- see Backend
@@ -137,7 +135,7 @@ type Question struct {
 // backend uses the generalized kind, since there's no existing AWS output
 // to preserve compatibility with there.
 //
-// UBI-41 (docs/schema.md's own "Amendment: intent-provider drafts") adds
+// UBI-41 (ubiquex-knowledge/docs/engine/schema.md's own "Amendment: intent-provider drafts") adds
 // two more kinds, both provenance for an intent-provider-authored draft:
 // "document" (the authoring markdown file itself -- ContentHash covers the
 // RAW, unredacted file exactly as committed, never the redacted copy an
@@ -148,10 +146,10 @@ type Question struct {
 // human editing the draft file before resolve is legitimate and
 // unaffected). See intentprovider.PopulateSources.
 //
-// UBI-55 (docs/schema.md's own "Amendment: promotion evidence") adds
+// UBI-55 (ubiquex-knowledge/docs/engine/schema.md's own "Amendment: promotion evidence") adds
 // "promotion": {kind: "promotion", ref: <source proposal id>, base:
 // <source stack base>} -- a provenance claim, not an equality claim
-// (docs/architecture.md's own "Environments & promotion"): the target
+// (ubiquex-knowledge/records/retired/architecture.md's own "Environments & promotion"): the target
 // proposal's own values may legitimately differ from the source's, and
 // nothing here is ever validated against it. Additive to whatever
 // document/intent_provider/dialogue sources the fresh re-resolution
@@ -286,7 +284,7 @@ const (
 
 // Address identifies one resource within a stack: (stack, type, name).
 // This is the pinned shape for Delta.Destroys elements and
-// Modification.Target (docs/schema.md, pinned 2026-07-10).
+// Modification.Target (ubiquex-knowledge/docs/engine/schema.md, pinned 2026-07-10).
 type Address struct {
 	Stack string `json:"stack"`
 	Type  string `json:"type"`
@@ -315,7 +313,7 @@ func ParseAddress(s string) (addr Address, ok bool) {
 	return Address{Stack: parts[0], Type: parts[1], Name: parts[2]}, true
 }
 
-// Modification is one entry of Delta.Modifies (docs/schema.md, pinned
+// Modification is one entry of Delta.Modifies (ubiquex-knowledge/docs/engine/schema.md, pinned
 // 2026-07-10). Before/After hold only the attributes that changed — not
 // full resource state — keyed by dot-notation attribute path for nested
 // values (e.g. "tags.Environment", not a nested "tags": {"Environment": ...}
@@ -324,7 +322,7 @@ func ParseAddress(s string) (addr Address, ok bool) {
 // so a proposal's claimed "before" is provable against what was actually
 // observed, not just asserted.
 //
-// DependsOn was added 2026-07-17 (docs/schema.md — "Amendment: intent
+// DependsOn was added 2026-07-17 (ubiquex-knowledge/docs/engine/schema.md — "Amendment: intent
 // files and resolved change proposals", UBI-27): canonical addresses
 // (Address.String() form) this modification must not be executed before —
 // e.g. a modify referencing a sibling create's not-yet-known computed
@@ -336,7 +334,7 @@ func ParseAddress(s string) (addr Address, ok bool) {
 // themselves before emitting them, but a future executor session
 // consulting cross-array order should read this field, not infer from
 // position).
-// Provider was added 2026-07-18 (docs/schema.md — "Amendment: the
+// Provider was added 2026-07-18 (ubiquex-knowledge/docs/engine/schema.md — "Amendment: the
 // provider field returns", UBI-43): which provider binary owns this
 // resource. Nil for a drift_revert's own Modification entries (single-
 // provider by construction, core/scan.go never populates it) and for any
@@ -345,7 +343,7 @@ func ParseAddress(s string) (addr Address, ok bool) {
 // this amendment was resolved against exactly one provider per invocation.
 // core/resolver populates it for every Modification a change proposal's
 // own resolveOnce produces, going forward, single-provider stacks
-// included -- see docs/resolver.md's own amendment.
+// included -- see ubiquex-knowledge/docs/engine/resolver.md's own amendment.
 type Modification struct {
 	Target    Address                    `json:"target"`
 	Before    map[string]json.RawMessage `json:"before,omitempty"`
@@ -363,7 +361,7 @@ type Modification struct {
 	// established: a proposal that carries none produces byte-identical
 	// canonical content to one resolved before this field existed, so no
 	// stored ledger is revalued and SchemaVersion does not move. That is
-	// the rule docs/schema.md's own destroys amendment draws when it
+	// the rule ubiquex-knowledge/docs/engine/schema.md's own destroys amendment draws when it
 	// calls its own change "a real, hashed-content shape change, not an
 	// additive field".
 	//
@@ -376,9 +374,9 @@ type Modification struct {
 }
 
 // ProviderRef names which provider binary owns a resource node -- {source,
-// version}, exactly the founding IR draft's own shape (docs/schema.md's
+// version}, exactly the founding IR draft's own shape (ubiquex-knowledge/docs/engine/schema.md's
 // "IR — resource node" section, top of that document) and the stack's own
-// providers config map's own value shape (docs/architecture.md §Multi-
+// providers config map's own value shape (ubiquex-knowledge/records/retired/architecture.md §Multi-
 // provider stacks). Reinstated 2026-07-18 (UBI-43) after UBI-27's own
 // pinning had dropped it as "redundant with information the outer
 // Proposal already carries" -- true only under the single-provider-per-
@@ -390,7 +388,7 @@ type ProviderRef struct {
 	Version string `json:"version"`
 }
 
-// DestroyEntry is one element of Delta.Destroys (docs/schema.md —
+// DestroyEntry is one element of Delta.Destroys (ubiquex-knowledge/docs/engine/schema.md —
 // "Amendment: destroys", UBI-30) — re-pinned from a bare Address
 // (2026-07-10 draft) to this richer shape, a real hashed-content shape
 // change (SchemaVersion 1 -> 2).
@@ -404,7 +402,7 @@ type ProviderRef struct {
 // the way Modification.Before/After are: everything about the resource is
 // being lost, not a subset of its attributes, so a human signing away a
 // destroy needs to see it inline, not a hash to separately dereference
-// (docs/resolver.md's own reasoning).
+// (ubiquex-knowledge/docs/engine/resolver.md's own reasoning).
 //
 // DependsOn reuses Modification.DependsOn's exact field name and meaning
 // ("this element's own operation must not execute before every named
@@ -417,15 +415,15 @@ type ProviderRef struct {
 // the field never changes across creates/modifies/destroys — only which
 // edge set populates it does, which is exactly what makes "destroys
 // execute in reversed order" fall out of one combined topological walk
-// (docs/executor.md's own amendment) instead of needing a second
+// (ubiquex-knowledge/docs/engine/executor.md's own amendment) instead of needing a second
 // mechanism.
-// Provider was added 2026-07-18 (docs/schema.md — "Amendment: the
+// Provider was added 2026-07-18 (ubiquex-knowledge/docs/engine/schema.md — "Amendment: the
 // provider field returns", UBI-43) -- see Modification.Provider's own
 // doc comment; the same reasoning applies here unchanged. A destroy needs
 // to know which provider to call exactly as much as a create does, and
 // core/resolver infers it fresh against the stack's currently-declared
 // providers, never inherited from whichever provider originally created
-// the resource (docs/resolver.md's own amendment).
+// the resource (ubiquex-knowledge/docs/engine/resolver.md's own amendment).
 type DestroyEntry struct {
 	Address   Address         `json:"address"`
 	State     json.RawMessage `json:"state"`
@@ -467,7 +465,7 @@ type DestroyEntry struct {
 }
 
 // Delta is Proposal.Delta. Creates stays opaque JSON — typed IR resource
-// nodes don't exist yet (docs/architecture.md component map #1-2 hasn't
+// nodes don't exist yet (ubiquex-knowledge/records/retired/architecture.md component map #1-2 hasn't
 // been built; Slice 2/3 only need to hash and ledger hand-written/adoption
 // proposals, not construct one from a resolver) — but its elements are
 // still expected to carry direct stack/type/name fields per the IR
@@ -493,7 +491,7 @@ type Resolution struct {
 // it corresponds to a Delta.Modifies target — see validate.go, which
 // cross-references the two.
 //
-// Lookup was added 2026-07-10 (docs/schema.md — "Amendment: persist
+// Lookup was added 2026-07-10 (ubiquex-knowledge/docs/engine/schema.md — "Amendment: persist
 // resource lookup key", UBI-7 follow-up): the JSON object passed to the
 // provider's ReadResource to identify this resource (e.g.
 // {"id":"...","bucket":"..."}), for kind "live_state" entries. Persisting
@@ -501,14 +499,14 @@ type Resolution struct {
 // core.VerifyFreshness) without the caller having to already know, or
 // re-supply, exactly what was used to look the resource up the first time.
 //
-// ProviderChecksum was added 2026-07-10 (docs/architecture.md — provider
+// ProviderChecksum was added 2026-07-10 (ubiquex-knowledge/records/retired/architecture.md — provider
 // acquisition, UBI-8): "sha256:<hex>" of the exact provider binary that
 // produced this observation, once acquired/verified via provider.Acquire.
 // Attribution evidence — which build of which provider is responsible for
 // this reading — independent of ObservedHash, which fingerprints the
 // resource's state, not the tool that read it.
 //
-// PinnedHead was added 2026-07-17 (docs/schema.md — "Amendment: intent
+// PinnedHead was added 2026-07-17 (ubiquex-knowledge/docs/engine/schema.md — "Amendment: intent
 // files and resolved change proposals", UBI-27): populated only for
 // Kind == "cross_stack_pin" entries — the neighbor ledger's own Head() at
 // resolve time. This is what activates neighbor-advance staleness for
@@ -525,18 +523,18 @@ type Resolution struct {
 // needs to know WHERE to re-derive the neighbor's current head from, and
 // nothing else in a resolved proposal records that. Purely additive,
 // same reasoning as every other amendment to this struct.
-// Status and CheckedLedgerDirs were added 2026-07-17 (docs/schema.md —
+// Status and CheckedLedgerDirs were added 2026-07-17 (ubiquex-knowledge/docs/engine/schema.md —
 // "Amendment: destroys", UBI-30), both populated only for Kind ==
 // "cross_stack_orphan_check" entries: Status is "checked_clear" (every
 // ledger_dir in CheckedLedgerDirs was walked and none pinned this
 // address) or "not_performed" (no known_dependents were named at resolve
 // time — cross-stack orphan protection is best-effort by design,
-// docs/resolver.md's own reasoning; this records the gap as honest
+// ubiquex-knowledge/docs/engine/resolver.md's own reasoning; this records the gap as honest
 // evidence rather than leaving it silently indistinguishable from a real
 // check). Purely additive, same reasoning as every other amendment to
 // this struct.
 //
-// From was added 2026-07-28 (docs/schema.md — "Amendment: cross-stack
+// From was added 2026-07-28 (ubiquex-knowledge/docs/engine/schema.md — "Amendment: cross-stack
 // pin attribution", UBI-47 session 4), populated only for Kind ==
 // "cross_stack_pin" entries: the REFERENCING resource's own address —
 // i.e. the local resource whose config held the $cross marker that
@@ -564,7 +562,7 @@ type ResolutionInput struct {
 }
 
 // CostDelta is Proposal.CostDelta. MonthlyUSD is left as raw JSON because
-// its legal shape is a union per docs/schema.md's ratified number rule: a
+// its legal shape is a union per ubiquex-knowledge/docs/engine/schema.md's ratified number rule: a
 // bare JSON integer (e.g. `59`) OR a JSON string for anything fractional
 // (e.g. `"59.99"`) — never a JSON float literal. Canonicalization enforces
 // this uniformly across the whole proposal tree (see canonical.go), so this
@@ -591,7 +589,7 @@ type InvariantCheck struct {
 // Acceptance is Proposal.Acceptance — excluded from the content hash (it is
 // recorded after the hash exists, and must not perturb it).
 //
-// PRNumber and ProposalFile were added 2026-07-11 (docs/schema.md —
+// PRNumber and ProposalFile were added 2026-07-11 (ubiquex-knowledge/docs/engine/schema.md —
 // "Amendment: pr_merge acceptance fields", UBI-11 stage 1), both for
 // method "pr_merge": PRNumber is the GitHub pull request (or, since
 // UBI-160 Phase 1, GitLab merge request) number MergeSHA belongs to;
@@ -604,7 +602,7 @@ type InvariantCheck struct {
 // the ledger entry alone, never needing the operator to remember or
 // re-supply what path a proposal lived at just to re-check it.
 //
-// Platform was added 2026-08-14 (docs/schema.md — "Amendment: pr_merge
+// Platform was added 2026-08-14 (ubiquex-knowledge/docs/engine/schema.md — "Amendment: pr_merge
 // acceptance platform field", UBI-160): "github" | "gitlab" | "azure-devops" | "bitbucket-server",
 // which platform's API MergeSHA/PRNumber/Approvers were actually derived
 // against. Without it, a pr_merge acceptance record alone couldn't say
@@ -613,7 +611,7 @@ type InvariantCheck struct {
 // can't disambiguate. Additive/optional, same hash-exclusion reasoning as
 // every other Acceptance field.
 //
-// Method "pr_review" and ReviewComment were added 2026-08-18 (docs/schema.md
+// Method "pr_review" and ReviewComment were added 2026-08-18 (ubiquex-knowledge/docs/engine/schema.md
 // — "Amendment: pr_review acceptance method", UBI-28 Phase 1): `ubx
 // server`'s GitHub App triggers acceptance from a native "Approve" review
 // action on a still-open PR, structurally different from "pr_merge" (which
@@ -628,7 +626,7 @@ type InvariantCheck struct {
 // document, attribution match, promotion lineage). Additive/optional,
 // same hash-exclusion reasoning as every other Acceptance field.
 //
-// Method "loopback" and RenderedHash were added 2026-11-15 (docs/schema.md
+// Method "loopback" and RenderedHash were added 2026-11-15 (ubiquex-knowledge/docs/engine/schema.md
 // -- "Amendment: rendered_hash and loopback acceptance", UBI-294): the
 // local MCP server's approval page, where a human approves a proposal an
 // agent authored. With an agent as author, the proposal hash proves the

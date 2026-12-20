@@ -7,7 +7,7 @@ import (
 
 // ErrDoubleRunMismatch means an evaluator produced two different byte
 // sequences across two runs of what's supposed to be the same deterministic
-// computation — a hard failure per docs/schema.md's double-run rule.
+// computation — a hard failure per ubiquex-knowledge/docs/engine/schema.md's double-run rule.
 var ErrDoubleRunMismatch = errors.New("double-run mismatch: evaluator produced different bytes across two runs")
 
 // DoubleRun runs fn twice and requires byte-identical results. Any

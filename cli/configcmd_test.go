@@ -6,7 +6,7 @@ import (
 )
 
 // TestConfigCmd_DerivedLedgerAddress is UBI-32 Arc B's own addressing
-// rule (docs/architecture.md -- <base store>/<stack>/, derived, never
+// rule (ubiquex-knowledge/records/retired/architecture.md -- <base store>/<stack>/, derived, never
 // declared) surfaced in the provenance view: `ubx config` prints the
 // full address a remote [ledger] store resolves to for a given stack,
 // not just the raw configured store string.

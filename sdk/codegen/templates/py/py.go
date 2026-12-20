@@ -1,4 +1,4 @@
-// Package pytmpl is the Python template half of docs/sdk.md's own
+// Package pytmpl is the Python template half of ubiquex-knowledge/records/retired/sdk.md's own
 // "Codegen design": ir.ResourceType (language-neutral, wire-name-only) ->
 // idiomatic Python bindings. This is the only package in sdk/codegen
 // that knows what "idiomatic Python" means -- @dataclass Config classes,
@@ -311,7 +311,7 @@ namespaces = true
 // real package marker (required for the directory to be a regular,
 // dotted-importable package), doing double duty here as the shared
 // "generated, do not edit, committed to git" banner
-// (docs/sdk.md's own "ubx sdk gen: local, pinned,
+// (ubiquex-knowledge/records/retired/sdk.md's own "ubx sdk gen: local, pinned,
 // offline-after-generation") plus SOURCE_PROVENANCE, declared exactly
 // once per package -- never repeated (or, worse, silently redefined
 // with no error at all, Python's own worst-of-three failure mode UBI-96

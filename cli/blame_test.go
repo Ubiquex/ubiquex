@@ -295,7 +295,7 @@ func TestBlame_TTY_GroupHeaderUsesTheRatifiedPalette(t *testing.T) {
 		t.Fatalf("expected a group header line, got: %s", out)
 	}
 	// The group line is no longer force-bolded as a whole. The ratified
-	// palette (docs/cli-output-spec.md) makes structure and timestamps
+	// palette (ubiquex-knowledge/records/retired/cli-output-spec.md) makes structure and timestamps
 	// dim, and wrapping the entire line in bold fought that: the dim
 	// separators came out bold-dim. Emphasis now comes from the lead
 	// instead, which is the hash, in yellow.

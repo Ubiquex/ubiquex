@@ -19,7 +19,7 @@ import (
 // proposal id (never matches -- this pattern requires a leading letter
 // and rejects anything of exactly hash length below) and a
 // <stack>.<type>.<name> resource address (never matches -- this pattern
-// forbids dots entirely). UBI-228: docs/schema.md already anticipated
+// forbids dots entirely). UBI-228: ubiquex-knowledge/docs/engine/schema.md already anticipated
 // "human-friendly aliases allowed as labels" for the id field; this is
 // that mechanism, built.
 var aliasNamePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*$`)

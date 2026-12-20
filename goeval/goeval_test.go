@@ -17,7 +17,7 @@ func isDarwin() bool { return runtime.GOOS == "darwin" }
 func isLinux() bool  { return runtime.GOOS == "linux" }
 
 // requireSandbox skips a test when this platform has no verified
-// hermetic mechanism available (docs/sdk.md's own "The Go evaluator:
+// hermetic mechanism available (ubiquex-knowledge/records/retired/sdk.md's own "The Go evaluator:
 // decided empirically" -- macOS via sandbox-exec, Linux via bubblewrap;
 // see sandbox_darwin.go/sandbox_linux.go/sandbox_other.go), mirroring
 // tseval's own requireDeno: run for real whenever the real mechanism is
@@ -108,7 +108,7 @@ func TestEvaluate_Deterministic_AcrossRepeatedCalls(t *testing.T) {
 func TestEvaluate_Nondeterminism_TimeNow_CaughtByDoubleRun(t *testing.T) {
 	requireSandbox(t)
 	// Compiled Go has no monkey-patchable Date.now()-equivalent to
-	// eagerly guard (docs/sdk.md's own "The determinism story turns out
+	// eagerly guard (ubiquex-knowledge/records/retired/sdk.md's own "The determinism story turns out
 	// simpler than TypeScript's") -- core.DoubleRun running the SAME
 	// already-built binary twice is the whole backstop, proven here
 	// against a real nondeterministic call, not a hypothetical one.
@@ -147,7 +147,7 @@ func TestEvaluate_SandboxEscape_NetworkReachBlocked(t *testing.T) {
 
 func TestEvaluate_EnvIsScrubbed_NotMerelySandboxDenied(t *testing.T) {
 	requireSandbox(t)
-	// A real, deliberate distinction (docs/sdk.md): the sandbox profile
+	// A real, deliberate distinction (ubiquex-knowledge/records/retired/sdk.md): the sandbox profile
 	// is a filesystem/network policy, not an env filter -- env-scrubbing
 	// is the evaluator's own separate cmd.Env mechanism. This program
 	// succeeds (not a permission error) with an empty HOME, proving env

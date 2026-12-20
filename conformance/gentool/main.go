@@ -1,6 +1,6 @@
 // Command gentool generates core/lookuphints' shipped table from
 // conformance.Registry's LookupHint field (UBI-20 workstream 3,
-// docs/architecture.md — Teaching errors: promote the lookup data, not the
+// ubiquex-knowledge/records/retired/architecture.md — Teaching errors: promote the lookup data, not the
 // package). Invoked via the //go:generate directive in
 // conformance/registry.go; never run automatically, and never imported by
 // anything else -- a generator is dev-time tooling, same category as
@@ -70,7 +70,7 @@ func main() {
 	fmt.Fprintln(&b, "// remain the only thing anyone knows.")
 	fmt.Fprintln(&b, "//")
 	fmt.Fprintln(&b, "// Keyed by (provider source, type), not type alone (UBI-21,")
-	fmt.Fprintln(&b, "// docs/architecture.md -- GCP support), the same reasoning")
+	fmt.Fprintln(&b, "// ubiquex-knowledge/records/retired/architecture.md -- GCP support), the same reasoning")
 	fmt.Fprintln(&b, "// conformance.Registry's own keying follows. This package has zero")
 	fmt.Fprintln(&b, "// runtime dependency on conformance -- that package is explicitly")
 	fmt.Fprintln(&b, "// test-only tooling (see its own doc comment), never imported by shipped")

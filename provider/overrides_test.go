@@ -129,7 +129,7 @@ func TestRedact_OverrideAndSchemaFlagUnion(t *testing.T) {
 // TestRedact_OverrideNestedPathInListWrappedBlock is the real
 // helm_release shape: metadata is a one-item JSON array (a compound
 // list(object(...))-typed attribute, not a real NestedBlock -- see
-// docs/architecture.md's "Sensitive overrides" section), and the
+// ubiquex-knowledge/records/retired/architecture.md's "Sensitive overrides" section), and the
 // override path "metadata.values" must reach metadata[0].values without
 // disturbing metadata[0]'s sibling fields.
 func TestRedact_OverrideNestedPathInListWrappedBlock(t *testing.T) {

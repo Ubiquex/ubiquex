@@ -67,7 +67,7 @@ func newAcceptCmd() *cobra.Command {
 				return &ExitCodeError{Code: 2, Err: err}
 			}
 
-			// docs/schema.md's "Amendment: destroys" -- this project's first
+			// ubiquex-knowledge/docs/engine/schema.md's "Amendment: destroys" -- this project's first
 			// hardcoded acceptance-time friction invariant, checked as early
 			// as possible (before any reverify round trip or pin
 			// re-verification work): a human must explicitly acknowledge a
@@ -113,7 +113,7 @@ func newAcceptCmd() *cobra.Command {
 				}
 			}
 
-			// Cross-stack pins (UBI-27, docs/schema.md's "cross_stack_pin"
+			// Cross-stack pins (UBI-27, ubiquex-knowledge/docs/engine/schema.md's "cross_stack_pin"
 			// resolution inputs) are re-verified unconditionally, not gated
 			// behind an opt-in flag the way live-state reverify is: unlike a
 			// real provider round trip, checking whether a neighbor ledger's
@@ -151,12 +151,12 @@ func newAcceptCmd() *cobra.Command {
 	cmd.Flags().StringVar(&resourceName, "resource-name", "", "resource name to re-read (required with --reverify-with/--reverify-source)")
 	cmd.Flags().StringVar(&providerConfig, "provider-config", "{}", "JSON object configuring the provider (used with --reverify-with/--reverify-source)")
 	cmd.Flags().DurationVar(&timeout, "timeout", 60*time.Second, "timeout for the reverify provider round trip")
-	cmd.Flags().BoolVar(&confirmDestroys, "confirm-destroys", false, "required to accept any proposal with blast_radius.destroys > 0 -- this project's first hardcoded acceptance-time friction invariant (docs/schema.md)")
+	cmd.Flags().BoolVar(&confirmDestroys, "confirm-destroys", false, "required to accept any proposal with blast_radius.destroys > 0 -- this project's first hardcoded acceptance-time friction invariant (ubiquex-knowledge/docs/engine/schema.md)")
 	return cmd
 }
 
 // ErrDestroysNotConfirmed means a proposal with blast_radius.destroys > 0
-// was accepted without --confirm-destroys -- docs/schema.md's "Amendment:
+// was accepted without --confirm-destroys -- ubiquex-knowledge/docs/engine/schema.md's "Amendment:
 // destroys," this project's first hardcoded acceptance-time friction
 // invariant, distinct in kind from every other check accept makes (which
 // are all either structural validation or freshness/staleness detection
@@ -188,7 +188,7 @@ func checkDestroysConfirmed(p *core.Proposal, confirmed bool) error {
 // <hash>" handoff is just as acceptable to `ubx accept` directly. A plan
 // file found this way gets the identical hash-matches-filename integrity
 // check acceptPlanInline already performs. If neither interpretation
-// finds anything, the error names both, per docs/cli-output-spec.md
+// finds anything, the error names both, per ubiquex-knowledge/records/retired/cli-output-spec.md
 // principle 6 (teaching errors enumerate all modes).
 // readProposalArg returns the resolved proposal plus, only when it came
 // from the plan store rather than a hand-authored file, that plan's own
@@ -230,7 +230,7 @@ func readProposalArg(ledgerDir, ref string) (p *core.Proposal, planHash string, 
 // ErrParentMismatch (Accept/Append), and resolver.ErrCrossStackPinStale
 // (VerifyPins) all mean "the world moved since this proposal was
 // resolved" -- an actionable finding (exit 1), matching the "stale
-// block"/"proposal rejected" examples in docs/architecture.md's Hardening
+// block"/"proposal rejected" examples in ubiquex-knowledge/records/retired/architecture.md's Hardening
 // pass section. ErrDestroysNotConfirmed (UBI-30) joins the same tier for a
 // different reason -- not staleness, but a human needing to explicitly
 // acknowledge a destructive proposal before it's accepted -- still exactly

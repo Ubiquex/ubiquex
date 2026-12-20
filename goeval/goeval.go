@@ -1,4 +1,4 @@
-// Package goeval is docs/sdk.md's own "The Go evaluator: decided
+// Package goeval is ubiquex-knowledge/records/retired/sdk.md's own "The Go evaluator: decided
 // empirically" (UBI-35 session 1) made real: the Go-side wrapper that
 // compiles a Go SDK program to a real binary and runs it, hermetically,
 // as the sandboxed unit -- unlike tseval (TypeScript), which spawns a
@@ -20,7 +20,7 @@
 // whole "load + run" step, not just "run."
 //
 // A new top-level package, not folded into cli/, matching tseval's own
-// precedent (docs/sdk.md, "the Go side lives in cli/ or a new tseval/
+// precedent (ubiquex-knowledge/records/retired/sdk.md, "the Go side lives in cli/ or a new tseval/
 // package" -- decided there, applied identically here).
 package goeval
 

@@ -17,7 +17,7 @@ import (
 
 // pythonWasiVersion/pythonWasiSDK/pythonWasiURL pin the exact,
 // empirically-verified CPython-WASI build this session's own probe used
-// (docs/sdk.md's own "The Python evaluator: decided empirically") --
+// (ubiquex-knowledge/records/retired/sdk.md's own "The Python evaluator: decided empirically") --
 // a real, current, community-maintained release
 // (github.com/brettcannon/cpython-wasi-build, a real CPython core
 // developer's own channel), version-matched to this session's own

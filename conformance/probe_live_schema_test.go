@@ -13,8 +13,8 @@ import (
 // TestProbeSchema_RealProviders runs the full hermetic tier (ProbeSchema)
 // against every provider this project already has a pinned, cached-or-
 // acquirable real schema for — aws/gcp/azurerm/kubernetes/helm — proving
-// the probe generator is genuinely provider-agnostic (docs/
-// conformance-harness.md's own central claim) against real schemas, not
+// the probe generator is genuinely provider-agnostic (
+// ubiquex-knowledge/records/conformance-harness.md's own central claim) against real schemas, not
 // just the small hand-built fixtures probe_test.go uses.
 //
 // Gated behind RequireLive/UBX_CONFORMANCE_LIVE=1 for the identical
@@ -23,7 +23,7 @@ import (
 // not-yet-locally-cached provider version, not a cloud account or
 // credentials — Configure/ReadResource are never called, only
 // GetProviderSchema, so nothing here is live-tier work (see
-// docs/conformance-harness.md's own "Hermetic tier" section: the ONLY
+// ubiquex-knowledge/records/conformance-harness.md's own "Hermetic tier" section: the ONLY
 // live-tier exception the hermetic tier ever needs is this same network
 // fetch, and only once per provider version, ever, after which
 // provider.Acquire's own local cache makes every later run fully

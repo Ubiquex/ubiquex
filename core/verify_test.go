@@ -353,7 +353,7 @@ func TestVerifyChain_WellFormedRedacted_NotFlagged(t *testing.T) {
 }
 
 // row: mixed schema versions -- a schema_version:1 proposal (create-only,
-// exactly the shape Validate has always allowed pre-v2, per docs/schema.md)
+// exactly the shape Validate has always allowed pre-v2, per ubiquex-knowledge/docs/engine/schema.md)
 // chained with a schema_version:2 one must verify identically either way;
 // nothing in VerifyChain assumes a fixed version.
 func TestVerifyChain_MixedSchemaVersions(t *testing.T) {

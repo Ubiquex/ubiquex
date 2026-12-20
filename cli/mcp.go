@@ -1,7 +1,7 @@
 // Package cli's mcp.go is UBI-25's `ubx mcp` verb: serves the Model
 // Context Protocol over stdio, so an AI assistant can call ubx's
 // read-only tools directly in conversation instead of a human already
-// knowing the CLI's own argument shapes (see docs/architecture.md --
+// knowing the CLI's own argument shapes (see ubiquex-knowledge/records/retired/architecture.md --
 // "MCP server").
 //
 // One binary, not a second `cmd/ubx-mcp` executable -- `ubx mcp` is a
@@ -326,7 +326,7 @@ func providerConfigJSON(m map[string]any) (string, error) {
 // these payloads embeds *core.Proposal, which uses json.RawMessage
 // extensively (CostDelta.MonthlyUSD, Modification.Before/After,
 // ResolutionInput.Lookup, ...) for canonical-JSON encoding
-// (docs/schema.md's hashing rules). json.RawMessage is a []byte under
+// (ubiquex-knowledge/docs/engine/schema.md's hashing rules). json.RawMessage is a []byte under
 // the hood, which the schema generator infers as a JSON "array" -- but
 // the real value at runtime is arbitrary JSON (an object, in the lookup
 // case), which then fails the generator's own output validation with a

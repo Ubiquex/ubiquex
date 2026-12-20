@@ -14,7 +14,7 @@ import (
 )
 
 // genericTree is the one shared shape every format's own parser produces
-// (UBI-32 Arc A, docs/architecture.md — "Config: cascading, per-key,
+// (UBI-32 Arc A, ubiquex-knowledge/records/retired/architecture.md — "Config: cascading, per-key,
 // child overrides parent"): nested tables are nested genericTrees,
 // recursively, all the way down. The cascade merge and provenance
 // tracking below operate ONLY on this shape -- neither has ever heard of
@@ -46,7 +46,7 @@ type ResolvedConfig struct {
 	// include UserGlobalFile, which sits outside the cascade proper.
 	Files []string
 	// CeilingReason/CeilingPath explain where and why the upward walk
-	// stopped (UBI-32 Arc B addendum, docs/architecture.md -- "Cascade
+	// stopped (UBI-32 Arc B addendum, ubiquex-knowledge/records/retired/architecture.md -- "Cascade
 	// ceiling"): one of ceilingRootMarker/ceilingRepoBoundary/
 	// ceilingHome/ceilingFilesystemRoot, and the file (root marker) or
 	// directory (every other reason) responsible.
@@ -55,7 +55,7 @@ type ResolvedConfig struct {
 	// UserGlobalFile is the ~/.ubx/config* file consulted for
 	// personal-preference keys, if any was found -- "" if none. Never
 	// part of Files: user-global config sits outside the cascade walk
-	// entirely (docs/architecture.md -- "User-global ~/.ubx/config").
+	// entirely (ubiquex-knowledge/records/retired/architecture.md -- "User-global ~/.ubx/config").
 	UserGlobalFile string
 }
 
@@ -80,7 +80,7 @@ var configFileCandidates = []string{"config.hcl", "config.toml", "config", "conf
 
 // LoadConfigResolved discovers the full .ubx/config cascade -- every
 // `.ubx/config*` from configSearchStartDir() upward, stopping at
-// whichever cascade ceiling fires first (docs/architecture.md --
+// whichever cascade ceiling fires first (ubiquex-knowledge/records/retired/architecture.md --
 // "Cascade ceiling": a `root = true` file, else the git repo boundary,
 // else $HOME or the filesystem root) -- parses each into a genericTree,
 // folds them root-to-nearest (so a nearer directory's own value for any
@@ -182,7 +182,7 @@ var userHomeDir = os.UserHomeDir
 
 // walkCascade walks from startDir upward, parsing one file per directory
 // (configFileCandidates' own discovery order) until a cascade ceiling
-// rule fires (docs/architecture.md -- "Cascade ceiling"), checked in
+// rule fires (ubiquex-knowledge/records/retired/architecture.md -- "Cascade ceiling"), checked in
 // this order at every directory visited:
 //
 //  1. root = true in that directory's own config -- an inclusive stop,
@@ -311,7 +311,7 @@ func decodeGenericIntoConfig(tree genericTree) (*Config, error) {
 
 // mergeGeneric folds src (a nearer cascade layer) onto dst (everything
 // farther away, already merged), recording provenance per leaf key as
-// file. Per docs/architecture.md's "tables merge key-wise": when both
+// file. Per ubiquex-knowledge/records/retired/architecture.md's "tables merge key-wise": when both
 // sides hold a genericTree at the same key, merge recurses into it
 // rather than one whole table replacing the other -- a nearer directory
 // overriding just one key of a table leaves every sibling key a farther
@@ -319,7 +319,7 @@ func decodeGenericIntoConfig(tree genericTree) (*Config, error) {
 // (a farther layer's table entirely replaced by a nearer layer's plain
 // scalar, or vice versa), the nearer layer's own value simply wins
 // outright for that whole subtree, same as any other leaf -- a real,
-// named gap (docs/config-cascade-adversarial.md's own "what this table
+// named gap (ubiquex-knowledge/records/config-cascade-adversarial.md's own "what this table
 // doesn't yet cover") is that a farther layer's now-orphaned nested
 // provenance entries for that subtree are left stale in prov rather than
 // swept; harmless (they're keys that no longer appear in the merged
@@ -444,14 +444,14 @@ func sortedKeys(m genericTree) []string {
 
 // renderProvenance formats rc as a stable, sorted "key = value  <- file"
 // report -- every effective value and which file supplied it, per
-// docs/architecture.md's own "provenance surface" requirement -- shared
+// ubiquex-knowledge/records/retired/architecture.md's own "provenance surface" requirement -- shared
 // by the `ubx config` provenance view and its own hermetic tests.
 func renderProvenance(rc *ResolvedConfig) string {
 	return renderProvenanceStyled(rc, plainStyler())
 }
 
 // renderProvenanceStyled is renderProvenance's own styled core (UBI-61,
-// docs/cli-output-spec.md: "Provenance table gains alignment + dimmed
+// ubiquex-knowledge/records/retired/cli-output-spec.md: "Provenance table gains alignment + dimmed
 // file paths + the cascade-ceiling line styled as a footer. No content
 // changes -- it was the one command that tested well.") -- real column
 // alignment via text/tabwriter (the previous version emitted a literal

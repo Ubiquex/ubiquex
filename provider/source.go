@@ -9,7 +9,7 @@ import (
 // therefore the canonical identity for a provider source address when none
 // is given explicitly — e.g. "hashicorp/aws" means
 // "registry.terraform.io/hashicorp/aws". This is an identity/addressing
-// convention only; see docs/architecture.md for why ubx actually downloads
+// convention only; see ubiquex-knowledge/records/retired/architecture.md for why ubx actually downloads
 // from a different host regardless of what's recorded here.
 const defaultRegistryHost = "registry.terraform.io"
 
@@ -17,7 +17,7 @@ const defaultRegistryHost = "registry.terraform.io"
 // "registry.terraform.io/hashicorp/aws". Hostname/Namespace/Type follow
 // Terraform's own provider addressing convention exactly, since that's
 // what shows up in existing Terraform/OpenTofu configs and in
-// docs/schema.md's IR provider field — ubx doesn't invent its own.
+// ubiquex-knowledge/docs/engine/schema.md's IR provider field — ubx doesn't invent its own.
 type Source struct {
 	Hostname  string
 	Namespace string

@@ -97,7 +97,7 @@ func TestEvaluate_Deterministic_AcrossRepeatedCalls(t *testing.T) {
 func TestEvaluate_Nondeterminism_TimeNow_CaughtByDoubleRun(t *testing.T) {
 	requireWasmtime(t)
 	// PYTHONHASHSEED is pinned unconditionally (the common Python
-	// nondeterminism trap, docs/sdk.md), so this proves the OTHER real
+	// nondeterminism trap, ubiquex-knowledge/records/retired/sdk.md), so this proves the OTHER real
 	// source -- time.time_ns() -- is still caught by core.DoubleRun as
 	// the backstop, the same two-layer shape Go's own time.Now() finding
 	// established.
@@ -137,7 +137,7 @@ func TestEvaluate_SandboxEscape_NetworkReachBlocked(t *testing.T) {
 func TestEvaluate_EnvIsAbsent_NotMerelyDenied(t *testing.T) {
 	requireWasmtime(t)
 	// wasmtime forwards zero host env vars into the guest by default
-	// (docs/sdk.md) -- this program succeeds (not a permission error)
+	// (ubiquex-knowledge/records/retired/sdk.md) -- this program succeeds (not a permission error)
 	// with an empty HOME, proving env visibility was never granted at
 	// all, not merely denied-with-an-error.
 	canon, err := Evaluate(evalCtx(t), "testdata/sandbox_env/main.py")

@@ -15,9 +15,9 @@ import (
 )
 
 // Ledger is a per-stack append-only proposal chain, backed by a
-// LedgerStore (UBI-32 Arc B, docs/architecture.md — "LedgerStore
+// LedgerStore (UBI-32 Arc B, ubiquex-knowledge/records/retired/architecture.md — "LedgerStore
 // interface"). Open constructs the git-directory reference
-// implementation, matching docs/schema.md's Ledger layout, unchanged:
+// implementation, matching ubiquex-knowledge/docs/engine/schema.md's Ledger layout, unchanged:
 //
 //	<dir>/
 //	  ledger/proposals/<id>.prop.json
@@ -30,7 +30,7 @@ type Ledger struct {
 	store LedgerStore
 
 	// baseStore/externalStacks are UBI-32 Arc B's own addressing metadata
-	// (docs/architecture.md — Addressing): set only via OpenStoreForStack,
+	// (ubiquex-knowledge/records/retired/architecture.md — Addressing): set only via OpenStoreForStack,
 	// "" and nil for the ordinary Open/OpenStore cases. They exist purely
 	// so core/resolver's own $cross "stack" resolution (refs.go's
 	// resolveCross) can derive a SIBLING stack's address from the ledger
@@ -48,7 +48,7 @@ func Open(dir string) *Ledger {
 }
 
 // OpenStore returns a Ledger backed by an arbitrary LedgerStore -- the
-// entry point a remote store's own opener uses (see docs/architecture.md
+// entry point a remote store's own opener uses (see ubiquex-knowledge/records/retired/architecture.md
 // — Addressing). Carries no addressing metadata of its own; use
 // OpenStoreForStack when $cross's own "stack" resolution needs to work
 // against this ledger.
@@ -61,7 +61,7 @@ func OpenStore(store LedgerStore) *Ledger {
 // store key names), external is .ubx/config's own [ledger.external]
 // table (stack name -> a genuinely different base) -- both needed so a
 // $cross "stack" reference resolved against this ledger can derive its
-// neighbor's own address (docs/architecture.md's own <base store>/
+// neighbor's own address (ubiquex-knowledge/records/retired/architecture.md's own <base store>/
 // <stack>/ rule) or honor an explicit external override, without
 // core/resolver needing to read .ubx/config itself.
 func OpenStoreForStack(store LedgerStore, base string, external map[string]string) *Ledger {
@@ -144,7 +144,7 @@ var (
 )
 
 // ledgerLockTTL is the TTL a remote LedgerStore's own distributed lock
-// uses to decide a lock is abandoned (docs/architecture.md — "Locking: a
+// uses to decide a lock is abandoned (ubiquex-knowledge/records/retired/architecture.md — "Locking: a
 // TTL, not a PID, is the staleness signal"); the git-directory store
 // ignores it entirely, since it has a strictly better signal available
 // (process liveness). A package var, not a constant, so a live
@@ -173,8 +173,8 @@ func (l *Ledger) Head() (string, error) {
 // the proposal object and advancing the head, before this fix, left no
 // path to recovery at all (a retry of the identical Append would have
 // reported ErrDuplicateProposal for a proposal that was never actually
-// accepted). See docs/architecture.md's own "A real gap found while
-// building this" and docs/ledgerstore-adversarial.md's rows 4-5.
+// accepted). See ubiquex-knowledge/records/retired/architecture.md's own "A real gap found while
+// building this" and ubiquex-knowledge/records/ledgerstore-adversarial.md's rows 4-5.
 func (l *Ledger) Append(p *Proposal) error {
 	if p.ID == "" {
 		return errors.New("append: proposal has no ID (compute and set it first, e.g. via Accept)")
@@ -185,7 +185,7 @@ func (l *Ledger) Append(p *Proposal) error {
 	// final write -- two concurrent Accept calls that both read the same
 	// head before either writes would otherwise both think they're
 	// building on the current head and race to append (UBI-20 workstream
-	// 4, docs/architecture.md — Ledger lock). scan/why/status never call
+	// 4, ubiquex-knowledge/records/retired/architecture.md — Ledger lock). scan/why/status never call
 	// Append, so they never contend for this.
 	release, err := l.store.Lock(ctx, ledgerLockTTL)
 	if err != nil {
@@ -411,7 +411,7 @@ const unknownFieldPrefix = "json: unknown field "
 //
 // # Why schema_version cannot do this job
 //
-// An additive field deliberately does not bump it (docs/schema.md's own
+// An additive field deliberately does not bump it (ubiquex-knowledge/docs/engine/schema.md's own
 // destroys amendment draws that line), so a version comparison sees
 // nothing wrong and then mis-hashes anyway. A strict decode names the
 // real condition, which is not "the version differs" but "this entry

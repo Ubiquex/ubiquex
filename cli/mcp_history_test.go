@@ -163,7 +163,7 @@ func TestMCP_History_RefusesNonRootLedgerDir(t *testing.T) {
 }
 
 // The description is the model's UX for this surface
-// (docs/architecture.md), and the specific failure here was tool
+// (ubiquex-knowledge/records/retired/architecture.md), and the specific failure here was tool
 // selection: the model committed to ubx_status before any field
 // description was in play. ubx_status's own description has to say that
 // zero resources is not an empty ledger, and name where to look.

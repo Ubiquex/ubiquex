@@ -20,7 +20,7 @@ import (
 )
 
 // newPlanCmd is UBI-49's own terraform-shaped fusion of propose+resolve+
-// preview into one command (docs/architecture.md's "Two-step fusion"
+// preview into one command (ubiquex-knowledge/records/retired/architecture.md's "Two-step fusion"
 // amendment): takes either input this codebase now knows how to turn
 // into an ubx:intent/v1 document (a hand-written intent file, or
 // --from-code's SDK program), resolves it through the exact same,
@@ -347,14 +347,14 @@ propose-time PR trailer hash, etc.).`,
 			renderPlanReceipt(outWriter, st, p, planReceiptHeader(st, p.Stack, sourceLabel), showDefaults,
 				func(w io.Writer) { writeDivergenceNote(w, st, diverged) },
 				omittedAttributesNote(generated, len(p.Delta.Modifies)))
-			// UBI-49 polish: the hash IS the reference (docs/cli-output-
-			// spec.md principle 3) -- the plan file's own path on disk is
+			// UBI-49 polish: the hash IS the reference (
+			// ubiquex-knowledge/records/retired/cli-output-spec.md principle 3) -- the plan file's own path on disk is
 			// an implementation detail nothing downstream ever needs (not
 			// even `ubx ship`, which resolves by hash through the plan
 			// store, never a path); dropped as pure noise a human had to
 			// visually skip past to find the two lines that matter.
 			//
-			// docs/cli-output-spec.md §v2: both footer lines render green
+			// ubiquex-knowledge/records/retired/cli-output-spec.md §v2: both footer lines render green
 			// AND bold -- the plain displayHash text, not st.Hash's own
 			// Blue wrapping, since color()'s single-reset-at-the-end design
 			// means nesting one style inside another clobbers the outer one
@@ -394,8 +394,8 @@ propose-time PR trailer hash, etc.).`,
 // from an arbitrary .ts/.go/.py file that happens to sit in the working
 // directory (genuinely common, especially for .go -- this is itself a
 // Go module) -- content sniffing on the real import every SDK program
-// actually carries, never a bare extension match, per docs/cli-output-
-// spec.md §v2's own "extension + intent-marker sniffing" rule.
+// actually carries, never a bare extension match, per
+// ubiquex-knowledge/records/retired/cli-output-spec.md §v2's own "extension + intent-marker sniffing" rule.
 var sdkImportMarkers = map[string]string{
 	".ts": `"@ubx/sdk"`,
 	".go": `"github.com/ubiquex/ubx-sdk-go/runtime"`,
@@ -409,7 +409,7 @@ type detectedMedium struct {
 	path string
 }
 
-// autodetectMedium implements docs/cli-output-spec.md §v2's own bare
+// autodetectMedium implements ubiquex-knowledge/records/retired/cli-output-spec.md §v2's own bare
 // "ubx plan" auto-detection: exactly one SDK program in dir plans
 // automatically, no --from-code flag needed; multiple candidates are
 // listed and the caller must pick explicitly, never guessed. A single,
@@ -451,7 +451,7 @@ func autodetectMedium(dir string) ([]detectedMedium, error) {
 // review surface a human reads before ever running `ubx ship`.
 //
 // header is the caller-built "Plan  <stack> · from <source>"-shaped
-// first line (docs/cli-output-spec.md's own worked plan example) --
+// first line (ubiquex-knowledge/records/retired/cli-output-spec.md's own worked plan example) --
 // built by the caller, not derived here, since what counts as "source"
 // differs per caller (an SDK program's path for `ubx plan --from-code`,
 // an intent file's path for a hand-written one, nothing at all for
@@ -505,7 +505,7 @@ func renderPlanReceipt(out io.Writer, st *styler, p *core.Proposal, header strin
 		}
 	}
 
-	// docs/cli-output-spec.md §v2: every summary line bold, with one
+	// ubiquex-knowledge/records/retired/cli-output-spec.md §v2: every summary line bold, with one
 	// empty line between the delta line and the blast-radius/cost block.
 	// forceBold (not a naive nested st.Bold call, see its own doc
 	// comment) keeps the create/change/terminate counts individually
@@ -552,7 +552,7 @@ func renderPlanReceipt(out io.Writer, st *styler, p *core.Proposal, header strin
 // authoring-document source (a hand-written intent file passed
 // positionally still names itself; `ubx terminate` passes "" since the
 // address IS the spec, no file involved at all). The "from <source>"
-// segment renders dim (docs/cli-output-spec.md §v2's own worked
+// segment renders dim (ubiquex-knowledge/records/retired/cli-output-spec.md §v2's own worked
 // example) -- st is nil-safe (styler.Dim/color both tolerate a nil
 // receiver), so callers that render header text through some other
 // unstyled path are unaffected.
@@ -569,7 +569,7 @@ func planReceiptHeader(st *styler, stack, source string) string {
 // fallback) -- a local, hash-addressed store alongside the ledger's own
 // .ubx/ directory (.ubx/salt, .ubx/lock), never part of the ledger itself:
 // a plan is a draft, not a recorded decision, so it has no business living
-// under ledger/. Keyed by content hash (docs/architecture.md's "Two-step
+// under ledger/. Keyed by content hash (ubiquex-knowledge/records/retired/architecture.md's "Two-step
 // fusion" amendment's own "hash-frozen" mental model) rather than any
 // human-chosen name, so `ubx ship <hash>` needs nothing but the hash `ubx
 // plan` already printed.
@@ -676,7 +676,7 @@ var (
 )
 
 // resolvePlanHash resolves ref -- a full content hash, or any unique
-// prefix of one (docs/cli-output-spec.md principle 3, "short-form input
+// prefix of one (ubiquex-knowledge/records/retired/cli-output-spec.md principle 3, "short-form input
 // accepted wherever hashes are arguments") -- against the plan store at
 // ledgerDir/.ubx/plans/. The exact-hash case is a single stat+read, no
 // directory listing at all; a prefix falls back to scanning every file
@@ -732,7 +732,7 @@ func resolvePlanHash(ledgerDir, ref string) (fullHash string, p *core.Proposal, 
 var ErrProposalAmbiguous = errors.New("ambiguous proposal hash prefix")
 
 // resolveAcceptedProposal resolves ref -- a full proposal ID, or any
-// unique prefix of one (docs/cli-output-spec.md principle 3, "short-form
+// unique prefix of one (ubiquex-knowledge/records/retired/cli-output-spec.md principle 3, "short-form
 // input accepted wherever hashes are arguments") -- against ledger's own
 // already-accepted proposals (ledger.Chain), mirroring resolvePlanHash's
 // own exact-then-prefix resolution for the plan store.

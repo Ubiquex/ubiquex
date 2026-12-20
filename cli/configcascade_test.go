@@ -22,7 +22,7 @@ func writeCascadeFile(t *testing.T, dir, name, content string) string {
 	return path
 }
 
-// --- docs/config-cascade-adversarial.md row 1 -----------------------------
+// --- ubiquex-knowledge/records/config-cascade-adversarial.md row 1 -----------------------------
 
 func TestCascadeAdversarial_Row1_ConflictingScalarKey_ChildWins(t *testing.T) {
 	root := t.TempDir()

@@ -10,7 +10,7 @@ import (
 
 // declarations.go reads a Python file's own module-level declarations
 // without running it, for `ubx blueprint package`'s schema extraction
-// (blueprint/extractpy.go, docs/blueprint.md's own "Blueprint schema").
+// (blueprint/extractpy.go).
 //
 // It parses with CPython's own `ast` module rather than anything
 // hand-written. Python's grammar is significant-whitespace, its

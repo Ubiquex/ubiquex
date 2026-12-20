@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// redactedMarkerKey matches core.RedactedMarkerKey (docs/schema.md --
+// redactedMarkerKey matches core.RedactedMarkerKey (ubiquex-knowledge/docs/engine/schema.md --
 // $redacted value encoding, UBI-23). provider and core don't import each
 // other; this string is the wire-format convention both independently
 // conform to, the same pattern IntentSource.Kind string literals already
@@ -19,7 +19,7 @@ const redactedMarkerKey = "$redacted"
 // decoded live state, as returned by Provider.ReadResource) and replaces
 // each flagged attribute's whole value with a salted fingerprint --
 // {"$redacted": {"sha256": "<hex>"}} -- before it's handed back to core
-// (docs/architecture.md -- Secrets). core never sees real sensitive
+// (ubiquex-knowledge/records/retired/architecture.md -- Secrets). core never sees real sensitive
 // material; it only ever sees the resulting JSON shape.
 //
 // UBI-24: redaction is the UNION of the provider's own schema flags
@@ -58,7 +58,7 @@ func Redact(source, typeName string, block Block, salt []byte, observed json.Raw
 // redactOverridePath walks container by path, redacting whatever it
 // finds at the end in place -- independent of provider.Block/Attribute
 // entirely, since an override exists precisely for an attribute the
-// schema can't (or doesn't) mark Sensitive (docs/architecture.md's
+// schema can't (or doesn't) mark Sensitive (ubiquex-knowledge/records/retired/architecture.md's
 // "Sensitive overrides"). container must be a map[string]interface{} or
 // a []interface{} (json.Unmarshal's own decoded-generic shapes).
 //

@@ -21,7 +21,7 @@ type AcquireResult struct {
 
 	// FromMirror is true if Path came from UBX_PROVIDER_MIRROR. A mirror
 	// hit is used as-is, with no download or signature verification — see
-	// docs/architecture.md: a local file the operator put there is
+	// ubiquex-knowledge/records/retired/architecture.md: a local file the operator put there is
 	// trusted differently than a network download.
 	FromMirror bool
 
@@ -77,7 +77,7 @@ func WithPlatform(goos, goarch string) AcquireOption {
 // Acquire ensures a verified provider binary for src@version exists
 // locally and returns its path, ready to pass to Launch. version must be
 // an explicit, fully-resolved version (e.g. "6.54.0") — Acquire never does
-// "latest" resolution; docs/architecture.md explains why (reproducibility:
+// "latest" resolution; ubiquex-knowledge/records/retired/architecture.md explains why (reproducibility:
 // a proposal's provider version is part of what was reviewed).
 //
 // Resolution order:

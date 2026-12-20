@@ -13,7 +13,7 @@ import (
 )
 
 // LiveReadProbeConfig describes one live-tier read-only probe run —
-// lie-classes 1, 2, and 4's own live halves (docs/conformance-harness.md).
+// lie-classes 1, 2, and 4's own live halves (ubiquex-knowledge/records/conformance-harness.md).
 // Deliberately read/rescan-only: nothing in this file ever calls
 // ApplyResourceChange or touches core/executor.Ship — creation and
 // destruction of the real resource under test stay entirely out of band
@@ -36,7 +36,7 @@ type LiveReadProbeConfig struct {
 }
 
 // ProbeIdentityShapeLive is lie-class 1's own live confirmation
-// (docs/conformance-harness.md — "real create with a full, known
+// (ubiquex-knowledge/records/conformance-harness.md — "real create with a full, known
 // config; then read back via EACH candidate identity value alone...
 // diff every returned attribute against the config that was actually
 // set"): reads the real resource once via lookupMinimal (a single
@@ -92,7 +92,7 @@ func ProbeIdentityShapeLive(ctx context.Context, cfg LiveReadProbeConfig, lookup
 }
 
 // ProbeSensitiveEchoLive is lie-class 2's own live confirmation
-// (docs/conformance-harness.md — "plant a unique marker string...
+// (ubiquex-knowledge/records/conformance-harness.md — "plant a unique marker string...
 // search EVERY OTHER attribute... for that exact marker string
 // appearing verbatim under a DIFFERENT, non-Sensitive-flagged path"):
 // reads the real resource (already mutated out of band to carry marker
@@ -145,7 +145,7 @@ func ProbeSensitiveEchoLive(ctx context.Context, cfg LiveReadProbeConfig, lookup
 }
 
 // ProbeDriftLive is lie-class 4's own live confirmation
-// (docs/conformance-harness.md — "real create, then a real RESCAN with
+// (ubiquex-knowledge/records/conformance-harness.md — "real create, then a real RESCAN with
 // zero real-world mutation in between... if consecutive reads of the
 // identical, untouched resource return DIFFERENT values... that
 // CONFIRMS undriftable"): adopts addr via a real scan (ScanNew expected)

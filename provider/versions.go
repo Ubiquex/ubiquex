@@ -26,7 +26,7 @@ const versionsAPIBase = "https://registry.terraform.io/v1/providers"
 
 // versionsResponse is the subset of the real "list versions" response
 // this package reads -- confirmed against the real, live endpoint by
-// UBI-99's own session (docs/sdk.md's "Amendment ... UBI-99"), reused
+// UBI-99's own session (ubiquex-knowledge/records/retired/sdk.md's "Amendment ... UBI-99"), reused
 // here rather than re-verified from scratch a second time.
 type versionsResponse struct {
 	Versions []struct {

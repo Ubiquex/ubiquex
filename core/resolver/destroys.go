@@ -10,7 +10,7 @@ import (
 )
 
 // parseDestroyBatch validates intent's own destroys[] list and returns it
-// as (address-by-key, ordered keys) -- docs/resolver.md's own "Amendment
+// as (address-by-key, ordered keys) -- ubiquex-knowledge/docs/engine/resolver.md's own "Amendment
 // (UBI-30): destroys" resolve-time validation, symmetric to op:"create"/
 // op:"modify"'s own presence check but the opposite direction: every
 // destroy target must already be present in FoldState (ErrDestroyTargetMissing
@@ -69,7 +69,7 @@ func destroyAddrSet(byKey map[string]core.Address) map[string]bool {
 	return set
 }
 
-// resolveDestroys finishes docs/resolver.md's own "Amendment (UBI-30):
+// resolveDestroys finishes ubiquex-knowledge/docs/engine/resolver.md's own "Amendment (UBI-30):
 // destroys" resolution -- resolve-time orphan protection (intra-stack via
 // the ledger's own historically recorded depends_on edges, cross-stack via
 // the operator-supplied knownDependents) and building each DestroyEntry's
@@ -80,7 +80,7 @@ func destroyAddrSet(byKey map[string]core.Address) map[string]bool {
 // (resolveRef's own ErrRefToDestroyTarget check already guarantees it no
 // longer references a destroy target by this point).
 //
-// providers is docs/resolver.md's own "Amendment (2026-07-18, UBI-43):
+// providers is ubiquex-knowledge/docs/engine/resolver.md's own "Amendment (2026-07-18, UBI-43):
 // multi-provider stacks" input, threaded through from resolveOnce: each
 // destroy target's own provider is inferred fresh against the currently
 // declared set (by its own Address.Type), never inherited from whichever
@@ -88,7 +88,7 @@ func destroyAddrSet(byKey map[string]core.Address) map[string]bool {
 // before this amendment, and trusting stale history over the stack's own
 // current declaration would be exactly the silent-drift risk this project
 // exists to catch. destroys[] entries carry no per-entry provider hint
-// (docs/schema.md's own amendment scopes that escape hatch to
+// (ubiquex-knowledge/docs/engine/schema.md's own amendment scopes that escape hatch to
 // resources[]) -- a genuinely ambiguous destroy target's type is a hard
 // error, full stop.
 func resolveDestroys(
@@ -109,7 +109,7 @@ func resolveDestroys(
 	}
 
 	// dependsOn[key] is the reversed-edge set feeding DestroyEntry.DependsOn
-	// -- see the three-way classification in the loop below, docs/resolver.md's
+	// -- see the three-way classification in the loop below, ubiquex-knowledge/docs/engine/resolver.md's
 	// own "Orphan protection" section.
 	dependsOn := make(map[string][]string, len(order))
 	for _, key := range order {
@@ -181,7 +181,7 @@ func resolveDestroys(
 		if ferr != nil {
 			return nil, nil, fmt.Errorf("resolve destroy %s: %w", addr, ferr)
 		}
-		prov, perr := InferProvider(providers, addr.Type, nil) // no per-entry hint for destroys -- docs/schema.md's own amendment
+		prov, perr := InferProvider(providers, addr.Type, nil) // no per-entry hint for destroys -- ubiquex-knowledge/docs/engine/schema.md's own amendment
 		if perr != nil {
 			return nil, nil, perr
 		}
@@ -232,7 +232,7 @@ func resolveDestroys(
 
 // historicalReverseDependents walks l's whole chain once and returns,
 // keyed by canonical address string, every OTHER address whose OWN MOST
-// RECENTLY RECORDED create/modify names it via depends_on -- docs/resolver.md's
+// RECENTLY RECORDED create/modify names it via depends_on -- ubiquex-knowledge/docs/engine/resolver.md's
 // own "orphan protection" walk ("does any live resource still depend on
 // this address"), computed once for the whole destroy batch rather than
 // once per target (the ledger is walked once regardless of how many
@@ -262,7 +262,7 @@ func resolveDestroys(
 // (e.g. a tag change) to the SAME address was being folded into this map
 // too, its own Modification.DependsOn (always empty -- that field is a
 // resolver-produced, change-proposal-only concept; drift_adopt's own
-// GenerateProposal never populates it, docs/schema.md's own amendment)
+// GenerateProposal never populates it, ubiquex-knowledge/docs/engine/schema.md's own amendment)
 // silently overwriting and erasing a REAL depends_on relationship a
 // change proposal had recorded earlier for the same address. The live
 // symptom: destroying a queue alone (its dependent policy never touched
@@ -325,7 +325,7 @@ func historicalReverseDependents(l *core.Ledger) (map[string][]string, error) {
 	return reverse, nil
 }
 
-// crossStackOrphanCheck implements docs/resolver.md's own best-effort,
+// crossStackOrphanCheck implements ubiquex-knowledge/docs/engine/resolver.md's own best-effort,
 // explicit cross-stack half of orphan protection: walk every named
 // neighbor ledger for a cross_stack_pin naming addr, refusing
 // (ErrDestroyOrphaned) if one is found. Returns the resolution.inputs

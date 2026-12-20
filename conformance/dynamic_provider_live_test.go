@@ -200,7 +200,7 @@ func TestConformance_DynamicProvider_GitHub_AllProbes(t *testing.T) {
 	// Probe 4 (drift-detectability, live): adopt, then rescan with zero
 	// mutation -- separate ledger from probe 3's own adopt (RunScan
 	// itself refuses to re-adopt an address the ledger already tracks).
-	// A real Finding here is NOT necessarily a bug -- docs/conformance-harness.md's
+	// A real Finding here is NOT necessarily a bug -- ubiquex-knowledge/records/conformance-harness.md's
 	// own design treats "structurally undriftable" as a legitimate,
 	// reportable TYPE CLASSIFICATION (the real hashicorp/time precedent),
 	// not a correctness failure -- so this only fails the test on an
@@ -213,7 +213,7 @@ func TestConformance_DynamicProvider_GitHub_AllProbes(t *testing.T) {
 			t.Fatalf("ProbeDriftLive: %v", err)
 		}
 		if finding != nil {
-			t.Logf("real undriftable finding (not necessarily a bug, see docs/conformance-harness.md): %+v", finding)
+			t.Logf("real undriftable finding (not necessarily a bug, see ubiquex-knowledge/records/conformance-harness.md): %+v", finding)
 		} else {
 			t.Log("no finding")
 		}
@@ -415,7 +415,7 @@ func TestConformance_DynamicProvider_AWS_SQS_AllProbes(t *testing.T) {
 	if finding, err := ProbeDriftLive(context.Background(), driftLedger, baseCfg, lookup); err != nil {
 		t.Fatalf("ProbeDriftLive: %v", err)
 	} else if finding != nil {
-		t.Logf("real undriftable finding (not necessarily a bug, see docs/conformance-harness.md): %+v", finding)
+		t.Logf("real undriftable finding (not necessarily a bug, see ubiquex-knowledge/records/conformance-harness.md): %+v", finding)
 	} else {
 		t.Log("probe 4 (drift-detectability): no finding")
 	}

@@ -92,7 +92,7 @@ required, additively, for any plan with blast_radius.destroys > 0 -- two distinc
 irreversible class, checked before the prompt even renders. A plan consumed this way (accepted,
 whether shipped cleanly or not) is pruned from .ubx/plans/ so it never reappears as "latest".
 
-Safe to re-run: ubx ship is idempotent by contract (docs/executor.md). A resource already shipped in a
+Safe to re-run: ubx ship is idempotent by contract (ubiquex-knowledge/docs/engine/executor.md). A resource already shipped in a
 prior attempt is skipped -- including, for a change proposal, recovering its real shipped output from
 the ledger so a still-pending dependent can proceed correctly even after a crash between the two; a
 resource left in an unresolved state (a crash, a timeout) is reconciled against live reality before
@@ -104,7 +104,7 @@ Freshness is re-verified for every modified resource, immediately before its own
 once at the start -- so reality moving mid-run is refused, never bulldozed. Only drift_revert and
 change proposals can be shipped; every other kind is record-only (nothing to ship).
 
-Long-running provider calls and read-back reconciliation loops narrate live (docs/cli-output-spec.md:
+Long-running provider calls and read-back reconciliation loops narrate live (ubiquex-knowledge/records/retired/cli-output-spec.md:
 "the read-back verification line is mandatory") -- a real destroy's own honest wait for eventual
 consistency shows its own work instead of sitting silent.`,
 		Args: cobra.MaximumNArgs(1),
@@ -255,7 +255,7 @@ consistency shows its own work instead of sitting silent.`,
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: %w", err)}
 			}
 
-			// docs/executor.md's own "Amendment (UBI-43): multi-provider
+			// ubiquex-knowledge/docs/engine/executor.md's own "Amendment (UBI-43): multi-provider
 			// stacks" client pool -- a stack with a real provider table in
 			// .ubx/config, [thirdparty_providers] or [providers] or both
 			// (hasProviderTable), gets a genuine multi-entry pool (cli/providerpool.go),
@@ -263,7 +263,7 @@ consistency shows its own work instead of sitting silent.`,
 			// own nodes actually need; a single-provider stack (no table)
 			// keeps working exactly as it always has, one provider launched
 			// up front, wrapped in the trivial SingleApplierPool. Never both
-			// at once -- see docs/resolver.md's own staged
+			// at once -- see ubiquex-knowledge/docs/engine/resolver.md's own staged
 			// --source/--provider-version retirement plan for what happens
 			// when a table AND the singular flags are both given.
 			if hasProviderTable(cfg) {
@@ -334,7 +334,7 @@ consistency shows its own work instead of sitting silent.`,
 	cmd.Flags().StringVar(&providerConfig, "provider-config", "{}", "JSON object configuring the provider, e.g. {\"region\":\"us-east-1\"}")
 	cmd.Flags().DurationVar(&timeout, "timeout", 5*time.Minute, "overall timeout for the ship run")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit one JSON document instead of human text")
-	cmd.Flags().BoolVar(&confirmDestroys, "confirm-destroys", false, "required for inline local-tier acceptance of any plan with blast_radius.destroys > 0 (docs/schema.md); unused when <hash> is already an accepted proposal, since that confirmation already happened at its own accept time -- --confirm-terminate is the identical flag under \"ubx terminate\"'s own human-facing name, either spelling satisfies the other")
+	cmd.Flags().BoolVar(&confirmDestroys, "confirm-destroys", false, "required for inline local-tier acceptance of any plan with blast_radius.destroys > 0 (ubiquex-knowledge/docs/engine/schema.md); unused when <hash> is already an accepted proposal, since that confirmation already happened at its own accept time -- --confirm-terminate is the identical flag under \"ubx terminate\"'s own human-facing name, either spelling satisfies the other")
 	cmd.Flags().BoolVar(&confirmTerminate, "confirm-terminate", false, "alias for --confirm-destroys -- the name \"ubx terminate\"'s own \"next:\" hint shows, since that's the verb a human actually typed; sets the identical requirement, either flag satisfies both")
 	cmd.Flags().BoolVar(&yes, "yes", false, "skip the interactive \"type yes\" confirmation for inline local-tier acceptance (for CI/scripts) -- the receipt still renders; required on a non-TTY, which never prompts")
 	cmd.Flags().BoolVar(&fullHashes, "full-hashes", false, "render every hash in full instead of the default 12-char short form")
@@ -470,7 +470,7 @@ func confirmAndAccept(cmd *cobra.Command, ledger *core.Ledger, st *styler, draft
 	// again in full here (every resource, every attribute, every
 	// assumption) is pure noise for a plan a human has already read,
 	// especially now that a real multi-resource receipt can run to
-	// pages of formatted JSON (docs/cli-output-spec.md's own v2 receipt
+	// pages of formatted JSON (ubiquex-knowledge/records/retired/cli-output-spec.md's own v2 receipt
 	// format). The signing moment needs just enough to confirm THIS is
 	// still the plan being signed -- stack, age, and the blast radius --
 	// not a second full copy of it.
@@ -579,14 +579,14 @@ func warnIfRecentUnattributedAdopt(out io.Writer, st *styler, p *core.Proposal) 
 // isRecordOnlyKind reports whether k's own resolution IS its acceptance
 // -- nothing left for `ubx ship` to execute against a real provider
 // (UBI-49 residual #4). adoption/drift_adopt are both "record reality as
-// signed" (docs/cli-output-spec.md's own scan-card wording); drift_revert
+// signed" (ubiquex-knowledge/records/retired/cli-output-spec.md's own scan-card wording); drift_revert
 // and change are the only two kinds executor.Ship actually applies.
 func isRecordOnlyKind(k core.ProposalKind) bool {
 	return k == core.KindAdoption || k == core.KindDriftAdopt
 }
 
 // humanAge renders a duration-since-t the way a person reads it --
-// coarsest meaningful unit only, matching docs/cli-output-spec.md's own
+// coarsest meaningful unit only, matching ubiquex-knowledge/records/retired/cli-output-spec.md's own
 // ship example ("plan 0509dd5d · 2m old").
 func humanAge(t time.Time) string {
 	d := time.Since(t)
@@ -804,7 +804,7 @@ func addressOpKinds(p *core.Proposal) map[string]resourceOpKind {
 }
 
 // newProgressPrinter builds executor.ProgressEvent callback for `ubx
-// ship`'s own live narration (UBI-61, docs/cli-output-spec.md: "the
+// ship`'s own live narration (UBI-61, ubiquex-knowledge/records/retired/cli-output-spec.md: "the
 // read-back verification line is mandatory"). kinds (addressOpKinds)
 // colors+bolds each resource's own address header by its operation kind
 // (green create, red destroy, yellow modify) -- the UBI-61 comment
@@ -1320,7 +1320,7 @@ func newProgressPrinter(out io.Writer, st *styler, tty bool, termWidth int, kind
 }
 
 // reportAlreadyApplied handles executor.Ship's simplest idempotency case
-// (docs/executor.md): every resource was already applied in a prior
+// (ubiquex-knowledge/docs/engine/executor.md): every resource was already applied in a prior
 // attempt, so this run touched nothing and wrote no new apply record.
 // Reports the most recent sealed attempt as evidence, rather than an empty
 // response -- a human asking "did this ship already?" gets the same
@@ -1349,8 +1349,8 @@ func reportAlreadyApplied(out io.Writer, ledger *core.Ledger, p *core.Proposal, 
 // printShipReport is ubx ship's human output: one line per resource's
 // final state for this attempt, any recorded errors underneath it
 // (including a redacted-after decline's own manual-steps-style message,
-// docs/executor.md), and a trailing summary line. Green ✓ / red ✗ leads
-// each line (docs/cli-output-spec.md: green = confirmations, red =
+// ubiquex-knowledge/docs/engine/executor.md), and a trailing summary line. Green ✓ / red ✗ leads
+// each line (ubiquex-knowledge/records/retired/cli-output-spec.md: green = confirmations, red =
 // destroys/failures) -- the underlying "<state>: <address>" wording is
 // unchanged, so an existing substring assertion still finds it.
 // renderElapsed is the one spelling of a duration in ship's output.

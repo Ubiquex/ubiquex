@@ -91,7 +91,7 @@ func TestShip_ReconcileSameBatchEffects_AttachmentMutatesRole(t *testing.T) {
 // referencing both via $computed) exactly like a real
 // aws_iam_role_policy_attachment, then terminate all 3 together in ONE
 // destroy proposal. The attachment must destroy first (role/policy's own
-// DestroyEntry.DependsOn names it, docs/resolver.md's own orphan-
+// DestroyEntry.DependsOn names it, ubiquex-knowledge/docs/engine/resolver.md's own orphan-
 // protection reverse edge set) -- and its real destroy-time effect
 // (reverting attachment_count back to 0 on both) is exactly the kind of
 // real, factual drift shipDestroyNode's own freshness precheck would

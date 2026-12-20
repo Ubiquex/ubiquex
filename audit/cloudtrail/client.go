@@ -12,7 +12,7 @@
 // different wire protocol and concern from calling an AWS management API
 // directly. Scope is intentionally narrow — LookupEvents (management
 // events only, ~90-day default retention), no trail configuration, no
-// CloudTrail Lake — per docs/plan.md's UBI-10 scoping.
+// CloudTrail Lake — per UBI-10's scoping.
 package cloudtrail
 
 import (

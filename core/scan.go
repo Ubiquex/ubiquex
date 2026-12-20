@@ -172,7 +172,7 @@ type ScanResult struct {
 	// ProviderChecksum is "sha256:<hex>" of the exact provider binary used
 	// for this scan, if the caller supplied one (see ScanRequest) —
 	// persisted into the generated proposal's resolution.inputs entry as
-	// attribution evidence (docs/architecture.md — provider acquisition,
+	// attribution evidence (ubiquex-knowledge/records/retired/architecture.md — provider acquisition,
 	// UBI-8). Empty if the caller didn't supply one (e.g. scanning via a
 	// hand-picked --provider path rather than an acquired/verified one).
 	ProviderChecksum string
@@ -205,7 +205,7 @@ type ScanRequest struct {
 
 	// ProviderSource is the provider's Terraform-source identity (e.g.
 	// "hashicorp/google"), used only to look up a teaching-error hint for
-	// ErrResourceUnreadable (UBI-21, docs/architecture.md — GCP support:
+	// ErrResourceUnreadable (UBI-21, ubiquex-knowledge/records/retired/architecture.md — GCP support:
 	// core/lookuphints is keyed by (source, type), not type alone).
 	// Populated by the CLI from --source when that's how the provider was
 	// resolved; left empty for a raw --provider path, since ubx has no
@@ -231,7 +231,7 @@ func RunScan(ctx context.Context, prov StateReader, l *Ledger, req ScanRequest) 
 
 	// Drift is classified against the ledger's own reconstructed truth
 	// (FoldState), not merely the last thing a scan happened to observe
-	// (Ledger.LastObservedHash) -- see docs/architecture.md's "Revert path"
+	// (Ledger.LastObservedHash) -- see ubiquex-knowledge/records/retired/architecture.md's "Revert path"
 	// section ("A necessary correction") for why these two, which coincide
 	// for every proposal kind that predates drift_revert, can genuinely
 	// diverge once an accepted-but-not-yet-applied drift_revert exists.
@@ -411,7 +411,7 @@ func isZeroishLiteral(raw json.RawMessage) bool {
 // core/executor (UBI-26): unlike VerifyFreshness, which only compares a
 // fresh read's hash against a recorded one and discards the body,
 // core/executor needs the full observed state itself, to construct an
-// ApplyResourceChange request's PriorState/PlannedState (docs/executor.md
+// ApplyResourceChange request's PriorState/PlannedState (ubiquex-knowledge/docs/engine/executor.md
 // -- "Constructing PlannedState without planning"). Behaves identically to
 // what RunScan/VerifyFreshness already do internally; this is a reuse, not
 // a second read pipeline.
@@ -459,7 +459,7 @@ func readAndFingerprint(ctx context.Context, prov StateReader, addr Address, pro
 }
 
 // lookupHintText builds ErrResourceUnreadable's teaching-error suffix
-// (UBI-20 workstream 3, docs/architecture.md — Teaching errors): a
+// (UBI-20 workstream 3, ubiquex-knowledge/records/retired/architecture.md — Teaching errors): a
 // (providerSource, resourceType)-specific hint for the handful of types
 // core/lookuphints (generated from conformance.Registry's
 // empirically-verified LookupHint field, keyed by provider source since
@@ -614,7 +614,7 @@ func GenerateProposal(l *Ledger, stack string, res *ScanResult) (*Proposal, erro
 
 // GenerateRevertProposal builds the drift_revert proposal for a scan result
 // that found drift -- the corrective counterpart to GenerateProposal's
-// drift_adopt from the same observation (docs/architecture.md's "Revert
+// drift_adopt from the same observation (ubiquex-knowledge/records/retired/architecture.md's "Revert
 // path"). Only meaningful for ScanDrifted (a never-seen-before resource has
 // nothing to revert to); callers must check res.Outcome first, same
 // discipline as GenerateProposal.
@@ -622,7 +622,7 @@ func GenerateProposal(l *Ledger, stack string, res *ScanResult) (*Proposal, erro
 // Unlike drift_adopt's before=ledger/after=observed, a drift_revert's delta
 // is before=observed(drifted)/after=ledger(restored-to) -- the same
 // diffAttributes function GenerateProposal uses, arguments swapped. Its
-// blast_radius is real (docs/schema.md's drift_revert amendment): accepting
+// blast_radius is real (ubiquex-knowledge/docs/engine/schema.md's drift_revert amendment): accepting
 // it is a decision to actually change cloud, not a record of something that
 // already happened.
 func GenerateRevertProposal(l *Ledger, stack string, res *ScanResult) (*Proposal, error) {
@@ -681,8 +681,8 @@ func GenerateRevertProposal(l *Ledger, stack string, res *ScanResult) (*Proposal
 
 // VerifyFreshness re-reads addr's live state and confirms it still matches
 // p's recorded observed_hash for that address, blocking acceptance of a
-// proposal whose claimed observation is now stale (docs/plan.md Slice 3 —
-// "reality changes between propose and accept"). The lookup key is read
+// proposal whose claimed observation is now stale (reality changed
+// between propose and accept). The lookup key is read
 // back from p's own resolution.inputs entry (see ResolutionInput.Lookup) —
 // callers don't need to already know, or re-supply, what was used to
 // generate the proposal in the first place. providerSource is passed
@@ -778,7 +778,7 @@ func VerifyFreshness(ctx context.Context, prov StateReader, l *Ledger, addr Addr
 // distinction by convention (e.g. "data_aws_ec2_instance", underscore,
 // never a literal dot -- a dotted form does not survive
 // Address.String()/ParseAddress's own round trip, ParseAddress splits
-// on the first two dots only, docs/schema.md's own "Amendment: data
+// on the first two dots only, ubiquex-knowledge/docs/engine/schema.md's own "Amendment: data
 // sources" has the full real account, corrected here alongside that
 // amendment rather than left disagreeing with it) -- the same
 // three-component (stack, type, name) shape every other address in

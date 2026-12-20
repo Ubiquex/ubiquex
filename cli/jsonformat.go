@@ -9,7 +9,7 @@ import (
 
 // jsonFormatVersion is the schema version stamped into every --json
 // payload's top-level "format" field (UBI-20 workstream 2,
-// docs/architecture.md — --json on scan, status, why). It is a schema
+// ubiquex-knowledge/records/retired/architecture.md — --json on scan, status, why). It is a schema
 // version, distinct from the product's own Version -- bumped only when a
 // verb's JSON *shape* changes incompatibly, so a scripted consumer can
 // check it once and know exactly what fields to expect.

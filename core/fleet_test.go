@@ -59,7 +59,7 @@ func TestFleet_MultiStack(t *testing.T) {
 	l := Open(dir)
 
 	// Two different stacks, sharing the same ledger directory --
-	// docs/architecture.md's confirmed (not assumed) finding that this
+	// ubiquex-knowledge/records/retired/architecture.md's confirmed (not assumed) finding that this
 	// chains correctly since GenerateProposal always reads the live head.
 	fpPayments := &fakeProvider{state: json.RawMessage(`{"id":"a","tags":{"env":"prod"}}`)}
 	addrPayments := Address{Stack: "payments", Type: "aws_s3_bucket", Name: "a"}

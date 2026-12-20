@@ -17,7 +17,7 @@ import (
 // (<mirrorDir>/<namespace>/<type>/<version>/<goos>_<goarch>/<file>) --
 // the same mechanism UBI-8 built specifically so a local binary can be
 // used "directly, unverified" with no network access at all
-// (docs/architecture.md), reused here rather than inventing a second
+// (ubiquex-knowledge/records/retired/architecture.md), reused here rather than inventing a second
 // hermetic-provider seam just for "ubx sdk gen"'s own tests.
 func writeMirrorProvider(t *testing.T, mirrorDir, namespace, typ, version string) {
 	t.Helper()
@@ -224,7 +224,7 @@ func TestSDKGen_GeneratesBindingsFromRealSchema_ViaMirror(t *testing.T) {
 
 	// Re-running is idempotent and deterministic -- the same real schema,
 	// acquired fresh again via the mirror, produces byte-identical output
-	// (docs/sdk.md's own "always regenerates... never a stale cache"
+	// (ubiquex-knowledge/records/retired/sdk.md's own "always regenerates... never a stale cache"
 	// posture, checked here for the CLI path specifically, not just
 	// sdk/codegen/templates/ts's own Go-level determinism test).
 	out2, err := runUbx(t, []string{

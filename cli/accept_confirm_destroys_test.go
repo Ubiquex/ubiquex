@@ -12,7 +12,7 @@ import (
 // proposal carrying exactly one delta.destroys entry -- the same
 // hand-written-JSON convention TestAcceptThenWhy already uses for a create,
 // with the destroy_target resolution input core.Validate now requires
-// (docs/schema.md's "Amendment: destroys").
+// (ubiquex-knowledge/docs/engine/schema.md's "Amendment: destroys").
 const destroyProposalJSON = `{
 	"schema_version": 2,
 	"stack": "payments",

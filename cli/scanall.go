@@ -19,7 +19,7 @@ import (
 
 // scanAllOptions is ubx scan --all's flag surface, gathered into one
 // struct since runScanAll (unlike the single-resource path) has its own
-// distinct set of required/optional flags -- see docs/architecture.md's
+// distinct set of required/optional flags -- see ubiquex-knowledge/records/retired/architecture.md's
 // "Bulk onboarding" section for the full design this implements.
 //
 // Providers/ProviderConfigs (UBI-43 session 5) is .ubx/config's own
@@ -91,7 +91,7 @@ func runScanAll(ctx context.Context, out io.Writer, opts scanAllOptions) error {
 		return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --all: %w", err)}
 	}
 
-	// docs/architecture.md's own "Bulk onboarding" section, generalized for
+	// ubiquex-knowledge/records/retired/architecture.md's own "Bulk onboarding" section, generalized for
 	// UBI-43 session 5: a real [thirdparty_providers] table means every enumerated
 	// resource gets its provider inferred fresh by type, since a
 	// tfstate-imported resource has no ledger history to carry a recorded
@@ -134,7 +134,7 @@ func runScanAll(ctx context.Context, out io.Writer, opts scanAllOptions) error {
 	// every one of N generated proposals would carry the exact same
 	// (real) parent, valid for only the first of them to ever be
 	// accepted. Since a proposal's hash is a pure function of its content
-	// (Parent included, Acceptance/ID/Status excluded -- docs/schema.md),
+	// (Parent included, Acceptance/ID/Status excluded -- ubiquex-knowledge/docs/engine/schema.md),
 	// nextParent tracks what the head *will* be after accepting every
 	// proposal generated so far, in this same order, forming a real,
 	// sequentially-acceptable chain the moment the batch is written --
@@ -262,7 +262,7 @@ func runScanAll(ctx context.Context, out io.Writer, opts scanAllOptions) error {
 }
 
 // printSkipSummary prints one line per skip reason, sorted for
-// deterministic output -- docs/architecture.md: "recorded with its
+// deterministic output -- ubiquex-knowledge/records/retired/architecture.md: "recorded with its
 // address and reason in a skipped-summary."
 func printSkipSummary(out io.Writer, skipped map[string]int) {
 	if len(skipped) == 0 {

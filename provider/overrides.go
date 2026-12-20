@@ -2,7 +2,7 @@ package provider
 
 // SensitiveOverride names one attribute path ubx treats as sensitive
 // regardless of what a provider's own schema says (UBI-24,
-// docs/architecture.md -- "Sensitive overrides"). Data, not code -- the
+// ubiquex-knowledge/records/retired/architecture.md -- "Sensitive overrides"). Data, not code -- the
 // same posture core/lookuphints already established for teaching-error
 // hints (UBI-20): a small, committed, human-readable table.
 //
@@ -32,7 +32,7 @@ type SensitiveOverride struct {
 // hashicorp/helm (UBI-24) found no further candidates -- every other
 // computed attribute checked is structural/identity data the provider
 // itself derives, never a rendering of operator-supplied values the way
-// these three are (see docs/architecture.md for the full audit writeup).
+// these three are (see ubiquex-knowledge/records/retired/architecture.md for the full audit writeup).
 var SensitiveOverrides = []SensitiveOverride{
 	{Source: "hashicorp/helm", Type: "helm_release", Path: "manifest"},
 	{Source: "hashicorp/helm", Type: "helm_release", Path: "metadata.values"},

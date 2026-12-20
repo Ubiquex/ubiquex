@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-// evaluatorFlags is the exact locked-down `deno run` flag set docs/sdk.md's
+// evaluatorFlags is the exact locked-down `deno run` flag set ubiquex-knowledge/records/retired/sdk.md's
 // own "hermetic evaluator" section commits to -- decided empirically
 // (UBI-33/34 session 1), re-verified rigorously this session:
 //
@@ -60,7 +60,7 @@ var evaluatorFlags = []string{
 // program's own describe function to an explicit evaluate() call this
 // script only reaches afterward -- then statically, literally import the
 // program's own entry file and run it, printing the resulting document
-// as the ONLY thing on stdout. A thrown exception (docs/sdk.md's own
+// as the ONLY thing on stdout. A thrown exception (ubiquex-knowledge/records/retired/sdk.md's own
 // adversarial row 4: "no partial intent/v1 is ever emitted") is caught
 // here, reported to stderr with the program's own real stack trace/
 // message verbatim, and turned into a nonzero exit -- stdout stays
@@ -100,7 +100,7 @@ func runOnce(ctx context.Context, entryFile, blueprintRoots string, blueprintImp
 
 	denoPath, err := exec.LookPath("deno")
 	if err != nil {
-		return nil, nil, fmt.Errorf("deno not found in PATH -- the SDK evaluator requires Deno (https://deno.com), chosen empirically over Node/isolated-vm (docs/sdk.md's own \"hermetic evaluator\" section): %w", err)
+		return nil, nil, fmt.Errorf("deno not found in PATH -- the SDK evaluator requires Deno (https://deno.com), chosen empirically over Node/isolated-vm (ubiquex-knowledge/records/retired/sdk.md's own \"hermetic evaluator\" section): %w", err)
 	}
 
 	assetsDir, err := extractAssets()

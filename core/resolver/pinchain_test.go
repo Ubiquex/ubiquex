@@ -18,7 +18,7 @@ import (
 // directly, core/resolver/resolver.go) only ever walks p's OWN
 // resolution.inputs, never opening a neighbor's proposal to check ITS
 // pins; no design doc anywhere in this codebase claims staleness should
-// cascade (docs/resolver-adversarial.md's own honest framing: a
+// cascade (ubiquex-knowledge/records/resolver-adversarial.md's own honest framing: a
 // multi-hop pin chain is named as NOT YET COVERED, "a candidate for a
 // later extension," never a settled "it cascades" claim). Code and
 // design AGREE on today's actual, per-pair-only behavior. Founder
@@ -199,7 +199,7 @@ func TestWalkPinChain_DirectNeighborStale_StillCaughtByVerifyPins(t *testing.T) 
 	pA, _, networking := threeStackFixture(t)
 
 	// networking (the DIRECT neighbor) genuinely advances -- the
-	// direct-neighbor staleness case docs/resolver-adversarial.md's own
+	// direct-neighbor staleness case ubiquex-knowledge/records/resolver-adversarial.md's own
 	// row 5 already covers, reconfirmed here alongside the new
 	// multi-hop tests for a complete before/after picture in one file.
 	seedLedger(t, networking, core.Address{Stack: "networking", Type: "aws_db_instance", Name: "second"}, `{"id":"db-456"}`)

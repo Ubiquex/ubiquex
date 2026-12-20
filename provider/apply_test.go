@@ -47,7 +47,7 @@ func TestApplyResourceChange_HappyPath_V6V5(t *testing.T) {
 // TestApplyResourceChange_DiagnosticError_V6V5 confirms a provider's
 // ERROR-severity diagnostic surfaces as *DiagnosticError specifically --
 // the signal core/executor's terminal classification depends on
-// (docs/executor.md's error taxonomy) -- distinguishable from a bare
+// (ubiquex-knowledge/docs/engine/executor.md's error taxonomy) -- distinguishable from a bare
 // transport failure.
 func TestApplyResourceChange_DiagnosticError_V6V5(t *testing.T) {
 	for _, mode := range []string{"ok-v6", "ok-v5"} {
@@ -83,7 +83,7 @@ func TestApplyResourceChange_DiagnosticError_V6V5(t *testing.T) {
 // TestApplyResourceChange_Timeout_V6V5 confirms a provider that never
 // responds surfaces as an ordinary context-deadline error -- never a
 // *DiagnosticError -- so core/executor's caller correctly classifies it
-// "retryable" rather than "terminal" (docs/executor.md).
+// "retryable" rather than "terminal" (ubiquex-knowledge/docs/engine/executor.md).
 func TestApplyResourceChange_Timeout_V6V5(t *testing.T) {
 	for _, mode := range []string{"ok-v6", "ok-v5"} {
 		t.Run(mode, func(t *testing.T) {

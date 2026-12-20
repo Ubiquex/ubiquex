@@ -11,7 +11,7 @@ import (
 
 // attr is a small test-only constructor -- fixture schemas here are
 // fabricated Go literals, no real provider binary needed for this
-// package's own tests (docs/sdk.md's own "fake for unit tests, real for
+// package's own tests (ubiquex-knowledge/records/retired/sdk.md's own "fake for unit tests, real for
 // live verification" split, slice 1).
 func attr(name, ctyType string, required, optional, computed, sensitive bool) provider.Attribute {
 	return provider.Attribute{
@@ -172,7 +172,7 @@ func TestFromSchema_NestedBlock_SingleGroupListSetMap(t *testing.T) {
 
 func TestFromSchema_DeeplyNestedBlocks_Recurse(t *testing.T) {
 	// Mirrors the real, empirically-confirmed shape UBI-23 found nesting
-	// as deep as 4 levels (docs/architecture.md's own "Sensitive
+	// as deep as 4 levels (ubiquex-knowledge/records/retired/architecture.md's own "Sensitive
 	// overrides" section) -- this package's own recursion needs to handle
 	// real depth, not just one level.
 	schema := &provider.Schema{
@@ -502,7 +502,7 @@ func TestFromSchema_LeadingDigitAfterUnderscoreStrip_Skipped(t *testing.T) {
 
 func TestFromSchema_Deterministic_AcrossRepeatedCalls(t *testing.T) {
 	// The conformance suite's own byte-identical-after-canonicalization
-	// discipline (docs/sdk.md) depends on codegen output never varying
+	// discipline (ubiquex-knowledge/records/retired/sdk.md) depends on codegen output never varying
 	// run to run for the same real schema -- confirmed directly here,
 	// not just assumed from the sorted-keys fix inside typeRefFromCty.
 	schema := &provider.Schema{
@@ -1473,7 +1473,7 @@ func TestFileStem_LongName_TruncatedWithDeterministicSuffix(t *testing.T) {
 // TestFileStem_Deterministic_AcrossRepeatedCalls proves the same real
 // requirement TestFromSchema_Deterministic_AcrossRepeatedCalls already
 // pins for schema translation: the same name must always produce the
-// same file stem, run after run (docs/schema.md's own "anything feeding
+// same file stem, run after run (ubiquex-knowledge/docs/engine/schema.md's own "anything feeding
 // generated output must be canonical and reproducible" -- a shortened
 // file path is generated output the same way a hash is).
 func TestFileStem_Deterministic_AcrossRepeatedCalls(t *testing.T) {

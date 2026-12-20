@@ -27,8 +27,8 @@ func TestAutodetectMedium_ReadmeNeverFalsePositive(t *testing.T) {
 }
 
 // TestAutodetectMedium_SDKProgram_ContentSniffed proves a .go file is
-// only ever detected when it carries the real SDK import (docs/
-// cli-output-spec.md §v2's own "extension + intent-marker sniffing"
+// only ever detected when it carries the real SDK import (
+// ubiquex-knowledge/records/retired/cli-output-spec.md §v2's own "extension + intent-marker sniffing"
 // rule) -- an arbitrary .go file sitting in the same directory (a
 // common case, this being a Go module) never false-positives just
 // because of its extension.

@@ -15,7 +15,7 @@ import (
 )
 
 // k8sProviderVersion/helmProviderVersion are pinned, not "latest" (see
-// docs/architecture.md -- provider acquisition, UBI-8: explicit version
+// ubiquex-knowledge/records/retired/architecture.md -- provider acquisition, UBI-8: explicit version
 // pins only).
 const (
 	k8sProviderVersion  = "2.35.1"
@@ -83,7 +83,7 @@ func kubeconfigProviderConfig(kubeContext string) json.RawMessage {
 // helmKubeconfigProviderConfig is the same thing for hashicorp/helm,
 // whose "kubernetes" config lives inside a nested (NestingList) block --
 // confirmed directly against the real provider schema, not assumed (see
-// docs/architecture.md's "Kubernetes support" section).
+// ubiquex-knowledge/records/retired/architecture.md's "Kubernetes support" section).
 func helmKubeconfigProviderConfig(kubeContext string) json.RawMessage {
 	b, _ := json.Marshal(map[string]any{
 		"kubernetes": []map[string]string{{
@@ -106,7 +106,7 @@ func runKubectl(t *testing.T, args ...string) {
 // simpler lookup shape Stage 2 found: {"id": "<namespace>/<name>"} alone
 // -- never the {"metadata": [{"name":..., "namespace":...}]} shape
 // metadata's own NestingList schema modeling would otherwise suggest is
-// required (docs/architecture.md's "Kubernetes support" §1).
+// required (ubiquex-knowledge/records/retired/architecture.md's "Kubernetes support" §1).
 func TestConformance_KubernetesConfigMap(t *testing.T) {
 	RequireLive(t)
 	kubeContext := requireKubeContext(t)
@@ -239,7 +239,7 @@ func TestConformance_KubernetesNamespace(t *testing.T) {
 // and that a real `helm upgrade --set` values change is detected via
 // metadata[0].values -- the field that actually carries a values drift,
 // since the top-level values/chart attributes are write-only config the
-// provider never backfills from a live read (docs/architecture.md's
+// provider never backfills from a live read (ubiquex-knowledge/records/retired/architecture.md's
 // "Kubernetes support" §4).
 func TestConformance_HelmRelease(t *testing.T) {
 	RequireLive(t)

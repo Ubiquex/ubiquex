@@ -1,4 +1,4 @@
-// Package runner is docs/sdk.md's own "sdk/conformance/runner/": evaluate
+// Package runner is ubiquex-knowledge/records/retired/sdk.md's own "sdk/conformance/runner/": evaluate
 // each language's program, canonicalize, byte-compare to golden/ (slice
 // 6, built alongside slice 7's live finale, UBI-33/34 session 4). TS, Go,
 // and Python runners all exist now (UBI-35 added Go's own case, UBI-36
@@ -34,19 +34,19 @@ func requireDeno(t *testing.T) {
 	}
 }
 
-// TestPaymentsGoldenCase_TS is the suite's own first case (docs/sdk.md's
+// TestPaymentsGoldenCase_TS is the suite's own first case (ubiquex-knowledge/records/retired/sdk.md's
 // slice 6): programs/ts/payments.ts, evaluated for real through the real
 // Deno harness -- no real provider binary needed at evaluate time
 // (programs/ts/generated/hashicorp-aws.ts is already-generated, static,
 // committed content; codegen ran once, offline-after-generation is the
-// whole point, docs/sdk.md's own "ubx sdk gen" section) -- byte-compared
+// whole point, ubiquex-knowledge/records/retired/sdk.md's own "ubx sdk gen" section) -- byte-compared
 // against golden/payments.json after canonicalization on both sides
 // (the committed fixture is pretty-printed for reviewability, never
 // assumed to already be in canonical form itself).
 //
 // This is the SAME real, concrete values a real, live `ubx propose
 // --from-doc payments.md` run produced (UBI-33/34 session 4's own live
-// finale, docs/sdk.md's own "Live finale" section has the full real
+// finale, ubiquex-knowledge/records/retired/sdk.md's own "Live finale" section has the full real
 // transcript) -- this test's own passing is the ongoing, automated half
 // of that one-time convergence proof: if a future change to the runtime,
 // codegen, or this program ever drifts from the golden shape, this test
@@ -111,7 +111,7 @@ func requireHermeticSandbox(t *testing.T) {
 // and payments.ts are two different files with two different real
 // hashes, so no single golden document could ever be byte-identical to
 // both at once. What payments_go.json proves is the same thing the
-// original TS+md convergence proof established (docs/sdk.md's own "Live
+// original TS+md convergence proof established (ubiquex-knowledge/records/retired/sdk.md's own "Live
 // finale"): the SAME resolved resources/stack/intent.summary, reached by
 // a third independent producer -- checked here at the resources/stack/
 // summary level (Go-specific provenance is expected and real, not a

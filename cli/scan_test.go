@@ -360,7 +360,7 @@ func TestAccept_ReverifyPassesWhenFresh(t *testing.T) {
 
 // TestGenerateProposal_PersistsLookup confirms the lookup key scan used to
 // find the resource round-trips into the generated proposal's
-// resolution.inputs (the UBI-7 follow-up amendment to docs/schema.md).
+// resolution.inputs (the UBI-7 follow-up amendment to ubiquex-knowledge/docs/engine/schema.md).
 func TestGenerateProposal_PersistsLookup(t *testing.T) {
 	ledgerDir := t.TempDir()
 

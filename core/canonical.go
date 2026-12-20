@@ -11,22 +11,22 @@ import (
 )
 
 // hashDomainPrefix is prepended to canonical bytes before hashing
-// (docs/schema.md — Canonical hashing, RATIFIED v1: domain separation).
+// (ubiquex-knowledge/docs/engine/schema.md — Canonical hashing, RATIFIED v1: domain separation).
 const hashDomainPrefix = "ubx:proposal:v1\n"
 
 // excludedHashFields are the exact fields excluded from hashed content per
-// docs/schema.md §Canonical hashing (RATIFIED v1). Nothing else is excluded.
+// ubiquex-knowledge/docs/engine/schema.md §Canonical hashing (RATIFIED v1). Nothing else is excluded.
 var excludedHashFields = []string{"id", "acceptance", "status"}
 
 // ErrFloatRejected means a JSON float literal (or an integer literal too
-// large for int64) was found in hashed content. docs/schema.md's ratified
+// large for int64) was found in hashed content. ubiquex-knowledge/docs/engine/schema.md's ratified
 // rule requires every number to be either an int64-representable JSON
 // integer or a decimal value encoded as a JSON string — never a float
 // literal — precisely to avoid needing to canonicalize float formatting
 // (trailing zeros, exponents, -0, NaN/Inf) at all.
 var ErrFloatRejected = errors.New("floating-point number not allowed in hashed content")
 
-// Hash computes a Proposal's content hash per docs/schema.md's ratified
+// Hash computes a Proposal's content hash per ubiquex-knowledge/docs/engine/schema.md's ratified
 // canonical hashing rules: domain-prefixed SHA-256 over canonical
 // (RFC 8785/JCS-style) JSON of the proposal minus id/acceptance/status,
 // with delta arrays sorted by (stack, type, name). The canonicalization
@@ -80,16 +80,16 @@ func canonicalProposalBytes(p *Proposal) ([]byte, error) {
 // than losing precision through float64 first — see CanonicalJSONBytes,
 // below, for the common case of starting from raw JSON text instead):
 // sorted object keys, numbers restricted to int64/decimal-strings
-// (ErrFloatRejected otherwise, docs/schema.md's ratified rule), no HTML
+// (ErrFloatRejected otherwise, ubiquex-knowledge/docs/engine/schema.md's ratified rule), no HTML
 // escaping, no trailing newline.
 //
 // This is the exact canonicalization canonicalProposalBytes (above) uses
-// for a Proposal's hashed content, factored out here — docs/sdk.md's own
+// for a Proposal's hashed content, factored out here — ubiquex-knowledge/records/retired/sdk.md's own
 // "Codegen design"/conformance-suite section names this explicitly as
 // needed for the SDK evaluator's own byte-identical-after-canonicalization
 // comparison, and as something that must be factored out of
 // canonicalProposalBytes's own JCS logic rather than reimplemented a
-// second time in a second place; tseval (docs/sdk.md slice 4) is that
+// second time in a second place; tseval (ubiquex-knowledge/records/retired/sdk.md slice 4) is that
 // caller.
 func CanonicalJSON(v interface{}) ([]byte, error) {
 	canon, err := canonicalizeNumbers(v)
@@ -176,7 +176,7 @@ func canonicalizeNumber(n json.Number) (interface{}, error) {
 }
 
 // sortDeltaElements sorts a decoded delta.creates/modifies/destroys array
-// in place, lexicographically by (stack, type, name) — docs/schema.md's
+// in place, lexicographically by (stack, type, name) — ubiquex-knowledge/docs/engine/schema.md's
 // ratified rule, which supersedes the earlier draft's dependency-order
 // requirement (dependency order is an executor planning concern, not a
 // hashing concern).
@@ -195,12 +195,12 @@ func sortDeltaElements(arr []interface{}) {
 }
 
 // deltaSortKey extracts a (stack, type, name) sort key from one delta
-// array element, per docs/schema.md's pinned shapes: Creates elements are
+// array element, per ubiquex-knowledge/docs/engine/schema.md's pinned shapes: Creates elements are
 // IR resource nodes with stack/type/name as direct fields; Modifies
 // elements are {target: Address, before, after}, so the key comes from the
 // nested target object. Destroys elements were bare Address objects
 // (stack/type/name direct) in the original 2026-07-10 pin; re-pinned
-// 2026-07-17 (docs/schema.md — "Amendment: destroys", UBI-30,
+// 2026-07-17 (ubiquex-knowledge/docs/engine/schema.md — "Amendment: destroys", UBI-30,
 // SchemaVersion 2) to DestroyEntry{address, state, depends_on}, so the key
 // now comes from the nested address object instead — the same "look for a
 // nested object under a known key" shape Modifies' own target already

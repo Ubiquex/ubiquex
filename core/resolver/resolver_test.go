@@ -114,7 +114,7 @@ func (f *fakeSchema) MissingRequiredKeys(t string, config map[string]interface{}
 }
 
 // flakySchema wraps a real SchemaInspector, injecting nondeterminism into
-// IsComputed on purpose -- docs/resolver-adversarial.md row 1's own
+// IsComputed on purpose -- ubiquex-knowledge/records/resolver-adversarial.md row 1's own
 // hermetic instrument: a resolver whose own logic (or, here, whatever it
 // consults) isn't actually deterministic must fail hard via
 // core.DoubleRun, never silently hash an unstable result.
@@ -139,7 +139,7 @@ func (f *flakySchema) IsComputed(t, path string) bool {
 }
 
 // singleProvider wraps a lone SchemaInspector into the one-element
-// DeclaredProvider slice Resolve now always takes (docs/resolver.md's own
+// DeclaredProvider slice Resolve now always takes (ubiquex-knowledge/docs/engine/resolver.md's own
 // "Amendment (UBI-43): multi-provider stacks") -- every hermetic test
 // predating that amendment declared exactly one schema, so this preserves
 // their own single-provider behavior unchanged.
@@ -453,7 +453,7 @@ func TestResolve_Modify_OmittedComputedAttribute_AutoPreserved(t *testing.T) {
 	}
 }
 
-// --- docs/resolver-adversarial.md row 1: double-run divergence -----------
+// --- ubiquex-knowledge/records/resolver-adversarial.md row 1: double-run divergence -----------
 
 func TestResolve_DoubleRunDivergence_HardFails(t *testing.T) {
 	l := core.Open(t.TempDir())
@@ -797,7 +797,7 @@ func TestResolve_EphemeralMarker_PassesThroughAtomically(t *testing.T) {
 	}
 }
 
-// See destroys_test.go for docs/resolver.md's own "Amendment (UBI-30):
+// See destroys_test.go for ubiquex-knowledge/docs/engine/resolver.md's own "Amendment (UBI-30):
 // destroys" coverage -- change proposals may now legally carry destroys,
 // superseding this file's own former TestValidate_ChangeProposalWithDestroys_Rejected.
 

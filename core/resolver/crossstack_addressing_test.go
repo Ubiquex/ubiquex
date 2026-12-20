@@ -166,7 +166,7 @@ func TestResolve_CrossStack_BothLedgerDirAndStack_Refused(t *testing.T) {
 // TestVerifyPins_RemoteNeighbor_CatchesStaleness proves VerifyPins works
 // identically for a remote-store-recorded pin, not just git-local: a
 // neighbor that advances after resolve time is caught via core.OpenRef,
-// exactly like docs/resolver-adversarial.md row 5 already proves for
+// exactly like ubiquex-knowledge/records/resolver-adversarial.md row 5 already proves for
 // git-local.
 func TestVerifyPins_RemoteNeighbor_CatchesStaleness(t *testing.T) {
 	shared := memblob.OpenBucket(nil)

@@ -203,7 +203,7 @@ func TestRedact_MissingAttributeSkippedGracefully(t *testing.T) {
 // a redacted attribute keeps working: the same salt and the same real
 // value must always redact to the same hash (unchanged -> no drift), and
 // a different value must redact to a different hash (changed -> drift
-// fires) -- docs/schema.md's $redacted amendment.
+// fires) -- ubiquex-knowledge/docs/engine/schema.md's $redacted amendment.
 func TestRedact_DeterministicSameSaltSameValue(t *testing.T) {
 	block := Block{Attributes: []Attribute{{Name: "password", Sensitive: true}}}
 	salt := []byte("fixed-salt")
