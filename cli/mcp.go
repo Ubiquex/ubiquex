@@ -59,12 +59,15 @@ already produces:
   ubx_history  a stack's whole proposal chain, newest first -> what has happened, including what is now gone
   ubx_scan     single resource -> new/drifted/unchanged classification + the generated proposal, inline
 
-Three tools over the stacks this server was started to serve (UBI-295), each addressed by its stack
-name, never by a path. They answer what an agent needs before it can propose a change:
+Four tools over the stacks this server was started to serve (UBI-295, UBI-307), each addressed by its
+stack name, never by a path. They answer what an agent needs before it proposes a change, and
+whether a change it proposed has been approved:
 
   stacks   the served stacks, each one's ledger head, and every live resource address
   state    one served stack's resources from its ledger; with an address, that resource's full state
   schema   the resource types a served stack's providers offer; with a type, its attributes
+  why      an address, attribute or proposal -> approved/pending/unapproved/not_reverifiable/failed,
+           with every record behind it, each one's acceptance re-checked as ubx verify does
 
 Two tools change a served stack, and neither can approve anything:
 
@@ -119,7 +122,7 @@ ledger checkout to get the same defaults a human sitting there would (see ubx co
 			return nil
 		},
 	}
-	cmd.Flags().StringArrayVar(&serve, "serve", nil, "a stack root (a directory holding .ubx/, whose .ubx/config sets stack) that stacks, state, schema, plan and apply may see; repeatable. Nothing outside these is visible to them")
+	cmd.Flags().StringArrayVar(&serve, "serve", nil, "a stack root (a directory holding .ubx/, whose .ubx/config sets stack) that stacks, state, schema, why, plan and apply may see; repeatable. Nothing outside these is visible to them")
 	cmd.Flags().StringVar(&approvalListen, "approval-listen", "127.0.0.1:0", "where the approval page listens; must be a loopback IP. Port 0 picks a free port, printed to stderr at startup")
 	return cmd
 }
@@ -139,6 +142,7 @@ func newMCPServer(served *servedStacks, channel approval.Channel) *mcp.Server {
 	registerSchemaTool(server, served)
 	registerPlanTool(server, served, channel)
 	registerApplyTool(server, served, channel)
+	registerServedWhyTool(server, served, channel)
 	registerWhyTool(server)
 	registerStatusTool(server)
 	registerScanTool(server)
