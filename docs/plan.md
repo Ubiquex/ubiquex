@@ -2,6 +2,15 @@
 
 ## Changelog
 
+- 2026-12-20 -- UBI-324 (ADR 0009 parts 1-3): `apply` verifies before it
+  ships. `Ledger.Read` refuses an entry that does not hash to its id;
+  `ubx verify` alone reads unverified. MCP `apply`, `ubx ship` and
+  `executor.Ship` refuse, before a provider starts, a chain with an
+  altered entry, a `loopback` acceptance whose stored render is missing
+  or altered, and any method but `loopback` and `local`. Apply records
+  carry `acceptance_tier`. Part 4, making the acceptance itself
+  tamper-evident, is not in this change. See docs/schema.md's and
+  docs/architecture.md's UBI-324 amendments.
 - 2026-11-15 -- UBI-300: `ubx server`, `server/`, `vcs/`, the Dockerfile,
   `accept --from-merge`, `why --verify-acceptance`, `verify`'s
   re-derivation flags, `scan --surface-as` and the VCS config keys are
