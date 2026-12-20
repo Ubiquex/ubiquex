@@ -254,7 +254,7 @@ func TestMCPWhy_WritesNothing(t *testing.T) {
 func TestMCP_Scan_WritesOnlyTheSalt(t *testing.T) {
 	t.Setenv("FAKEPROVIDER_MODE", "ok-v6")
 	ledgerDir := ubxRoot(t)
-	session := connectMCPTestClient(t)
+	session := connectMCPTestClientServing(t, ledgerDir)
 
 	before := snapshot(t, ledgerDir)
 	if _, ok := before[filepath.Join(".ubx", "salt")]; ok {
@@ -264,7 +264,6 @@ func TestMCP_Scan_WritesOnlyTheSalt(t *testing.T) {
 		"stack": "payments", "type": "fake_widget", "name": "salt-fixture",
 		"lookup":        `{"name":"salt-fixture","tags":{"env":"prod"}}`,
 		"provider_path": fakeProviderBinary,
-		"ledger_dir":    ledgerDir,
 	})
 	if res.IsError {
 		t.Fatalf("ubx_scan: %s", toolTextContent(t, res))
@@ -345,18 +344,20 @@ func TestMCPState_ProposalsTotalCountsOnlyTheStack(t *testing.T) {
 		t.Fatalf("state(payments).proposals_total = %d, want 1: the billing proposal is not payments'", st.Summary.ProposalsTotal)
 	}
 
-	for stack, want := range map[string]float64{"billing": 1, "payments": 1, "": 2} {
-		args := map[string]any{"ledger_dir": root}
-		if stack != "" {
-			args["stack"] = stack
-		}
-		res := callTool(t, h.session, "ubx_status", args)
-		if res.IsError {
-			t.Fatalf("ubx_status %q: %s", stack, toolTextContent(t, res))
-		}
-		got := res.StructuredContent.(map[string]any)["summary"].(map[string]any)["proposals_total"].(float64)
-		if got != want {
-			t.Errorf("ubx_status stack %q: proposals_total = %v, want %v", stack, got, want)
+	res := callTool(t, h.session, "ubx_status", map[string]any{"stack": "payments"})
+	if res.IsError {
+		t.Fatalf("ubx_status payments: %s", toolTextContent(t, res))
+	}
+	if got := res.StructuredContent.(map[string]any)["summary"].(map[string]any)["proposals_total"].(float64); got != 1 {
+		t.Errorf("ubx_status payments: proposals_total = %v, want 1", got)
+	}
+	// billing's proposal sits in payments' ledger, but billing is not
+	// served, so ubx_status will not report on it; nor, with no stack
+	// named, on the ledger as a whole (ADR 0010).
+	for _, stack := range []string{"billing", ""} {
+		msg := callToolError(t, h.session, "ubx_status", map[string]any{"stack": stack})
+		if !strings.Contains(msg, "Served stacks: payments") {
+			t.Errorf("ubx_status stack %q: want a refusal naming the served stacks, got %s", stack, msg)
 		}
 	}
 }

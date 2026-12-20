@@ -69,11 +69,11 @@ func remoteStoreFixture(t *testing.T) (storeName string, bucket *blob.Bucket) {
 //
 // For the CLI, this is independent of --ledger-dir/--repo-dir, matching
 // how the config cascade genuinely works there: a property of cwd,
-// never of --ledger-dir. The MCP tools derive it from their own
-// ledger_dir instead (cli/mcp_config_test.go), so callers there pass
-// the returned directory as ledger_dir -- a stack's root and the
+// never of --ledger-dir. The MCP tools read it from each served stack's
+// root instead, so callers there serve the returned directory
+// (servedRemoteRoot, cli/mcp_remote_test.go) -- a stack's root and the
 // directory holding its config are the same directory in every real
-// deployment, and the fixture now says so rather than leaving the two
+// deployment, and the fixture says so rather than leaving the two
 // pointed at unrelated places.
 func remoteConfigDir(t *testing.T, storeName string) string {
 	t.Helper()

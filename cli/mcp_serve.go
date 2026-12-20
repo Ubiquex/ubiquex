@@ -27,8 +27,8 @@ import (
 // stack by name and never by path, so it cannot point the server at a
 // stack nobody configured it to serve. Widening that later is painless;
 // narrowing it would break whatever had come to rely on it. The four
-// older tools (ubx_why, ubx_status, ubx_history, ubx_scan) keep taking a
-// ledger_dir per call, unchanged.
+// older tools (ubx_why, ubx_status, ubx_history, ubx_scan) address a
+// served stack by name too: no tool takes a ledger_dir (ADR 0010).
 type servedStack struct {
 	Name string
 	Root string
@@ -88,7 +88,7 @@ func loadServedSet(serve []string, warnOut io.Writer) (*servedStacks, error) {
 func loadServedStacks(roots []string, warnOut io.Writer) (*servedStacks, error) {
 	out := &servedStacks{byName: map[string]*servedStack{}}
 	for _, r := range roots {
-		root, err := resolveLedgerDir(r)
+		root, err := resolveStackRoot(r)
 		if err != nil {
 			return nil, fmt.Errorf("--serve %s: %w", r, err)
 		}

@@ -1,36 +1,33 @@
 package cli
 
 import (
+	"bytes"
+	"context"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/ubiquex/ubiquex/approval"
 )
 
-// ledger_dir supplies the config, not just the ledger.
-//
-// Every tool taking ledger_dir describes it as the stack's root
-// directory, "the directory holding its .ubx/". The .ubx/ half was not
-// honoured: each handler called LoadConfig, which starts at
-// os.Getwd() and walks upward (configcascade.go), so the ledger opened
-// at ledger_dir while the config came from wherever the server process
-// happened to be started. A call naming one stack ran under another
-// stack's provider identity, ledger store and stack default, with no
-// signal of any kind that it had.
-//
-// Worse than either of the two defects fixed alongside it: a wrong path
-// at least produced a wrong-looking answer once it was refused, whereas
-// this produced a plausible answer computed against the wrong config.
-// For a Claude Desktop server the cwd is whatever the launcher chose,
-// which the model cannot see at all.
+// remoteStoreName is what remoteStoreFixture returns.
+const remoteStoreName = "mem://acme-ledger"
 
-// remoteStoreRoot writes a stack root whose .ubx/config names a remote
-// ledger store, and returns it.
+// A served stack's root supplies its config, not just its ledger.
 //
-// Remote is the observable: openLedgerForStack refuses a bare
-// remote-store open without a stack (cli/ledgeropen.go), so which
-// config a call actually resolved is visible in whether that one
-// specific refusal appears.
+// This was once a ledger_dir bug: each handler called LoadConfig from
+// os.Getwd(), so the ledger opened at ledger_dir while the config came
+// from wherever the server process happened to be started, and a call
+// naming one stack ran under another stack's provider identity and
+// ledger store. No tool takes ledger_dir any more (ADR 0010), but the
+// property still has to hold for each served root: its config is read
+// from it, cascading upward from it, never from the server's cwd.
+
+// remoteStoreRoot writes a stack root whose .ubx/config names stack
+// payments and a remote ledger store, and returns it. Which config a
+// served stack resolved is visible in its Cfg.Ledger.Store.
 //
 // The store name comes from remoteStoreFixture, which redirects the
 // openRemoteLedgerStore seam at an in-memory bucket. A literal
@@ -47,106 +44,111 @@ func remoteStoreRoot(t *testing.T) string {
 	if err := os.MkdirAll(filepath.Join(dir, ".ubx"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	content := "ledger = { store = \"" + storeName + "\" }\n"
+	content := "stack = \"payments\"\nledger = { store = \"" + storeName + "\" }\n"
 	if err := os.WriteFile(filepath.Join(dir, ".ubx", "config.hcl"), []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return dir
 }
 
-const remoteStoreRefusal = "--stack is required to open a remote ledger store"
+// connectServed connects a client to a server over an already-loaded
+// served set, with the approval page started as `ubx mcp` starts it.
+func connectServed(t *testing.T, served *servedStacks) *mcp.ClientSession {
+	t.Helper()
+	page, err := approval.NewLoopback("127.0.0.1:0", pendingLookup(served), servedPlanConsumed(served))
+	if err != nil {
+		t.Fatalf("approval page: %v", err)
+	}
+	t.Cleanup(func() { page.Close() })
+	ctx := context.Background()
+	serverTransport, clientTransport := mcp.NewInMemoryTransports()
+	serverSession, err := newMCPServer(served, page).Connect(ctx, serverTransport, nil)
+	if err != nil {
+		t.Fatalf("server.Connect: %v", err)
+	}
+	t.Cleanup(func() { serverSession.Close() })
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "mcp-test", Version: "v0"}, nil).Connect(ctx, clientTransport, nil)
+	if err != nil {
+		t.Fatalf("client.Connect: %v", err)
+	}
+	t.Cleanup(func() { session.Close() })
+	return session
+}
 
 // The core claim: with the server's own cwd configured for a remote
-// store and ledger_dir naming a plain git ledger root, the call reads
-// the git ledger it was given.
-func TestMCP_ConfigComesFromLedgerDirNotTheServersCwd(t *testing.T) {
+// store and --serve naming a plain git ledger root, calls read the git
+// ledger the root holds.
+func TestMCP_ConfigComesFromTheServedRootNotTheServersCwd(t *testing.T) {
 	// The fixture ledger is built first, on purpose: buildFixtureLedger
 	// runs real ubx commands that read the cascade themselves, so seeding
 	// it after the cwd was pointed at a remote store would have the
 	// fixture write into that store rather than into its own directory.
 	stackRoot, addr, _ := buildFixtureLedger(t)
+	writeConfig(t, stackRoot, "stack = \"payments\"\n")
 
-	cwdRoot := remoteStoreRoot(t)
-	orig := configSearchStartDir
-	configSearchStartDir = func() (string, error) { return cwdRoot, nil }
-	t.Cleanup(func() { configSearchStartDir = orig })
+	withConfigSearchDir(t, remoteStoreRoot(t))
 
-	session := connectMCPTestClient(t)
-	res := callTool(t, session, "ubx_status", map[string]any{"ledger_dir": stackRoot})
+	session := connectMCPTestClientServing(t, stackRoot)
+	res := callTool(t, session, "ubx_status", map[string]any{"stack": "payments"})
 	if res.IsError {
-		text := toolTextContent(t, res)
-		if strings.Contains(text, remoteStoreRefusal) {
-			t.Fatalf("the call used the server cwd's own remote-store config instead of the config at the ledger_dir it was given: %s", text)
-		}
-		t.Fatalf("unexpected error: %s", text)
+		t.Fatalf("unexpected error: %s", toolTextContent(t, res))
 	}
 	resources, _ := res.StructuredContent.(map[string]any)["resources"].([]any)
 	if len(resources) != 1 {
-		t.Fatalf("expected the one resource in the named stack's own ledger, got: %v", res.StructuredContent)
+		t.Fatalf("expected the one resource in the served root's own ledger, got: %v", res.StructuredContent)
 	}
 
-	whyRes := callTool(t, session, "ubx_why", map[string]any{"query": addr, "ledger_dir": stackRoot})
+	whyRes := callTool(t, session, "ubx_why", map[string]any{"query": addr})
 	if whyRes.IsError {
-		t.Fatalf("ubx_why did not read the config at its own ledger_dir: %s", toolTextContent(t, whyRes))
+		t.Fatalf("ubx_why did not read the served root's own config: %s", toolTextContent(t, whyRes))
 	}
 }
 
-// With ledger_dir omitted, nothing changes: the stack root is the
-// server's own working directory and its config is what the call runs
-// under, exactly as before. This is the "does the fix break anyone
-// relying on the current cascade" guard, and the default is the path
-// every existing deployment already uses.
-//
-// Exercised through configSearchStartDir rather than by changing the
-// process directory, because that var IS where the default comes from
-// (mcpRootDir) and in production it is os.Getwd. Routing the default
-// through the seam instead of a raw os.Getwd is deliberate: it keeps
-// one notion of "where this process looks by default", and keeps the
-// MCP handlers inside the hermeticity pin TestMain sets on that var
-// (cli/scan_test.go), which a raw os.Getwd would step outside of.
-func TestMCP_ConfigDefaultsToTheServersOwnCwd(t *testing.T) {
+// Without --serve the served root is the server's own working directory,
+// and its config is what calls run under.
+func TestMCP_ConfigWithoutServeIsTheCwdRoots(t *testing.T) {
 	cwdRoot := remoteStoreRoot(t)
-	orig := configSearchStartDir
-	configSearchStartDir = func() (string, error) { return cwdRoot, nil }
-	t.Cleanup(func() { configSearchStartDir = orig })
+	withConfigSearchDir(t, cwdRoot)
 
-	session := connectMCPTestClient(t)
-	res := callTool(t, session, "ubx_status", map[string]any{})
-	if !res.IsError {
-		t.Fatalf("expected the cwd's own remote-store config to be honoured with no ledger_dir given, got: %s", toolTextContent(t, res))
+	served, err := loadServedSet(nil, &bytes.Buffer{})
+	if err != nil {
+		t.Fatalf("loadServedSet: %v", err)
 	}
-	if text := toolTextContent(t, res); !strings.Contains(text, remoteStoreRefusal) {
-		t.Fatalf("the default did not resolve the server's own cwd config, got: %s", text)
+	st := served.byName["payments"]
+	if st == nil || st.Root != cwdRoot || st.Cfg.Ledger.Store != remoteStoreName {
+		t.Fatalf("the cwd root's own config was not the served stack's: %+v", st)
+	}
+	session := connectServed(t, served)
+	res := callTool(t, session, "ubx_status", map[string]any{"stack": "payments"})
+	if res.IsError {
+		t.Fatalf("ubx_status against the cwd root's remote store: %s", toolTextContent(t, res))
 	}
 }
 
-// The cascade still walks UPWARD from ledger_dir, so a config in a
-// parent directory is found exactly as it is from cwd. This is what
-// makes the fix a redirection of where the walk starts rather than a
-// narrowing of what it can see -- and it is the direct guard on
-// resolveLedgerDir returning an absolute path, since filepath.Dir(".")
-// is "." and a relative start would stop at the first directory.
-func TestMCP_ConfigCascadesUpwardFromLedgerDir(t *testing.T) {
+// The cascade still walks UPWARD from a served root, so a config in a
+// parent directory is found exactly as it is from cwd -- the direct
+// guard on resolveStackRoot returning an absolute path, since
+// filepath.Dir(".") is "." and a relative start would stop at the first
+// directory.
+func TestMCP_ConfigCascadesUpwardFromTheServedRoot(t *testing.T) {
 	parent := remoteStoreRoot(t)
 	child := filepath.Join(parent, "stacks", "payments")
 	if err := os.MkdirAll(filepath.Join(child, ".ubx"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
-	session := connectMCPTestClient(t)
-	res := callTool(t, session, "ubx_status", map[string]any{"ledger_dir": child})
-	if !res.IsError {
-		t.Fatalf("expected the parent directory's config to apply, got: %s", toolTextContent(t, res))
+	served, err := loadServedStacks([]string{child}, &bytes.Buffer{})
+	if err != nil {
+		t.Fatalf("loadServedStacks: %v", err)
 	}
-	if text := toolTextContent(t, res); !strings.Contains(text, remoteStoreRefusal) {
-		t.Fatalf("the cascade did not walk upward from ledger_dir, so a parent's config was missed: %s", text)
+	if st := served.byName["payments"]; st == nil || st.Cfg.Ledger.Store != remoteStoreName {
+		t.Fatalf("the cascade did not walk upward from the served root, so the parent's config was missed: %+v", st)
 	}
 }
 
-// A ledger_dir whose own config differs from a parent's still wins:
-// nearest-directory-wins is the cascade's existing rule and this change
-// does not alter it, it only changes where "nearest" is measured from.
-func TestMCP_ConfigAtLedgerDirBeatsItsParent(t *testing.T) {
+// A served root whose own config differs from a parent's still wins:
+// nearest-directory-wins is the cascade's existing rule.
+func TestMCP_ConfigAtTheServedRootBeatsItsParent(t *testing.T) {
 	parent := remoteStoreRoot(t)
 	child := filepath.Join(parent, "stacks", "payments")
 	if err := os.MkdirAll(filepath.Join(child, ".ubx"), 0o755); err != nil {
@@ -156,8 +158,8 @@ func TestMCP_ConfigAtLedgerDirBeatsItsParent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	session := connectMCPTestClient(t)
-	res := callTool(t, session, "ubx_status", map[string]any{"ledger_dir": child})
+	session := connectMCPTestClientServing(t, child)
+	res := callTool(t, session, "ubx_status", map[string]any{"stack": "payments"})
 	if res.IsError {
 		t.Fatalf("the nearer config declaring a git store was not honoured: %s", toolTextContent(t, res))
 	}

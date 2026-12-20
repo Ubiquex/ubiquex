@@ -19,7 +19,7 @@ import (
 func TestMCP_Scan_OutIsRefused(t *testing.T) {
 	t.Setenv("FAKEPROVIDER_MODE", "ok-v6")
 	ledgerDir := ubxRoot(t)
-	session := connectMCPTestClient(t)
+	session := connectMCPTestClientServing(t, ledgerDir)
 
 	outside := filepath.Join(t.TempDir(), "written-by-scan.json")
 	inside := filepath.Join(ledgerDir, "written-by-scan.json")
@@ -30,7 +30,6 @@ func TestMCP_Scan_OutIsRefused(t *testing.T) {
 			"name":          "scan-out-fixture",
 			"lookup":        `{"name":"scan-out-fixture","tags":{"env":"prod"}}`,
 			"provider_path": fakeProviderBinary,
-			"ledger_dir":    ledgerDir,
 			"out":           target,
 		}})
 		var refusal string
