@@ -55,11 +55,11 @@ func TestMCP_UnservedStackIsRefusedByEveryTool(t *testing.T) {
 		{"ubx_why", map[string]any{"query": "billing.fake_widget.mcp-fixture"}},
 		{"ubx_why", map[string]any{"query": strings.Repeat("a", 64), "stack": "billing"}},
 		{"ubx_status", map[string]any{"stack": "billing"}},
-		{"ubx_status", map[string]any{"stack": "billing", "drift": true, "provider_path": fakeProviderBinary}},
+		{"ubx_status", map[string]any{"stack": "billing", "drift": true}},
 		{"ubx_history", map[string]any{"stack": "billing"}},
 		{"ubx_scan", map[string]any{
 			"stack": "billing", "type": "fake_widget", "name": "mcp-fixture",
-			"lookup": `{"name":"mcp-fixture"}`, "provider_path": fakeProviderBinary,
+			"lookup": `{"name":"mcp-fixture"}`,
 		}},
 		{"state", map[string]any{"stack": "billing"}},
 		{"schema", map[string]any{"stack": "billing"}},
@@ -93,7 +93,7 @@ func TestMCP_LedgerDirIsNeverHonoured(t *testing.T) {
 		{"ubx_history", map[string]any{"stack": "payments", "ledger_dir": other}},
 		{"ubx_scan", map[string]any{
 			"stack": "payments", "type": "fake_widget", "name": "mcp-fixture",
-			"lookup": `{"name":"mcp-fixture"}`, "provider_path": fakeProviderBinary,
+			"lookup":     `{"name":"mcp-fixture"}`,
 			"ledger_dir": other,
 		}},
 	}

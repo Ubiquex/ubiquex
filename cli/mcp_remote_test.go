@@ -22,7 +22,7 @@ import (
 func servedRemoteRoot(t *testing.T, storeName string) *mcp.ClientSession {
 	t.Helper()
 	dir := remoteConfigDir(t, storeName)
-	writeConfig(t, dir, "stack = \"payments\"\n\n[ledger]\nstore = \""+storeName+"\"\n")
+	writeConfig(t, dir, "stack = \"payments\"\n\n[provider]\npath = \""+fakeProviderBinary+"\"\n\n[ledger]\nstore = \""+storeName+"\"\n")
 	return connectMCPTestClientServing(t, dir)
 }
 
@@ -96,11 +96,10 @@ func TestMCP_Scan_RemoteStore_WritesToConfiguredStore(t *testing.T) {
 	session := servedRemoteRoot(t, storeName)
 
 	res := callTool(t, session, "ubx_scan", map[string]any{
-		"stack":         "payments",
-		"type":          "fake_widget",
-		"name":          "mcp-remote-fixture",
-		"lookup":        `{"name":"mcp-remote-fixture","tags":{"env":"prod"}}`,
-		"provider_path": fakeProviderBinary,
+		"stack":  "payments",
+		"type":   "fake_widget",
+		"name":   "mcp-remote-fixture",
+		"lookup": `{"name":"mcp-remote-fixture","tags":{"env":"prod"}}`,
 	})
 	if res.IsError {
 		t.Fatalf("expected success, got error: %s", toolTextContent(t, res))
