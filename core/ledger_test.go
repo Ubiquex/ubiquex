@@ -222,7 +222,7 @@ func TestLedger_Chain_HeadPointsToMissingProposal_TeachingError(t *testing.T) {
 }
 
 // TestLedger_InterruptedAppendResumes is UBI-32 Arc B's own real finding
-// (docs/architecture.md's "A real gap found while building this"): a
+// (ubiquex-knowledge/records/retired/architecture.md's "A real gap found while building this"): a
 // crash between writing the proposal object and advancing the head used
 // to leave no path to recovery at all -- a retry of the identical Append
 // call reported ErrDuplicateProposal for a proposal that was never

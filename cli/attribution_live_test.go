@@ -13,7 +13,7 @@ import (
 )
 
 // attributionAWSProviderVersion is pinned, not "latest" (see
-// docs/architecture.md — provider acquisition, UBI-8: explicit version
+// ubiquex-knowledge/records/retired/architecture.md — provider acquisition, UBI-8: explicit version
 // pins only), matching the same version conformance/aws_live_test.go pins.
 const attributionAWSProviderVersion = "6.54.0"
 

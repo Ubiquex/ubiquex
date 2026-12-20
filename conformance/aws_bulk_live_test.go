@@ -10,7 +10,7 @@ import (
 )
 
 // TestBulkLiveProbes_AWSFreeTierBatch is UBI-50's own first real
-// bulk-live-tier run (docs/conformance-harness.md — "Live tier...
+// bulk-live-tier run (ubiquex-knowledge/records/conformance-harness.md — "Live tier...
 // cost-aware: free/cheap types bulk-run"). Batch policy, decided before
 // anything was created: free-tier types ONLY, and only the four
 // create+destroy-per-run types this project's own existing conformance
@@ -168,14 +168,14 @@ func requireNoDriftFinding(t *testing.T, cfg LiveReadProbeConfig, lookup json.Ra
 }
 
 // TestSweep_AWSBulkLiveRun_NoLeaks is the required sweep-verification
-// step (docs/conformance-harness.md's own adversarial row 3): confirms,
+// step (ubiquex-knowledge/records/conformance-harness.md's own adversarial row 3): confirms,
 // after the whole batch above runs and every subtest's own t.Cleanup
 // fires, that nothing matching this run's own "ubx-conformance-bulk-*"
 // naming convention remains live in the account. Run manually, after
 // TestBulkLiveProbes_AWSFreeTierBatch, as part of this session's own
 // live-tier verification -- not wired as a Go test dependency (Go tests
 // don't guarantee cross-test ordering), documented instead in
-// STATE.md/docs/conformance-harness.md alongside the real sweep output.
+// STATE.md and ubiquex-knowledge/records/conformance-harness.md alongside the real sweep output.
 func TestSweep_AWSBulkLiveRun_NoLeaks(t *testing.T) {
 	RequireLive(t)
 	out := runAWSOutput(t, "sqs", "list-queues", "--queue-name-prefix", "ubx-conformance-bulk", "--output", "text")

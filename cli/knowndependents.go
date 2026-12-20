@@ -9,8 +9,8 @@ package cli
 // by hand, because the producing stack has no index of who has pinned
 // against it: pins are recorded in the CONSUMING stack's ledger, so the
 // stack being asked to destroy something cannot enumerate its own
-// dependents. docs/resolver.md's UBI-30 amendment chose an explicit list
-// over inventing a registry, and docs/schema.md still carries the
+// dependents. ubiquex-knowledge/docs/engine/resolver.md's UBI-30 amendment chose an explicit list
+// over inventing a registry, and ubiquex-knowledge/docs/engine/schema.md still carries the
 // missing piece ("cross-stack workspace index format") as an open
 // question.
 //

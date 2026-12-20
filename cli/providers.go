@@ -20,9 +20,8 @@ import (
 // question -- "should this become a first-class ubx subcommand... or
 // stay Actions-only boilerplate" -- is resolved here as a subcommand, for
 // reasons recorded on `newProvidersCheckCmd`'s own doc comment, not
-// deferred to a later session (docs/state-of-the-project's own standing
-// complaint: several designs already sat unbuilt past their own ticket's
-// closure -- UBI-128/129/130 all had to be recovered from a different,
+// deferred to a later session (several designs already sat unbuilt past
+// their own ticket's closure -- UBI-128/129/130 all had to be recovered from a different,
 // already-closed ticket's own comment thread).
 func newProvidersCmd() *cobra.Command {
 	cmd := &cobra.Command{
@@ -46,7 +45,7 @@ func newProvidersCmd() *cobra.Command {
 //     say in how UBI-99's own hand-rolled curl+jq+sort -V is invoked.
 //  2. DRY, for real, not hypothetically: UBI-99's own registry-check
 //     shell survives independently, hand-copied, in 12 real live repos'
-//     own version-watch.yml today (docs/sdk.md's own amendment log).
+//     own version-watch.yml today (ubiquex-knowledge/records/retired/sdk.md's own amendment log).
 //     Adding this ticket's own check as shell would have made it the
 //     13th independent copy of the identical curl+jq+sort logic, in a
 //     DIFFERENT repo family with a genuinely different write target

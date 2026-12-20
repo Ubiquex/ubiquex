@@ -25,7 +25,7 @@ import (
 // provider/internal/fakeprovider/main.go's own persistedStatePath doc
 // comment), which forces its "name" (mutable, Required) into the
 // disambiguating lookup role -- this is what makes the gap observable
-// here at all; docs/architecture.md's own "Lookup keys must be derivable
+// here at all; ubiquex-knowledge/records/retired/architecture.md's own "Lookup keys must be derivable
 // from immutable attributes" note (added alongside this fix) has the
 // full account of why ordinary real infrastructure (an immutable id/ARN
 // alone) never hits this.

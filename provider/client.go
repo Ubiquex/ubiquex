@@ -1,6 +1,6 @@
 // Package provider launches Terraform provider binaries and speaks the
 // tfplugin gRPC protocol to them directly — v5 or v6, whichever the binary
-// negotiates during the handshake (see docs/architecture.md — Execution
+// negotiates during the handshake (see ubiquex-knowledge/records/retired/architecture.md — Execution
 // layer: dual v5/v6). No Terraform, OpenTofu, or Pulumi engine is involved.
 package provider
 

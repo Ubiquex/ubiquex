@@ -20,29 +20,29 @@ import (
 // its own directory entirely, unlike a .md/.d2 "document" source, whose
 // Ref is always the path exactly as the caller typed it. Storing the
 // identical convention here is what makes `ubx promote` reusable
-// unchanged across all three "document" shapes (UBI-60, docs/schema.md's
+// unchanged across all three "document" shapes (UBI-60, ubiquex-knowledge/docs/engine/schema.md's
 // own "Amendment: promotion evidence").
 //
 // A single "document" entry -- not the separate "sdk"/"sdk_evaluator"
-// kind pair docs/sdk.md's own slice 6 sketch originally proposed. Real,
+// kind pair ubiquex-knowledge/records/retired/sdk.md's own slice 6 sketch originally proposed. Real,
 // deliberate simplification, decided this session: code is
 // self-describing and fully deterministic, with no analogous "which
 // adapter drafted this" fact worth a second entry the way
 // intent_provider's own kind names which LLM transcribed a document --
 // there is no LLM in this path at all. "document" is the SAME kind the
-// md medium already uses (docs/intent-provider.md) for exactly this
+// md medium already uses for exactly this
 // role -- an authoring artifact is an authoring artifact, whether it's
 // prose a human wrote or code a human wrote; only an LLM-transcription
 // STEP needs its own second, adapter-naming entry, and this path has no
 // such step. Reusing "document" here is what makes "three independent
-// producers converge" (docs/sdk.md's own slice 7 framing) a real,
+// producers converge" (ubiquex-knowledge/records/retired/sdk.md's own slice 7 framing) a real,
 // checkable claim rather than three producers each inventing their own
 // bespoke provenance vocabulary.
 //
 // The content hash is computed HERE, Go-side, over the entry file's own
 // real bytes -- never inside the sandboxed evaluator, which has no fs
-// access at all, by design (docs/sdk.md's own hermetic evaluator
-// section). Matches docs/intent-provider.md's own established rule for
+// access at all, by design (ubiquex-knowledge/records/retired/sdk.md's own hermetic evaluator
+// section). Matches the established rule for
 // the md medium's "document" source: "computed over the RAW, unredacted
 // file," the same boundary reused here rather than reinvented.
 //

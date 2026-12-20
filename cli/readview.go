@@ -303,7 +303,7 @@ func sortedRawKeys(m map[string]json.RawMessage) []string {
 // A STRING value does not, and that distinction is the whole reason this
 // function exists rather than a bare call to flattenRaw. A real IAM or
 // trust policy arrives as a string that itself contains JSON, and
-// docs/cli-output-spec.md requires those render as a formatted, readable
+// ubiquex-knowledge/records/retired/cli-output-spec.md requires those render as a formatted, readable
 // block, never as an escaped single-line string. Flattening treated such
 // a value as an ordinary scalar and printed
 // name: "{\"Version\":\"2012-10-17\",...}", which is precisely the shape

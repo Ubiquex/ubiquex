@@ -91,8 +91,8 @@ func (r *StatsResult) AttributionCoveragePct() (float64, bool) {
 }
 
 // Stats folds the ledger into decision-flow metrics -- read-only, offline,
-// no provider, entirely from data the ledger already has (docs/plan.md's
-// own "every resolved drift appends to a ledger" framing).
+// no provider, entirely from data the ledger already has (every resolved
+// drift appends to the ledger).
 //
 // The thesis metric ("% of surfaced drifts resolved through the signed
 // flow") deserves its own honest account, not a hand-wave: the ledger, by
@@ -125,7 +125,7 @@ func (r *StatsResult) AttributionCoveragePct() (float64, bool) {
 //
 // A drift_revert does NOT always belong to a preceding drift_adopt,
 // confirmed by reading core/scan.go's own GenerateRevertProposal and
-// docs/architecture.md's own "Revert path" section before assuming
+// ubiquex-knowledge/records/retired/architecture.md's own "Revert path" section before assuming
 // otherwise: `ubx scan --propose both` generates drift_adopt and
 // drift_revert as ALTERNATIVE responses to the SAME freshly-detected
 // drift, sharing one parent -- only one is ever accepted. A team that
@@ -277,7 +277,7 @@ func Stats(l *Ledger, opts StatsOptions) (*StatsResult, error) {
 				// accepted, so a team choosing "revert" from the start
 				// never has an accepted drift_adopt for that instance at
 				// all -- confirmed by reading core/scan.go's own
-				// GenerateRevertProposal and docs/architecture.md's own
+				// GenerateRevertProposal and ubiquex-knowledge/records/retired/architecture.md's own
 				// "Revert path" section before writing this, not
 				// assumed). Missing this case would silently undercount
 				// every drift a team resolved by reverting outright.

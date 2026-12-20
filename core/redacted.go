@@ -4,8 +4,8 @@ import "encoding/json"
 
 // RedactedMarkerKey is the JSON object key UBI-23's redaction convention
 // uses to mark a sensitive attribute value that's been replaced with a
-// salted fingerprint rather than its real material (docs/schema.md --
-// $redacted value encoding; docs/architecture.md -- Secrets). core and
+// salted fingerprint rather than its real material (ubiquex-knowledge/docs/engine/schema.md --
+// $redacted value encoding; ubiquex-knowledge/records/retired/architecture.md -- Secrets). core and
 // provider don't import each other -- this string is the wire-format
 // convention both independently conform to, the same pattern
 // IntentSource.Kind string literals already establish across

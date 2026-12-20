@@ -9,7 +9,7 @@ import (
 
 // shipChangeCreateWithProviderForTest mirrors shipChangeCreateForTest
 // (ubi29_test.go) but sets a "provider" key on the create node
-// (docs/schema.md's "Amendment: the provider field returns", UBI-43) --
+// (ubiquex-knowledge/docs/engine/schema.md's "Amendment: the provider field returns", UBI-43) --
 // this session's own addition to Fleet, exercised against a real accepted
 // + sealed apply record, never a hand-waved shortcut.
 func shipChangeCreateWithProviderForTest(t *testing.T, l *Ledger, addr Address, result json.RawMessage, provider *ProviderRef) *Proposal {
@@ -165,7 +165,7 @@ func TestFleet_Provider_NilForAdoptedResource(t *testing.T) {
 }
 
 // TestFleet_Provider_PersistsThroughLaterDrift proves the fallback
-// docs/executor.md's own "Scan/status/fleet" section names: a
+// ubiquex-knowledge/docs/engine/executor.md's own "Scan/status/fleet" section names: a
 // drift_adopt (core/scan.go's own Modification entries never carry a
 // provider at all) touching an address AFTER its own real create must
 // never erase that create's own recorded provider -- the identical

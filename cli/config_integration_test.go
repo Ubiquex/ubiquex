@@ -120,7 +120,7 @@ func TestStatus_DoesNotApplyConfigStackDefault(t *testing.T) {
 	}
 	if !strings.Contains(out, "network.fake_widget.vpc") {
 		t.Fatalf("expected the network-stack resource still reported despite config's stack=payments default "+
-			"(status deliberately ignores it -- see docs/architecture.md), got: %s", out)
+			"(status deliberately ignores it -- see ubiquex-knowledge/records/retired/architecture.md), got: %s", out)
 	}
 }
 

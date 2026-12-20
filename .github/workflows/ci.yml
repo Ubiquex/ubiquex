@@ -112,9 +112,9 @@ jobs:
           echo "go.mod and go.sum are tidy"
 
       - name: Install bubblewrap, wasmtime and Deno
-        # goeval's own real Linux sandbox is bubblewrap (docs/sdk.md's
+        # goeval's own real Linux sandbox is bubblewrap (ubiquex-knowledge/records/retired/sdk.md's
         # own "Linux: namespaces (bwrap)" section); pyeval's own real
-        # sandbox is wasmtime (docs/sdk.md's own "The Python evaluator:
+        # sandbox is wasmtime (ubiquex-knowledge/records/retired/sdk.md's own "The Python evaluator:
         # decided empirically" section, WASI via wasmtime); tseval's own
         # evaluator is Deno. None of the three ships on the runner by
         # default -- caught live, not assumed,
@@ -229,7 +229,7 @@ jobs:
           fi
 
       - name: Allow unprivileged user namespaces for bwrap
-        # The exact caveat docs/sdk.md's own "Linux: namespaces" section
+        # The exact caveat ubiquex-knowledge/records/retired/sdk.md's own "Linux: namespaces" section
         # already documents: bwrap needs to create a new user + net
         # namespace, and current Ubuntu runner images restrict that by
         # default via AppArmor (bwrap: loopback: Failed RTM_NEWADDR:

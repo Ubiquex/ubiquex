@@ -8,7 +8,7 @@ import (
 // LayeredVerdict is one (source, type)'s FULL picture — whatever the
 // generator found (Findings) layered alongside whatever a human already
 // knows (Spec, the matching hand-written conformance.Registry entry, if
-// one exists) — docs/conformance-harness.md's own "Layering, never
+// one exists) — ubiquex-knowledge/records/conformance-harness.md's own "Layering, never
 // replacing": Spec is NEVER overwritten by Findings, and a real
 // disagreement between the two is named in Contradictions, not silently
 // resolved either way. A LayeredVerdict with Spec == nil is a type this
@@ -31,7 +31,7 @@ type LayeredVerdict struct {
 // own output already guarantees — two runs against the identical
 // findings slice produce byte-identical output.
 // AllVerdicts is the ready-made "base layer + hand-verified overlay"
-// combination (UBI-50 session 4, docs/conformance-harness.md's own
+// combination (UBI-50 session 4, ubiquex-knowledge/records/conformance-harness.md's own
 // "Verdict write-back" amendment): layers the committed, generated
 // GeneratedFindings (findings_generated.go, conformance/probegen's own
 // output) under conformance.Registry's own 154 hand-written TypeSpec
@@ -80,7 +80,7 @@ func LayerFindings(findings []Finding) []LayeredVerdict {
 // detectContradictions names real, honest disagreements between a
 // hand-verified TypeSpec and the generator's own findings for the same
 // type — never auto-resolved either direction, per
-// docs/conformance-harness.md's own "a machine verdict that contradicts
+// ubiquex-knowledge/records/conformance-harness.md's own "a machine verdict that contradicts
 // an existing hand-verified Notes entry is a flagged discrepancy for a
 // human session to resolve... never an automatic overwrite" rule. Two
 // real checks, both grounded in what a contradiction here would
@@ -91,8 +91,8 @@ func LayerFindings(findings []Finding) []LayeredVerdict {
 //     (a Confirmed incomplete-read finding) — the most likely honest
 //     explanation is the provider changed shape across a version bump
 //     since the entry was hand-verified, not that the human was wrong;
-//     exactly the signal "rerun on version bump" (docs/
-//     conformance-harness.md) exists to catch, surfaced here even
+//     exactly the signal "rerun on version bump" (
+//     ubiquex-knowledge/records/conformance-harness.md) exists to catch, surfaced here even
 //     before that machinery is built.
 //  2. spec is RealSafe and Implemented (a real account already
 //     confirmed this type works) but the generator flagged ANY

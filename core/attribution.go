@@ -41,7 +41,7 @@ type EventLookup interface {
 }
 
 // Reasons for IntentSource.Reason on a "cloudtrail_unattributed"/
-// "audit_unattributed" source — see docs/schema.md's CloudTrail
+// "audit_unattributed" source — see ubiquex-knowledge/docs/engine/schema.md's CloudTrail
 // attribution amendment (and its UBI-21 audit_unattributed amendment) for
 // what each one means and why they're distinct.
 const (
@@ -61,7 +61,7 @@ const (
 
 // AttributionBackend names which platform-specific audit-log backend
 // AttributeDrift is running against, and the handful of things that
-// genuinely differ per platform (UBI-21, docs/architecture.md — GCP
+// genuinely differ per platform (UBI-21, ubiquex-knowledge/records/retired/architecture.md — GCP
 // support): which IntentSource kinds to emit, and how long that
 // backend's own event delivery can lag. core stays entirely
 // backend-agnostic — audit/cloudtrail/ and audit/gcp/ each own their own
@@ -105,7 +105,7 @@ type AttributionBackend struct {
 // responsible), or exactly one backend.UnattributedKind source recording
 // why attribution didn't produce a match.
 //
-// Best-effort by construction (docs/schema.md's amendment, UBI-10): this
+// Best-effort by construction (ubiquex-knowledge/docs/engine/schema.md's amendment, UBI-10): this
 // never returns an error. Any failure to attribute — denied credentials,
 // no matching event, too recent for the backend to have delivered it yet
 // — is itself recorded as evidence, not surfaced as a caller-visible
@@ -206,7 +206,7 @@ func filterExactMatch(events []CloudTrailEvent, candidates []string) []CloudTrai
 }
 
 // attributionSources converts matched events into IntentSource entries,
-// newest event_time first — docs/schema.md's amendment: "ubx never guesses
+// newest event_time first — ubiquex-knowledge/docs/engine/schema.md's amendment: "ubx never guesses
 // which of several candidate events caused the drift." kind is the
 // backend-specific success kind (backend.SuccessKind).
 func attributionSources(matched []CloudTrailEvent, kind string) []IntentSource {

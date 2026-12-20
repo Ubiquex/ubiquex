@@ -266,7 +266,7 @@ func TestBlueprintCall_CrossRefParam_SDKGo_ResolvesRealCrossStackValue(t *testin
 // reference must be a real, named parse error (parseCrossRefArg,
 // blueprint/invoke.go) -- never silently accepted as an ordinary string
 // literal, matching this project's "never a silent pass-through"
-// standard (docs/resolver-adversarial.md).
+// standard (ubiquex-knowledge/records/resolver-adversarial.md).
 //
 // UBI-224 removed diagram/md, the two mediums that used to reach
 // intent.blueprint_calls' own raw-string args (a direct-import SDK

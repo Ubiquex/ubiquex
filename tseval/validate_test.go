@@ -61,7 +61,7 @@ func TestValidateIntentShape_ModifyOpRejected(t *testing.T) {
 	// resolver.IntentFile's own Go shape legally allows "modify" (a
 	// hand-written intent file can use it) -- but an SDK-evaluated
 	// document must never contain one, per this session's own real,
-	// load-bearing decision (docs/sdk.md: a hermetic, describe-only
+	// load-bearing decision (ubiquex-knowledge/records/retired/sdk.md: a hermetic, describe-only
 	// program has no way to know an address already exists).
 	bad := []byte(`{
 		"schema_version": 1, "kind": "ubx:intent/v1", "stack": "payments",

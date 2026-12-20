@@ -1,6 +1,6 @@
 // Package ledgerstore implements core.LedgerStore against any
 // gocloud.dev/blob bucket -- s3://, gs://, and azblob:// all through this
-// one code path (UBI-32 Arc B, docs/architecture.md — "LedgerStore
+// one code path (UBI-32 Arc B, ubiquex-knowledge/records/retired/architecture.md — "LedgerStore
 // interface"). Kept out of package core deliberately: core stays
 // dependency-free (the same inversion StateReader/EventLookup already
 // establish for audit/cloudtrail, audit/gcp, audit/k8s's own heavy SDK
@@ -82,7 +82,7 @@ var (
 // Store implements core.LedgerStore against bucket. bucket is expected to
 // already be scoped (via blob.PrefixedBucket, applied by Open below) to
 // exactly one stack's own address -- Store itself has no concept of
-// "stack" at all, matching docs/architecture.md's own addressing rule
+// "stack" at all, matching ubiquex-knowledge/records/retired/architecture.md's own addressing rule
 // that a store never maps anything per stack itself.
 type Store struct {
 	bucket *blob.Bucket
@@ -140,7 +140,7 @@ func (s *Store) WriteRenderedIfAbsent(ctx context.Context, hash string, data []b
 
 // Head resolves the current head: a best-effort cached hint, then
 // following heads/ edges forward from there until one is missing (see
-// docs/architecture.md's own "Head/AdvanceHead" section for why this is a
+// ubiquex-knowledge/records/retired/architecture.md's own "Head/AdvanceHead" section for why this is a
 // real compare-and-swap and not just an optimistic overwrite, and why the
 // hint bounds the common case rather than always walking from genesis).
 func (s *Store) Head(ctx context.Context) (string, error) {
@@ -262,7 +262,7 @@ type lockPayload struct {
 // create-only primitive AdvanceHead uses. ttl (defaultLockTTL if zero) is
 // the only staleness signal a remote store can have -- there is no
 // process-liveness question a multi-machine lock can ask, unlike
-// git-local's PID check (docs/architecture.md — "Locking: a TTL, not a
+// git-local's PID check (ubiquex-knowledge/records/retired/architecture.md — "Locking: a TTL, not a
 // PID"). An expired lock is reclaimed via a best-effort delete-then-retry:
 // safe even if two callers both attempt the reclaim, since the actual
 // winner is still decided by the create-only write underneath, not by

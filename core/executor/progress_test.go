@@ -16,7 +16,7 @@ func TestWithProgress_NoSink_NeverPanics(t *testing.T) {
 }
 
 // TestWithProgress_ReconcileDestroyLoop_EmitsReadBackAttempts is the
-// foundation-level proof for docs/cli-output-spec.md's own "the read-back
+// foundation-level proof for ubiquex-knowledge/records/retired/cli-output-spec.md's own "the read-back
 // verification line is mandatory": a real destroy that needs several
 // reconcile-by-query retries (the exact scenario
 // TestShipDestroy_DelayedAbsence_ResolvesDestroyed already covers,

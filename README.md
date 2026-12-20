@@ -43,9 +43,10 @@ current behavior, never the other way around.
 - `github/`: acceptance derivation from a real, reviewed pull request
 - `audit/`: per-cloud drift/genesis attribution backends
 - `conformance/`: per-type registry and adversarial test harness
-- `docs/`: architecture, schema constitution, plan, session prompts
 
-See `docs/source-tree.md` for the full, real package-by-package layout.
+This repo holds code only. Design decisions, the engine's design records
+and the project's current state live in
+[ubiquex-knowledge](https://github.com/Ubiquex/ubiquex-knowledge).
 
 ## How to use it
 
@@ -62,15 +63,16 @@ result during a real AWS re-test).
 
 ## How it's maintained
 
-`CLAUDE.md` and `STATE.md` in this repo are the session-open protocol
-every working session on this codebase follows. `STATE.md` holds only
-current, in-flight state, rewritten, not appended, as the last act of
-every session; `HISTORY.md` is the narrative archive. Design decisions
-live in `docs/` and are never silently contradicted by an
-implementation change.
+`CLAUDE.md` holds the conventions every working session on this
+codebase follows. Decisions are ADRs under `decisions/` in
+[ubiquex-knowledge](https://github.com/Ubiquex/ubiquex-knowledge), and
+current state is that repo's `state/current.md`. Work comes from Linear
+tickets. An implementation change that shows a decision is wrong is
+recorded as an ADR amendment there, never silently.
 
 ## Links
 
 - Docs: https://docs.ubiquex.io
 - Internals (architecture and design): https://github.com/Ubiquex/ubiquex-internals
+- Decisions and state: https://github.com/Ubiquex/ubiquex-knowledge
 - Linear board: https://linear.app/ubiquex

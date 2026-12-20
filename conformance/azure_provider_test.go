@@ -8,7 +8,7 @@ import (
 	"github.com/ubiquex/ubiquex/provider"
 )
 
-// azurermProviderVersion is pinned, not "latest" (see docs/architecture.md
+// azurermProviderVersion is pinned, not "latest" (see ubiquex-knowledge/records/retired/architecture.md
 // — provider acquisition, UBI-8: explicit version pins only). Bump
 // deliberately if a newer hashicorp/azurerm release needs conformance
 // coverage.
@@ -32,7 +32,7 @@ const azapiProviderVersion = "2.11.0"
 
 // TestAzureProvider_AcquireAndProtocolVersion is UBI-37 Stage 1's
 // hermetic-except-for-network provider-layer verification
-// (docs/architecture.md — Azure support), mirroring
+// (ubiquex-knowledge/records/retired/architecture.md — Azure support), mirroring
 // TestGCPProvider_AcquireAndProtocolVersion exactly: acquires the real
 // hashicorp/azurerm binary (registry.opentofu.org, checksum-verified),
 // launches it, and pulls its schema. No Azure subscription or credentials
@@ -72,7 +72,7 @@ func TestAzureProvider_AcquireAndProtocolVersion(t *testing.T) {
 	defer client.Close()
 
 	if got := client.Provider.ProtocolVersion(); got != 5 {
-		t.Errorf("hashicorp/azurerm negotiated protocol v%d, want v5 (matching hashicorp/aws and hashicorp/google -- if this changed, update docs/architecture.md rather than just this assertion)", got)
+		t.Errorf("hashicorp/azurerm negotiated protocol v%d, want v5 (matching hashicorp/aws and hashicorp/google -- if this changed, update ubiquex-knowledge/records/retired/architecture.md rather than just this assertion)", got)
 	}
 
 	schemas, err := client.Provider.Schema(ctx)
@@ -83,7 +83,7 @@ func TestAzureProvider_AcquireAndProtocolVersion(t *testing.T) {
 		t.Errorf("hashicorp/azurerm reports only %d resource types, want at least 800 (sanity check against a truncated/wrong schema response -- azurerm is the largest provider by resource-type count of any platform this project supports)", len(schemas.Resources))
 	}
 
-	// Spot-check the ~40 types docs/plan.md's Azure resource type list
+	// Spot-check the ~40 types the Azure resource type list
 	// names, one per category -- not exhaustive (the full list was
 	// verified once, empirically, while building conformance/registry.go's
 	// own Azure entries; see STATE.md), but enough to catch a provider

@@ -10,7 +10,7 @@ import (
 )
 
 // statusJSONOptions is computeStatusJSON's input -- mirrors `ubx
-// status`'s own flags exactly (UBI-25, docs/architecture.md -- MCP
+// status`'s own flags exactly (UBI-25, ubiquex-knowledge/records/retired/architecture.md -- MCP
 // server), since an MCP client has no `.ubx/config`/shell environment of
 // its own to fall back on the way a human's session might.
 type statusJSONOptions struct {

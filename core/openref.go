@@ -29,7 +29,7 @@ func RegisterRemoteLedgerOpener(fn func(ctx context.Context, storeURI string) (L
 }
 
 // OpenRef opens a Ledger from ref: a plain git-directory path (the
-// legacy, forever-supported shape -- docs/architecture.md's own
+// legacy, forever-supported shape -- ubiquex-knowledge/records/retired/architecture.md's own
 // "git-local flat legacy" posture) or a store URI (s3://, gs://,
 // azblob://) recognized by whichever opener RegisterRemoteLedgerOpener
 // installed. This is what $cross's own neighbor-ledger resolution

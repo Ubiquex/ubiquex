@@ -47,7 +47,7 @@ func TestTerminate_HappyPath_ShipsAndTombstones(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ubx ship --confirm-destroys: %v\noutput: %s", err, shipOut)
 	}
-	// The proposal's own ID IS its content hash (docs/schema.md) -- ship's
+	// The proposal's own ID IS its content hash (ubiquex-knowledge/docs/engine/schema.md) -- ship's
 	// inline accept never changes it, so the plan's own full hash (already
 	// known from mustExtractPlanHash, above) is reused directly rather
 	// than re-extracting it from ship's own "accepted <hash>" line, which
@@ -146,7 +146,7 @@ func TestTerminate_AddressesFromDifferentStacks_Refused(t *testing.T) {
 
 // TestDestroy_TeachesTowardTerminate proves "ubx destroy" is never a
 // silent alias -- the founder's own "decide at build" note on finding #7,
-// resolved toward a teaching error (docs/cli-output-spec.md principle 6).
+// resolved toward a teaching error (ubiquex-knowledge/records/retired/cli-output-spec.md principle 6).
 func TestDestroy_TeachesTowardTerminate(t *testing.T) {
 	out, err := runUbx(t, nil, "destroy", "payments.fake_widget.old-widget")
 	requireExitCode(t, err, 2, out)

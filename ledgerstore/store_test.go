@@ -17,8 +17,8 @@ import (
 
 // newTestStore returns a Store backed by a fresh, empty memblob bucket --
 // standing in for s3/gs/azblob alike, since Store's own code never
-// touches anything driver-specific (UBI-32 Arc B, docs/ledgerstore-
-// adversarial.md's own framing: "run once against the git-directory
+// touches anything driver-specific (UBI-32 Arc B,
+// ubiquex-knowledge/records/ledgerstore-adversarial.md's own framing: "run once against the git-directory
 // reference implementation and again, unmodified, against a
 // memblob-backed store").
 func newTestStore(t *testing.T) *Store {

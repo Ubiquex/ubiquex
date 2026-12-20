@@ -179,7 +179,7 @@ func (f *fakeApplier) ReadResource(ctx context.Context, resourceSchema any, type
 	return cp, nil
 }
 
-// PlanResourceChange satisfies executor.Applier (UBI-30, docs/executor.md's
+// PlanResourceChange satisfies executor.Applier (UBI-30, ubiquex-knowledge/docs/engine/executor.md's
 // own correction). The fake never needs real diff-tracking -- it has no
 // internal SDKv2 shim to fool the way a real provider's own Delete
 // function needs a genuine Plan to recognize a destroy -- but returns a
@@ -229,7 +229,7 @@ func (f *fakeApplier) ApplyResourceChange(ctx context.Context, resourceSchema an
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	// A destroy (UBI-30, docs/executor.md's own amendment): PlannedState is
+	// A destroy (UBI-30, ubiquex-knowledge/docs/engine/executor.md's own amendment): PlannedState is
 	// the literal JSON "null" ship.go's shipDestroyNode constructs,
 	// PriorState the real, non-null, freshly re-read state -- the mirror
 	// image of a genuine create's PriorState=="null" convention above.
@@ -305,7 +305,7 @@ func (f *fakeApplier) ApplyResourceChange(ctx context.Context, resourceSchema an
 
 	id, ok := extractID(plannedState)
 	if !ok {
-		// A genuine from-scratch create (UBI-27, docs/executor.md's own
+		// A genuine from-scratch create (UBI-27, ubiquex-knowledge/docs/engine/executor.md's own
 		// amendment): PriorState is the literal JSON "null" ship.go's
 		// shipCreate constructs, and the resolved config has no "id" at
 		// all (never referenced by anything, so core/resolver never
@@ -428,7 +428,7 @@ func (f *fakeApplier) deleteState(id string) {
 // destroy of id to return err while EITHER actually deleting the resource
 // server-side (destroyLanded=true, simulating a timeout where the destroy
 // actually landed) OR leaving it untouched (destroyLanded=false, simulating
-// one where it didn't) -- docs/destroys-adversarial.md's own two timeout
+// one where it didn't) -- ubiquex-knowledge/records/destroys-adversarial.md's own two timeout
 // rows, the destroy-specific counterpart to scriptApplyTimeoutButLanded.
 func (f *fakeApplier) scriptDestroyOutcome(id string, err error, destroyLanded bool) {
 	f.mu.Lock()
@@ -444,7 +444,7 @@ func (f *fakeApplier) scriptDestroyOutcome(id string, err error, destroyLanded b
 // google_pubsub_topic destroy did against real GCP: no error, no
 // diagnostics, and zero real DeleteTopic calls (confirmed via Cloud Audit
 // Logs). Proves shipDestroyNode's own universal post-destroy read-back
-// (docs/executor.md's UBI-44 amendment) catches a lie a provider's own
+// (ubiquex-knowledge/docs/engine/executor.md's UBI-44 amendment) catches a lie a provider's own
 // response gives no other signal of.
 func (f *fakeApplier) scriptLyingDestroy(id string) {
 	f.mu.Lock()
@@ -507,7 +507,7 @@ func (f *fakeApplier) scriptApplyDelay(value string, d time.Duration) {
 // for id to return err while ALSO landing landsAs server-side as a side
 // effect -- simulating a provider that committed a change before/while the
 // RPC itself failed or timed out from ubx's own point of view (rows 1/2 of
-// docs/executor-adversarial.md).
+// ubiquex-knowledge/records/executor-adversarial.md).
 func (f *fakeApplier) scriptApplyTimeoutButLanded(id string, err error, landsAs json.RawMessage) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -575,7 +575,7 @@ func driftFake(t *testing.T, l *core.Ledger, fake *fakeApplier, addr core.Addres
 // covering every given (already-drifted) scan result -- merging
 // GenerateRevertProposal's own single-resource output, the same way a
 // resolver merging independent reverts into one proposal would (legal per
-// docs/schema.md: "at least one delta.modifies entry," no upper bound).
+// ubiquex-knowledge/docs/engine/schema.md: "at least one delta.modifies entry," no upper bound).
 func acceptRevert(t *testing.T, l *core.Ledger, stack string, results ...*core.ScanResult) *core.Proposal {
 	t.Helper()
 	return acceptRevertWith(t, l, stack, nil, results...)
@@ -624,7 +624,7 @@ func acceptRevertWith(t *testing.T, l *core.Ledger, stack string, mutate func(*c
 }
 
 // changeCreateJSON builds one delta.creates entry's raw JSON, matching
-// core/resolver's own emitted node shape (docs/schema.md's "Amendment:
+// core/resolver's own emitted node shape (ubiquex-knowledge/docs/engine/schema.md's "Amendment:
 // intent files and resolved change proposals") -- hand-built here rather
 // than actually resolved, the same "don't depend on core/resolver for an
 // executor test" posture acceptRevert already takes for drift_revert
@@ -675,7 +675,7 @@ func acceptChange(t *testing.T, l *core.Ledger, stack string, creates []json.Raw
 }
 
 // destroyTargetInput builds the resolution.inputs["destroy_target"] entry
-// core.Validate requires for every delta.destroys entry (docs/schema.md's
+// core.Validate requires for every delta.destroys entry (ubiquex-knowledge/docs/engine/schema.md's
 // "Amendment: destroys") -- observed_hash of state, and the same lookup
 // convention lookupJSON/fakeState already establish for every other
 // fixture in this file.
@@ -1015,7 +1015,7 @@ func TestShip_AlreadyFullyApplied_IsANoOp(t *testing.T) {
 	}
 }
 
-// --- idempotency: per-resource retry budget (docs/executor.md) ----------
+// --- idempotency: per-resource retry budget (ubiquex-knowledge/docs/engine/executor.md) ----------
 
 func TestShip_RetryBudgetExhausted_RefusesFurtherAttempts(t *testing.T) {
 	l, fake, addr, p := singleResourceRevert(t)
@@ -1052,7 +1052,7 @@ func TestShip_RetryBudgetExhausted_RefusesFurtherAttempts(t *testing.T) {
 	}
 }
 
-// --- docs/executor-adversarial.md row 6a/6b: error taxonomy -------------
+// --- ubiquex-knowledge/records/executor-adversarial.md row 6a/6b: error taxonomy -------------
 
 func TestShip_RetryableError_TriggersReconciliation_ResolvesFailed(t *testing.T) {
 	l, fake, addr, p := singleResourceRevert(t)
@@ -1257,8 +1257,7 @@ func TestShip_CrashBetweenCallAndResultWrite_AlreadyLanded_ResolvesApplied(t *te
 
 // TestShip_CrashAfterApplyLanded_PureDeletionRevert_ReconciliationResolvesApplied
 // is a permanent regression guard for a real bug found live-testing the
-// centerpiece kill -9 scenario against real AWS (UBI-26 session 4,
-// docs/reliability-report.md): a drift_revert whose only change is
+// centerpiece kill -9 scenario against real AWS (UBI-26 session 4): a drift_revert whose only change is
 // removing an attribute added out-of-band has an EMPTY After map (nothing
 // to add back -- see core.ApplyAfter's own Before-only-path deletion
 // logic). reconciliationVerdict's first version only ever compared

@@ -227,7 +227,7 @@ func TestProviderPool_UndeclaredSource_Refused(t *testing.T) {
 	}
 }
 
-// TestProviderPool_VersionMismatch_Refused proves docs/architecture.md's
+// TestProviderPool_VersionMismatch_Refused proves ubiquex-knowledge/records/retired/architecture.md's
 // own "explicit pins only" rule holds at ship time, not just at resolve
 // time: a proposal recorded against a version this stack's config no
 // longer pins is refused, never silently launched against whatever IS

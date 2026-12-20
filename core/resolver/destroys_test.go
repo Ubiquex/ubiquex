@@ -10,7 +10,7 @@ import (
 )
 
 // seedLedgerWithLookup mirrors seedLedger (above) but also records a
-// resolution.inputs Lookup -- destroys[] specifically needs one (docs/schema.md's
+// resolution.inputs Lookup -- destroys[] specifically needs one (ubiquex-knowledge/docs/engine/schema.md's
 // "Amendment: destroys" requires resolution.inputs["destroy_target"].Lookup
 // non-empty), which seedLedger's own plain adoption fixture never set
 // because no test needed it before this one.
@@ -381,7 +381,7 @@ func TestResolve_RefToDestroyTarget_Rejected(t *testing.T) {
 // addr -- unrelated to any dependency relationship, and (like every
 // drift_adopt) never carrying a DependsOn value at all, since that field
 // is a resolver-produced, change-proposal-only concept
-// (docs/schema.md's own amendment). Used to reproduce a real bug found
+// (ubiquex-knowledge/docs/engine/schema.md's own amendment). Used to reproduce a real bug found
 // live (UBI-30's own AWS finale): historicalReverseDependents originally
 // folded ALL proposal kinds' own Delta.Modifies into its
 // most-recently-touched map, so this drift_adopt's own empty DependsOn

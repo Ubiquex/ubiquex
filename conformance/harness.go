@@ -23,9 +23,9 @@ import (
 // that needs both gets its own small copy of this; not worth a shared
 // package for ~70 lines.
 //
-// salt (UBI-23, docs/architecture.md -- Secrets) redacts Sensitive
+// salt (UBI-23, ubiquex-knowledge/records/retired/architecture.md -- Secrets) redacts Sensitive
 // attributes before core ever sees observed state; source (UBI-24,
-// docs/architecture.md -- Sensitive overrides) is the provider's
+// ubiquex-knowledge/records/retired/architecture.md -- Sensitive overrides) is the provider's
 // registry source, consulted alongside salt for the (source, type)-keyed
 // override table -- see cli/stateadapter.go's equivalent fields for the
 // full reasoning.
@@ -68,7 +68,7 @@ func (a stateReaderAdapter) ReadResource(ctx context.Context, resourceSchema any
 // cli/stateadapter.go's own identical method exactly (UBI-26/UBI-30):
 // config is set identically to plannedState (no separate "desired
 // config" for a probe-driven apply, the same "constructing PlannedState
-// without planning" convention docs/executor.md's own amendment
+// without planning" convention ubiquex-knowledge/docs/engine/executor.md's own amendment
 // describes), plannedPrivate threaded through unmodified (required for
 // a destroy), a real structured ERROR-severity diagnostic wrapped as
 // executor.TerminalError so core/executor's own state machine classifies

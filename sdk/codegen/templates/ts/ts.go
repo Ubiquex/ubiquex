@@ -1,4 +1,4 @@
-// Package ts is the TypeScript template half of docs/sdk.md's own
+// Package ts is the TypeScript template half of ubiquex-knowledge/records/retired/sdk.md's own
 // "Codegen design": ir.ResourceType (language-neutral, wire-name-only) ->
 // idiomatic TypeScript bindings. This is the only package in
 // sdk/codegen that knows what "idiomatic TypeScript" means -- camelCase
@@ -236,7 +236,7 @@ func denoJSON(shortName string, exports map[string]string) (string, error) {
 }
 
 // PackageDoc renders one service directory's shared doc.ts: the
-// "generated, do not edit, committed to git" banner (docs/sdk.md's own
+// "generated, do not edit, committed to git" banner (ubiquex-knowledge/records/retired/sdk.md's own
 // "ubx sdk gen: local, pinned, offline-after-generation") plus
 // __ubxSourceProvenance -- declared exactly once per directory, here,
 // rather than repeated (or, worse, redeclared -- a real `SyntaxError:
@@ -467,7 +467,7 @@ func fieldIsSettable(f ir.Field) bool {
 // TS the way it was for Go. Applied anyway, for the same underlying
 // reason it was worth doing for Go even setting the crash aside: a
 // single generated file that large is still a real reviewability/git-
-// diff/repo-bloat problem (docs/sdk.md's own explicit "committed to git
+// diff/repo-bloat problem (ubiquex-knowledge/records/retired/sdk.md's own explicit "committed to git
 // like any other reviewable generated code" design goal), and the fix is
 // unconditionally safe here for the identical reason it was safe in Go:
 // confirmed by reading sdk/ts/runtime's own serializeConfig before
@@ -745,7 +745,7 @@ func nestedShapeSignature(t ir.TypeRef) (string, error) {
 // this codebase has seen (UBI-9's 51 AWS types, UBI-21's GCP types) is
 // plain ASCII snake_case; both functions refuse anything else explicitly
 // rather than silently producing a malformed identifier, matching this
-// project's standing "never a best-effort coercion" rule (docs/sdk.md's
+// project's standing "never a best-effort coercion" rule (ubiquex-knowledge/records/retired/sdk.md's
 // own row 5).
 func pascalCase(wireName string) (string, error) {
 	parts, err := splitWireName(wireName)

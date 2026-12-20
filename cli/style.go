@@ -8,8 +8,8 @@ import (
 	"golang.org/x/term"
 )
 
-// Package cli's own visual-language foundation (UBI-61, docs/
-// cli-output-spec.md): manual ANSI escape codes, not a third-party
+// Package cli's own visual-language foundation (UBI-61,
+// ubiquex-knowledge/records/retired/cli-output-spec.md): manual ANSI escape codes, not a third-party
 // color/TUI library -- the palette is a small, fixed set of 7 codes, and
 // there's no live-updating widget anywhere in this plan (only
 // progressively-printed lines), so a dependency like fatih/color or
@@ -59,7 +59,7 @@ var isTerminal = func(v any) bool {
 // TIOCGWINSZ-style ioctl golang.org/x/term already provides for
 // IsTerminal (term.GetSize) -- 0 if v isn't a real *os.File or the ioctl
 // fails (a hermetic test's bytes.Buffer, or any other non-terminal
-// writer). UBI-93 (docs/executor.md's own amendment): newProgressPrinter
+// writer). UBI-93 (ubiquex-knowledge/docs/engine/executor.md's own amendment): newProgressPrinter
 // uses this to bound how much of a single row's own content it will ever
 // render, so a long line (most commonly a real provider's own diagnostic
 // error text) can never wrap onto a second physical terminal row and
@@ -78,7 +78,7 @@ var terminalWidth = func(v any) int {
 	return w
 }
 
-// colorEnabled implements docs/cli-output-spec.md principle 2 exactly:
+// colorEnabled implements ubiquex-knowledge/records/retired/cli-output-spec.md principle 2 exactly:
 // NO_COLOR (https://no-color.org) and non-TTY both mean plain output --
 // --json is never affected since JSON payloads are built and marshaled
 // entirely separately from every styler-using render function below.
@@ -93,7 +93,7 @@ func colorEnabled(cmd *cobra.Command) bool {
 // to decide whether to wrap text in ANSI codes -- a struct rather than a
 // bare bool so call sites read as "st.Green(x)", not a color constant
 // threaded everywhere by hand. The semantic mapping (founder-ratified,
-// docs/cli-output-spec.md): green creates/confirmations/success, yellow
+// ubiquex-knowledge/records/retired/cli-output-spec.md): green creates/confirmations/success, yellow
 // hashes and property names, red destroys and property values, blue the
 // approver identity, dim structure and timestamps, purple AI
 // judgment/attribution.
@@ -119,7 +119,7 @@ func newStyler(cmd *cobra.Command) *styler {
 }
 
 // newStylerFull is newStyler plus a command's own --full-hashes flag
-// value, for every command that has one (docs/cli-output-spec.md
+// value, for every command that has one (ubiquex-knowledge/records/retired/cli-output-spec.md
 // principle 3: short hashes by default, --full-hashes opts into full).
 func newStylerFull(cmd *cobra.Command, fullHashes bool) *styler {
 	return &styler{enabled: colorEnabled(cmd), fullHashes: fullHashes}
@@ -131,7 +131,7 @@ func newStylerFull(cmd *cobra.Command, fullHashes bool) *styler {
 func plainStyler() *styler { return &styler{enabled: false} }
 
 // Hash renders id per this styler's own --full-hashes setting, yellow
-// (docs/cli-output-spec.md: yellow = hashes and property names) -- the
+// (ubiquex-knowledge/records/retired/cli-output-spec.md: yellow = hashes and property names) -- the
 // one call every render function should use for a proposal/plan hash,
 // rather than composing displayHash + Yellow by hand at each call site.
 func (s *styler) Hash(id string) string {
@@ -166,8 +166,8 @@ func (s *styler) Purple(text string) string { return s.color(ansiPurple, text) }
 func (s *styler) Dim(text string) string    { return s.color(ansiDim, text) }
 func (s *styler) Bold(text string) string   { return s.color(ansiBold, text) }
 
-// GreenBold combines both codes in one escape sequence (docs/cli-output-
-// spec.md §v2: resource-create headers and the plan/ship footer are
+// GreenBold combines both codes in one escape sequence (
+// ubiquex-knowledge/records/retired/cli-output-spec.md §v2: resource-create headers and the plan/ship footer are
 // "green AND bold") -- color()'s own single-reset-at-the-end design
 // means nesting a Bold(Green(text)) call would terminate the whole
 // sequence early at the inner call's own reset, clobbering the outer
@@ -233,8 +233,8 @@ func (s *styler) OpHeader(kind resourceOpKind, text string) string {
 }
 
 // forceBold makes an ALREADY-composed line bold throughout, including
-// through any other color() calls embedded inside it (docs/cli-output-
-// spec.md §v2: "each line BOLD," e.g. the delta/blast-radius summary,
+// through any other color() calls embedded inside it (
+// ubiquex-knowledge/records/retired/cli-output-spec.md §v2: "each line BOLD," e.g. the delta/blast-radius summary,
 // where the create/modify/destroy counts individually stay green/
 // yellow/red exactly as before). Nesting Bold(text) around a string
 // that itself contains other styled segments doesn't work with this
@@ -266,7 +266,7 @@ func (s *styler) forceDim(line string) string {
 }
 
 // displayHash is the one canonical hash-truncation convention for the
-// whole package (docs/cli-output-spec.md principle 3: "short hashes (12
+// whole package (ubiquex-knowledge/records/retired/cli-output-spec.md principle 3: "short hashes (12
 // chars) everywhere; --full-hashes opts into full") -- replaces the two
 // slightly-inconsistent truncation helpers this codebase grew
 // independently (plan.go's own shortHash: 12 chars, no marker; why.go's

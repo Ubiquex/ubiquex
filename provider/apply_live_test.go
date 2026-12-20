@@ -10,7 +10,7 @@ import (
 	"github.com/ubiquex/ubiquex/core"
 )
 
-// timeProviderVersion is pinned, not "latest" (docs/architecture.md --
+// timeProviderVersion is pinned, not "latest" (ubiquex-knowledge/records/retired/architecture.md --
 // provider acquisition, UBI-8: explicit version pins only).
 const timeProviderVersion = "0.9.2"
 
@@ -44,7 +44,7 @@ func requireLive(t *testing.T) {
 // marker a real PlanResourceChange call produces), and ubx's own
 // encodeDynamicValue has no way to express "unknown", only "null" (an
 // absent JSON key). This looked, briefly, like a real gap in "construct
-// PlannedState without planning" (docs/executor.md). It isn't one:
+// PlannedState without planning" (ubiquex-knowledge/docs/engine/executor.md). It isn't one:
 // drift_revert never creates a resource from scratch -- it only ever
 // modifies one whose PriorState came from a real, already-successful
 // ReadResource call (core.ReadAndFingerprint, exactly what Ship's own loop
@@ -94,7 +94,7 @@ func TestApplyResourceChange_RealProvider_TimeStatic(t *testing.T) {
 	// Ship's real loop actually does).
 	prior := json.RawMessage(`{"id":"2024-01-01T00:00:00Z","rfc3339":"2024-01-01T00:00:00Z","day":1,"hour":0,"minute":0,"month":1,"second":0,"unix":1704067200,"year":2024,"triggers":{"key":"before"}}`)
 
-	// The exact mechanism docs/executor.md's "Constructing PlannedState
+	// The exact mechanism ubiquex-knowledge/docs/engine/executor.md's "Constructing PlannedState
 	// without planning" describes: core.ApplyAfter substituting only the
 	// drift_revert's changed dot-path onto the re-verified prior state.
 	mod := core.Modification{After: map[string]json.RawMessage{"triggers.key": json.RawMessage(`"after"`)}}
@@ -145,7 +145,7 @@ func TestApplyResourceChange_RealProvider_TimeStatic(t *testing.T) {
 }
 
 // TestApplyResourceChange_RealProvider_TimeStatic_Create is UBI-27's own
-// empirical settling of docs/resolver-adversarial.md's row 10: a genuine
+// empirical settling of ubiquex-knowledge/records/resolver-adversarial.md's row 10: a genuine
 // from-scratch create (PriorState = real JSON "null", not an all-null
 // object -- the distinction ctyjson.Unmarshal already gets right given the
 // literal token, confirmed here against a real provider for the first
@@ -220,7 +220,7 @@ func TestApplyResourceChange_RealProvider_TimeStatic_Create(t *testing.T) {
 	// config never set came back genuinely computed, not null -- proof
 	// the real provider accepted a directly-constructed Unknown (no
 	// separate PlanResourceChange call) and resolved it correctly during
-	// Apply, settling docs/resolver-adversarial.md row 10 empirically.
+	// Apply, settling ubiquex-knowledge/records/resolver-adversarial.md row 10 empirically.
 	if decoded.ID == "" {
 		t.Error("id came back empty/null, want a real computed timestamp -- the Unknown-vs-Null fix did not take effect")
 	}

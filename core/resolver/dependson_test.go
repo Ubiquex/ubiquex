@@ -8,7 +8,7 @@ import (
 	"github.com/ubiquex/ubiquex/core"
 )
 
-// Hermetic tests for ResourceIntent.DependsOn (docs/schema.md's own
+// Hermetic tests for ResourceIntent.DependsOn (ubiquex-knowledge/docs/engine/schema.md's own
 // "Amendment: ResourceIntent.DependsOn", UBI-47) -- a topology-only
 // dependency signal with no config-attribute opinion, built for the
 // diagram medium but usable by any producer of an intent file. These

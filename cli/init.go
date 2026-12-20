@@ -37,7 +37,7 @@ const ubxProviderNamespace = "ubiquex"
 
 // newInitCmd is UBI-19's config bootstrapper -- a new verb, no
 // init-shaped command existed before this session
-// (docs/architecture.md — Config defaults).
+// (ubiquex-knowledge/records/retired/architecture.md — Config defaults).
 //
 // UBI-59 (founder first-user test): the original version of this command
 // wrote pure documentation -- every key commented out, four overlapping
@@ -46,8 +46,8 @@ const ubxProviderNamespace = "ubiquex"
 // provider) was buried. Default output now is a MINIMAL RUNNABLE config:
 // a real stack (from --stack, or the directory's own name), and a real
 // provider if one was given via flags or a short TTY prompt -- written
-// straight into the modern [thirdparty_providers]/[provider_configs] map (docs/
-// architecture.md §Multi-provider stacks) never the legacy singular
+// straight into the modern [thirdparty_providers]/[provider_configs] map (
+// ubiquex-knowledge/records/retired/architecture.md §Multi-provider stacks) never the legacy singular
 // [provider]/[provider_config] shape, which a brand-new user has no
 // reason to ever see. `--full` restores the old exhaustive, annotated
 // encyclopedia (every key, real or commented) for whoever wants the full
@@ -55,7 +55,7 @@ const ubxProviderNamespace = "ubiquex"
 //
 // --format defaults to "hcl" (UBI-32 Arc A: HCL is canonical -- "what
 // `ubx init` writes by default, what docs examples show,"
-// docs/architecture.md's own "Config formats" section). This is a real,
+// ubiquex-knowledge/records/retired/architecture.md's own "Config formats" section). This is a real,
 // deliberate behavior change from UBI-19's original default of an
 // extensionless TOML `.ubx/config`: the legacy name stays fully
 // supported for READING (third in configcascade.go's own discovery
@@ -80,7 +80,7 @@ func newInitCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "init",
 		Short: "Write a minimal, runnable .ubx/config.<format> -- real stack + provider if given, a pointer to the full reference for everything else",
-		Long: `Write .ubx/config.<format>, the defaults file every ubx command reads (docs/architecture.md — Config defaults
+		Long: `Write .ubx/config.<format>, the defaults file every ubx command reads (ubiquex-knowledge/records/retired/architecture.md — Config defaults
 and Config formats). Default output is minimal and runnable: stack (from --stack, or this directory's own name)
 and, if given, a provider -- written into the modern [thirdparty_providers]/[provider_configs] map, the same shape a
 multi-provider stack uses (never the legacy singular [provider]/[provider_config] table, which --provider's own

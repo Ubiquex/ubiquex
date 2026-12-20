@@ -26,7 +26,7 @@ import (
 // Ledger it's used to construct.
 //
 // storeURI's own path component is ubx's own path-style prefix
-// convention (docs/architecture.md's own sketch, `s3://bucket/acme/prod/`)
+// convention (ubiquex-knowledge/records/retired/architecture.md's own sketch, `s3://bucket/acme/prod/`)
 // -- confirmed directly against gocloud.dev/blob's source before relying
 // on it: no driver's URLOpener interprets a URL path segment as a bucket
 // prefix at all; the portable mechanism is a `?prefix=` query parameter,
@@ -116,7 +116,7 @@ func transformStoreURI(storeURI string) (string, error) {
 }
 
 // WithStack appends stack as a further path segment onto baseStoreURI,
-// matching docs/architecture.md's own addressing rule (`<base store>/
+// matching ubiquex-knowledge/records/retired/architecture.md's own addressing rule (`<base store>/
 // <stack>/`, derived, never separately configured). baseStoreURI is
 // whatever a stack's own `.ubx/config` `[ledger]` `store` key names.
 func WithStack(baseStoreURI, stack string) (string, error) {

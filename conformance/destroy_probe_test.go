@@ -37,7 +37,7 @@ func TestProbeDestroyHonesty_HonestDestroy_NoFinding(t *testing.T) {
 
 	// Confirm it's ACTUALLY destroyed, not just "no finding because the
 	// probe silently failed to check" -- the same discipline
-	// docs/destroys-adversarial.md's own row 14 requires.
+	// ubiquex-knowledge/records/destroys-adversarial.md's own row 14 requires.
 	state, found, err := l.FoldState(addr)
 	if err != nil {
 		t.Fatalf("FoldState: %v", err)

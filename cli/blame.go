@@ -90,7 +90,7 @@ func newBlameCmd() *cobra.Command {
 	return cmd
 }
 
-// blameGroupKey is docs/cli-output-spec.md's own blame grouping key
+// blameGroupKey is ubiquex-knowledge/records/retired/cli-output-spec.md's own blame grouping key
 // (founder test finding, UBI-61): entries that share identical
 // provenance -- same proposal, same acceptance -- are the ordinary case
 // (one proposal usually sets many attributes at once) and read far
@@ -120,7 +120,7 @@ type blameGroup struct {
 
 // groupBlameEntries preserves first-seen order (both across groups and
 // within a group) rather than sorting -- core.Blame's own entries are
-// already produced in a meaningful order (docs/schema.md), and this
+// already produced in a meaningful order (ubiquex-knowledge/docs/engine/schema.md), and this
 // grouping pass is purely a presentation collapse over it, never a
 // reordering.
 func groupBlameEntries(entries []core.BlameEntry) []blameGroup {
@@ -151,7 +151,7 @@ func groupBlameEntries(entries []core.BlameEntry) []blameGroup {
 }
 
 // isBlameDefaultValue reports whether raw looks like a provider default
-// left untouched (docs/cli-output-spec.md: "empty/null/zero-default
+// left untouched (ubiquex-knowledge/records/retired/cli-output-spec.md: "empty/null/zero-default
 // attributes collapsed by default behind --all -- 24 lines of ""/null/
 // false drowns the 3 lines that matter") -- null, empty string, zero
 // number, false, or an empty object/array. A value that fails to parse

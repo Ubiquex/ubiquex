@@ -9,8 +9,7 @@ import "encoding/json"
 // (intentprovider/claude/adapter.go). Real scope decision, not an
 // oversight: this is NOT "the whole Config" JSON-marshaled. Config.Intent
 // (the [intent] table itself -- KeyRef/Auth/Vertex are all credential-
-// adjacent, docs/intent-provider.md's own "KeyRef is never material"
-// rule) and Config.ProviderConfig/ProviderConfigs/K8sAudit (freeform,
+// adjacent, and a KeyRef is never key material) and Config.ProviderConfig/ProviderConfigs/K8sAudit (freeform,
 // user-authored tables this project makes no promise are secret-free)
 // are both deliberately excluded -- a stack-naming-convention inference
 // (the ticket's own "payments-prod" motivating case) never needs either,

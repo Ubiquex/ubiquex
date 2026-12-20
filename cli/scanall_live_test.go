@@ -16,7 +16,7 @@ import (
 // per-resource charge). Terraform is used ONLY as a test-fixture
 // generator in this test: something to `apply`, so a real state file
 // exists to onboard from, and `destroy`, so nothing outlives the test. It
-// is never a runtime dependency of ubx itself (docs/architecture.md's
+// is never a runtime dependency of ubx itself (ubiquex-knowledge/records/retired/architecture.md's
 // Bulk onboarding section: ".tfstate is a border-crossing artifact, read
 // once").
 const terraformConfigForOnboarding = `

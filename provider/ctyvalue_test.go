@@ -208,7 +208,7 @@ func TestEncodeUnknownAwareDynamicValue_OptionalAttributeMissing_StillFine(t *te
 
 // TestEncodeUnknownAwareDynamicValue_RequiredAttributeSatisfiedByComputed_StillFine
 // proves a Required attribute satisfied by an unresolved $computed
-// marker (a real, legitimate in-flight state mid-ship, docs/executor.md)
+// marker (a real, legitimate in-flight state mid-ship, ubiquex-knowledge/docs/engine/executor.md)
 // is a PRESENT key, not a missing one -- the new required-attribute
 // check must never fire for this case.
 func TestEncodeUnknownAwareDynamicValue_RequiredAttributeSatisfiedByComputed_StillFine(t *testing.T) {

@@ -176,7 +176,7 @@ func TestResolve_HallucinatedAttributeNames_Refused(t *testing.T) {
 }
 
 // TestResolveAccept_CrossStackPin_StaleBlocksAccept is the CLI-level
-// version of docs/resolver-adversarial.md row 5: a proposal resolved with
+// version of ubiquex-knowledge/records/resolver-adversarial.md row 5: a proposal resolved with
 // a $cross reference pins the neighbor ledger's head at resolve time; if
 // that neighbor ledger advances before the proposal is accepted, `ubx
 // accept` must refuse it (resolver.VerifyPins, wired into both accept

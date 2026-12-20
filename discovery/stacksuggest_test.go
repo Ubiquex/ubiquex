@@ -47,7 +47,7 @@ func TestSuggestStacks_NamingPrefixHeuristic_NoGroupTagGiven(t *testing.T) {
 }
 
 // TestSuggestStacks_NeverAssignsOnlySuggests is a structural guard,
-// matching docs/discovery.md's own explicit requirement: SuggestStacks
+// matching ubiquex-knowledge/docs/engine/discovery.md's own explicit requirement: SuggestStacks
 // returns data only, no side effect anywhere -- there is no Stack field
 // on DiscoveredResource for it to have mutated in the first place.
 func TestSuggestStacks_NeverAssignsOnlySuggests(t *testing.T) {

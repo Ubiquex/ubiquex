@@ -15,7 +15,7 @@ import (
 // `ubx scan --propose <mode>` with a stack resolved (by flag or config)
 // but no --type/--name walks every address the stack's own ledger already
 // tracks (core.Ledger.Fleet -- the identical walk `ubx status` already
-// performs, docs/architecture.md — Fleet status) instead of demanding a
+// performs, ubiquex-knowledge/records/retired/architecture.md — Fleet status) instead of demanding a
 // human name each tracked resource individually. Only ever reads
 // addresses Fleet already knows about, so ScanNew never legitimately
 // occurs here -- --discover (a different verb entirely) is still the only
@@ -200,7 +200,7 @@ func generateProposeSaveAndRender(ctx context.Context, out io.Writer, st *styler
 		proposals = []*core.Proposal{adopt, revert}
 	}
 
-	// CloudTrail attribution is drift_adopt-specific (docs/schema.md:
+	// CloudTrail attribution is drift_adopt-specific (ubiquex-knowledge/docs/engine/schema.md:
 	// attribution sources attach to drift_adopt proposals only) --
 	// applied to whichever generated proposal is the drift_adopt, if any.
 	var adoptProposal *core.Proposal

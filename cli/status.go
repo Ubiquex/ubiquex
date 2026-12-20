@@ -16,7 +16,7 @@ import (
 )
 
 // newStatusCmd is UBI-17's fleet status: a read-only report over every
-// resource the ledger already knows about (docs/architecture.md — Fleet
+// resource the ledger already knows about (ubiquex-knowledge/records/retired/architecture.md — Fleet
 // status), reusing core.Ledger.Fleet for discovery and, with --drift,
 // core.RunScan's own ObservedHash(FoldState) baseline per resource, fed
 // each resource's own persisted resolution.inputs[].lookup.
@@ -69,7 +69,7 @@ one chain per stack, so there is no "every stack" to enumerate there -- --stack 
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("status: %w", err)}
 			}
 			// Deliberately NOT applying a config default for --stack here:
-			// its absence means "every stack" (docs/architecture.md — Fleet
+			// its absence means "every stack" (ubiquex-knowledge/records/retired/architecture.md — Fleet
 			// status), a meaningfully different thing from scan's "required
 			// and missing." A configured default stack would silently turn
 			// bare `ubx status` from "show everything" into "show just my
@@ -81,7 +81,7 @@ one chain per stack, so there is no "every stack" to enumerate there -- --stack 
 			}
 
 			// A remote store has no "every stack" to show at all -- its own
-			// addressing is one chain per stack (docs/architecture.md --
+			// addressing is one chain per stack (ubiquex-knowledge/records/retired/architecture.md --
 			// Addressing), so openLedgerForStack requires --stack there
 			// exactly like ubx ship/why's own bare-id lookup does; the
 			// git-local default above (empty stack = every stack) is
@@ -186,7 +186,7 @@ one chain per stack, so there is no "every stack" to enumerate there -- --stack 
 				dw = io.Discard
 			}
 
-			// docs/executor.md's own "Scan/status/fleet" section: a real
+			// ubiquex-knowledge/docs/engine/executor.md's own "Scan/status/fleet" section: a real
 			// [thirdparty_providers] table means grouping the fleet by each
 			// resource's own recorded provider instead of one --source
 			// flag. A legacy/adopted entry with no recorded provider of
@@ -417,7 +417,7 @@ func unreadableNoLookup(out io.Writer, st *styler, jsonOut bool, e core.FleetEnt
 // ambiguous type during inference, or a real launch failure from the
 // pool) -- the multi-provider walk's own analogue of the failures
 // classifyFleetEntry's own RunScan call already reports, worded to match
-// core/executor/ship.go's "provider unavailable: %v" (docs/executor.md's
+// core/executor/ship.go's "provider unavailable: %v" (ubiquex-knowledge/docs/engine/executor.md's
 // own error taxonomy) since both are the same underlying condition, just
 // surfaced from different call sites.
 func unreadableProviderUnavailable(out io.Writer, st *styler, jsonOut bool, e core.FleetEntry, err error) statusResourceJSON {
@@ -533,7 +533,7 @@ func classifyFleetEntry(ctx context.Context, out io.Writer, st *styler, jsonOut,
 		// address (that's how Fleet found it) but FoldState can't
 		// reconstruct any prior state for it -- a malformed/hand-authored
 		// proposal, not something a well-formed scan-generated ledger
-		// ever produces (see docs/architecture.md).
+		// ever produces (see ubiquex-knowledge/records/retired/architecture.md).
 		entry.Status = "unreadable"
 		entry.Reason = "ledger has no reconstructable prior state for this address"
 		if !jsonOut {

@@ -3,7 +3,7 @@ package executor
 import "context"
 
 // ProgressEvent is one observable moment during a Ship run (UBI-61's own
-// "progress narration" scope, docs/cli-output-spec.md's "the read-back
+// "progress narration" scope, ubiquex-knowledge/records/retired/cli-output-spec.md's "the read-back
 // verification line is mandatory"): a resource transition (pending ->
 // in_flight -> applied/failed/...) or one iteration of a reconcile-by-
 // query retry loop. Address is "" for nothing today (every event is

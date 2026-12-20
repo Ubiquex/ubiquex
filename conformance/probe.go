@@ -1,11 +1,11 @@
 // This file is UBI-50 session 2's own first slice: the schema-driven
 // probe generator and its hermetic tier, designed in
-// docs/conformance-harness.md before any of this existed. It generalizes
+// ubiquex-knowledge/records/conformance-harness.md before any of this existed. It generalizes
 // Registry's 154 hand-written TypeSpec entries into a machine that can
 // produce a verdict for every type of every provider's own real schema
 // — hermetic-tier only here (probes 1/2/4's own schema-only halves;
 // probe 3, destroy honesty, has no hermetic half at all, named
-// explicitly in docs/conformance-harness.md, and isn't touched by this
+// explicitly in ubiquex-knowledge/records/conformance-harness.md, and isn't touched by this
 // file). Live-tier confirmation (the part that actually creates,
 // mutates, and destroys real resources) is later work — see that
 // document's own "Execution tiers" section.
@@ -18,7 +18,7 @@ import (
 	"github.com/ubiquex/ubiquex/provider"
 )
 
-// FindingClass names one of the four lie-classes docs/conformance-harness.md's
+// FindingClass names one of the four lie-classes ubiquex-knowledge/records/conformance-harness.md's
 // own "Failure taxonomy" section defines. Exactly these four exist —
 // this is a closed set, not open for a probe to invent a fifth kind
 // without a matching design amendment first.
@@ -47,7 +47,7 @@ const (
 
 // Confidence distinguishes a hermetic CANDIDATE — worth a human's (or a
 // future live probe's) attention, never itself a claim of certainty,
-// docs/conformance-harness.md's own explicit honesty requirement for the
+// ubiquex-knowledge/records/conformance-harness.md's own explicit honesty requirement for the
 // sensitive-echo and drift-detectability probes — from a hermetic
 // CONFIRMED finding, the rare case a schema alone can settle completely
 // (probe 1's own "no identity candidate exists in the schema at all"
@@ -62,7 +62,7 @@ const (
 )
 
 // Finding is one probe's own generated verdict for one (Source,
-// Version, Type) — the executable unit of docs/conformance-harness.md's
+// Version, Type) — the executable unit of ubiquex-knowledge/records/conformance-harness.md's
 // own "(source, version, type, verb)" generated registry format. Verb
 // is "read" for every lie-class this file's hermetic probes can ever
 // produce (incomplete-read, sensitive-underflag, and undriftable are
@@ -75,7 +75,7 @@ const (
 // conformance.Registry's own TypeSpec — that table's hand-verified
 // Notes/IdentityFields/LookupHint stay exactly as they are, layered on
 // TOP of whatever a Finding says for the same (Source, Type), per
-// docs/conformance-harness.md's own "Layering, never replacing"
+// ubiquex-knowledge/records/conformance-harness.md's own "Layering, never replacing"
 // section. Reconciling a Finding against an existing TypeSpec entry is
 // future work (session 3+), not attempted here.
 type Finding struct {
@@ -122,7 +122,7 @@ var identityCandidateAttrs = []string{"id", "self_link", "arn", "name"}
 var identityCandidateSuffixes = []string{"_arn", "_id", "_name"}
 
 // probeIdentityShape is the hermetic half of lie-class 1
-// (docs/conformance-harness.md — "Identity-shape / incomplete-read"). It
+// (ubiquex-knowledge/records/conformance-harness.md — "Identity-shape / incomplete-read"). It
 // can only ever confirm one thing: whether ANY recognized identity
 // attribute exists in the schema at all. If one does, sufficiency
 // (whether "id" alone, or some combination, actually round-trips a
@@ -142,14 +142,14 @@ var identityCandidateSuffixes = []string{"_arn", "_id", "_name"}
 // canonical or type-prefixed, that core.RunScan/core.AttributeDrift
 // could ever plausibly search by, is the one thing schema-only
 // inspection can settle completely. Real triage split, hashicorp/aws
-// 6.54.0 (see docs/conformance-harness.md's own session-3 amendment):
+// 6.54.0 (see ubiquex-knowledge/records/conformance-harness.md's own session-3 amendment):
 // of 134 types originally flagged Confirmed by the exact-match check
 // alone, 114 actually have a plausible suffix-matched candidate (108
 // type-prefixed *_arn/*_id, 6 "_exclusive"-shaped *_name parent keys);
 // the remaining ~20 are real, structural singleton/composite/
 // account-scoped config resources with no per-instance identity
 // attribute of any shape — a live-tier policy decision (below, and in
-// docs/conformance-harness.md), not a probe bug.
+// ubiquex-knowledge/records/conformance-harness.md), not a probe bug.
 func probeIdentityShape(source, version, typeName string, block provider.Block) []Finding {
 	if len(attributeNamesPresent(block, identityCandidateAttrs)) > 0 {
 		return nil
@@ -165,7 +165,7 @@ func probeIdentityShape(source, version, typeName string, block provider.Block) 
 	return []Finding{{
 		Source: source, Version: version, Type: typeName, Verb: "read",
 		Class: FindingIncompleteRead, Tier: TierHermetic, Confidence: Confirmed,
-		Detail: "no recognized identity attribute -- canonical (id/self_link/arn/name) or type-prefixed (*_arn/*_id/*_name) -- found anywhere in this type's own schema; ReadResource has no known lookup shape to try at all, likely a singleton/composite/account-scoped resource needing a different resolution model entirely (see docs/conformance-harness.md)",
+		Detail: "no recognized identity attribute -- canonical (id/self_link/arn/name) or type-prefixed (*_arn/*_id/*_name) -- found anywhere in this type's own schema; ReadResource has no known lookup shape to try at all, likely a singleton/composite/account-scoped resource needing a different resolution model entirely (see ubiquex-knowledge/records/conformance-harness.md)",
 	}}
 }
 
@@ -180,7 +180,7 @@ var suspectKeywords = []string{
 }
 
 // probeSensitiveEcho is the hermetic half of lie-class 2
-// (docs/conformance-harness.md — "Sensitive-flag audit vs. echo
+// (ubiquex-knowledge/records/conformance-harness.md — "Sensitive-flag audit vs. echo
 // attributes"): every COMPUTED, non-Sensitive attribute (walked
 // recursively through nested blocks, dot-path named) whose own name
 // contains a suspectKeywords substring is flagged Candidate — never
@@ -211,14 +211,14 @@ func probeSensitiveEcho(source, version, typeName string, block provider.Block) 
 			Source: source, Version: version, Type: typeName, Verb: "read",
 			Class: FindingSensitiveUnderflag, Tier: TierHermetic, Confidence: Candidate,
 			Detail: path + ": computed, non-sensitive, name matches " + strings.Join(matched, ",") +
-				" -- unconfirmed, human triage required (this project's own real audit history shows most keyword matches are false positives; see docs/conformance-harness.md's own sensitive-flag-audit section)",
+				" -- unconfirmed, human triage required (this project's own real audit history shows most keyword matches are false positives; see ubiquex-knowledge/records/conformance-harness.md's own sensitive-flag-audit section)",
 		})
 	})
 	return findings
 }
 
 // probeDrift is the hermetic half of lie-class 4
-// (docs/conformance-harness.md — "Drift-detectability (the
+// (ubiquex-knowledge/records/conformance-harness.md — "Drift-detectability (the
 // hashicorp/time class)"): a type whose entire schema — walked
 // recursively through nested blocks — has no Optional or Required
 // attribute anywhere is flagged Candidate undriftable. core.dotSet/
@@ -372,7 +372,7 @@ func ProbeType(source, version, typeName string, block provider.Block) []Finding
 // schemas.Resources — CLAUDE.md's own standing determinism rule, not
 // an incidental nicety: two runs against the identical schema must
 // produce byte-identical output, since this is exactly the property
-// "rerun on version bump" (docs/conformance-harness.md) needs to diff
+// "rerun on version bump" (ubiquex-knowledge/records/conformance-harness.md) needs to diff
 // against.
 func ProbeSchema(source, version string, schemas *provider.Schemas) []Finding {
 	var findings []Finding

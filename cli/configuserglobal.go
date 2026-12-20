@@ -5,7 +5,7 @@ import (
 )
 
 // userGlobalAllowedKeys is ~/.ubx/config's own allowlist (UBI-32 Arc B
-// addendum, docs/architecture.md -- "User-global ~/.ubx/config"): the
+// addendum, ubiquex-knowledge/records/retired/architecture.md -- "User-global ~/.ubx/config"): the
 // only top-level keys ever accepted from a user-global file. Everything
 // else -- a real project-truth key (stack, providers, provider_configs,
 // ledger, the reserved future intent) or simply an unrecognized one --

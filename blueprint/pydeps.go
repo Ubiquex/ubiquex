@@ -10,7 +10,7 @@
 // --from-code` time -- pulled + verified into ubx's own local cache and
 // made importable BEFORE the calling script ever runs, with a real,
 // visible receipt line (this project's own "never a silent network call"
-// discipline, matching provider.Acquire's own docs/architecture.md
+// discipline, matching provider.Acquire's own ubiquex-knowledge/records/retired/architecture.md
 // framing) -- never a separate manual sync step, so a CI pipeline that
 // already runs `ubx plan` needs nothing extra.
 //

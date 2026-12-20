@@ -14,15 +14,14 @@ import (
 // ApplyResourceChange reports a clean success -- no error, no diagnostics,
 // the byte-for-byte shape a real destroy produces -- while the resource
 // stays reachable on the next ReadResource must never resolve "destroyed".
-// This is the exact shape found live against a real google_pubsub_topic
-// (see docs/reliability-report.md).
+// This is the exact shape found live against a real google_pubsub_topic.
 //
 // Deliberately gated behind UBX_TEST_SLOW=1, skipped by default: the
 // destroy-reconcile retry budget this path exercises
 // (core/executor's own destroyReconcileBackoffSchedule, unexported and not
 // overridable from this package) is real production sizing -- ~64 seconds,
 // sized to outlast AWS's own documented SQS deletion-visibility lag
-// (docs/executor.md's UBI-42 amendment) -- so this test genuinely takes
+// (ubiquex-knowledge/docs/engine/executor.md's UBI-42 amendment) -- so this test genuinely takes
 // about a minute to run. core/executor's own hermetic suite
 // (TestShipDestroy_LyingApplySuccess_NeverResolvesDestroyed and siblings,
 // core/executor/destroys_test.go) is the fast, always-run regression guard

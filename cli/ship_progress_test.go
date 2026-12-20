@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// TestShip_Destroy_NarratesReadBackAttempts is docs/cli-output-spec.md's
+// TestShip_Destroy_NarratesReadBackAttempts is ubiquex-knowledge/records/retired/cli-output-spec.md's
 // own mandatory line, proven at the CLI level (core/executor's own
 // TestWithProgress_ReconcileDestroyLoop_EmitsReadBackAttempts already
 // proves the underlying event-emission mechanism; this proves ship.go

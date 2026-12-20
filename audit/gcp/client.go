@@ -9,7 +9,7 @@
 // behavior change: same interface, same dispatch.
 //
 // Scope, deliberately narrow, mirroring cloudtrail's own AWS scoping
-// decision (docs/plan.md's UBI-10 rationale): **Admin Activity** audit
+// decision (UBI-10): **Admin Activity** audit
 // logs only (log ID "cloudaudit.googleapis.com/activity") — the GCP
 // equivalent of CloudTrail's "management events": always-on, cannot be
 // disabled, no logging sink configuration required, and the closest match
@@ -153,7 +153,7 @@ func (c *Client) LookupEvents(ctx context.Context, resourceID string, since, unt
 // core.CloudTrailEvent's field names are AWS-shaped (ActorARN, in
 // particular) -- reused here rather than introduced as a new,
 // GCP-specific struct because core.EventLookup's existing shape genuinely
-// held up (see this package's own doc comment and docs/architecture.md's
+// held up (see this package's own doc comment and ubiquex-knowledge/records/retired/architecture.md's
 // "GCP support" section): ActorARN carries the GCP principal email
 // instead of an AWS ARN, EventID is Cloud Logging's InsertId, and
 // Resources carries the single protoPayload.resourceName GCP itself

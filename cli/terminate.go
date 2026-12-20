@@ -16,7 +16,7 @@ import (
 // newTerminateCmd is UBI-49 finding #7's own verb (Linear comment on
 // UBI-49, founder-decided name -- the wire/schema vocabulary underneath
 // stays destroys[]/tombstone, "terminate" is the human-facing verb over
-// it, docs/cli-output-spec.md's own "terminate" section).
+// it, ubiquex-knowledge/records/retired/cli-output-spec.md's own "terminate" section).
 //
 // `ubx terminate <address>...` authors a destroy proposal directly from
 // the ledger's own knowledge of each address -- no AI, no authoring
@@ -64,7 +64,7 @@ This command never touches a ledger -- nothing here is accepted or shipped. Run 
 <hash>" to accept (local tier, --confirm-destroys required) and ship in one step.
 
 "ubx destroy" is not an alias for this command -- it teaches toward "ubx terminate" instead,
-by design (docs/cli-output-spec.md principle 6).`,
+by design (ubiquex-knowledge/records/retired/cli-output-spec.md principle 6).`,
 		Args: cobra.MinimumNArgs(1),
 		// terminate has no "finding" concept, the same audit outcome as
 		// plan/propose/resolve (UBI-20 exit-code contract): it either
@@ -148,7 +148,7 @@ by design (docs/cli-output-spec.md principle 6).`,
 			renderPlanReceipt(outWriter, st, p, planReceiptHeader(st, stack, ""), true, nil)
 			// UBI-49 polish: the hash is the reference, the plan file's
 			// own path on disk is not -- see plan.go's identical fix.
-			// docs/cli-output-spec.md §v2: both footer lines green AND
+			// ubiquex-knowledge/records/retired/cli-output-spec.md §v2: both footer lines green AND
 			// bold, matching `ubx plan`'s own identical footer.
 			fmt.Fprintf(outWriter, "\n%s\n%s\n",
 				st.GreenBold(fmt.Sprintf("ubx-proposal: %s", displayHash(hash, st.fullHashes))),
@@ -184,7 +184,7 @@ func terminateSummary(addrs []string) string {
 // founder's own "decide at build" note on UBI-49's finding #7): every
 // other consent-relevant surface in this project is explicit rather than
 // aliased/implicit (double-consent, typed confirmations, the plan/ship
-// split itself), and docs/cli-output-spec.md principle 6 (teaching
+// split itself), and ubiquex-knowledge/records/retired/cli-output-spec.md principle 6 (teaching
 // errors) is explicitly in this session's own scope -- a silent alias
 // would hide the rename from a terraform-trained user typing muscle
 // memory instead of teaching them the real verb. "ubx destroy" exists

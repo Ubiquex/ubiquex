@@ -9,7 +9,7 @@
 // the boundary. core itself never imports an Azure SDK.
 //
 // Scope, deliberately narrow, mirroring cloudtrail's/gcp's own scoping
-// decisions (docs/plan.md's UBI-10 rationale): the Activity Log's
+// decisions (UBI-10): the Activity Log's
 // "Administrative" category only — always-on, cannot be disabled, no
 // diagnostic-setting configuration required, and the closest match to
 // "who changed this resource's configuration." Every other Activity Log
@@ -94,7 +94,7 @@ func New(ctx context.Context, subscriptionID string) (*Client, error) {
 // ".../resourcegroups/<name>" (all lowercase), while the azurerm
 // provider's own observed "id" reports ".../resourceGroups/<name>"
 // (camelCase) -- the exact same case-sensitivity trap this project
-// already learned to watch for the hard way (docs/schema.md's own ARN
+// already learned to watch for the hard way (ubiquex-knowledge/docs/engine/schema.md's own ARN
 // case-folding amendment). The Activity Log REST API's own "eq" filter
 // operator was empirically found to be case-SENSITIVE for resourceUri
 // (a filter built from the camelCase id matched zero real events that

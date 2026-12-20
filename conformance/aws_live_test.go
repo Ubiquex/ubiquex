@@ -12,7 +12,7 @@ import (
 	"github.com/ubiquex/ubiquex/provider"
 )
 
-// awsProviderVersion is pinned, not "latest" (see docs/architecture.md —
+// awsProviderVersion is pinned, not "latest" (see ubiquex-knowledge/records/retired/architecture.md —
 // provider acquisition, UBI-8: explicit version pins only). Bump
 // deliberately, not automatically, if a newer AWS provider release needs
 // conformance coverage.
@@ -81,8 +81,8 @@ func requireDefaultVPCID(t *testing.T) string {
 	return id
 }
 
-// TestConformance_AWSS3Bucket adopts the real "ubx-states" bucket (see
-// docs/plan.md, UBI-7/8's real-world verification) and re-confirms the
+// TestConformance_AWSS3Bucket adopts the real "ubx-states" bucket
+// (UBI-7/8's real-world verification) and re-confirms the
 // same drift-detection flow through the conformance registry/harness
 // rather than a one-off manual script.
 func TestConformance_AWSS3Bucket(t *testing.T) {

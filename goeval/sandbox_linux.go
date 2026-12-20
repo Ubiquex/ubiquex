@@ -12,13 +12,13 @@ import (
 )
 
 // runSandboxed runs binaryPath once under bubblewrap (bwrap) --
-// docs/sdk.md's own "The Go evaluator: decided empirically" real,
+// ubiquex-knowledge/records/retired/sdk.md's own "The Go evaluator: decided empirically" real,
 // verified Linux mechanism: unprivileged user+mount+net namespaces
 // together, the same primitive Flatpak already relies on. Deliberately
 // never falls back to unsandboxed execution when bwrap is missing or
 // namespace creation is denied (a real, empirically-found caveat: this
 // can happen when already running inside another, more restrictively-
-// configured container -- see docs/sdk.md) -- fails loudly instead,
+// configured container -- see ubiquex-knowledge/records/retired/sdk.md) -- fails loudly instead,
 // matching this project's own standing refusal to silently degrade a
 // safety guarantee.
 //
@@ -32,7 +32,7 @@ import (
 func runSandboxed(ctx context.Context, binaryPath string) (stdoutBytes, stderrBytes []byte, err error) {
 	bwrapPath, err := exec.LookPath("bwrap")
 	if err != nil {
-		return nil, nil, fmt.Errorf("bubblewrap (bwrap) not found in PATH -- required to run a Go SDK program hermetically on Linux; refusing to evaluate unsandboxed rather than silently degrading (docs/sdk.md's own \"The Go evaluator: decided empirically\"): %w", err)
+		return nil, nil, fmt.Errorf("bubblewrap (bwrap) not found in PATH -- required to run a Go SDK program hermetically on Linux; refusing to evaluate unsandboxed rather than silently degrading (ubiquex-knowledge/records/retired/sdk.md's own \"The Go evaluator: decided empirically\"): %w", err)
 	}
 
 	binDir := filepath.Dir(binaryPath)

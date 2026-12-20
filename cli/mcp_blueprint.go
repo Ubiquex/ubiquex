@@ -8,7 +8,7 @@
 // to a registry is the same kind of act ubx_why/ubx_status/ubx_scan's own
 // package doc comment already draws the line around: irreversible, and
 // the one step other stacks actually consume. The existing boundary-by-
-// omission convention (docs/architecture.md -- "Boundary by omission:
+// omission convention (ubiquex-knowledge/records/retired/architecture.md -- "Boundary by omission:
 // signatures and mutations are human acts") doesn't gate an irreversible
 // action with a runtime check; it omits it from tool registration
 // entirely. push_blueprint gets the identical treatment -- it stays a

@@ -109,7 +109,7 @@ func TestShip_ConcurrentIndependentCreates_NoResourceEverLost(t *testing.T) {
 // feed a THIRD that depends on both (an attachment-like node analogous
 // to aws_iam_role_policy_attachment), plus a fourth, wholly independent
 // resource that should proceed without waiting for any of them. Proves
-// the scheduler's own dependency-ready gating (docs/executor.md's own
+// the scheduler's own dependency-ready gating (ubiquex-knowledge/docs/engine/executor.md's own
 // Finding 4: a node must genuinely WAIT for dependency completion, not
 // just poll resultsByAddr once) holds under real concurrency: the
 // dependent's own applied config must show it received BOTH

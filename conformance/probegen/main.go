@@ -3,7 +3,7 @@
 // output (conformance.ProbeSchema), run for real against every provider
 // this project currently has a pinned version for
 // (conformance.PinnedProviderVersions), committed as real, versioned
-// data (UBI-50 session 4, docs/conformance-harness.md's own "Verdict
+// data (UBI-50 session 4, ubiquex-knowledge/records/conformance-harness.md's own "Verdict
 // write-back" amendment).
 //
 // Unlike conformance/gentool (which reads only conformance.Registry's
@@ -20,7 +20,7 @@
 // Re-run whenever conformance.PinnedProviderVersions bumps a version, or
 // whenever conformance/probe.go's own probe logic changes — the
 // generated file's own diff is exactly the "rerun on version bump"
-// delta docs/conformance-harness.md's own design describes, made
+// delta ubiquex-knowledge/records/conformance-harness.md's own design describes, made
 // concrete (a real `git diff` on a real committed file), even though
 // the automated DIFF-AND-FLAG machinery that section also designs is
 // still unbuilt (see that document's own "What this doesn't yet cover").
@@ -74,7 +74,7 @@ func main() {
 	fmt.Fprintln(&b, "// GetProviderSchema only).")
 	fmt.Fprintln(&b, "//")
 	fmt.Fprintln(&b, "// GeneratedFindings is the hermetic tier's own machine-verified BASE")
-	fmt.Fprintln(&b, "// LAYER (docs/conformance-harness.md's own \"Verdict write-back\" amendment,")
+	fmt.Fprintln(&b, "// LAYER (ubiquex-knowledge/records/conformance-harness.md's own \"Verdict write-back\" amendment,")
 	fmt.Fprintln(&b, "// UBI-50 session 4) -- every incomplete-read/sensitive-underflag/undriftable")
 	fmt.Fprintln(&b, "// Finding conformance.ProbeSchema produces against every real, currently-")
 	fmt.Fprintln(&b, "// onboarded provider's own pinned schema (conformance.PinnedProviderVersions),")
@@ -82,7 +82,7 @@ func main() {
 	fmt.Fprintln(&b, "// hand-written, human-verified TypeSpec entries via conformance.LayerFindings")
 	fmt.Fprintln(&b, "// (conformance.AllVerdicts is the ready-made combination of both) -- never")
 	fmt.Fprintln(&b, "// read this slice alone as the full picture; the hand-verified layer is a")
-	fmt.Fprintln(&b, "// strictly higher tier of confidence, per docs/conformance-harness.md's own")
+	fmt.Fprintln(&b, "// strictly higher tier of confidence, per ubiquex-knowledge/records/conformance-harness.md's own")
 	fmt.Fprintln(&b, "// \"Layering, never replacing\" rule.")
 	fmt.Fprintln(&b, "package conformance")
 	fmt.Fprintln(&b)

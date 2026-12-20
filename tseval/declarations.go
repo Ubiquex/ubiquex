@@ -12,7 +12,7 @@ import (
 
 // declarations.go reads a TypeScript file's own exported declarations
 // without running it, for `ubx blueprint package`'s schema extraction
-// (blueprint/extractts.go, docs/blueprint.md's own "Blueprint schema").
+// (blueprint/extractts.go).
 //
 // It lives here rather than in blueprint/ because it is Deno knowledge,
 // not blueprint knowledge: which binary, which flags, and above all the

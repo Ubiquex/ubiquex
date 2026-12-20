@@ -93,7 +93,7 @@
 //	                  all -- see destroyedIDs' own doc comment for why a
 //	                  destroy specifically needs one.
 //	"diagnostic-error" returns one ERROR-severity Diagnostic and no new_state --
-//	                  the "terminal" half of docs/executor.md's error taxonomy
+//	                  the "terminal" half of ubiquex-knowledge/docs/engine/executor.md's error taxonomy
 //	"hang"            never responds -- the caller's own context deadline is
 //	                  what must fire; the "retryable" half of the taxonomy
 //	"lying-destroy"   (UBI-44) a destroy call reports the identical clean
@@ -522,7 +522,7 @@ func (s *fakeProviderServerV6) ApplyResourceChange(ctx context.Context, req *tfp
 		}, nil
 	}
 	if id, ok, isDestroy := destroyRequestID(req.PriorState.GetMsgpack(), req.PlannedState.GetMsgpack()); isDestroy {
-		// A destroy (UBI-30, docs/executor.md's own amendment): PlannedState
+		// A destroy (UBI-30, ubiquex-knowledge/docs/engine/executor.md's own amendment): PlannedState
 		// is the literal null ubx's own executor sends for "destroy this."
 		// PlannedPrivate is REQUIRED here, not optional -- found empirically
 		// against a real, complex SDKv2 AWS provider (UBI-30's own live AWS
@@ -557,7 +557,7 @@ func (s *fakeProviderServerV6) ApplyResourceChange(ctx context.Context, req *tfp
 		// google_pubsub_topic gave live, confirmed via Cloud Audit Logs
 		// showing zero real DeleteTopic calls despite this identical
 		// response. Exercises shipDestroyNode's own universal post-destroy
-		// read-back (docs/executor.md's UBI-44 amendment) through the real
+		// read-back (ubiquex-knowledge/docs/engine/executor.md's UBI-44 amendment) through the real
 		// wire protocol, not just an in-process interface mock.
 		if ok && os.Getenv("FAKEPROVIDER_APPLY_MODE") != "lying-destroy" {
 			markDestroyed(id)
@@ -901,7 +901,7 @@ func removePersistedState(priorMsgpackBytes []byte) {
 // encodeUnknownAwareDynamicValue's own real cty.UnknownVal, for a
 // from-scratch create or an explicit $computed marker) -- a real
 // SDKv2-vintage provider's Apply only ever actually computes an attribute
-// it finds Unknown, never one it finds Null (docs/executor.md's own
+// it finds Unknown, never one it finds Null (ubiquex-knowledge/docs/engine/executor.md's own
 // empirical finding), but this fixture accepts either shape so it keeps
 // working against both encoders' output.
 func decodeWidgetState(msgpackBytes []byte) (map[string]cty.Value, error) {

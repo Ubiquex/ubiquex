@@ -21,7 +21,7 @@ import (
 // the ledger is append-only, so restoring means appending a proposal
 // whose delta produces the target head's own shape, resolved against
 // CURRENT reality, signed like anything else, and shipped through the
-// normal executor path (docs/architecture.md's own core thesis, applied
+// normal executor path (ubiquex-knowledge/records/retired/architecture.md's own core thesis, applied
 // here without exception).
 //
 // Exact-state semantics, decided (2026-08-30, Linear UBI-227): a resource
@@ -50,7 +50,7 @@ import (
 // target head's own shape actually contains; FoldStateAt(head, addr)
 // reconstructs each one's own resolved config exactly as it was then --
 // frozen literals, including any value that originally came from a
-// cross-stack $cross reference (docs/architecture.md: "Cross-stack refs
+// cross-stack $cross reference (ubiquex-knowledge/records/retired/architecture.md: "Cross-stack refs
 // -- pinned imports... never live pointers"). Restore does not re-resolve
 // those references against whatever the neighbor is now; it replays the
 // pin's own already-resolved value, the same as any other historical

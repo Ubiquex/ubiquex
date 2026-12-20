@@ -199,8 +199,8 @@ func TestPlan_ShowAndHideDefaultsFlags_MutuallyExclusive_Errors(t *testing.T) {
 // UBI-72's own NO_COLOR/non-TTY discipline check: the collapsed one-liner
 // is styled (purple, matching the AI-judgment color the full block's own
 // header already uses) on a real terminal, and completely plain with
-// NO_COLOR set even on that same forced terminal -- docs/cli-output-
-// spec.md principle 2, unaffected by this ticket.
+// NO_COLOR set even on that same forced terminal --
+// ubiquex-knowledge/records/retired/cli-output-spec.md principle 2, unaffected by this ticket.
 func TestPlan_ShowDefaults_TTY_CollapsedLineIsPurple_NOCOLORStripsIt(t *testing.T) {
 	ledgerDir := t.TempDir()
 	withConfigSearchDir(t, ledgerDir)

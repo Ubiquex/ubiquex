@@ -1,4 +1,4 @@
-// Package gotmpl is the Go template half of docs/sdk.md's own "Codegen
+// Package gotmpl is the Go template half of ubiquex-knowledge/records/retired/sdk.md's own "Codegen
 // design": ir.ResourceType (language-neutral, wire-name-only) -> idiomatic
 // Go bindings. This is the only package in sdk/codegen that knows what
 // "idiomatic Go" means -- exported PascalCase struct fields, a runtime
@@ -335,7 +335,7 @@ func GeneratedRepo(shortName, source, version string, types []*ir.ResourceType, 
 }
 
 // PackageDoc renders one service package's shared doc.go: the "generated,
-// do not edit, committed to git" banner (docs/sdk.md's own "ubx sdk gen:
+// do not edit, committed to git" banner (ubiquex-knowledge/records/retired/sdk.md's own "ubx sdk gen:
 // local, pinned, offline-after-generation") plus SourceProvenance --
 // declared exactly ONCE per package here, never per resource-type file,
 // since Go allows a package-level identifier exactly one declaration
@@ -948,7 +948,7 @@ var goReservedPackageNames = map[string]bool{
 // identifier casing ("InstanceClass"). Mirrors
 // sdk/codegen/templates/ts's own pascalCase/splitWireName exactly,
 // including the "never a best-effort coercion" refusal on anything
-// outside plain ASCII snake_case (docs/sdk.md's own row 5).
+// outside plain ASCII snake_case (ubiquex-knowledge/records/retired/sdk.md's own row 5).
 func pascalCase(wireName string) (string, error) {
 	return PascalCaseWireName(wireName)
 }

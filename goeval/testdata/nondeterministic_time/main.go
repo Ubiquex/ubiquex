@@ -17,7 +17,7 @@ type widgetConfig struct {
 }
 
 // Compiled Go has no monkey-patchable Date.now()-equivalent to eagerly
-// guard against (docs/sdk.md's own "The determinism story turns out
+// guard against (ubiquex-knowledge/records/retired/sdk.md's own "The determinism story turns out
 // simpler than TypeScript's") -- core.DoubleRun alone is the whole
 // backstop, and this program's job is to prove it actually catches a
 // real nondeterministic call, not just a hypothetical one.

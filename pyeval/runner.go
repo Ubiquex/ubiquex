@@ -23,7 +23,7 @@ const runtimeGuestPath = "/ubxsdk"
 // under WASI, returning its raw (uncanonicalized) stdout on success.
 //
 // Deliberately passes NO PYTHONHOME at all -- found empirically, not
-// assumed (docs/sdk.md's own "The Python evaluator: decided
+// assumed (ubiquex-knowledge/records/retired/sdk.md's own "The Python evaluator: decided
 // empirically"): this specific CPython-WASI build resolves its own
 // stdlib from a baked-in default that matches the conventional /lib
 // guest path automatically; explicitly setting PYTHONHOME via --env
@@ -52,7 +52,7 @@ func runOnce(ctx context.Context, entryFile string, deps []ExtraDep, roots []Blu
 
 	wasmtimePath, err := exec.LookPath("wasmtime")
 	if err != nil {
-		return nil, nil, fmt.Errorf("wasmtime not found in PATH -- the Python SDK evaluator requires wasmtime (https://wasmtime.dev), chosen empirically over subprocess+sandbox-exec/bwrap (docs/sdk.md's own \"The Python evaluator: decided empirically\" section): %w", err)
+		return nil, nil, fmt.Errorf("wasmtime not found in PATH -- the Python SDK evaluator requires wasmtime (https://wasmtime.dev), chosen empirically over subprocess+sandbox-exec/bwrap (ubiquex-knowledge/records/retired/sdk.md's own \"The Python evaluator: decided empirically\" section): %w", err)
 	}
 
 	wasiDir, err := acquirePythonWasi(ctx)

@@ -8,9 +8,9 @@ import (
 	"github.com/ubiquex/ubiquex/core/resolver"
 )
 
-// validateIntentShape is docs/sdk.md's own adversarial row 5 ("output
+// validateIntentShape is ubiquex-knowledge/records/retired/sdk.md's own adversarial row 5 ("output
 // exceeding the intent/v1 schema") -- refined during implementation from
-// the original design's own sketch. Session 1's docs/sdk.md said this
+// the original design's own sketch. Session 1's ubiquex-knowledge/records/retired/sdk.md said this
 // would reuse "the identical schema --from-doc's own structured-output
 // validation already uses" (intentprovider.IntentDraftJSONSchema) --
 // checked directly while building this, and that turned out to be
@@ -54,7 +54,7 @@ func validateIntentShape(canon []byte) error {
 			return fmt.Errorf("tseval: resources[%d]: type and name are both required", i)
 		}
 		if r.Op != resolver.OpCreate {
-			return fmt.Errorf("tseval: resources[%d] (%s.%s): op %q -- an SDK program can only ever emit \"create\" in v1 (docs/sdk.md: a hermetic, describe-only program has no way to know an address already exists, so it has no basis to ever choose \"modify\")", i, r.Type, r.Name, r.Op)
+			return fmt.Errorf("tseval: resources[%d] (%s.%s): op %q -- an SDK program can only ever emit \"create\" in v1 (ubiquex-knowledge/records/retired/sdk.md: a hermetic, describe-only program has no way to know an address already exists, so it has no basis to ever choose \"modify\")", i, r.Type, r.Name, r.Op)
 		}
 		var configObj map[string]json.RawMessage
 		if err := json.Unmarshal(r.Config, &configObj); err != nil {

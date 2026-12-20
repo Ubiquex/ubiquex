@@ -1,7 +1,7 @@
-// Package resolver implements docs/resolver.md's contract: a hand-written,
+// Package resolver implements ubiquex-knowledge/docs/engine/resolver.md's contract: a hand-written,
 // machine-shaped ubx:intent/v1 file, live ledger state, and a provider
 // schema resolve into a typed, hashed kind:"change" proposal
-// (docs/schema.md's own amendment) -- creates, modifies, and (2026-07-17,
+// (ubiquex-knowledge/docs/engine/schema.md's own amendment) -- creates, modifies, and (2026-07-17,
 // UBI-30) destroys, explicit intent only, orphan-protected. This package
 // stays provider-import-free the same way core/executor does:
 // SchemaInspector stands in for a concrete *provider.Schema, with the real
@@ -26,7 +26,7 @@ const IntentFileKind = "ubx:intent/v1"
 // SchemaInspector is core/resolver's own minimal view of "something that
 // knows a provider's schema" -- exactly the three questions resolving a
 // change proposal ever needs answered, never the concrete *provider.Schema
-// itself (docs/resolver.md — "Schema boundary"). A concrete adapter lives
+// itself (ubiquex-knowledge/docs/engine/resolver.md — "Schema boundary"). A concrete adapter lives
 // in cli, alongside stateReaderAdapter; hermetic tests here use a small
 // fake.
 type SchemaInspector interface {
@@ -104,13 +104,13 @@ type RequiredAttributeIssue struct {
 	Path string
 }
 
-// DeclaredProvider is one provider a stack declares (docs/architecture.md
+// DeclaredProvider is one provider a stack declares (ubiquex-knowledge/records/retired/architecture.md
 // §Multi-provider stacks: the `providers` config map, source → pinned
-// version) paired with its own SchemaInspector -- docs/resolver.md's own
+// version) paired with its own SchemaInspector -- ubiquex-knowledge/docs/engine/resolver.md's own
 // "Amendment: multi-provider stacks — type→provider inference". Resolve
 // asks every DeclaredProvider's own Schema.HasType, never guessing a
 // type's owner from its name. A single-provider stack (today's
-// --provider/--source path, docs/resolver.md's own staged retirement
+// --provider/--source path, ubiquex-knowledge/docs/engine/resolver.md's own staged retirement
 // plan) is simply a one-element slice -- there is no separate
 // single-provider code path in this package anymore, only a set of size
 // one.
@@ -119,7 +119,7 @@ type DeclaredProvider struct {
 	Version string
 	Schema  SchemaInspector
 
-	// Reader and ProviderConfig were added 2026-08-25 (docs/schema.md's
+	// Reader and ProviderConfig were added 2026-08-25 (ubiquex-knowledge/docs/engine/schema.md's
 	// own "Amendment: data sources", UBI-178) -- both nil for every
 	// DeclaredProvider before this and for the overwhelming majority
 	// after it: Resolve has never needed a live connection (only ever a
@@ -174,7 +174,7 @@ func (a schemaOwnershipAdapter) IsAttrProviderOwned(attrName string) bool {
 	return a.schema.IsProviderOwned(a.typeName, attrName)
 }
 
-// ProviderHint is ResourceIntent's own narrow escape hatch (docs/schema.md's
+// ProviderHint is ResourceIntent's own narrow escape hatch (ubiquex-knowledge/docs/engine/schema.md's
 // "Amendment: the provider field returns", UBI-43): consulted ONLY to
 // break a genuine type-ownership ambiguity between two or more declared
 // providers that both claim the same type. Absent in every ordinary case.
@@ -186,7 +186,7 @@ type ProviderHint struct {
 	Source string `json:"source"`
 }
 
-// InferProvider implements docs/resolver.md's own type→provider inference:
+// InferProvider implements ubiquex-knowledge/docs/engine/resolver.md's own type→provider inference:
 // ask every declared provider's own schema whether it owns typeName.
 // Exactly one match wins outright, no friction. Zero matches is
 // ErrUnknownType, naming every provider checked -- the same sentinel a
@@ -248,16 +248,16 @@ func InferProvider(providers []DeclaredProvider, typeName string, hint *Provider
 	}
 }
 
-// IntentFile is the ubx:intent/v1 wire format (docs/schema.md's
+// IntentFile is the ubx:intent/v1 wire format (ubiquex-knowledge/docs/engine/schema.md's
 // "Amendment: intent files and resolved change proposals", UBI-27) --
 // deliberately machine-shaped, not for hand-typing in production.
 //
-// Destroys was added 2026-07-17 (docs/schema.md/docs/resolver.md --
+// Destroys was added 2026-07-17 (ubiquex-knowledge/docs/engine/schema.md and resolver.md --
 // "Amendment: destroys", UBI-30): a dedicated list of canonical address
 // strings (Address.String() form, the same convention $ref's own "to"
 // field and Modification.Target already use) naming resources to remove --
 // deliberately a sibling to Resources, never an "op": "destroy" value on a
-// ResourceIntent (docs/resolver.md's own reasoning: a destroy has no
+// ResourceIntent (ubiquex-knowledge/docs/engine/resolver.md's own reasoning: a destroy has no
 // config to submit). Never inferred from a resource's absence from
 // Resources, now or ever -- a permanent boundary, not a v1 scope line.
 type IntentFile struct {
@@ -266,7 +266,7 @@ type IntentFile struct {
 	Stack         string           `json:"stack"`
 	Intent        core.Intent      `json:"intent"`
 	Resources     []ResourceIntent `json:"resources"`
-	// DataSources was added 2026-08-25 (docs/schema.md's own "Amendment:
+	// DataSources was added 2026-08-25 (ubiquex-knowledge/docs/engine/schema.md's own "Amendment:
 	// data sources", UBI-178): a sibling array to Resources, never a
 	// variant of it -- see DataSourceIntent's own doc comment for the
 	// full account. Purely additive and optional; every intent file
@@ -276,7 +276,7 @@ type IntentFile struct {
 	DataSources []DataSourceIntent `json:"data_sources,omitempty"`
 	Destroys    []string           `json:"destroys,omitempty"`
 
-	// BlueprintOutputs was added 2026-09-12 (docs/schema.md's own
+	// BlueprintOutputs was added 2026-09-12 (ubiquex-knowledge/docs/engine/schema.md's own
 	// "Amendment: blueprint output addresses", UBI-261): output name ->
 	// the resolved "<stack>.<type>.<name>.<attr>" address that output's
 	// own Computed refers to, reported by a blueprint caller's own
@@ -333,9 +333,8 @@ type IntentFile struct {
 	// every entry here into a patch against its own target
 	// ResourceIntent's Config BEFORE Resolve (below) ever sees them --
 	// applied immediately after blueprint.ExpandCalls (so an override
-	// can target a resource a blueprint call just produced), before ship
-	// (docs/blueprint.md's own "Override mechanism" section). Unlike
-	// BlueprintCalls, resolveOnce does NOT hard-refuse an unexpanded
+	// can target a resource a blueprint call just produced), before ship.
+	// Unlike BlueprintCalls, resolveOnce does NOT hard-refuse an unexpanded
 	// entry left here -- a hand-written intent file naming an override
 	// against one of its OWN plain resources is legitimate even without
 	// ever going through blueprint.ApplyOverrides, so nothing here forces
@@ -350,7 +349,7 @@ type IntentFile struct {
 // canonical "<stack>.<type>.<name>" form (core.Address.String()), always
 // within the SAME document's own Stack -- an override cannot reach into
 // a different stack (core.Address has no cross-stack concept at all;
-// docs/architecture.md's own stack-isolation boundary applies here
+// ubiquex-knowledge/records/retired/architecture.md's own stack-isolation boundary applies here
 // unchanged). Config maps a TOP-LEVEL wire attribute name (a bare key,
 // never a dot-path into a nested value) to its own new raw JSON value --
 // merged into the target resource's existing Config by key, replacing
@@ -368,8 +367,7 @@ type Override struct {
 // -- see IntentFile.BlueprintCalls's own doc comment for the full
 // account of where this comes from and how it gets expanded. Args is
 // always string-keyed/string-valued regardless of a param's own real
-// declared type (docs/blueprint.md's own "Cross-medium calling"
-// section) -- a hand-written intent/v1 file, this struct's own one real
+// declared type -- a hand-written intent/v1 file, this struct's own one real
 // remaining producer since UBI-224 removed diagram/md, has no reason to
 // know the target blueprint's own declared param types when it's
 // written, so type coercion (string -> the param's own real
@@ -423,8 +421,7 @@ type BlueprintCall struct {
 	// cross-stack references: a CallName only ever resolves an output
 	// WITHIN the same proposal being resolved right now, never crosses a
 	// ledger/trust boundary, and carries no staleness/pinning concept at
-	// all -- see docs/blueprint.md's own "outputs:" section for the full
-	// account of why these two are kept visibly, structurally distinct.
+	// all -- the two are kept visibly, structurally distinct.
 	CallName string `json:"call_name,omitempty"`
 }
 
@@ -438,7 +435,7 @@ type BlueprintCall struct {
 // the md medium's own named-call grammar -- already depend on
 // core/resolver for BlueprintCall itself, while diagram deliberately does
 // NOT depend on the much heavier blueprint package (its own zero-I/O
-// parsing discipline, docs/diagram-medium.md). blueprint.ExpandCalls
+// parsing discipline). blueprint.ExpandCalls
 // (blueprint/outputs.go) is the sole CONSUMER, rewriting every instance
 // of this marker into a real resolved address once a call's own outputs
 // are actually known -- by the time core/resolver's own resolveRef (refs.
@@ -448,12 +445,12 @@ const BlueprintOutputRefPrefix = "$blueprint_output:"
 
 // ResourceIntent is one entry of IntentFile.Resources. Op is always
 // explicit ("create" | "modify"), never inferred from ledger presence --
-// see docs/resolver.md's own "op: explicit, not inferred" section for why.
+// see ubiquex-knowledge/docs/engine/resolver.md's own "op: explicit, not inferred" section for why.
 // Config is the resource's full desired end-state (never a hand-computed
 // before/after diff), whose values may be plain JSON or one of $ref/
-// $cross/$secret/$ephemeral (docs/schema.md's amendment).
+// $cross/$secret/$ephemeral (ubiquex-knowledge/docs/engine/schema.md's amendment).
 //
-// DependsOn was added 2026-07-28 (docs/schema.md -- "Amendment:
+// DependsOn was added 2026-07-28 (ubiquex-knowledge/docs/engine/schema.md -- "Amendment:
 // ResourceIntent.DependsOn", UBI-47): canonical addresses this resource
 // depends on, with no config-attribute opinion at all -- a topology-only
 // dependency signal the diagram medium's own lossy-medium rule needs
@@ -466,8 +463,7 @@ const BlueprintOutputRefPrefix = "$blueprint_output:"
 // merges into the identical dependency graph $ref/$cross scanning
 // already builds, not a second one.
 //
-// Sources was added 2026-08-05 (docs/blueprint.md's own "Provenance"
-// section, UBI-74 Slice 6): per-RESOURCE provenance, reusing
+// Sources was added 2026-08-05 (UBI-74 Slice 6): per-RESOURCE provenance, reusing
 // core.IntentSource's own existing multi-kind shape verbatim (a new
 // "blueprint" kind value, additive, the same way every prior kind --
 // dialogue/document/intent_provider/promotion/... -- was added, never a
@@ -502,8 +498,7 @@ type ResourceIntent struct {
 	// other purely-additive ResourceIntent field's own precedent above).
 	// Set only by `ubx blueprint build`'s own intent-provider draft, when
 	// the Ubxfile's own resources: prose describes a "for each value in
-	// {list_param}, create..." iteration pattern (docs/blueprint.md's own
-	// "List-typed parameters + iteration" section) -- never by a hand-
+	// {list_param}, create..." iteration pattern -- never by a hand-
 	// written intent file, never by resolver.Resolve itself (which has
 	// zero awareness this field means anything -- it rides along exactly
 	// like DependsOn/Sources already do). Consumed exclusively by
@@ -566,7 +561,7 @@ const (
 )
 
 // DataSourceIntent is one entry of IntentFile.DataSources
-// (docs/schema.md's own "Amendment: data sources"). Deliberately its
+// (ubiquex-knowledge/docs/engine/schema.md's own "Amendment: data sources"). Deliberately its
 // own type, not ResourceIntent with Op left blank: a data_sources[]
 // entry carries no Op at all, since the array itself is the
 // discriminator (every entry in it is a read, never a create/modify),
@@ -620,14 +615,14 @@ var (
 	ErrDuplicateResource = errors.New("resolve: duplicate resource address in intent file")
 
 	// ErrUnknownType means no declared provider's schema has such a
-	// resource type at all (docs/resolver-adversarial.md row 8; extended
+	// resource type at all (ubiquex-knowledge/records/resolver-adversarial.md row 8; extended
 	// 2026-07-18, UBI-43, to a set of one or more declared providers --
 	// see inferProvider).
 	ErrUnknownType = errors.New("resolve: provider schema has no such type")
 
 	// ErrAmbiguousType means more than one declared provider's schema
 	// claims the same type, and no "provider" hint was given to break the
-	// tie (docs/multi-provider-adversarial.md row 1).
+	// tie (ubiquex-knowledge/records/multi-provider-adversarial.md row 1).
 	ErrAmbiguousType = errors.New("resolve: type is ambiguous across declared providers")
 
 	// ErrProviderHintUnknown means a ResourceIntent's own "provider" hint
@@ -641,16 +636,16 @@ var (
 	ErrProviderHintDoesNotOwnType = errors.New("resolve: provider hint names a provider that does not own this type")
 
 	// ErrCreateTargetExists means op "create" names an address the ledger
-	// already has (docs/resolver.md's "op: explicit, not inferred").
+	// already has (ubiquex-knowledge/docs/engine/resolver.md's "op: explicit, not inferred").
 	ErrCreateTargetExists = errors.New("resolve: op \"create\" names an address the ledger already has -- use op \"modify\"")
 
 	// ErrModifyTargetMissing means op "modify" names an address the
-	// ledger has never recorded (docs/resolver-adversarial.md row 9).
+	// ledger has never recorded (ubiquex-knowledge/records/resolver-adversarial.md row 9).
 	ErrModifyTargetMissing = errors.New("resolve: op \"modify\" names an address the ledger has never recorded -- did you mean \"create\"?")
 
 	// ErrDuplicateDataSource means two data_sources[] entries in the same
 	// file name the same (stack, type, name) address -- ErrDuplicateResource's
-	// own real sibling (docs/schema.md's own "Amendment: data sources"),
+	// own real sibling (ubiquex-knowledge/docs/engine/schema.md's own "Amendment: data sources"),
 	// kept as a distinct error rather than reused so the message names
 	// the right array; a data source can never collide with a resource
 	// address either way (DataSourceIntent.Type always carries the real
@@ -687,42 +682,42 @@ var (
 	ErrDataSourceReadFailed = errors.New("resolve: data source read failed")
 
 	// ErrRefNotFound means a $ref/$cross doesn't resolve to any known
-	// resource or attribute path (docs/resolver-adversarial.md row 3).
+	// resource or attribute path (ubiquex-knowledge/records/resolver-adversarial.md row 3).
 	ErrRefNotFound = errors.New("resolve: reference does not resolve to any known resource or attribute")
 
 	// ErrCycleDetected means the intra-stack dependency graph has a cycle
-	// (docs/resolver-adversarial.md row 2) -- genuinely new code; v1 XCL's
+	// (ubiquex-knowledge/records/resolver-adversarial.md row 2) -- genuinely new code; v1 XCL's
 	// own single-stack graph never detected this at all.
 	ErrCycleDetected = errors.New("resolve: circular reference between resources")
 
 	// ErrComputedWhereConcreteRequired means a $computed value was used
-	// somewhere docs/resolver.md's own rules require a concrete value
-	// (docs/resolver-adversarial.md row 6) -- the direct generalization of
+	// somewhere ubiquex-knowledge/docs/engine/resolver.md's own rules require a concrete value
+	// (ubiquex-knowledge/records/resolver-adversarial.md row 6) -- the direct generalization of
 	// v1's own "Pending used where Resolved required" rule.
 	ErrComputedWhereConcreteRequired = errors.New("resolve: a $computed value was used where a concrete value is required")
 
 	// ErrSecretNotSensitive means a $secret marker sits at a config path
 	// the real provider schema does not flag Sensitive
-	// (docs/resolver-adversarial.md row 7) -- a real check v1 never had.
+	// (ubiquex-knowledge/records/resolver-adversarial.md row 7) -- a real check v1 never had.
 	ErrSecretNotSensitive = errors.New("resolve: $secret placed at an attribute the provider schema does not flag Sensitive")
 
 	// ErrNeighborLedgerMissing means a $cross's ledger_dir has never been
-	// initialized at all (docs/resolver-adversarial.md row 4, the "no
+	// initialized at all (ubiquex-knowledge/records/resolver-adversarial.md row 4, the "no
 	// ledger here at all" half).
 	ErrNeighborLedgerMissing = errors.New("resolve: cross-stack ledger_dir has never been initialized")
 
 	// ErrCrossStackAddressNotFound means the neighbor ledger exists but
-	// has never recorded the referenced address (docs/resolver-adversarial.md
+	// has never recorded the referenced address (ubiquex-knowledge/records/resolver-adversarial.md
 	// row 4, the "ledger exists, but this wasn't recorded" half --
 	// distinguished from ErrNeighborLedgerMissing on purpose).
 	ErrCrossStackAddressNotFound = errors.New("resolve: cross-stack address not recorded in the neighbor ledger")
 
 	// ErrCrossStackPinStale means a cross_stack_pin's neighbor ledger has
-	// advanced since resolve time (docs/resolver-adversarial.md row 5) --
+	// advanced since resolve time (ubiquex-knowledge/records/resolver-adversarial.md row 5) --
 	// VerifyPins' own sentinel.
 	ErrCrossStackPinStale = errors.New("resolve: cross-stack pin is stale -- the neighbor ledger has advanced since this proposal was resolved")
 
-	// The following are docs/resolver.md's "Amendment (2026-07-17, UBI-30):
+	// The following are ubiquex-knowledge/docs/engine/resolver.md's "Amendment (2026-07-17, UBI-30):
 	// destroys" sentinels -- see resolveDestroys (destroys.go).
 
 	// ErrDuplicateDestroy means two destroys[] entries in the same intent
@@ -749,7 +744,7 @@ var (
 	// live resource (intra-stack, via a historically recorded depends_on
 	// edge, or cross-stack, via a named known_dependents neighbor's own
 	// cross_stack_pin) that this proposal neither also destroys nor
-	// updates -- docs/resolver.md's own "orphan protection," checked
+	// updates -- ubiquex-knowledge/docs/engine/resolver.md's own "orphan protection," checked
 	// against the whole ledger, not just this intent file.
 	ErrDestroyOrphaned = errors.New("resolve: destroy target is still referenced by a resource this proposal does not also destroy or update")
 
@@ -764,7 +759,7 @@ var (
 
 	// ErrDestroyTargetNoLookup means a destroy target has no recorded
 	// lookup key anywhere in its own ledger history to carry into
-	// resolution.inputs["destroy_target"].Lookup (docs/schema.md requires
+	// resolution.inputs["destroy_target"].Lookup (ubiquex-knowledge/docs/engine/schema.md requires
 	// one, non-empty) -- an ancient apply record predating UBI-29, with no
 	// derivable "id" either. Genuinely rare; failing resolve here, with a
 	// precise error, beats producing a proposal core.Validate would reject
@@ -795,17 +790,17 @@ var (
 	// never a plausible, intended literal value -- refused here,
 	// unconditionally, regardless of which upstream producer it came
 	// from, rather than trusted to reach a real provider as a broken,
-	// literal placeholder (docs/resolver-adversarial.md's own "hard
+	// literal placeholder (ubiquex-knowledge/records/resolver-adversarial.md's own "hard
 	// refusal, not a silent pass-through" standard, applied to a failure
 	// mode found live rather than designed in from the start).
 	ErrMarkerStringLiteral = errors.New("resolve: config value looks like a mis-encoded marker string, not the real wire-shape object")
 
 	// ErrSecretEmbeddedInString means a $secret marker survived resolution
 	// (still unresolved -- $secret is input-preserved verbatim, never
-	// substituted with real material, docs/resolver.md's own "Secrets"
+	// substituted with real material, ubiquex-knowledge/docs/engine/resolver.md's own "Secrets"
 	// section) somewhere inside a JSON-encoded string attribute (UBI-63
-	// session 2's own "deferred materialization" amendment, docs/
-	// resolver.md). Unlike $computed (which is now allowed to persist
+	// session 2's own "deferred materialization" amendment,
+	// ubiquex-knowledge/docs/engine/resolver.md). Unlike $computed (which is now allowed to persist
 	// into the signed proposal as a template, substituted for real at
 	// ship time), $secret has no defined redaction path once buried
 	// inside an opaque string attribute the provider schema doesn't
@@ -818,8 +813,8 @@ var (
 
 	// ErrUnknownConfigKey means a resource intent's config carries a key
 	// that matches no real attribute or nested-block name in its type's
-	// own provider schema at the pinned version (UBI-66, docs/resolver-
-	// adversarial.md row 14). Checked here, at resolve time, against the
+	// own provider schema at the pinned version (UBI-66,
+	// ubiquex-knowledge/records/resolver-adversarial.md row 14). Checked here, at resolve time, against the
 	// exact schema InferProvider already fetched for type inference --
 	// never left to surface first as a cryptic, generic rejection from a
 	// real ApplyResourceChange call partway through a real ship,
@@ -835,7 +830,7 @@ var (
 
 	// ErrMissingRequiredAttribute means a resource intent's config omits
 	// a value for an attribute its type's own provider schema marks
-	// Required (UBI-90, docs/resolver-adversarial.md's own new row).
+	// Required (UBI-90, ubiquex-knowledge/records/resolver-adversarial.md's own new row).
 	// Checked here, at resolve time, the exact same chokepoint
 	// ErrUnknownConfigKey already uses, against the exact schema
 	// InferProvider already fetched -- never left to surface first as a
@@ -853,7 +848,7 @@ var (
 	// refusal, deliberately NOT routed through Intent.Questions -- a
 	// Question's own Blocking field carries zero resolver-side
 	// enforcement by explicit, considered design (Question's own doc
-	// comment, docs/intent-provider.md's "Component 3" section: reserved
+	// comment: reserved
 	// for a genuine interpretive ambiguity a human must judge, never for
 	// a mechanically-checkable schema defect -- the same bucket as a
 	// wrong resource type or a dangling $ref, both of which already hard-
@@ -903,8 +898,8 @@ func (e requiredAttributeError) Unwrap() error { return ErrMissingRequiredAttrib
 // VerifyPins re-derives every cross-stack pin recorded in p (every
 // resolution.inputs entry with kind "cross_stack_pin") and confirms its
 // neighbor ledger's CURRENT head still matches the PinnedHead recorded at
-// resolve time -- docs/resolver.md's own "neighbor-advance staleness"
-// mechanism, made checkable (docs/resolver-adversarial.md row 5), the same
+// resolve time -- ubiquex-knowledge/docs/engine/resolver.md's own "neighbor-advance staleness"
+// mechanism, made checkable (ubiquex-knowledge/records/resolver-adversarial.md row 5), the same
 // "resolved-time truth vs. accept-time reality" shape core.VerifyFreshness
 // already enforces for live cloud state, one level up. Returns
 // ErrCrossStackPinStale (wrapping which pin and its two head values) on
@@ -941,7 +936,7 @@ type batchEntry struct {
 	ri             ResourceIntent
 	di             *DataSourceIntent // non-nil for a data_sources[] entry; ri is then the zero value, never read directly -- use typeName()/rawValue()/sources() instead
 	addr           core.Address
-	provider       DeclaredProvider // which declared provider owns ri.Type/di.Type, set before any value resolution (docs/resolver.md's own amendment)
+	provider       DeclaredProvider // which declared provider owns ri.Type/di.Type, set before any value resolution (ubiquex-knowledge/docs/engine/resolver.md's own amendment)
 	rawEdges       []string         // canonical addresses this entry's raw $ref targets, restricted to this batch
 	resolvedConfig map[string]interface{}
 }
@@ -974,8 +969,7 @@ func (e *batchEntry) rawValue() json.RawMessage {
 	return e.ri.Config
 }
 
-// sources returns e's own real provenance list (docs/blueprint.md's
-// own "Provenance" section) -- ResourceIntent.Sources and
+// sources returns e's own real provenance list -- ResourceIntent.Sources and
 // DataSourceIntent.Sources are the identical shape, reused, not two
 // conventions.
 func (e *batchEntry) sources() []core.IntentSource {
@@ -1059,12 +1053,12 @@ func (c *dataSourceReadCache) get(ctx context.Context, reader core.StateReader, 
 
 // Resolve resolves intent against l's current ledger state and schema
 // into a draft kind:"change" proposal -- creates, modifies, and (2026-07-17,
-// UBI-30) destroys, dependency ordered (docs/resolver.md's own contract).
-// The whole resolution runs through core.DoubleRun (docs/resolver-adversarial.md
+// UBI-30) destroys, dependency ordered (ubiquex-knowledge/docs/engine/resolver.md's own contract).
+// The whole resolution runs through core.DoubleRun (ubiquex-knowledge/records/resolver-adversarial.md
 // row 1): called twice, byte-compared, a hard failure on any divergence,
 // v1 XCL never had an equivalent check at all.
 //
-// knownDependents is docs/resolver.md's own "Amendment (UBI-30): destroys"
+// knownDependents is ubiquex-knowledge/docs/engine/resolver.md's own "Amendment (UBI-30): destroys"
 // cross-stack orphan-protection input: an explicit, operator-supplied list
 // of neighbor ledger_dirs to check for a cross_stack_pin against any of
 // intent's own destroys[] -- the same "explicit path over a fancy
@@ -1086,7 +1080,7 @@ func (c *dataSourceReadCache) get(ctx context.Context, reader core.StateReader, 
 // actually varies between the two calls, not by weakening DoubleRun's own
 // comparison.
 //
-// providers is docs/resolver.md's own "Amendment (2026-07-18, UBI-43):
+// providers is ubiquex-knowledge/docs/engine/resolver.md's own "Amendment (2026-07-18, UBI-43):
 // multi-provider stacks" input: every provider a stack declares, each
 // paired with its own SchemaInspector. A single-provider stack is simply
 // a one-element slice -- there is no separate code path for it anymore.
@@ -1107,7 +1101,7 @@ type resolveOptions struct {
 // op "create", with the reason recorded in sdk/go/runtime: a hermetic,
 // describe-only program cannot read ledger state, so it has no way to
 // express modify intent. The check it then fails is documented in
-// docs/resolver.md as existing to catch an AUTHORING MISTAKE:
+// ubiquex-knowledge/docs/engine/resolver.md as existing to catch an AUTHORING MISTAKE:
 //
 //	"modify intent whose target isn't in the ledger" is only a catchable
 //	authoring mistake if op is a real, separately-stated claim the
@@ -1234,7 +1228,7 @@ func resolveOnce(l *core.Ledger, providers []DeclaredProvider, intent *IntentFil
 
 	// data_sources[] -- no Op, no FoldState existence check: a data
 	// source is never expected to be present or absent in the ledger,
-	// it isn't a managed resource at all (docs/schema.md's own
+	// it isn't a managed resource at all (ubiquex-knowledge/docs/engine/schema.md's own
 	// "Amendment: data sources"). Real, deliberate scope note: a
 	// provider hint isn't accepted here yet (DataSourceIntent's own doc
 	// comment has why) -- InferProvider is called with a nil hint,
@@ -1255,7 +1249,7 @@ func resolveOnce(l *core.Ledger, providers []DeclaredProvider, intent *IntentFil
 		order = append(order, key)
 	}
 
-	// docs/resolver.md's "Amendment (2026-07-17, UBI-30): destroys" --
+	// ubiquex-knowledge/docs/engine/resolver.md's "Amendment (2026-07-17, UBI-30): destroys" --
 	// parsed and presence-validated before any resources[] value
 	// resolution, so its target set can be threaded into resolveValue/
 	// resolveRef below (a $ref into a resource this same proposal is also
@@ -1373,7 +1367,7 @@ func resolveOnce(l *core.Ledger, providers []DeclaredProvider, intent *IntentFil
 		// Unlike a resource's own resolvedConfig (the submitted create
 		// config -- a partial, desired-state view; genuinely
 		// schema-Computed attributes like "id" are deferred to $computed,
-		// docs/schema.md's own deferred-materialization amendment), a
+		// ubiquex-knowledge/docs/engine/schema.md's own deferred-materialization amendment), a
 		// data source's resolvedConfig is set to the FULL real observed
 		// read result: nothing about a data source is ever "submitted,"
 		// every attribute is equally already-known the moment the read
@@ -1390,7 +1384,7 @@ func resolveOnce(l *core.Ledger, providers []DeclaredProvider, intent *IntentFil
 			return nil, fmt.Errorf("resolve %s: marshal resolved lookup: %w", e.addr, err)
 		}
 		if e.provider.Reader == nil {
-			return nil, fmt.Errorf("%w: %s: provider %q has no live read access for this resolve call -- a stack with data_sources[] needs a caller that keeps a real connection open (docs/schema.md's own \"Amendment: data sources\")", ErrDataSourceReadFailed, e.addr, e.provider.Source)
+			return nil, fmt.Errorf("%w: %s: provider %q has no live read access for this resolve call -- a stack with data_sources[] needs a caller that keeps a real connection open (ubiquex-knowledge/docs/engine/schema.md's own \"Amendment: data sources\")", ErrDataSourceReadFailed, e.addr, e.provider.Source)
 		}
 		// context.Background(), not a caller-supplied ctx: Resolve has
 		// never taken a context parameter (a deliberate "pure
@@ -1443,7 +1437,7 @@ func resolveOnce(l *core.Ledger, providers []DeclaredProvider, intent *IntentFil
 		e := batch[key]
 		// A data source entry already produced its own real
 		// resolution.inputs entry above (the only output it ever has --
-		// there is nothing to create or modify, docs/schema.md's own
+		// there is nothing to create or modify, ubiquex-knowledge/docs/engine/schema.md's own
 		// "Amendment: data sources": "resolves into a resolution.inputs[]
 		// entry only").
 		if e.isDataSource() {

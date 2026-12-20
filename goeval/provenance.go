@@ -25,7 +25,7 @@ import (
 // its own directory entirely, unlike a .md/.d2 "document" source, whose
 // Ref is always the path exactly as the caller typed it. Storing the
 // identical convention here is what makes `ubx promote` reusable
-// unchanged across all three "document" shapes (UBI-60, docs/schema.md's
+// unchanged across all three "document" shapes (UBI-60, ubiquex-knowledge/docs/engine/schema.md's
 // own "Amendment: promotion evidence").
 func stampDocumentSource(raw []byte, entryFile string) ([]byte, error) {
 	data, err := os.ReadFile(entryFile)

@@ -43,8 +43,8 @@ type PinHop struct {
 // was, per-pair only: checked directly before this was built (not
 // assumed) that the actual current code only ever reads p's own
 // resolution.inputs, never a neighbor's, and that no design doc anywhere
-// in this codebase claims staleness should cascade -- docs/
-// resolver-adversarial.md's own honest framing names this as an
+// in this codebase claims staleness should cascade --
+// ubiquex-knowledge/records/resolver-adversarial.md's own honest framing names this as an
 // acknowledged, not-yet-covered question, never a settled "it
 // cascades" claim. Founder confirmed, in-conversation, this should stay
 // visibility-only: WalkPinChain exists purely to render the full picture
@@ -56,7 +56,7 @@ type PinHop struct {
 // would otherwise loop forever against a real, if malformed,
 // pin-back-to-itself configuration -- returns the chain walked so far
 // rather than erroring, since a cycle is a real, renderable finding in
-// its own right (docs/sdk.md's own row 5 "never a silent best-effort"
+// its own right (ubiquex-knowledge/records/retired/sdk.md's own row 5 "never a silent best-effort"
 // posture still holds: the cycle itself is worth surfacing, just not by
 // crashing the walk).
 func WalkPinChain(ctx context.Context, p *core.Proposal) ([]PinHop, error) {

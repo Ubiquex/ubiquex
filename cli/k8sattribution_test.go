@@ -18,7 +18,7 @@ import (
 // (not CLI-level) since --provider/--source are mutually exclusive at
 // the flag layer, and this dispatch is keyed by ProviderSource, which
 // only --source ever populates (which would force a real network
-// provider acquire) -- see docs/architecture.md's "Kubernetes support"
+// provider acquire) -- see ubiquex-knowledge/records/retired/architecture.md's "Kubernetes support"
 // §3 for the full reasoning.
 func TestNewAttributionBackend_K8sNotConfigured(t *testing.T) {
 	_, backend, closeFn, err := newAttributionBackend(context.Background(), "hashicorp/kubernetes", nil, K8sAuditConfig{})
@@ -123,7 +123,7 @@ func TestAttributeDrift_HelmNotConfigured_RecordsNotConfiguredReason(t *testing.
 // perturb the existing AWS-or-unrecognized default path (an EKS
 // cluster's own aws_eks_cluster drift, scanned via --source hashicorp/aws,
 // must stay exactly as CloudTrail-attributable as before -- see
-// docs/architecture.md's "Kubernetes support" §3 on why dispatch is by
+// ubiquex-knowledge/records/retired/architecture.md's "Kubernetes support" §3 on why dispatch is by
 // ProviderSource, not by resource type).
 func TestNewAttributionBackend_AWSStillDefaultsToCloudTrail(t *testing.T) {
 	_, backend, _, _ := newAttributionBackend(context.Background(), "hashicorp/aws", nil, K8sAuditConfig{})

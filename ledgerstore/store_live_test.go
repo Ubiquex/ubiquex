@@ -161,7 +161,7 @@ func testLiveBasicRoundTrip(t *testing.T, bucketURI string) {
 
 func TestLive_S3_BasicRoundTrip(t *testing.T) { testLiveBasicRoundTrip(t, liveBucketURI) }
 
-// testLiveCASRace is docs/ledgerstore-adversarial.md's row 1, against a
+// testLiveCASRace is ubiquex-knowledge/records/ledgerstore-adversarial.md's row 1, against a
 // real remote store, as two genuinely independent OS processes rather
 // than goroutines -- the actual claim being tested is that the store's
 // own native conditional write (S3's If-None-Match, GCS's

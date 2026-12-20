@@ -8,7 +8,7 @@ import (
 	"github.com/ubiquex/ubiquex/provider"
 )
 
-// gcpProviderVersion is pinned, not "latest" (see docs/architecture.md —
+// gcpProviderVersion is pinned, not "latest" (see ubiquex-knowledge/records/retired/architecture.md —
 // provider acquisition, UBI-8: explicit version pins only). Bump
 // deliberately if a newer hashicorp/google release needs conformance
 // coverage.
@@ -16,7 +16,7 @@ const gcpProviderVersion = "7.40.0"
 
 // TestGCPProvider_AcquireAndProtocolVersion is UBI-21 Stage 1's
 // hermetic-except-for-network provider-layer verification
-// (docs/architecture.md — GCP support): acquires the real
+// (ubiquex-knowledge/records/retired/architecture.md — GCP support): acquires the real
 // hashicorp/google binary (registry.opentofu.org, checksum-verified --
 // the same path hashicorp/aws already uses), launches it, and pulls its
 // schema. No GCP account or credentials are touched at all -- Configure/
@@ -57,7 +57,7 @@ func TestGCPProvider_AcquireAndProtocolVersion(t *testing.T) {
 	defer client.Close()
 
 	if got := client.Provider.ProtocolVersion(); got != 5 {
-		t.Errorf("hashicorp/google negotiated protocol v%d, want v5 (matching hashicorp/aws -- if this changed, dual v5/v6 support just earned its keep a third time, update docs/architecture.md rather than just this assertion)", got)
+		t.Errorf("hashicorp/google negotiated protocol v%d, want v5 (matching hashicorp/aws -- if this changed, dual v5/v6 support just earned its keep a third time, update ubiquex-knowledge/records/retired/architecture.md rather than just this assertion)", got)
 	}
 
 	schemas, err := client.Provider.Schema(ctx)
@@ -68,7 +68,7 @@ func TestGCPProvider_AcquireAndProtocolVersion(t *testing.T) {
 		t.Errorf("hashicorp/google reports only %d resource types, want at least 500 (sanity check against a truncated/wrong schema response)", len(schemas.Resources))
 	}
 
-	// Spot-check a handful of the ~40 types docs/plan.md's GCP resource
+	// Spot-check a handful of the ~40 types the GCP resource
 	// type list names, one per category -- not exhaustive (the full list
 	// was verified once, empirically, while building this list; see
 	// STATE.md), but enough to catch a provider version bump that quietly

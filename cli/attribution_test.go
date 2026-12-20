@@ -13,7 +13,7 @@ import (
 // unreachable -- here, by making credential resolution fail before any
 // network call is attempted at all (no static keys, no shared config/
 // credentials files, no EC2 instance metadata, no SSO), the same
-// "best-effort by construction" guarantee docs/schema.md's amendment
+// "best-effort by construction" guarantee ubiquex-knowledge/docs/engine/schema.md's amendment
 // requires. This stays hermetic (no real network I/O): with zero
 // available credential sources, aws-sdk-go-v2's default credential chain
 // fails synchronously when a request tries to sign, before dispatching

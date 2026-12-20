@@ -15,13 +15,13 @@ import (
 // deliberately doesn't import package provider (see core/scan.go); this is
 // the small translation layer that lives at the one place that needs both.
 //
-// salt (UBI-23, docs/architecture.md -- Secrets) is this ledger
+// salt (UBI-23, ubiquex-knowledge/records/retired/architecture.md -- Secrets) is this ledger
 // directory's redaction salt (core.Ledger.Salt) -- ReadResource redacts
 // every Sensitive-flagged attribute before core ever sees the observed
 // state, since this adapter is the one place that still holds the
 // concrete *provider.Schema (hence its Sensitive flags) before it's
 // type-erased to core.StateReader's opaque `any`. source (UBI-24,
-// docs/architecture.md -- Sensitive overrides) is the provider's
+// ubiquex-knowledge/records/retired/architecture.md -- Sensitive overrides) is the provider's
 // Terraform-source identity (e.g. "hashicorp/helm") -- the same string
 // already threaded through as ScanRequest.ProviderSource (UBI-21) -- so
 // provider.Redact can also consult the (source, type) -keyed override
@@ -75,12 +75,12 @@ func (a stateReaderAdapter) ReadResource(ctx context.Context, resourceSchema any
 	return provider.Redact(a.source, typeName, rs.Block, a.salt, observed)
 }
 
-// ApplyResourceChange satisfies executor.Applier (UBI-26, docs/executor.md)
+// ApplyResourceChange satisfies executor.Applier (UBI-26, ubiquex-knowledge/docs/engine/executor.md)
 // on top of the same stateReaderAdapter ReadResource already uses --
 // stateReaderAdapter now implements both core.StateReader and
 // executor.Applier, so newStateReader/newApplier are two views of the same
 // concrete adapter, not two implementations. Redaction applies here in
-// exactly the same way as ReadResource (docs/schema.md's apply-record
+// exactly the same way as ReadResource (ubiquex-knowledge/docs/engine/schema.md's apply-record
 // amendment: "provider_result... MUST go through provider.Redact... before
 // ever being written into an apply record" -- a live secret is exactly as
 // reachable through an apply's returned attributes as through a read's).
@@ -89,7 +89,7 @@ func (a stateReaderAdapter) ReadResource(ctx context.Context, resourceSchema any
 // diagnostic, never a transport/RPC-level failure -- is wrapped as
 // executor.TerminalError, the signal core/executor's own state machine
 // uses to classify "terminal" (never retried within one ship invocation)
-// rather than "retryable" (docs/executor.md's error taxonomy). Any other
+// rather than "retryable" (ubiquex-knowledge/docs/engine/executor.md's error taxonomy). Any other
 // error (a dropped connection, a context deadline, ...) is returned as-is,
 // since core/executor already treats "anything that isn't a TerminalError"
 // as retryable.
@@ -98,7 +98,7 @@ func (a stateReaderAdapter) ApplyResourceChange(ctx context.Context, resourceSch
 	if !ok {
 		return nil, nil, fmt.Errorf("stateReaderAdapter: unexpected resource schema type %T", resourceSchema)
 	}
-	// docs/executor.md -- "Constructing PlannedState without planning":
+	// ubiquex-knowledge/docs/engine/executor.md -- "Constructing PlannedState without planning":
 	// config is set identically to plannedState, since a revert has no
 	// separate "desired config" distinct from the value being restored to.
 	// plannedPrivate is threaded through unmodified -- required for a
@@ -166,7 +166,7 @@ func (a stateReaderAdapter) ApplyResourceChange(ctx context.Context, resourceSch
 	return redacted, lookup, nil
 }
 
-// PlanResourceChange satisfies executor.Applier (UBI-30, docs/executor.md's
+// PlanResourceChange satisfies executor.Applier (UBI-30, ubiquex-knowledge/docs/engine/executor.md's
 // own correction) -- a real plan call is unconditionally required before a
 // destroy's own ApplyResourceChange (see that method's own doc comment for
 // why). Diagnostic classification mirrors ApplyResourceChange's own

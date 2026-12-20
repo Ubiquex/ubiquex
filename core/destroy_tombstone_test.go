@@ -8,7 +8,7 @@ import (
 
 // adoptForTest hand-builds and accepts a plain KindAdoption proposal
 // seeding addr with state -- the common starting point every test below
-// needs before it can be destroyed at all (docs/resolver.md's own
+// needs before it can be destroyed at all (ubiquex-knowledge/docs/engine/resolver.md's own
 // resolve-time presence validation: a destroy target must already exist).
 func adoptForTest(t *testing.T, l *Ledger, addr Address, state json.RawMessage) *Proposal {
 	t.Helper()
@@ -59,7 +59,7 @@ func adoptForTest(t *testing.T, l *Ledger, addr Address, state json.RawMessage) 
 // convention for the analogous create-side test); reachApplied controls
 // whether the resource's own last transition is ResourceApplied at all
 // (false leaves it at ResourceInFlight, simulating a kill -9 that never
-// got a chance to reconcile -- docs/destroys-adversarial.md's own "kill -9
+// got a chance to reconcile -- ubiquex-knowledge/records/destroys-adversarial.md's own "kill -9
 // mid-destroy, before the call" row, one level down at the fold layer);
 // outcome is the terminal Reconciliation entry's own Outcome
 // ("destroyed" | "already_absent"), only meaningful when reachApplied.

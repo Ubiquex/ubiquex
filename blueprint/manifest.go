@@ -23,14 +23,14 @@ import (
 const ManifestFileName = "blueprint.lock.json"
 
 // manifestSchemaVersion is bumped only if Manifest's own shape changes
-// incompatibly -- independent of docs/schema.md's own Proposal
+// incompatibly -- independent of ubiquex-knowledge/docs/engine/schema.md's own Proposal
 // schema_version; a blueprint package's lock file is a completely
 // separate artifact with its own versioning.
 const manifestSchemaVersion = 1
 
 // Manifest is blueprint.lock.json's own decoded shape: every real file
 // in a built blueprint's directory (relative path -> "sha256:<hex>" of
-// its raw content, docs/schema.md's own established content-hash
+// its raw content, ubiquex-knowledge/docs/engine/schema.md's own established content-hash
 // format), plus one overall ContentHash tying them all together --
 // the same "hash everything except the hash field itself" pattern
 // core.Hash already uses for a Proposal (core/canonical.go), applied

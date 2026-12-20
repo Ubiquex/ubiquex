@@ -20,7 +20,7 @@ import (
 )
 
 // proposalIDPattern matches a full 64-hex-char content hash — the only
-// legal shape for a proposal ID (docs/schema.md: "id is a content hash...
+// legal shape for a proposal ID (ubiquex-knowledge/docs/engine/schema.md: "id is a content hash...
 // no sequential numbering"). Anything else passed to `ubx why` is tried as
 // a resource address instead.
 var proposalIDPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -91,7 +91,7 @@ func newWhyCmd() *cobra.Command {
 				// the address branch below, which derives one directly
 				// from the argument -- so --stack (or its config default)
 				// is what a remote store needs to know which chain to
-				// open at all (docs/architecture.md -- Addressing).
+				// open at all (ubiquex-knowledge/records/retired/architecture.md -- Addressing).
 				ledger, closeLedger, err := openLedgerForStack(cmd.Context(), ledgerDir, stack, cfg)
 				if err != nil {
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("why: %w", err)}
@@ -284,7 +284,7 @@ func plural(n int) string {
 // not just the decision to revert. A nil/empty attempts (never shipped, or
 // not a drift_revert at all) renders nothing -- silence, not a "no applies"
 // line, matching this command's existing terseness. Every attempt is
-// shown, sealed or not, oldest first (docs/schema.md: an unsealed attempt
+// shown, sealed or not, oldest first (ubiquex-knowledge/docs/engine/schema.md: an unsealed attempt
 // is a real, honest artifact of an interrupted run, not something to hide).
 func renderApplies(out io.Writer, st *styler, attempts []*core.ApplyRecord) {
 	if len(attempts) == 0 {
@@ -336,7 +336,7 @@ func renderApplies(out io.Writer, st *styler, attempts []*core.ApplyRecord) {
 }
 
 // renderCreates prints each Delta.Creates entry -- rendered for the
-// first time ever this session (docs/cli-output-spec.md's plan mockup:
+// first time ever this session (ubiquex-knowledge/records/retired/cli-output-spec.md's plan mockup:
 // creates get their own "+ type.name    create" block, same as modifies/
 // destroys already had): before this, a create was only ever counted
 // (delta/blast-radius numbers), never itemized, the one asymmetry left
@@ -358,7 +358,7 @@ func renderCreates(out io.Writer, st *styler, creates []json.RawMessage, indent 
 		if err := json.Unmarshal(raw, &node); err != nil || node.Type == "" || node.Name == "" {
 			continue
 		}
-		// docs/cli-output-spec.md §v2 (UBI-63): "+ <type>.<name> create"
+		// ubiquex-knowledge/records/retired/cli-output-spec.md §v2 (UBI-63): "+ <type>.<name> create"
 		// renders green AND bold (GreenBold, not a plain Green "+" the way
 		// this looked before); one empty line separates resource blocks.
 		if i > 0 {
@@ -437,21 +437,21 @@ func renderModifies(out io.Writer, st *styler, modifies []core.Modification, ind
 	}
 }
 
-// renderDestroys prints each Delta.Destroys entry (UBI-30, docs/resolver.md's
+// renderDestroys prints each Delta.Destroys entry (UBI-30, ubiquex-knowledge/docs/engine/resolver.md's
 // "Amendment: destroys") -- the resolve-time content of what's being
 // removed, the same "make the content visible, not just the decision"
 // role renderModifies already plays for delta.modifies. Before this,
 // nothing rendered delta.destroys at all: a destroy proposal's own
 // address, and the full state it carries inline specifically so a human
-// signing it away can see what's being lost (docs/resolver.md's own
+// signing it away can see what's being lost (ubiquex-knowledge/docs/engine/resolver.md's own
 // reasoning for why it's the whole state, not just changed attributes),
 // were both invisible in `ubx why`'s output. showState controls whether
 // each attribute is printed too (the full single-proposal view) or just
 // the address (the terser per-entry chain view, matching
 // renderProposalCompact's own existing terseness elsewhere). The whole
 // "- <address> destroy" header renders red AND bold (st.RedBold, UBI-61
-// comment thread's "general +/-/~ header rule") -- docs/cli-output-
-// spec.md: red = destroys, "red-led" full-state block -- matching
+// comment thread's "general +/-/~ header rule") --
+// ubiquex-knowledge/records/retired/cli-output-spec.md: red = destroys, "red-led" full-state block -- matching
 // renderCreates' own whole-line GreenBold treatment, not just the
 // leading "-" glyph colored on its own as this used to render. UBI-88:
 // address-then-op word order, matching the "<symbol> <address> <op>"
@@ -510,7 +510,7 @@ func renderDestroys(out io.Writer, st *styler, destroys []core.DestroyEntry, ind
 }
 
 // destroyOutcome returns reconciliation's own last entry's Outcome if it's
-// one of the two destroy-terminal values (UBI-30, docs/executor.md's
+// one of the two destroy-terminal values (UBI-30, ubiquex-knowledge/docs/engine/executor.md's
 // "shipping destroys" amendment: destroyed | already_absent) -- "" for a
 // create/modify (whose own Reconciliation outcomes, if ever recorded at
 // all, are always applied/failed/inconclusive) or for a destroy resource
@@ -577,8 +577,8 @@ func renderProposalCompact(out io.Writer, st *styler, ledger *core.Ledger, p *co
 // story, not the event id, is what "who changed this" is actually asking
 // for. cloudtrail_unattributed sources render their reason in words rather
 // than a bare enum value. "promotion" sources (UBI-55) render the exact
-// human story docs/architecture.md's own "Environments & promotion"
-// names literally ("promoted from staging/8f3c…") — see docs/schema.md's
+// human story ubiquex-knowledge/records/retired/architecture.md's own "Environments & promotion"
+// names literally ("promoted from staging/8f3c…") — see ubiquex-knowledge/docs/engine/schema.md's
 // "Amendment: promotion evidence" for the field shape. "restore" sources
 // (UBI-227) render just as directly ("restored ledger head 8f3c...") --
 // the same provenance-not-equality posture "promotion" already
@@ -642,8 +642,8 @@ func renderIntentSource(out io.Writer, st *styler, s core.IntentSource, indent s
 }
 
 // loadDialogueSource is `ubx why --dialogue`'s own "change proposal -> the
-// draft it came from -> the actual conversation" walk (UBI-46,
-// docs/intent-provider.md's own "Amendment: the chat medium"): finds p's
+// draft it came from -> the actual conversation" walk (UBI-46):
+// finds p's
 // own dialogue-kind intent.sources entry, if any, and reads the real
 // captured file it names. A proposal with no dialogue source (every
 // proposal that didn't come from `ubx chat`) returns nil -- an ordinary,
@@ -682,7 +682,7 @@ func renderDialogue(out io.Writer, p *core.Proposal, dlg *resolver.Dialogue) {
 	}
 }
 
-// unattributedReason renders IntentSource.Reason (docs/schema.md's
+// unattributedReason renders IntentSource.Reason (ubiquex-knowledge/docs/engine/schema.md's
 // CloudTrail attribution amendment) in words rather than a bare enum value.
 // Falls back to the raw reason string for anything unrecognized (a future
 // reason added to the schema shouldn't render as nothing).

@@ -10,7 +10,7 @@ import (
 // TestWhy_ResourceAddress_ChainOrdering with a third entry -- a
 // drift_revert, this time -- confirming a chain mixing all three kinds
 // (adoption, drift_adopt, drift_revert) renders each recognizably without
-// any cli/why.go rendering changes (docs/architecture.md's "ubx why and
+// any cli/why.go rendering changes (ubiquex-knowledge/records/retired/architecture.md's "ubx why and
 // revert chains" claim): Kind prints verbatim in the compact chain view,
 // and a drift_revert's real (non-zero) blast radius already reads
 // differently from drift_adopt/adoption's always-zero one in the

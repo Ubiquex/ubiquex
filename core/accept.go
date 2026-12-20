@@ -13,7 +13,7 @@ import (
 var ErrAlreadyAccepted = errors.New("proposal already accepted")
 
 // Accept computes p's canonical hash, fills in ID/Status/Acceptance — the
-// "local" acceptance tier (docs/architecture.md: "Acceptance = PR merge
+// "local" acceptance tier (ubiquex-knowledge/records/retired/architecture.md: "Acceptance = PR merge
 // binding ... or local `ubx accept`; optional hardened cryptographic
 // signing tier later" — this is that local tier: it records who/how/when,
 // not a cryptographic signature) — and appends the result to l.

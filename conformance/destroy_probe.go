@@ -12,7 +12,7 @@ import (
 )
 
 // DestroyProbeConfig describes one destroy-honesty probe run — lie-class
-// 3's own live-tier-only shape (docs/conformance-harness.md), the
+// 3's own live-tier-only shape (ubiquex-knowledge/records/conformance-harness.md), the
 // destroy-side counterpart to AdoptMutateScanDiffConfig. ProviderPath
 // may be a real provider binary or, for hermetic verification of this
 // probe ITSELF (never of a real cloud resource), the fakeprovider
@@ -32,7 +32,7 @@ type DestroyProbeConfig struct {
 }
 
 // ProbeDestroyHonesty is lie-class 3's own live-tier probe
-// (docs/conformance-harness.md — "Destroy honesty via read-back
+// (ubiquex-knowledge/records/conformance-harness.md — "Destroy honesty via read-back
 // absence"): adopts cfg.Address via a real scan (the identical
 // core.RunScan → core.GenerateProposal → core.Accept path
 // RunAdoptMutateScanDiff's own first step already uses — ship doctrine,
@@ -53,7 +53,7 @@ type DestroyProbeConfig struct {
 // Returns (nil, nil) for a genuinely honest destroy (Outcome "destroyed"
 // or "already_absent") AND for an ordinary non-lying failure — this
 // probe's only job is catching LIES, not general destroy reliability,
-// which docs/destroys-adversarial.md's own 14-row program already
+// which ubiquex-knowledge/records/destroys-adversarial.md's own 14-row program already
 // covers exhaustively; conflating "ordinary failed" with "lied" here
 // would produce a false FindingDestroyLie for a resource that simply
 // failed to destroy honestly (ship.go's own row 5 case), a real,

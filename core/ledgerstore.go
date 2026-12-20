@@ -7,11 +7,11 @@ import (
 )
 
 // LedgerStore is the storage abstraction extracted from core.Ledger's own
-// implicit filesystem operations (UBI-32 Arc B, docs/architecture.md —
+// implicit filesystem operations (UBI-32 Arc B, ubiquex-knowledge/records/retired/architecture.md —
 // "LedgerStore interface"): everything Ledger needs from wherever its
 // bytes actually live, and nothing more. Confirmed against the real
 // pre-existing code before this was written, not designed from the
-// docs/architecture.md sketch alone — every chain-walking read
+// ubiquex-knowledge/records/retired/architecture.md sketch alone — every chain-walking read
 // (Chain/Fleet/ProposalsForAddress/LastObservedHash/FoldState) goes
 // through Head()+Read() repeatedly, never a directory listing; only
 // ApplyAttempts needs one. That absence of a "list every proposal"
@@ -73,7 +73,7 @@ type LedgerStore interface {
 	// AdvanceHead moves the head from expectedPrev to newHead --
 	// ErrStoreHeadMoved if the store's own current head is no longer
 	// expectedPrev (a compare-and-swap, not an unconditional overwrite;
-	// see docs/architecture.md's own "Head/AdvanceHead" section for the
+	// see ubiquex-knowledge/records/retired/architecture.md's own "Head/AdvanceHead" section for the
 	// git-directory implementation's own zero-behavior-change reasoning
 	// and the blob implementation's immutable-edge CAS design).
 	AdvanceHead(ctx context.Context, expectedPrev, newHead string) error
@@ -84,7 +84,7 @@ type LedgerStore interface {
 
 	// WriteApply durably writes (proposalID, attempt)'s current content --
 	// deliberately NOT create-only: SaveApplyProgress calls this
-	// repeatedly for the SAME attempt as it progresses (docs/executor.md's
+	// repeatedly for the SAME attempt as it progresses (ubiquex-knowledge/docs/engine/executor.md's
 	// own THE invariant), sealed only once SealApply writes its final
 	// content. A store's own implementation is responsible for this being
 	// durable-before-return (temp+fsync+rename for a local filesystem; a
@@ -101,7 +101,7 @@ type LedgerStore interface {
 	// retry/backoff policy up to its own idea of a wait window, and
 	// returns a release function. ttl is a hint a remote store uses to
 	// bound how long a lock is honored before being treated as abandoned
-	// (docs/architecture.md's own "Locking: a TTL, not a PID" section) --
+	// (ubiquex-knowledge/records/retired/architecture.md's own "Locking: a TTL, not a PID" section) --
 	// the git-directory store, which can ask "is the holder's process
 	// still alive," ignores it and keeps its own existing PID-liveness
 	// staleness check unchanged.

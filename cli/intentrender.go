@@ -10,17 +10,16 @@ import (
 )
 
 // renderAmbiguity is `ubx propose --from-doc`'s own human-facing render
-// of a draft's ambiguity content (docs/intent-provider.md's own
-// "ambiguity as visible content" design center) -- printed before the
+// of a draft's ambiguity content (ambiguity is visible, reviewable
+// content) -- printed before the
 // raw JSON draft so a reviewer sees exactly what the intent provider
 // interpreted, filled in, or was unsure about, without first having to
 // parse the draft file by hand. The JSON draft itself already carries
 // this content in full (nothing here is the only copy) -- this is
-// purely a readability aid, matching docs/intent-provider.md's own
-// "today's plain-JSON draft is already reviewable; a nicer human-facing
-// rendering is [a] polish [step], not a schema change."
+// purely a readability aid: the plain-JSON draft is already reviewable,
+// and a nicer human-facing rendering is polish, not a schema change.
 //
-// docs/cli-output-spec.md principle 4 ("the AI's judgment gets visual
+// ubiquex-knowledge/records/retired/cli-output-spec.md principle 4 ("the AI's judgment gets visual
 // rank") reshaped this session: questions (blocking review items) render
 // first, in their own red-accented block; assumptions and defaults merge
 // into ONE purple "AI defaults — you are signing these:" block, since
@@ -60,7 +59,7 @@ func renderAmbiguityStyled(w io.Writer, st *styler, assumptions, defaults []core
 	renderAIDefaultsCollapsed(w, st, assumptions, defaults)
 }
 
-// renderAIDefaults is docs/cli-output-spec.md principle 4's own titled
+// renderAIDefaults is ubiquex-knowledge/records/retired/cli-output-spec.md principle 4's own titled
 // block, literally: "AI defaults — you are signing these:" followed by
 // one "◦"-bulleted line per assumption/default -- the two are rendered
 // as one merged list (order: assumptions then defaults, both already
@@ -72,7 +71,7 @@ func renderAIDefaults(w io.Writer, st *styler, assumptions, defaults []core.Ambi
 	if len(all) == 0 {
 		return
 	}
-	// docs/cli-output-spec.md §v2: header bold (forceBold keeps the
+	// ubiquex-knowledge/records/retired/cli-output-spec.md §v2: header bold (forceBold keeps the
 	// existing purple "AI judgment" color, style.go's own doc comment on
 	// why a naive nested Bold(Purple(...)) call wouldn't); one empty line
 	// after the header and between every entry -- never a trailing blank
@@ -118,7 +117,7 @@ func mergeAmbiguityNotes(assumptions, defaults []core.AmbiguityNote) []core.Ambi
 }
 
 // renderQuestions renders blocking-review questions in their own
-// red-accented block, ABOVE the AI-defaults block (docs/cli-output-spec.md:
+// red-accented block, ABOVE the AI-defaults block (ubiquex-knowledge/records/retired/cli-output-spec.md:
 // "Questions (blocking) render above defaults in a red-accented block").
 func renderQuestions(w io.Writer, st *styler, questions []core.Question) {
 	if len(questions) == 0 {
@@ -141,7 +140,7 @@ func renderQuestions(w io.Writer, st *styler, questions []core.Question) {
 // should not be one (UBI-251).
 //
 // A prose summary was removed in v2 as noise, the reasoning recorded at
-// docs/cli-output-spec.md's own plan-receipt section: once every resource
+// ubiquex-knowledge/records/retired/cli-output-spec.md's own plan-receipt section: once every resource
 // block renders in full, a sentence paraphrasing the resource list says
 // nothing new. That judgement was correct about the summary it was made
 // against and wrong as a general rule, which is the whole of why this
@@ -224,7 +223,7 @@ func firstParagraph(s string) string {
 // isPricedCostDelta reports whether a cost delta carries a real figure,
 // as opposed to the placeholder zero every writer sets today (UBI-251).
 //
-// MonthlyUSD is json.RawMessage holding a union per docs/schema.md's
+// MonthlyUSD is json.RawMessage holding a union per ubiquex-knowledge/docs/engine/schema.md's
 // ratified number rule: a bare JSON integer, or a JSON string for
 // anything fractional, never a float literal. So "is this zero" has more
 // than one spelling to check, and the string form has quotes.
@@ -294,7 +293,7 @@ func renderPinnedHeads(out io.Writer, st *styler, inputs []core.ResolutionInput)
 //
 // This evidence has existed since UBI-30 and was visible nowhere. The
 // resolver records "not_performed" precisely so the gap is never
-// silently indistinguishable from a real check (docs/resolver.md), and
+// silently indistinguishable from a real check (ubiquex-knowledge/docs/engine/resolver.md), and
 // the whole point of recording it is that a human reviewing and signing
 // a destroy sees it. Grepped before writing this: "not_performed"
 // appeared only in the resolver that writes it and in doc comments.

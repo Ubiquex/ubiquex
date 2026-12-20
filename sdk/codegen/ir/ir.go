@@ -1,4 +1,4 @@
-// Package ir is the shared, language-neutral type model docs/sdk.md's own
+// Package ir is the shared, language-neutral type model ubiquex-knowledge/records/retired/sdk.md's own
 // "Codegen design" section pins: provider.Schema -> IR, no TS-isms (or
 // Go-isms, or Py-isms) baked in anywhere here. FromSchema is the only
 // thing that reads a real provider.Schema; everything downstream (a
@@ -69,7 +69,7 @@ type TypeRef struct {
 // verbatim from provider.Attribute.Name. No per-language identifier
 // convention (TS's own camelCase) exists anywhere in this package; that
 // choice belongs entirely to a template, applied at generation time
-// (docs/sdk.md's own "The one rule" -- the emitted intent/v1
+// (ubiquex-knowledge/records/retired/sdk.md's own "The one rule" -- the emitted intent/v1
 // resources[].config a program's resource() call ultimately produces is
 // handed straight to the real provider, which expects this exact wire
 // name, never a language-idiomatic one).
@@ -187,7 +187,7 @@ type ResourceType struct {
 
 	// IsDataSource marks this ResourceType as derived from
 	// provider.Schemas.DataSources rather than .Resources (UBI-178 piece
-	// 4, docs/schema.md's own "Amendment: data sources"). Threaded in by
+	// 4, ubiquex-knowledge/docs/engine/schema.md's own "Amendment: data sources"). Threaded in by
 	// the caller (writeGeneratedSDK, cli/sdk.go) after FromSchema
 	// returns, exactly like RealNamespace above -- FromSchema itself has
 	// no access to which of provider.Schemas' two maps a given
@@ -215,7 +215,7 @@ type ResourceType struct {
 // here), token[1] is the service slug, and every remaining token is the
 // resource's own local name within that service. This MUST stay a pure
 // function of the wire type string alone -- ubx sdk gen is required to
-// stay 100% local/offline (docs/sdk.md's own "local, pinned,
+// stay 100% local/offline (ubiquex-knowledge/records/retired/sdk.md's own "local, pinned,
 // offline-after-generation"), so this cannot ever consult an external,
 // network-fetched AWS-service taxonomy (the registry's own per-service
 // doc grouping, e.g. -- real, but not available from a provider's own
@@ -489,7 +489,7 @@ const maxFileStem = 80
 // index, which would silently renumber every OTHER long name the moment
 // one new resource type is added earlier in a provider's own sorted
 // list (GeneratedRepo sorts by WireType before iterating; a counter
-// would violate docs/schema.md's own "anything feeding generated output
+// would violate ubiquex-knowledge/docs/engine/schema.md's own "anything feeding generated output
 // must be canonical and reproducible" the same way an unhashed timestamp
 // would). The suffix is 8 hex characters of SHA-256(localWireName) -- at
 // this file count (thousands, not millions, per provider) collision odds
@@ -740,7 +740,7 @@ func typeRefFromCty(ty cty.Type, pathPrefix string, meta map[string]provider.Att
 		// Determinism is a feature (CLAUDE.md's own standing rule):
 		// cty.Type.AttributeTypes() returns a Go map, so its keys are
 		// walked in sorted order here -- codegen output (and the
-		// conformance suite's own byte-identical comparison, docs/sdk.md)
+		// conformance suite's own byte-identical comparison, ubiquex-knowledge/records/retired/sdk.md)
 		// must never depend on map iteration order, the same discipline
 		// cli/providerpool.go's sortedProviderSources already applies.
 		sort.Strings(names)

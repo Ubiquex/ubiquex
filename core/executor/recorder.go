@@ -31,7 +31,7 @@ import (
 // walk, and only ever through this type.
 //
 // shipDriftRevert (still fully serial -- drift_revert proposals are out
-// of this ticket's scope, docs/executor.md's own "Serial execution in
+// of this ticket's scope, ubiquex-knowledge/docs/engine/executor.md's own "Serial execution in
 // delta order" section) constructs one too, rather than a second,
 // lock-free code path existing for the identical operations: an
 // uncontended mutex lock/unlock is negligible overhead, and one

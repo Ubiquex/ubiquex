@@ -20,7 +20,7 @@ import (
 )
 
 // newPromoteCmd is UBI-55's CLI surface for the promotion design ratified
-// in docs/architecture.md's "Environments & promotion" (UBI-14):
+// in ubiquex-knowledge/records/retired/architecture.md's "Environments & promotion" (UBI-14):
 // "promote to prod" means the source proposal's own authoring source is
 // resolved AGAIN, against the target environment's own reality (its
 // providers, its live state, its pins) -- never a copy of the source
@@ -28,7 +28,7 @@ import (
 // target proposal's own intent.sources gains one additive "promotion"
 // entry naming the source proposal and its own stack base -- evidence of
 // history, not a pin: the source chain advancing later never stales the
-// promoted proposal (docs/schema.md's own "Amendment: promotion
+// promoted proposal (ubiquex-knowledge/docs/engine/schema.md's own "Amendment: promotion
 // evidence").
 //
 // UBI-224 removed the .md/.d2 re-drafting paths this command used to
@@ -288,7 +288,7 @@ the result is saved as a hash-addressed plan file under --to's own .ubx/plans/, 
 // re-resolving it, see newPromoteCmd's own RunE). A "promotion" source
 // itself is never picked (it names a proposal id, not a file --
 // re-promoting an already-promoted proposal re-resolves its own
-// ORIGINAL source again, see docs/schema.md's own "Amendment: promotion
+// ORIGINAL source again, see ubiquex-knowledge/docs/engine/schema.md's own "Amendment: promotion
 // evidence" for why the chain is walked one hop at a time rather than
 // flattened). "document" is checked first, matching the search order
 // UBI-55 already established (a proposal carrying both would be
@@ -307,7 +307,7 @@ func findPromotableSource(p *core.Proposal) (*core.IntentSource, error) {
 	return nil, fmt.Errorf("%s has no re-resolvable authoring source in intent.sources -- promote needs a \"document\" source (from ubx resolve/plan --from-code) to re-resolve against the target", p.ID)
 }
 
-// promoteSDKSource is UBI-60's own SDK-promotion path (docs/schema.md's
+// promoteSDKSource is UBI-60's own SDK-promotion path (ubiquex-knowledge/docs/engine/schema.md's
 // "Amendment: promotion evidence" named this a known gap through UBI-55:
 // --from-code's own document source used to stamp only the entry file's
 // own basename, discarding the directory needed to relocate it at all --
@@ -377,7 +377,7 @@ func promoteSDKSource(ctx context.Context, cmd *cobra.Command, authSource *core.
 	return &intent, nil
 }
 
-// sourceStackBase names the promotion source's own "base" (docs/schema.md's
+// sourceStackBase names the promotion source's own "base" (ubiquex-knowledge/docs/engine/schema.md's
 // own "Amendment: promotion evidence"): the remote LedgerStore address if
 // one is configured, or the source's own --ledger-dir for the default
 // git-local store, which carries no separate base-store concept of its

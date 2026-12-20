@@ -49,16 +49,16 @@ type Provider interface {
 	ReadResource(ctx context.Context, resourceSchema *Schema, typeName string, currentState json.RawMessage) (json.RawMessage, error)
 
 	// ApplyResourceChange asks the provider to move a resource from
-	// priorState to plannedState (UBI-26, docs/executor.md). Both are JSON
+	// priorState to plannedState (UBI-26, ubiquex-knowledge/docs/engine/executor.md). Both are JSON
 	// objects shaped per resourceSchema's attributes, the same convention
 	// ReadResource's currentState uses. config is sent identically to
-	// plannedState (see docs/executor.md — "Constructing PlannedState
+	// plannedState (see ubiquex-knowledge/docs/engine/executor.md — "Constructing PlannedState
 	// without planning": v1 has no separate desired-config distinct from
 	// the value being restored to). plannedPrivate is empty for every kind
 	// this codebase shipped before UBI-30's own correction (create/modify's
 	// "no separate plan phase" shortcut needs none) — a destroy is the one
 	// exception: it MUST carry the real bytes a matching PlanResourceChange
-	// call returned, verified empirically (UBI-30, docs/executor.md's own
+	// call returned, verified empirically (UBI-30, ubiquex-knowledge/docs/engine/executor.md's own
 	// correction) against a real, complex SDKv2 AWS provider: without them,
 	// the provider's own internal shim doesn't recognize this as a genuine
 	// destroy at all and silently no-ops, returning success without
@@ -66,13 +66,13 @@ type Provider interface {
 	// satisfying errors.As(err, *DiagnosticError) means the provider itself
 	// returned a real, structured ERROR diagnostic — never a transport/
 	// RPC-level failure — which core/executor's caller (see
-	// cli/stateadapter.go) uses to classify "terminal" (docs/executor.md's
+	// cli/stateadapter.go) uses to classify "terminal" (ubiquex-knowledge/docs/engine/executor.md's
 	// error taxonomy) rather than blindly retrying.
 	ApplyResourceChange(ctx context.Context, resourceSchema *Schema, typeName string, priorState, plannedState, config json.RawMessage, plannedPrivate []byte) (json.RawMessage, error)
 
 	// PlanResourceChange asks the provider to compute a real plan moving a
 	// resource from priorState toward proposedNewState -- UBI-30's own
-	// correction to docs/executor.md's original "no separate plan phase"
+	// correction to ubiquex-knowledge/docs/engine/executor.md's original "no separate plan phase"
 	// design: found empirically that a real destroy against a real,
 	// complex SDKv2 provider needs the PlannedPrivate bytes only a genuine
 	// PlanResourceChange call produces (a directly-constructed
@@ -110,7 +110,7 @@ func newProvider(version int, conn *grpc.ClientConn) (Provider, error) {
 // undecorated error instead. This distinction matters beyond ApplyResourceChange
 // (UBI-26): it's what lets a caller (cli/stateadapter.go) classify a real,
 // structured provider answer as "terminal" rather than something merely
-// ambiguous or transient -- docs/executor.md's error taxonomy is built on
+// ambiguous or transient -- ubiquex-knowledge/docs/engine/executor.md's error taxonomy is built on
 // exactly this signal.
 type DiagnosticError struct {
 	Messages []string

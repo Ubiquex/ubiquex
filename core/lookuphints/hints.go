@@ -22,7 +22,7 @@
 // remain the only thing anyone knows.
 //
 // Keyed by (provider source, type), not type alone (UBI-21,
-// docs/architecture.md -- GCP support), the same reasoning
+// ubiquex-knowledge/records/retired/architecture.md -- GCP support), the same reasoning
 // conformance.Registry's own keying follows. This package has zero
 // runtime dependency on conformance -- that package is explicitly
 // test-only tooling (see its own doc comment), never imported by shipped

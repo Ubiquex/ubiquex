@@ -82,7 +82,7 @@ func TestFlattenAttrs_QuotingDistinguishesTypes(t *testing.T) {
 	}
 }
 
-// The case docs/cli-output-spec.md exists for: a string that itself
+// The case ubiquex-knowledge/records/retired/cli-output-spec.md exists for: a string that itself
 // contains JSON is a policy document, and it renders as a readable block
 // rather than an escaped single line. Flattening treated it as an
 // ordinary scalar and produced exactly the escaped form the spec

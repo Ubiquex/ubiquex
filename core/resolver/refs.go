@@ -10,8 +10,8 @@ import (
 	"github.com/ubiquex/ubiquex/core"
 )
 
-// Marker keys -- docs/schema.md's value-encoding conventions. $ref/$cross
-// are input-only (docs/resolver.md: "never appears in the resolved
+// Marker keys -- ubiquex-knowledge/docs/engine/schema.md's value-encoding conventions. $ref/$cross
+// are input-only (ubiquex-knowledge/docs/engine/resolver.md: "never appears in the resolved
 // output"); $computed/$secret/$ephemeral are the existing, founding-draft
 // markers, used exactly as already drafted.
 const (
@@ -22,7 +22,7 @@ const (
 	markerEphemeral = "$ephemeral"
 )
 
-// markerKeys is every recognized marker key (docs/schema.md's own
+// markerKeys is every recognized marker key (ubiquex-knowledge/docs/engine/schema.md's own
 // value-encoding vocabulary) -- used generically by isAnyMarkerShape/
 // containsMarker/the suspicious-string-literal check below, which don't
 // care WHICH specific marker they're looking for, only whether one is
@@ -98,7 +98,7 @@ func containsMarker(v interface{}) bool {
 // embedded literally, so neither needs blocking here.
 //
 // $computed is deliberately NOT checked here (UBI-63 session 2's own
-// "deferred materialization" amendment, docs/resolver.md): this function
+// "deferred materialization" amendment, ubiquex-knowledge/docs/engine/resolver.md): this function
 // used to also refuse an unresolved $computed marker, on the reasoning
 // that there was no real value yet to write in its place. That refusal
 // made a real, common AWS pattern unusable -- same-batch resources
@@ -162,7 +162,7 @@ func asMarker(v interface{}, key string) (map[string]interface{}, bool) {
 // isEphemeralMarker reports whether v is exactly {"$ephemeral": true} --
 // atomic, like $redacted: a value that existed but was deliberately
 // excluded from what got persisted, so there is nothing else in the
-// object to represent (docs/resolver.md's own "Ephemeral" section).
+// object to represent (ubiquex-knowledge/docs/engine/resolver.md's own "Ephemeral" section).
 func isEphemeralMarker(v interface{}) bool {
 	m, ok := v.(map[string]interface{})
 	if !ok || len(m) != 1 {
@@ -186,7 +186,7 @@ func isComputedMarker(v interface{}) bool {
 // "<stack>.<type>.<name>.<attr-path>" into its address portion and
 // attribute path -- core.ParseAddress's own SplitN(s, ".", 3) convention,
 // extended one component further (the canonical address+path form
-// docs/schema.md's amendment uses for both $ref.to and $cross.to).
+// ubiquex-knowledge/docs/engine/schema.md's amendment uses for both $ref.to and $cross.to).
 func splitRefTarget(s string) (addr string, path string, err error) {
 	parts := strings.SplitN(s, ".", 4)
 	if len(parts) != 4 || parts[0] == "" || parts[1] == "" || parts[2] == "" || parts[3] == "" {
@@ -220,7 +220,7 @@ func dotGet(m map[string]interface{}, path string) (interface{}, bool) {
 // scanRefEdges walks a raw (unresolved) config value and returns the
 // canonical addresses of every $ref target that's also in this batch --
 // the dependency-graph edges for this resource, computed before any value
-// is actually resolved (docs/resolver.md's own two-pass shape: scan for
+// is actually resolved (ubiquex-knowledge/docs/engine/resolver.md's own two-pass shape: scan for
 // edges, topo-sort, then resolve in that order -- resolving a ref needs to
 // know whether its target is already resolved, which needs the order,
 // which needs every edge first). $cross never contributes an edge (a
@@ -290,7 +290,7 @@ func scanRefEdges(v interface{}, batch map[string]*batchEntry) ([]string, error)
 	return edges, nil
 }
 
-// unionDependsOn merges ri.DependsOn (docs/schema.md's own "Amendment:
+// unionDependsOn merges ri.DependsOn (ubiquex-knowledge/docs/engine/schema.md's own "Amendment:
 // ResourceIntent.DependsOn", UBI-47 -- a topology-only dependency signal
 // with no config-attribute opinion, the diagram medium's own real need)
 // into edges, the same set scanRefEdges already derived from $ref/$cross
@@ -348,18 +348,18 @@ func unionDependsOn(edges []string, dependsOn []string, batch map[string]*batchE
 
 // resolveValue walks a resource's raw config (or a sub-value of it) and
 // replaces every $ref/$cross/$secret/$ephemeral marker per
-// docs/resolver.md's own rules. path is the dot-notation attribute path to
+// ubiquex-knowledge/docs/engine/resolver.md's own rules. path is the dot-notation attribute path to
 // v itself (root call: ""), used only for $secret's IsSensitive check --
 // the one place resolution needs to know exactly where in typeName's own
 // schema this value sits. from is the CONTAINING resource's own address
 // string (the root call's caller, resolveOnce, always passes e.addr.String()
 // -- constant across one resource's whole config walk, never re-derived
 // per sub-value) -- threaded through purely so resolveCross can stamp
-// core.ResolutionInput.From (docs/schema.md's "Amendment: cross-stack pin
+// core.ResolutionInput.From (ubiquex-knowledge/docs/engine/schema.md's "Amendment: cross-stack pin
 // attribution", UBI-47 session 4): which local resource's own config held
 // the $cross marker, not just which neighbor address it pinned.
 // destroyAddrs is the current batch's own destroys[] set
-// (docs/resolver.md's "Amendment (UBI-30): destroys") -- threaded through
+// (ubiquex-knowledge/docs/engine/resolver.md's "Amendment (UBI-30): destroys") -- threaded through
 // so resolveRef can refuse a $ref into a resource this same proposal is
 // removing (ErrRefToDestroyTarget); nil/empty for a proposal with no
 // destroys, same as always.
@@ -429,7 +429,7 @@ func resolveValue(v interface{}, path, typeName, from string, l *core.Ledger, sc
 // produce, confirmed live: this must never silently reach a real
 // provider as a broken literal, regardless of which upstream producer
 // made the mistake or whether intentprovider/claude's own system prompt
-// has since been fixed (docs/resolver-adversarial.md's own "hard
+// has since been fixed (ubiquex-knowledge/records/resolver-adversarial.md's own "hard
 // refusal, not a silent pass-through" standard). Second, the
 // "JSON-embedded refs" amendment: a string that parses as JSON AND
 // carries a marker somewhere within (typically an IAM policy document
@@ -483,8 +483,8 @@ func resolveStringValue(t, path, typeName, from string, l *core.Ledger, schema S
 // resolveRef resolves one $ref marker's inner {"to": "..."} -- either to a
 // sibling create/modify in this same batch (already resolved, by topo
 // order) or an already-ledgered resource this batch doesn't touch
-// (docs/resolver.md's own two cases). A target this same proposal is also
-// destroying is refused outright (ErrRefToDestroyTarget, docs/resolver.md's
+// (ubiquex-knowledge/docs/engine/resolver.md's own two cases). A target this same proposal is also
+// destroying is refused outright (ErrRefToDestroyTarget, ubiquex-knowledge/docs/engine/resolver.md's
 // "Amendment (UBI-30): destroys") -- referencing a resource whose value is
 // being removed in the same breath is never sound, and rejecting it here
 // is what guarantees a same-batch modify that depends on a destroy target
@@ -492,7 +492,7 @@ func resolveStringValue(t, path, typeName, from string, l *core.Ledger, schema S
 // by the time that modify's own config is resolved.
 //
 // A same-batch target's own IsComputed check reads target's own resolved
-// provider (target.provider.Schema), not the caller's -- docs/resolver.md's
+// provider (target.provider.Schema), not the caller's -- ubiquex-knowledge/docs/engine/resolver.md's
 // own "Amendment (2026-07-18, UBI-43): multi-provider stacks" -- since a
 // $ref can cross a provider boundary (an aws_db_instance node referenced
 // by a helm_release node's own config), the schema that answers "is this
@@ -518,7 +518,7 @@ func resolveRef(inner map[string]interface{}, batch map[string]*batchEntry, dest
 		// applies to a RESOURCE reference -- a genuinely real gap for a
 		// resource (its own schema-Computed attributes, like "id," don't
 		// exist yet at resolve time; deferred to real ship-time
-		// substitution, docs/schema.md's own deferred-materialization
+		// substitution, ubiquex-knowledge/docs/engine/schema.md's own deferred-materialization
 		// amendment). A data source has no such gap: its own real read
 		// already happened, synchronously, earlier in this exact topo
 		// walk (resolveOnce's own value-resolution loop) -- by the time
@@ -569,10 +569,10 @@ func resolveRef(inner map[string]interface{}, batch map[string]*batchEntry, dest
 // resolveCross resolves one $cross marker's inner
 // {"ledger_dir": "...", "to": "..."} (the legacy, forever-supported,
 // explicit-path shape) or {"stack": "...", "to": "..."} (UBI-32 Arc B's
-// own "resolve by NAME against the base," docs/architecture.md --
+// own "resolve by NAME against the base," ubiquex-knowledge/records/retired/architecture.md --
 // Addressing) into the neighbor's own already-applied, already-concrete
-// FoldState (docs/resolver.md's own "Cross-stack refs" section),
-// recording pinned_head as a new resolution.inputs entry (docs/schema.md's
+// FoldState (ubiquex-knowledge/docs/engine/resolver.md's own "Cross-stack refs" section),
+// recording pinned_head as a new resolution.inputs entry (ubiquex-knowledge/docs/engine/schema.md's
 // amendment). l is the CURRENT stack's own ledger -- consulted only for
 // its own BaseStore()/ExternalStack() addressing metadata (set via
 // core.OpenStoreForStack), never read or written to otherwise. from is
@@ -645,7 +645,7 @@ func resolveCross(inner map[string]interface{}, from string, l *core.Ledger) (in
 		return nil, nil, fmt.Errorf("resolve cross-stack ref %s: %w", to, err)
 	}
 
-	// docs/resolver.md's own precise edge case: if the neighbor's own
+	// ubiquex-knowledge/docs/engine/resolver.md's own precise edge case: if the neighbor's own
 	// FoldState at this path is itself $computed (an accepted-but-unshipped
 	// change proposal there), it propagates forward unresolved -- honest,
 	// not guessed. No special handling needed here: decoded already IS
@@ -661,7 +661,7 @@ func resolveCross(inner map[string]interface{}, from string, l *core.Ledger) (in
 }
 
 // deriveStackAddress joins base and stack into <base>/<stack>/
-// (docs/architecture.md's own addressing rule) -- pure string
+// (ubiquex-knowledge/records/retired/architecture.md's own addressing rule) -- pure string
 // manipulation, deliberately not reusing ledgerstore.WithStack's own
 // URL-aware join: core/resolver stays free of anything ledgerstore-
 // shaped, the same discipline core itself holds to, and this join never

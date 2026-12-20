@@ -48,7 +48,7 @@ var newDiscoveryStateReader = func(ctx context.Context, providerPath, source, pr
 }
 
 // scanDiscoverOptions is `ubx scan --discover`'s own flag surface
-// (UBI-45, docs/discovery.md) -- enumerates real resources via the AWS
+// (UBI-45, ubiquex-knowledge/docs/engine/discovery.md) -- enumerates real resources via the AWS
 // Resource Groups Tagging API (the mechanism decision's own chosen
 // primary, made empirically) and bridges each returned ARN into a
 // provider lookup shape (discovery.BuildLookup's own three-tier
@@ -84,7 +84,7 @@ type scanDiscoverOptions struct {
 // silently dropped, matching every other skip category's own visibility.
 func runScanDiscover(ctx context.Context, out io.Writer, opts scanDiscoverOptions) error {
 	if len(opts.Tags) == 0 {
-		return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --discover requires at least one --tag -- whole-account enumeration is a firehose, not a supported mode (docs/discovery.md)")}
+		return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --discover requires at least one --tag -- whole-account enumeration is a firehose, not a supported mode (ubiquex-knowledge/docs/engine/discovery.md)")}
 	}
 
 	api, err := newDiscoveryTaggingAPI(ctx, opts.Region)
@@ -126,7 +126,7 @@ func runScanDiscover(ctx context.Context, out io.Writer, opts scanDiscoverOption
 	}
 
 	// Same multi-provider-vs-single-provider branch runScanAll already
-	// established (docs/architecture.md's UBI-43 amendment) -- discovery
+	// established (ubiquex-knowledge/records/retired/architecture.md's UBI-43 amendment) -- discovery
 	// adds a new identity source only, this provider-selection machinery
 	// is completely unchanged.
 	var (
@@ -162,8 +162,8 @@ func runScanDiscover(ctx context.Context, out io.Writer, opts scanDiscoverOption
 		}
 	}
 
-	// Same nextParent chaining runScanAll already established (docs/
-	// architecture.md's own "Bulk onboarding" section): nothing gets
+	// Same nextParent chaining runScanAll already established (
+	// ubiquex-knowledge/records/retired/architecture.md's own "Bulk onboarding" section): nothing gets
 	// accepted during this walk, only proposal files get written, so
 	// each generated proposal's own Parent is tracked forward by hand.
 	nextParent, err := ledger.Head()
@@ -243,7 +243,7 @@ func runScanDiscover(ctx context.Context, out io.Writer, opts scanDiscoverOption
 		}
 		proposal.Parent = nextParent
 
-		// The attribution bonus (UBI-45, docs/discovery.md): who created
+		// The attribution bonus (UBI-45, ubiquex-knowledge/docs/engine/discovery.md): who created
 		// this resource, best-effort, reusing the exact same
 		// newAttributionBackend registry cli/attribution.go's own drift
 		// path already uses, unchanged -- see attributeGenesis's own doc
@@ -291,7 +291,7 @@ func runScanDiscover(ctx context.Context, out io.Writer, opts scanDiscoverOption
 }
 
 // runScanSuggestStacks is `ubx scan --discover --suggest-stacks`'s own
-// read-only preview path (docs/discovery.md's "stack-grouping inference
+// read-only preview path (ubiquex-knowledge/docs/engine/discovery.md's "stack-grouping inference
 // -- human-reviewable, never auto-assigned"): enumerates exactly like
 // runScanDiscover, groups the result, and prints a report -- no ledger,
 // no provider, no proposal ever written. The operator reads the report,

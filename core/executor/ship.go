@@ -1,11 +1,11 @@
-// Package executor implements docs/executor.md's failure-state machine:
+// Package executor implements ubiquex-knowledge/docs/engine/executor.md's failure-state machine:
 // ubx ship's v1 scope, shipping accepted drift_revert proposals. This
 // package is hermetic -- it depends only on core and its own Applier
 // interface, never on package provider directly. Provider wiring (a
 // concrete Applier backed by a real tfplugin client) is explicit
-// next-slice work (docs/plan.md's "Executor v1" wedge); this package is
+// next-slice work; this package is
 // exercised here against a hermetic fake with scriptable failures, per
-// docs/executor-adversarial.md's required-outcome program.
+// ubiquex-knowledge/records/executor-adversarial.md's required-outcome program.
 package executor
 
 import (
@@ -38,7 +38,7 @@ type Applier interface {
 	// from priorState to plannedState, returning the provider's post-apply
 	// attributes. result is unredacted -- callers wiring a real provider
 	// (session 3) are responsible for running it through provider.Redact
-	// before it's written anywhere persistent (docs/schema.md's apply-record
+	// before it's written anywhere persistent (ubiquex-knowledge/docs/engine/schema.md's apply-record
 	// amendment); this package never inspects or redacts it itself, the
 	// same core/provider zero-import boundary UBI-23 established.
 	//
@@ -55,7 +55,7 @@ type Applier interface {
 	// not just "PlannedState is null," to recognize a genuine destroy.
 	//
 	// An error satisfying errors.As(err, *TerminalError) is never retried
-	// within one ship invocation (docs/executor.md's "terminal"
+	// within one ship invocation (ubiquex-knowledge/docs/engine/executor.md's "terminal"
 	// classification: the provider gave a real, structured answer). Any
 	// other error is treated as "retryable" and triggers reconcile-by-query
 	// rather than an immediate failure.
@@ -81,7 +81,7 @@ type Applier interface {
 	// resourceType's state from priorState toward proposedNewState,
 	// returning the provider's own planned state and the opaque
 	// plannedPrivate bytes a matching ApplyResourceChange call must carry
-	// (UBI-30's own correction to docs/executor.md's original design --
+	// (UBI-30's own correction to ubiquex-knowledge/docs/engine/executor.md's original design --
 	// see ApplyResourceChange's own doc comment above for why this call is
 	// unconditionally required before a destroy's own Apply, not an
 	// optional refinement).
@@ -91,10 +91,10 @@ type Applier interface {
 // ApplierPool supplies an Applier for a given provider (source, version)
 // pair, launching it lazily on first request and reusing it for every
 // subsequent request with the identical pair, for the lifetime of one
-// `ubx ship` invocation -- docs/executor.md's own "Amendment (2026-07-18,
+// `ubx ship` invocation -- ubiquex-knowledge/docs/engine/executor.md's own "Amendment (2026-07-18,
 // UBI-43): multi-provider stacks" client pool. This is the one thing
 // shipChange's own combined topo-walk needed to become multi-provider
-// capable (docs/executor.md's own finding, confirmed by reading the
+// capable (ubiquex-knowledge/docs/engine/executor.md's own finding, confirmed by reading the
 // actual code: the walk itself never changes shape or order, only which
 // client answers each step). core/executor never launches a provider
 // itself -- the existing provider-import-free boundary Applier already
@@ -102,7 +102,7 @@ type Applier interface {
 // provider.Acquire/provider.Launch lives in cli/, the one place that
 // already bridges both packages for Applier itself.
 //
-// Get also returns config -- docs/executor.md's own session-3 addendum
+// Get also returns config -- ubiquex-knowledge/docs/engine/executor.md's own session-3 addendum
 // named this gap explicitly rather than leaving it silently unsolved: a
 // single global providerConfig threaded through every node regardless of
 // provider is correct only for a single-provider stack (AWS's own region
@@ -113,21 +113,21 @@ type Applier interface {
 // makes.
 type ApplierPool interface {
 	// Get returns the Applier for source@version and its own resolved
-	// provider_config (docs/architecture.md §Multi-provider stacks' own
+	// provider_config (ubiquex-knowledge/records/retired/architecture.md §Multi-provider stacks' own
 	// per-provider configuration -- session 4's amendment). An error here
 	// means the provider could not be launched at all (bad credentials, an
 	// unreachable registry, a crashed handshake) -- shipChange classifies
 	// this as a per-node terminal failure for every node needing that
-	// specific provider, never a whole-walk abort (docs/executor.md's own
-	// "Provider launch failure mid-walk" section, docs/multi-provider-
-	// adversarial.md row 4).
+	// specific provider, never a whole-walk abort (ubiquex-knowledge/docs/engine/executor.md's own
+	// "Provider launch failure mid-walk" section,
+	// ubiquex-knowledge/records/multi-provider-adversarial.md row 4).
 	Get(ctx context.Context, source, version string) (Applier, json.RawMessage, error)
 }
 
 // SingleApplierPool wraps one already-launched Applier and its own fixed
 // config into the trivial, always-succeeds ApplierPool a single-provider
 // stack needs -- exactly today's `--provider`/`--source`/`--provider-config`
-// CLI flow (docs/resolver.md's own staged retirement plan: single-provider
+// CLI flow (ubiquex-knowledge/docs/engine/resolver.md's own staged retirement plan: single-provider
 // stays fully functional, unchanged, once real `providers` config wiring
 // lands). Get ignores its own source/version arguments entirely and always
 // returns (app, config) -- there is only one provider in this pool, so
@@ -146,13 +146,13 @@ func (p singleApplierPool) Get(context.Context, string, string) (Applier, json.R
 }
 
 // TerminalError wraps a provider error that must not be retried within a
-// single ship invocation -- docs/executor.md's "terminal" classification: a
+// single ship invocation -- ubiquex-knowledge/docs/engine/executor.md's "terminal" classification: a
 // real, structured diagnostic (e.g. Severity ERROR) from
 // ApplyResourceChange, as opposed to a transient or ambiguous failure. A
 // concrete Applier wiring a real provider.Client (next slice) constructs
 // this from an ERROR-severity Diagnostic; this package's own hermetic fake
 // provider constructs it directly to simulate
-// docs/executor-adversarial.md's row 6b.
+// ubiquex-knowledge/records/executor-adversarial.md's row 6b.
 type TerminalError struct{ Err error }
 
 func (e *TerminalError) Error() string { return e.Err.Error() }
@@ -171,7 +171,7 @@ func (e *TerminalError) Unwrap() error { return e.Err }
 // have created a second queue.
 //
 // A diagnostic answers "did the operation complete". It does not answer
-// "does the resource exist". The taxonomy in docs/executor.md called a
+// "does the resource exist". The taxonomy in ubiquex-knowledge/docs/engine/executor.md called a
 // diagnostic "the provider itself said no" and ended the attempt at
 // `failed` immediately, but the only justification it ever offered was
 // about RETRY futility: a provider that has already said "this attribute
@@ -216,7 +216,7 @@ func applyErrorClassification(err error) core.ErrorClassification {
 var (
 	// ErrUnsupportedKind means Ship was asked to execute a proposal kind
 	// other than drift_revert or change -- v1's only two shippable kinds
-	// (docs/executor.md -- Scope, extended by the UBI-27 amendment).
+	// (ubiquex-knowledge/docs/engine/executor.md -- Scope, extended by the UBI-27 amendment).
 	ErrUnsupportedKind = errors.New("ship: only drift_revert or change proposals can be shipped")
 
 	// ErrNotAccepted means Ship was asked to execute a proposal that was
@@ -225,7 +225,7 @@ var (
 
 	// ErrAlreadyApplied means every resource in the proposal already
 	// reached "applied" in a prior attempt -- the idempotency contract's
-	// simplest case (docs/executor.md): Ship is a genuine no-op, and writes
+	// simplest case (ubiquex-knowledge/docs/engine/executor.md): Ship is a genuine no-op, and writes
 	// no new apply record at all.
 	ErrAlreadyApplied = errors.New("ship: proposal is already fully applied")
 
@@ -323,7 +323,7 @@ var (
 // created under the identity this create referenced -- confirmed via
 // CloudTrail: CreateRole succeeded, but under a provider-auto-generated
 // name, because the referencing resource's own ubx_required value was a
-// literal string that never matched it (docs/executor.md's UBI-93
+// literal string that never matched it (ubiquex-knowledge/docs/engine/executor.md's UBI-93
 // amendment has the full mechanism). No amount of waiting fixes a
 // permanent identity mismatch, so past this threshold, with zero
 // attempts having done anything but repeat the same failure, ubx stops
@@ -336,7 +336,7 @@ var noProgressBailoutThreshold = 10 * time.Second
 // for that long at two distinct points bracketing the one risky call this
 // whole package exists to make safe: immediately after in_flight is
 // durably persisted but before ApplyResourceChange is ever called (row 4,
-// docs/executor-adversarial.md -- "never landed"), and immediately after
+// ubiquex-knowledge/records/executor-adversarial.md -- "never landed"), and immediately after
 // ApplyResourceChange returns successfully but before the applied
 // transition/result are persisted (row 5 -- "already landed"). These are
 // deliberate verification seams, not production knobs -- same convention
@@ -403,7 +403,7 @@ func traceShipCreateConfig(addr core.Address, planned json.RawMessage) {
 // waits, UBI-42/44). A package var, not a constant, so tests can shrink
 // it; overridable via UBX_SHIP_MAX_PARALLEL for a real run. Default (10)
 // mirrors Terraform's own long-standing `-parallelism=10` default --
-// docs/executor.md's own UBI-67 session 1 sketch named this as a
+// ubiquex-knowledge/docs/engine/executor.md's own UBI-67 session 1 sketch named this as a
 // defensible anchor, not independently re-derived here. A first-class
 // `ubx ship --max-parallel` CLI flag is a small, explicitly named
 // follow-up, not built this session -- the env var is a real, working
@@ -428,10 +428,10 @@ func parseDebugDelay(envVar string) time.Duration {
 // Ship executes an accepted proposal -- drift_revert's delta.modifies, or
 // (UBI-27, extended UBI-30) a change proposal's delta.creates,
 // delta.modifies, and delta.destroys together -- dispatching to the
-// shape-appropriate implementation. See docs/executor.md for the full
+// shape-appropriate implementation. See ubiquex-knowledge/docs/engine/executor.md for the full
 // state machine both share.
 //
-// pool is docs/executor.md's own "Amendment (2026-07-18, UBI-43):
+// pool is ubiquex-knowledge/docs/engine/executor.md's own "Amendment (2026-07-18, UBI-43):
 // multi-provider stacks" client pool -- a change proposal's own combined
 // walk (shipChange) routes each node to its own recorded provider (and
 // that provider's own config, session 4's own amendment) via pool.Get;
@@ -492,10 +492,10 @@ func checkExecutable(l *core.Ledger, p *core.Proposal) (string, error) {
 
 // shipDriftRevert executes an accepted drift_revert proposal's
 // delta.modifies, one resource at a time in canonical (stack, type, name)
-// order (docs/executor.md -- "Serial execution in delta order"), producing
+// order (ubiquex-knowledge/docs/engine/executor.md -- "Serial execution in delta order"), producing
 // and sealing exactly one new core.ApplyRecord, chained to this proposal's
 // own prior attempts (if any). This is Ship's own pre-UBI-27 body, renamed
-// but otherwise unchanged -- see docs/executor.md for the full state
+// but otherwise unchanged -- see ubiquex-knowledge/docs/engine/executor.md for the full state
 // machine this implements.
 func shipDriftRevert(ctx context.Context, l *core.Ledger, app Applier, providerSource string, providerConfig json.RawMessage, p *core.Proposal, tier string) (*core.ApplyRecord, error) {
 	if p.Acceptance == nil {
@@ -526,7 +526,7 @@ func shipDriftRevert(ctx context.Context, l *core.Ledger, app Applier, providerS
 	halted := false
 
 	// drift_revert stays fully serial (out of UBI-67's scope, one
-	// resource at a time, docs/executor.md's "Serial execution in delta
+	// resource at a time, ubiquex-knowledge/docs/engine/executor.md's "Serial execution in delta
 	// order") -- rcd is constructed anyway so this loop shares the exact
 	// same recorder/reconcileLoop machinery shipChange's own concurrent
 	// walk uses, rather than a second, lock-free copy of the identical
@@ -558,7 +558,7 @@ func shipDriftRevert(ctx context.Context, l *core.Ledger, app Applier, providerS
 			continue
 		}
 
-		// docs/executor.md -- "Redacted after values are declined, not
+		// ubiquex-knowledge/docs/engine/executor.md -- "Redacted after values are declined, not
 		// applied": the ledger holds a salted hash, not the real secret
 		// material, so ubx can never construct a live apply from it. This
 		// is checked before any read/freshness/apply work at all, and
@@ -581,7 +581,7 @@ func shipDriftRevert(ctx context.Context, l *core.Ledger, app Applier, providerS
 
 		// Reconcile first if the last thing we know about this resource is
 		// unresolved (in_flight/unknown_post_timeout/still_unknown from a
-		// prior, possibly-crashed attempt) -- docs/executor.md's idempotency
+		// prior, possibly-crashed attempt) -- ubiquex-knowledge/docs/engine/executor.md's idempotency
 		// contract: never a blind re-apply on top of an unresolved unknown.
 		if hist.hasState && needsReconciliation(hist.lastState) {
 			rcd.transition(ctx, ra, core.ResourcePending, "")
@@ -663,7 +663,7 @@ func shipDriftRevert(ctx context.Context, l *core.Ledger, app Applier, providerS
 			continue
 		}
 
-		// THE invariant (docs/executor.md): in_flight is durably persisted
+		// THE invariant (ubiquex-knowledge/docs/engine/executor.md): in_flight is durably persisted
 		// before the risky ApplyResourceChange call, never after.
 		rcd.transition(ctx, ra, core.ResourceInFlight, "")
 		if err := rcd.persist(); err != nil {
@@ -690,7 +690,7 @@ func shipDriftRevert(ctx context.Context, l *core.Ledger, app Applier, providerS
 
 		// Any failed apply, whether the provider answered with a structured
 		// diagnostic or the RPC never resolved at all, leaves reality
-		// unknown: docs/executor.md's ResourceUnknownPostTimeout, reality
+		// unknown: ubiquex-knowledge/docs/engine/executor.md's ResourceUnknownPostTimeout, reality
 		// is asked, not assumed. The classification still distinguishes the
 		// two in the record, and still means "do not retry this within the
 		// invocation" for a terminal one -- see applyErrorClassification
@@ -740,7 +740,7 @@ func sealOutcome(l *core.Ledger, rec *core.ApplyRecord, startedAt string, resour
 }
 
 // reconcileLoop repeatedly reads addr's live state (reconcile-by-query,
-// docs/executor.md) and compares it against mod's before/after dot-paths,
+// ubiquex-knowledge/docs/engine/executor.md) and compares it against mod's before/after dot-paths,
 // up to maxReconcileAttempts times: a match against every "after" value
 // means the change landed (applied); a match against every "before" value
 // means it never did (failed); anything else is inconclusive, retried
@@ -794,7 +794,7 @@ func reconcileLoop(ctx context.Context, app Applier, addr core.Address, lookup j
 // reconciliationVerdict compares a freshly observed resource state against
 // a Modification's recorded before/after dot-paths: "applied" if every
 // "after" path matches, "failed" if every "before" path matches instead,
-// "inconclusive" otherwise (docs/executor.md's reconcile-by-query rule).
+// "inconclusive" otherwise (ubiquex-knowledge/docs/engine/executor.md's reconcile-by-query rule).
 func reconciliationVerdict(observed json.RawMessage, mod core.Modification) (string, error) {
 	var state map[string]interface{}
 	if err := json.Unmarshal(observed, &state); err != nil {
@@ -812,7 +812,7 @@ func reconciliationVerdict(observed json.RawMessage, mod core.Modification) (str
 
 // matchesRestoreTarget reports whether state matches the FULL restore
 // target a shipped revert should produce -- not just mod.After's own
-// dot-paths. Found live (UBI-26 session 4, docs/reliability-report.md): a
+// dot-paths. Found live (UBI-26 session 4): a
 // revert whose only change is removing an attribute added out-of-band has
 // an EMPTY After map (nothing to add back, see core.ApplyAfter's own
 // Before-only-path-deletion logic) -- the original version of this check
@@ -878,7 +878,7 @@ func matchesOriginalDrift(state map[string]interface{}, mod core.Modification) b
 
 // dotGet reads the value at a dot-notation path from a decoded JSON state
 // map -- the read-side mirror of core's own dotSet convention
-// (docs/schema.md: Modification.Before/After are dot-notation keyed). ok
+// (ubiquex-knowledge/docs/engine/schema.md: Modification.Before/After are dot-notation keyed). ok
 // is false if any segment of the path is missing or not an object.
 func dotGet(m map[string]interface{}, path string) (v interface{}, ok bool) {
 	parts := strings.Split(path, ".")
@@ -907,7 +907,7 @@ type resourceHistory struct {
 
 	// lastReconciliationOutcome is the most recent Reconciliation[].Outcome
 	// ever recorded for this address, across all attempts (UBI-30,
-	// docs/executor.md's "shipping destroys" amendment) -- a destroy's own
+	// ubiquex-knowledge/docs/engine/executor.md's "shipping destroys" amendment) -- a destroy's own
 	// disambiguator: a post-timeout not-found read resolves "destroyed"
 	// only when this was "present_matches" immediately beforehand, folded
 	// across the parent attempt chain so a kill -9 between the destroy
@@ -1006,11 +1006,11 @@ func needsReconciliation(s core.ResourceState) bool {
 }
 
 // sortedModifies returns a copy of mods sorted by (stack, type, name) --
-// the same canonical order docs/schema.md's ratified hashing rules already
+// the same canonical order ubiquex-knowledge/docs/engine/schema.md's ratified hashing rules already
 // define for delta.modifies. This is a real, independent sort, not an
 // assumption about stored array order: core.canonicalProposalBytes only
 // sorts a transient decoded copy when computing a proposal's hash, never
-// mutating the Proposal struct's own field -- see docs/executor.md's
+// mutating the Proposal struct's own field -- see ubiquex-knowledge/docs/engine/executor.md's
 // "Serial execution in delta order" for the full reasoning.
 func sortedModifies(mods []core.Modification) []core.Modification {
 	sorted := make([]core.Modification, len(mods))
@@ -1031,7 +1031,7 @@ func sortedModifies(mods []core.Modification) []core.Modification {
 // --- shipping change proposals (UBI-27) -------------------------------
 
 // createNode is core/executor's own typed view of a kind:"change"
-// proposal's Delta.Creates entries (docs/schema.md's "Amendment: intent
+// proposal's Delta.Creates entries (ubiquex-knowledge/docs/engine/schema.md's "Amendment: intent
 // files and resolved change proposals") -- distinct from adoption's own
 // state-keyed shape sharing the same []json.RawMessage slot. Only ever
 // unmarshaled when p.Kind == core.KindChange.
@@ -1049,14 +1049,14 @@ type createNode struct {
 // shipChange's own combined, dependency-ordered walk. Exactly one of
 // create/modify/destroy is non-nil.
 //
-// provider is docs/executor.md's own "Amendment (2026-07-18, UBI-43):
+// provider is ubiquex-knowledge/docs/engine/executor.md's own "Amendment (2026-07-18, UBI-43):
 // multi-provider stacks" input -- which pool entry this node's own Apply/
 // PlanResourceChange calls route through, copied from whichever of
 // create/modify/destroy is set. Nil for a proposal resolved before this
 // amendment (core/resolver always populates it going forward) -- nil is
 // never treated as an error, only as "this node's own provider is
 // whatever the invocation's own providerSource/providerConfig already
-// name" (docs/schema.md's own "no schema_version bump" reasoning,
+// name" (ubiquex-knowledge/docs/engine/schema.md's own "no schema_version bump" reasoning,
 // applied here identically), resolved by shipChange's own loop, not
 // assumed by the caller.
 type changeNode struct {
@@ -1072,7 +1072,7 @@ type changeNode struct {
 // combined, dependency-ordered walk list -- re-deriving the execution
 // order from each entry's own depends_on field (Address.String() form)
 // rather than trusting stored array order, generalizing "ubx ship
-// independently applies its own sort" (docs/executor.md's "Serial
+// independently applies its own sort" (ubiquex-knowledge/docs/engine/executor.md's "Serial
 // execution in delta order," written for drift_revert's fixed canonical
 // sort) to a real dependency graph, since a change proposal's resources
 // can genuinely depend on each other. Root-visit order among resources
@@ -1080,10 +1080,10 @@ type changeNode struct {
 // alphabetical order -- deterministic and reproducible across runs, the
 // same tie-break convention sortedModifies already uses.
 //
-// "Creates forward, destroys reversed" (docs/executor.md's "Amendment
+// "Creates forward, destroys reversed" (ubiquex-knowledge/docs/engine/executor.md's "Amendment
 // (UBI-30): shipping destroys") is not a second walk -- delta.destroys
 // entries extend this exact same byAddr map, keyed by their own
-// depends_on, which docs/resolver.md's own orphan-protection walk
+// depends_on, which ubiquex-knowledge/docs/engine/resolver.md's own orphan-protection walk
 // populates with the REVERSE edge set (which surviving/same-batch
 // resources this destroy must wait for) rather than the forward set a
 // create/modify's own depends_on carries. One topoSortAddresses call over
@@ -1202,7 +1202,7 @@ func topoSortAddresses(addrs []string, edgesOf func(addr string) []string) ([]st
 }
 
 // computedMarkerKey mirrors core/resolver's own "$computed" marker key
-// (docs/schema.md's value-encoding conventions). core/executor and
+// (ubiquex-knowledge/docs/engine/schema.md's value-encoding conventions). core/executor and
 // core/resolver don't import each other -- this string is the wire-format
 // convention both independently conform to, the same pattern
 // provider/redact.go's redactedMarkerKey already establishes for
@@ -1246,7 +1246,7 @@ func containsComputedMarker(v interface{}) bool {
 // substituteComputed walks v's JSON tree (already decoded-generic) and
 // replaces every {"$computed": {"from": "<stack>.<type>.<name>.<path>"}}
 // marker with the concrete value read (via core.DotGet) from
-// resultsByAddr[<address>] at <path> -- docs/executor.md's amendment:
+// resultsByAddr[<address>] at <path> -- ubiquex-knowledge/docs/engine/executor.md's amendment:
 // "applied outputs feed into dependents' PlannedState, mid-walk." Every
 // dependency address a marker names MUST already be a key of
 // resultsByAddr by the time this runs (shipChange's own topo order + "no
@@ -1260,7 +1260,7 @@ func containsComputedMarker(v interface{}) bool {
 // level down, inside that string's own decoded structure -- the signed
 // proposal carries this as a TEMPLATE (core/resolver's own
 // unsafeToEmbedSecret no longer refuses a JSON-embedded $computed, only
-// $secret, docs/resolver.md). The string case below decodes, recurses
+// $secret, ubiquex-knowledge/docs/engine/resolver.md). The string case below decodes, recurses
 // through this same function (substitution reaches an embedded marker no
 // differently than a top-level one), and re-encodes -- symmetric with
 // core/resolver's own resolveStringValue/containsMarker round trip at
@@ -1391,7 +1391,7 @@ func splitComputedFrom(s string) (addr, path string, err error) {
 // lastProviderResult), rather than re-creating it or losing the value a
 // dependent needs. This is what makes "creates forward, destroys
 // reversed" one interleaved scheduling problem rather than two: a
-// destroy's own depends_on (docs/resolver.md's orphan-protection walk,
+// destroy's own depends_on (ubiquex-knowledge/docs/engine/resolver.md's orphan-protection walk,
 // the reverse edge set) is gated by exactly the same precondition check
 // as a create's or modify's forward one.
 //
@@ -1401,7 +1401,7 @@ func splitComputedFrom(s string) (addr, path string, err error) {
 // called with halted=false for this reason; "partially_applied" still
 // correctly surfaces via resourcesFailed/resourcesStillUnknown alone.
 //
-// docs/executor.md's own "Amendment (2026-08-02, UBI-67 session 1)"
+// ubiquex-knowledge/docs/engine/executor.md's own "Amendment (2026-08-02, UBI-67 session 1)"
 // section is this function's own design record -- session 1's
 // empirically-proven finding (a naive goroutine fan-out over today's
 // serial shape silently drops resource entries: unsynchronized
@@ -1513,7 +1513,7 @@ func shipChange(ctx context.Context, l *core.Ledger, pool ApplierPool, providerS
 	}
 
 	// nodesByAddr/dependents/pending are the parallel scheduler's own
-	// bookkeeping (docs/executor.md's own scheduling sketch): pending
+	// bookkeeping (ubiquex-knowledge/docs/engine/executor.md's own scheduling sketch): pending
 	// counts only dependencies NOT already satisfied by a prior attempt
 	// (seed) -- one already satisfied before this walk even starts can
 	// never block anything, exactly like the pre-UBI-67 serial walk's
@@ -1624,13 +1624,13 @@ func shipChange(ctx context.Context, l *core.Ledger, pool ApplierPool, providerS
 			defer func() { <-sem }()
 
 			// Route this node to its own recorded provider's pool entry
-			// (docs/executor.md's own "Amendment (UBI-43): multi-provider
+			// (ubiquex-knowledge/docs/engine/executor.md's own "Amendment (UBI-43): multi-provider
 			// stacks" client pool) -- nil (a proposal resolved before that
 			// amendment) falls back to this invocation's own
 			// providerSource, version "", exactly what SingleApplierPool's
 			// single entry already answers regardless of the pair asked
 			// for. providerPool.Get (cli/providerpool.go) is already
-			// mutex-protected end to end (docs/executor.md's own UBI-67
+			// mutex-protected end to end (ubiquex-knowledge/docs/engine/executor.md's own UBI-67
 			// session 1 finding) -- safe to call from many concurrent
 			// goroutines without any locking of our own.
 			provSource, provVersion := providerSource, ""
@@ -1650,7 +1650,7 @@ func shipChange(ctx context.Context, l *core.Ledger, pool ApplierPool, providerS
 			case n.create != nil:
 				stepErr = shipCreate(ctx, app, providerConfig, n.create, ra, snapshot, hist, rcd)
 			case n.destroy != nil:
-				// n.dependsOn for a destroy entry is docs/resolver.md's own
+				// n.dependsOn for a destroy entry is ubiquex-knowledge/docs/engine/resolver.md's own
 				// orphan-protection reverse edge set -- other same-batch
 				// resources this destroy had to wait for. By this point,
 				// the missingDep check above already confirmed every one of
@@ -1985,7 +1985,7 @@ func retryCreateOnDependencyNotVisible(ctx context.Context, app Applier, addr co
 }
 
 // shipCreate ships one delta.creates entry: PriorState is the literal
-// JSON "null" (a genuine from-scratch create, docs/executor.md's
+// JSON "null" (a genuine from-scratch create, ubiquex-knowledge/docs/engine/executor.md's
 // amendment -- never an empty/absent input, which encodeDynamicValue's
 // own "defaults to {}" convenience would otherwise turn into an all-null
 // OBJECT rather than the true top-level null a real provider's Apply
@@ -2051,7 +2051,7 @@ func shipCreate(ctx context.Context, app Applier, providerConfig json.RawMessage
 		return rcd.persist()
 	}
 
-	// THE invariant (docs/executor.md): in_flight is durably persisted
+	// THE invariant (ubiquex-knowledge/docs/engine/executor.md): in_flight is durably persisted
 	// before the risky ApplyResourceChange call, never after.
 	rcd.transition(ctx, ra, core.ResourceInFlight, "")
 	if err := rcd.persist(); err != nil {
@@ -2081,7 +2081,7 @@ func shipCreate(ctx context.Context, app Applier, providerConfig json.RawMessage
 		if debugDelayAfterApplySuccess > 0 {
 			time.Sleep(debugDelayAfterApplySuccess)
 		}
-		// UBI-29 (docs/schema.md's own amendment): recorded explicitly,
+		// UBI-29 (ubiquex-knowledge/docs/engine/schema.md's own amendment): recorded explicitly,
 		// right here, the moment this create is real -- never left for a
 		// future reader to derive on demand (the same "persist a lookup
 		// key, don't re-derive it at need-time" lesson Slice 3 already
@@ -2277,7 +2277,7 @@ func shipModifyNode(ctx context.Context, app Applier, providerSource string, pro
 			// forever -- correct only for a resource type whose provider-
 			// required lookup is (or reduces to) a genuinely immutable id.
 			// A type whose lookup includes an attribute a modify can
-			// change (docs/architecture.md's own "Lookup keys must be
+			// change (ubiquex-knowledge/records/retired/architecture.md's own "Lookup keys must be
 			// derivable from immutable attributes" invariant, added
 			// alongside this fix) accumulates a stale lookup after its
 			// first successful modify, and every later freshness check
@@ -2326,7 +2326,7 @@ func shipModifyNode(ctx context.Context, app Applier, providerSource string, pro
 // entirely inside RunScan -- while `scan`'s own verdict did. Same real
 // resource, same real state, two different comparison rules disagreeing).
 //
-// entry.State (already carried on every DestroyEntry, docs/schema.md) is
+// entry.State (already carried on every DestroyEntry, ubiquex-knowledge/docs/engine/schema.md) is
 // the ONLY place the destroy target's full recorded state is available at
 // this precheck -- resolution.inputs[].observed_hash is hash-only, by
 // design, so a full DiffAttributes needs entry.State specifically, not
@@ -2347,7 +2347,7 @@ func destroyDiffExplainedByNormalization(ctx context.Context, app Applier, entry
 }
 
 // shipDestroyNode ships one delta.destroys entry within a change proposal
-// -- docs/executor.md's "Amendment (UBI-30): shipping destroys." Three
+// -- ubiquex-knowledge/docs/engine/executor.md's "Amendment (UBI-30): shipping destroys." Three
 // things distinguish this from shipCreate/shipModifyNode, all reused
 // mechanisms extended rather than new ones invented:
 //
@@ -2356,7 +2356,7 @@ func destroyDiffExplainedByNormalization(ctx context.Context, app Applier, entry
 //     reviewed this exact state), or already-absent (short-circuit
 //     straight to a terminal success, never reaching in_flight, never
 //     calling ApplyResourceChange at all). Recorded as a Reconciliation
-//     entry (docs/schema.md's "Reconciliation, reused" section) one step
+//     entry (ubiquex-knowledge/docs/engine/schema.md's "Reconciliation, reused" section) one step
 //     earlier than Reconciliation's only prior use (post-timeout).
 //  2. Wire mechanics: PriorState is the freshly re-read live state (never
 //     the resolve-time delta.destroys[].state snapshot directly, which
@@ -2372,7 +2372,7 @@ func destroyDiffExplainedByNormalization(ctx context.Context, app Applier, entry
 //     matching. See reconcileDestroyLoop.
 //
 // sameBatchDependentsDestroyed (UBI-63 session 6) is true when this
-// node's own DependsOn (docs/resolver.md's orphan-protection reverse
+// node's own DependsOn (ubiquex-knowledge/docs/engine/resolver.md's orphan-protection reverse
 // edge set) is non-empty -- meaning some OTHER resource in this SAME
 // batch, which referenced this one, was just destroyed immediately
 // before this node's own turn (shipChange's own missingDep check
@@ -2476,7 +2476,7 @@ func shipDestroyNode(ctx context.Context, app Applier, providerSource string, pr
 
 	// A real PlanResourceChange call, unconditionally, before the risky
 	// Apply -- UBI-30's own correction to this section's original design.
-	// Verified empirically (docs/executor.md's own amendment), not assumed
+	// Verified empirically (ubiquex-knowledge/docs/engine/executor.md's own amendment), not assumed
 	// safe: skipping this (PlannedState="null", PlannedPrivate left empty)
 	// silently no-ops against a real, complex SDKv2 provider -- it reports
 	// success without actually deleting anything, because the provider's
@@ -2498,7 +2498,7 @@ func shipDestroyNode(ctx context.Context, app Applier, providerSource string, pr
 		return rcd.persist()
 	}
 
-	// THE invariant (docs/executor.md): in_flight is durably persisted
+	// THE invariant (ubiquex-knowledge/docs/engine/executor.md): in_flight is durably persisted
 	// before the risky ApplyResourceChange call, never after.
 	rcd.transition(ctx, ra, core.ResourceInFlight, "")
 	if err := rcd.persist(); err != nil {
@@ -2510,7 +2510,7 @@ func shipDestroyNode(ctx context.Context, app Applier, providerSource string, pr
 
 	// PlannedState (and, per cli/stateadapter.go's own Config==PlannedState
 	// convention, Config too) is the literal JSON "null" -- the real
-	// tfplugin signal for "destroy this," PriorState non-null (docs/executor.md's
+	// tfplugin signal for "destroy this," PriorState non-null (ubiquex-knowledge/docs/engine/executor.md's
 	// own amendment). plannedPrivate is threaded straight from the
 	// PlanResourceChange call above, opaque, never inspected here.
 	_, _, applyErr := app.ApplyResourceChange(ctx, resourceSchemas[entry.Address.Type], entry.Address.Type, observed, json.RawMessage("null"), plannedPrivate)
@@ -2568,7 +2568,7 @@ func shipDestroyNode(ctx context.Context, app Applier, providerSource string, pr
 // reconcileDestroyLoop repeatedly reads addr's live state (reconcile-by-query)
 // -- universally now (UBI-44), not just after an ambiguous Apply result --
 // up to len(eventualConsistencyBackoffSchedule) times, distinguishing
-// "destroyed" from "already_absent"/"failed" per docs/executor.md's own
+// "destroyed" from "already_absent"/"failed" per ubiquex-knowledge/docs/engine/executor.md's own
 // amendment:
 //
 //   - A not-found read (core.ErrResourceUnreadable) resolves "destroyed"
@@ -2595,7 +2595,7 @@ func shipDestroyNode(ctx context.Context, app Applier, providerSource string, pr
 // transition is always recorded before returning.
 // applyClaimedSuccess (UBI-44) distinguishes, purely in what gets recorded,
 // why this loop is running at all: true means ApplyResourceChange itself
-// reported success (docs/executor.md's own amendment -- a clean response is
+// reported success (ubiquex-knowledge/docs/engine/executor.md's own amendment -- a clean response is
 // never sufficient by itself, so this read-back is what actually earns the
 // destroyed verdict); false means the RPC was merely ambiguous (a
 // retryable error, or a resumed unresolved state folded from history). Both
@@ -2605,7 +2605,7 @@ func shipDestroyNode(ctx context.Context, app Applier, providerSource string, pr
 // serious finding than "the RPC hiccuped and we're not sure."
 func reconcileDestroyLoop(ctx context.Context, app Applier, addr core.Address, lookup json.RawMessage, providerSource string, providerConfig json.RawMessage, priorPresentMatches, applyClaimedSuccess bool, rcd *recorder, ra *core.ResourceApply) core.ResourceState {
 	for attempt := 0; attempt < len(eventualConsistencyBackoffSchedule); attempt++ {
-		// docs/cli-output-spec.md's own mandatory narration line: a
+		// ubiquex-knowledge/records/retired/cli-output-spec.md's own mandatory narration line: a
 		// provider that already claimed success (the common, honest case
 		// this backoff schedule exists for -- real eventual-consistency
 		// lag, not a lie) gets the exact phrasing the spec names; any
@@ -2690,7 +2690,7 @@ func reconcileDestroyLoop(ctx context.Context, app Applier, addr core.Address, l
 
 // destroyTargetFor looks up entry's own resolution.inputs["destroy_target"]
 // -- the lookup key and observed_hash core.Validate already requires be
-// present for every delta.destroys entry (docs/schema.md's "Amendment:
+// present for every delta.destroys entry (ubiquex-knowledge/docs/engine/schema.md's "Amendment:
 // destroys"), never derived at need-time.
 func destroyTargetFor(p *core.Proposal, addr core.Address) (lookup json.RawMessage, observedHash string, ok bool) {
 	target := addr.String()
@@ -2715,7 +2715,7 @@ func lookupFor(p *core.Proposal, addr core.Address) (json.RawMessage, bool) {
 // redactedAfterPaths returns every dot-path in mod.After whose value is a
 // $redacted marker (core.IsRedactedValue) -- sorted, for a deterministic
 // error message. A drift_revert whose restore target is itself redacted
-// can never be shipped automatically (docs/executor.md, docs/schema.md's
+// can never be shipped automatically (ubiquex-knowledge/docs/engine/executor.md, ubiquex-knowledge/docs/engine/schema.md's
 // apply-record amendment): the ledger never held the real material to
 // begin with.
 func redactedAfterPaths(mod core.Modification) []string {

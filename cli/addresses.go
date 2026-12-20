@@ -96,7 +96,7 @@ func newAddressesCmd() *cobra.Command {
 // workspace's own declared stack (cfg.Stack) is always local: opened
 // straight from ledgerDir, exactly like every other quartet command
 // (openLedgerForStack), and filtered to that name only if this ledger
-// might hold more than one stack's chain (docs/architecture.md's own
+// might hold more than one stack's chain (ubiquex-knowledge/records/retired/architecture.md's own
 // "single ledger directory can legitimately hold an interleaved chain
 // spanning multiple stacks"). A remote [ledger] store is handled
 // identically regardless of the name -- openLedgerForStack's own

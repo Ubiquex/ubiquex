@@ -11,17 +11,17 @@ import (
 
 // applyHashDomainPrefix is prepended to canonical bytes before hashing an
 // ApplyRecord -- its own domain, distinct from hashDomainPrefix
-// ("ubx:proposal:v1\n"), per docs/schema.md's "Amendment: apply records"
+// ("ubx:proposal:v1\n"), per ubiquex-knowledge/docs/engine/schema.md's "Amendment: apply records"
 // (UBI-26): an apply record's hash can never collide with a proposal's, or
 // any other object's, over the same canonical bytes.
 const applyHashDomainPrefix = "ubx:apply:v1\n"
 
 // ApplyRecordSchemaVersion is the current schema_version for ApplyRecord
-// objects (docs/schema.md -- "Amendment: apply records").
+// objects (ubiquex-knowledge/docs/engine/schema.md -- "Amendment: apply records").
 const ApplyRecordSchemaVersion = 1
 
 // ResourceState is one state in the executor's per-resource failure-state
-// machine (docs/executor.md).
+// machine (ubiquex-knowledge/docs/engine/executor.md).
 type ResourceState string
 
 const (
@@ -34,7 +34,7 @@ const (
 )
 
 // Transition is one entry of ResourceApply.Transitions -- a state the
-// resource moved into, and when. docs/executor.md's THE invariant depends
+// resource moved into, and when. ubiquex-knowledge/docs/engine/executor.md's THE invariant depends
 // on the "at" timestamp reflecting when this was durably written, not
 // when the risky operation it precedes was attempted.
 type Transition struct {
@@ -45,14 +45,14 @@ type Transition struct {
 
 // ReconciliationAttempt is one entry of ResourceApply.Reconciliation -- one
 // reconcile-by-query (ReadResource) attempt made while resolving an
-// unknown_post_timeout/still_unknown resource (docs/executor.md).
+// unknown_post_timeout/still_unknown resource (ubiquex-knowledge/docs/engine/executor.md).
 type ReconciliationAttempt struct {
 	At      string `json:"at"`
 	Outcome string `json:"outcome"` // applied | failed | inconclusive
 	Detail  string `json:"detail,omitempty"`
 }
 
-// ErrorClassification is ErrorRecord.Classification's enum (docs/executor.md
+// ErrorClassification is ErrorRecord.Classification's enum (ubiquex-knowledge/docs/engine/executor.md
 // -- "Error taxonomy: retryable vs. terminal").
 type ErrorClassification string
 
@@ -70,13 +70,13 @@ type ErrorRecord struct {
 
 // ResourceApply is one per-resource entry of ApplyRecord.Resources.
 //
-// Lookup was added 2026-07-17 (docs/schema.md — "Amendment: apply-record
+// Lookup was added 2026-07-17 (ubiquex-knowledge/docs/engine/schema.md — "Amendment: apply-record
 // lookup key + Fleet discovery", UBI-29): the JSON object a future
 // ReadResource call needs to find this resource again, recorded
 // explicitly the moment a create's own ApplyResourceChange call succeeds
 // (core/executor's shipCreate) — {"id": "<value>"}, mirroring
 // ResolutionInput.Lookup's own convention and the same "never depend on
-// derivation at need-time" reasoning that field was added for (docs/schema.md's
+// derivation at need-time" reasoning that field was added for (ubiquex-knowledge/docs/engine/schema.md's
 // "Amendment: persist resource lookup key", UBI-7 follow-up). Purely
 // additive/omitempty; unset (not guessed) if the applied result has no
 // derivable "id".
@@ -99,7 +99,7 @@ func (ra *ResourceApply) LastState() (state ResourceState, ok bool) {
 }
 
 // DeriveLookupFromResult builds a lookup key from a resource's own
-// applied/observed state (docs/schema.md's UBI-29 amendment): "id" if
+// applied/observed state (ubiquex-knowledge/docs/engine/schema.md's UBI-29 amendment): "id" if
 // present and non-empty, plus every OTHER non-empty value named in
 // requiredAttrNames.
 //
@@ -228,7 +228,7 @@ func (l *Ledger) shippedCreateFold(proposalID string, addr Address) (result, loo
 }
 
 // shippedDestroyFold is shippedCreateFold's own destroy-side counterpart
-// (docs/schema.md — "Amendment: destroys", UBI-30; docs/executor.md's own
+// (ubiquex-knowledge/docs/engine/schema.md — "Amendment: destroys", UBI-30; ubiquex-knowledge/docs/engine/executor.md's own
 // "shipping destroys" amendment): folds proposalID's own apply records for
 // a Delta.Destroys entry at addr. found is true only if this resource's
 // own MOST RECENT transition is ResourceApplied -- the same per-resource,
@@ -329,7 +329,7 @@ func (l *Ledger) shippedModifyFold(proposalID string, addr Address) (lookup json
 }
 
 // ApplySummary is ApplyRecord.Summary -- populated only once an attempt is
-// sealed (docs/schema.md's "sealed vs. live" note). Reflects the full,
+// sealed (ubiquex-knowledge/docs/engine/schema.md's "sealed vs. live" note). Reflects the full,
 // cumulative per-resource accounting for the proposal as of the end of
 // THIS attempt (including resources that were already applied in a prior
 // attempt and simply carried forward untouched) -- not just what this one
@@ -346,9 +346,9 @@ type ApplySummary struct {
 	ResourcesStillUnknown int64  `json:"resources_still_unknown"`
 }
 
-// ApplyRecord is the typed apply-record object per docs/schema.md's
+// ApplyRecord is the typed apply-record object per ubiquex-knowledge/docs/engine/schema.md's
 // "Amendment: apply records" (UBI-26). ID and Summary are unset while an
-// attempt is still live/in-progress -- see docs/schema.md's "sealed vs.
+// attempt is still live/in-progress -- see ubiquex-knowledge/docs/engine/schema.md's "sealed vs.
 // live" note: an apply record's content accretes transition by transition
 // as core/executor's state machine runs, so its hash (and therefore its
 // ID) cannot exist until the attempt reaches a terminal outcome. Records
@@ -371,7 +371,7 @@ type ApplyRecord struct {
 }
 
 // Sealed reports whether r has been finalized -- an ID and summary are
-// only ever populated together, at seal time (docs/schema.md).
+// only ever populated together, at seal time (ubiquex-knowledge/docs/engine/schema.md).
 func (r *ApplyRecord) Sealed() bool { return r.ID != "" && r.Summary != nil }
 
 // ApplyHash computes an ApplyRecord's content hash: domain-prefixed
@@ -457,7 +457,7 @@ var (
 
 	// ErrCorruptApplyRecord means an apply-record file exists but its
 	// contents aren't well-formed JSON -- a truncated or interrupted
-	// write, disk corruption, hand-editing, ... (docs/executor-adversarial.md
+	// write, disk corruption, hand-editing, ... (ubiquex-knowledge/records/executor-adversarial.md
 	// row 9: ubx ship must refuse to guess at what state resources were
 	// actually left in, the same posture ErrCorruptLedgerEntry already
 	// takes for proposals).
@@ -472,7 +472,7 @@ var (
 // Parent hash-chain link requires a sealed ID (see BeginApply). A
 // malformed attempt file is a hard error (ErrCorruptApplyRecord), never
 // silently skipped -- guessing at what a corrupt record might have said is
-// exactly what docs/executor-adversarial.md's row 9 forbids.
+// exactly what ubiquex-knowledge/records/executor-adversarial.md's row 9 forbids.
 func (l *Ledger) ApplyAttempts(proposalID string) ([]*ApplyRecord, error) {
 	ctx := context.Background()
 	attempts, err := l.store.ListApplyAttempts(ctx, proposalID)
@@ -513,7 +513,7 @@ func (l *Ledger) ReadApply(proposalID string, attempt int64) (*ApplyRecord, erro
 }
 
 // BeginApply starts a new apply attempt for proposalID: under the same
-// ledger lock Append already uses (docs/executor.md -- "Concurrency: the
+// ledger lock Append already uses (ubiquex-knowledge/docs/engine/executor.md -- "Concurrency: the
 // same ledger lock, reused"), determines the next attempt number and this
 // proposal's most recently *sealed* attempt's ID (Parent -- "" if none),
 // writes an initial, empty, unsealed record to its deterministic attempt
@@ -556,7 +556,7 @@ func (l *Ledger) BeginApply(proposalID string) (*ApplyRecord, error) {
 }
 
 // SaveApplyProgress durably persists rec's current in-progress content --
-// called after every transition/resource update, per docs/executor.md's
+// called after every transition/resource update, per ubiquex-knowledge/docs/engine/executor.md's
 // THE invariant: a state transition must be on disk before the risky
 // operation it precedes is attempted. rec must not yet be sealed.
 func (l *Ledger) SaveApplyProgress(rec *ApplyRecord) error {
@@ -589,7 +589,7 @@ func (l *Ledger) SealApply(rec *ApplyRecord, summary ApplySummary) (*ApplyRecord
 // durability itself (temp+fsync+rename for a local filesystem; a single
 // atomic object PUT for a real object store) is each store's own
 // responsibility, per LedgerStore.WriteApply's own contract, matching
-// docs/executor.md's THE invariant either way.
+// ubiquex-knowledge/docs/engine/executor.md's THE invariant either way.
 func (l *Ledger) writeApplyFile(rec *ApplyRecord) error {
 	b, err := json.MarshalIndent(rec, "", "  ")
 	if err != nil {
@@ -606,7 +606,7 @@ func (l *Ledger) writeApplyFile(rec *ApplyRecord) error {
 // a Modification onto reconstructed ledger truth, exposed so core/executor
 // (UBI-26) can construct an ApplyResourceChange request's PlannedState
 // directly from a drift_revert's already-concrete restore values, without
-// a separate plan phase (docs/executor.md -- "Constructing PlannedState
+// a separate plan phase (ubiquex-knowledge/docs/engine/executor.md -- "Constructing PlannedState
 // without planning").
 //
 // A path present in Before but absent from After is DELETED from the

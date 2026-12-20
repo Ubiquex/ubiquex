@@ -10,7 +10,7 @@ import (
 //
 // This is deliberately NOT the same pipeline as Hash (proposal hashing):
 // observed state is real API data, not resolver-authored proposal content,
-// so docs/schema.md's float-rejection rule doesn't apply to it — a cloud
+// so ubiquex-knowledge/docs/engine/schema.md's float-rejection rule doesn't apply to it — a cloud
 // API is free to return e.g. a fractional autoscaling target, and refusing
 // to fingerprint that would make drift detection unusable for any resource
 // with a numeric attribute. Decoding through plain float64 (rather than

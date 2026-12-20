@@ -37,7 +37,7 @@ type AddressEntry struct {
 // posture requires -- `ubx addresses --all`'s own job is a complete
 // inventory including history, not a live-fleet view, so this deliberately
 // re-walks Chain() with Fleet's own discovery rules (resolution.inputs
-// plus a change proposal's own shipped create/destroy, docs/architecture.md
+// plus a change proposal's own shipped create/destroy, ubiquex-knowledge/records/retired/architecture.md
 // -- Fleet status) rather than reusing Fleet itself, which has no
 // extension point for keeping a tombstoned address around.
 func (l *Ledger) Addresses(stack string, includeTombstoned bool) ([]AddressEntry, error) {

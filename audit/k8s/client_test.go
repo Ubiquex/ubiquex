@@ -48,7 +48,7 @@ func TestParseEvent_NamespacedObject(t *testing.T) {
 		t.Errorf("EventTime = %v, want %v", ev.EventTime, wantTime)
 	}
 	// Every plausible identity shape must be offered (the defensive
-	// mitigation for the unverified id-format gap, docs/architecture.md).
+	// mitigation for the unverified id-format gap, ubiquex-knowledge/records/retired/architecture.md).
 	wantResources := map[string]bool{"my-secret": true, "default/my-secret": true, "uid-1": true}
 	if len(ev.Resources) != len(wantResources) {
 		t.Fatalf("Resources = %v, want exactly %v", ev.Resources, wantResources)

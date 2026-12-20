@@ -112,7 +112,7 @@ func newScanCmd() *cobra.Command {
 				if cmd.Flags().Changed("type") || cmd.Flags().Changed("name") || cmd.Flags().Changed("lookup") ||
 					all || tfstatePath != "" {
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --discover: --type/--name/--lookup/--all/--tfstate describe a " +
-						"single resource or tfstate-sourced bulk onboarding and aren't relevant to cloud-side discovery (docs/discovery.md)")}
+						"single resource or tfstate-sourced bulk onboarding and aren't relevant to cloud-side discovery (ubiquex-knowledge/docs/engine/discovery.md)")}
 				}
 				tags, err := parseTagFlags(tagFlags)
 				if err != nil {
@@ -372,7 +372,7 @@ func newScanCmd() *cobra.Command {
 					"--propose both on a drifted resource generates two; omit --out to print both to stdout", addr)}
 			}
 
-			// CloudTrail attribution is drift_adopt-specific (docs/schema.md:
+			// CloudTrail attribution is drift_adopt-specific (ubiquex-knowledge/docs/engine/schema.md:
 			// attribution sources attach to drift_adopt proposals only) --
 			// apply it to whichever generated proposal is the drift_adopt,
 			// if any.
@@ -494,7 +494,7 @@ func newScanCmd() *cobra.Command {
 }
 
 // scanJSON is `ubx scan --json`'s single-resource payload (UBI-20
-// workstream 2, docs/exit-codes.mdx / docs/architecture.md's --json
+// workstream 2, docs/exit-codes.mdx / ubiquex-knowledge/records/retired/architecture.md's --json
 // section). Format is a schema version (see jsonFormatVersion), not the
 // product version -- bumped only on an incompatible shape change.
 // Proposals is empty for "unchanged"; one entry for "new" or a single
@@ -510,7 +510,7 @@ type scanJSON struct {
 // renderScanCard prints one generated proposal's own card entry --
 // kind, ship-able hash, a short description, then content (UBI-49
 // residual round 1's "scan cards regain content" polish,
-// docs/cli-output-spec.md's own worked example): a compact one-line diff
+// ubiquex-knowledge/records/retired/cli-output-spec.md's own worked example): a compact one-line diff
 // summary (both drift_adopt and drift_revert carry a Delta.Modifies
 // entry; an adoption's own Delta.Creates has no prior state to diff
 // against, so nothing renders there), and, for drift_adopt specifically,
@@ -560,7 +560,7 @@ func renderScanCard(out io.Writer, st *styler, p *core.Proposal, hash string) {
 }
 
 // nextShipHint renders scan --propose's own "next:" handoff (UBI-49
-// finding #6, docs/cli-output-spec.md principle 3): one hash names the
+// finding #6, ubiquex-knowledge/records/retired/cli-output-spec.md principle 3): one hash names the
 // obvious next step directly; two (--propose both) name the primary
 // resolution first and the alternative parenthetically, since a human
 // still has to pick one -- there's no "obvious" default between adopting

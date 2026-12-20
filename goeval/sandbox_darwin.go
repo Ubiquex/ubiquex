@@ -12,7 +12,7 @@ import (
 	"strings"
 )
 
-// sandboxProfileTemplate is docs/sdk.md's own "The Go evaluator: decided
+// sandboxProfileTemplate is ubiquex-knowledge/records/retired/sdk.md's own "The Go evaluator: decided
 // empirically" macOS profile, real and verified this session: import
 // Apple's own system.sb (dyld bootstrap access + a handful of narrowly-
 // scoped OS reads, no real network -- confirmed by reading the shipped
@@ -67,7 +67,7 @@ func runSandboxed(ctx context.Context, binaryPath string) (stdoutBytes, stderrBy
 	cmd := exec.CommandContext(ctx, "sandbox-exec", "-f", profileFile.Name(), binaryPath)
 	// Env-scrubbing is a real, cheap additional layer, not the primary
 	// mechanism -- sandbox-exec's own file/network denial is (confirmed
-	// empirically, docs/sdk.md: env-scrubbing alone does not block a
+	// empirically, ubiquex-knowledge/records/retired/sdk.md: env-scrubbing alone does not block a
 	// single one of file-read/file-write/network).
 	cmd.Env = []string{}
 	var stdout, stderr bytes.Buffer

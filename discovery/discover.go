@@ -29,11 +29,11 @@ type TaggingAPI interface {
 // DefaultLimit is the confirmation-gate threshold CheckLimit applies
 // when Options.Limit is left at zero — matching --confirm-destroys' own
 // "friction by default, not silently unbounded" posture for a different
-// risk (docs/discovery.md's adversarial row 2).
+// risk (ubiquex-knowledge/docs/engine/discovery.md's adversarial row 2).
 const DefaultLimit = 100
 
 // DiscoveredResource is one enumerated, tag-matched resource — identity
-// only, exactly like a tfstate --all entry (docs/architecture.md's
+// only, exactly like a tfstate --all entry (ubiquex-knowledge/records/retired/architecture.md's
 // "state provides identity, never truth"): nothing here is the
 // resource's actual current attributes, which only ever come from a
 // real core.RunScan/ReadResource call downstream.
@@ -44,7 +44,7 @@ type DiscoveredResource struct {
 	Lookup        json.RawMessage   // nil if NotAdoptableReason is set
 
 	// NotAdoptableReason is non-empty exactly when Lookup is nil —
-	// docs/discovery.md's own "discovered, not yet adoptable" gap
+	// ubiquex-knowledge/docs/engine/discovery.md's own "discovered, not yet adoptable" gap
 	// reporting: this resource is always present in Discover's own
 	// returned slice, never silently dropped, whether or not it could
 	// be bridged to a lookup.
@@ -61,7 +61,7 @@ type DiscoveredResource struct {
 
 // Options is one Discover call's own scope.
 type Options struct {
-	// Tags is the primary scoping mechanism (docs/discovery.md's own
+	// Tags is the primary scoping mechanism (ubiquex-knowledge/docs/engine/discovery.md's own
 	// "tag-scoped filtering as the primary UX") — key to allowed-values;
 	// an empty/nil Values slice for a key matches any value for that key
 	// (the tagging API's own "no value given" semantics). Multiple keys
@@ -70,7 +70,7 @@ type Options struct {
 	Tags map[string][]string
 
 	// Types is a --type allowlist of Terraform type names, client-side
-	// (docs/discovery.md's own "one ARN-parsing pass answers both which
+	// (ubiquex-knowledge/docs/engine/discovery.md's own "one ARN-parsing pass answers both which
 	// tier and does this match --type"). Empty means no restriction —
 	// every tag-matched ARN is classified and reported, adoptable or not.
 	Types []string
@@ -78,7 +78,7 @@ type Options struct {
 
 // Discover enumerates every resource matching opts.Tags via the AWS
 // Resource Groups Tagging API, paginating to completion before
-// returning anything (docs/discovery.md's own adversarial row 2: the
+// returning anything (ubiquex-knowledge/docs/engine/discovery.md's own adversarial row 2: the
 // full, real count must be known before any confirmation gate or
 // per-resource read happens) — never calls ReadResource itself; that
 // stays core.RunScan's own, completely unchanged job (see
@@ -141,7 +141,7 @@ func Discover(ctx context.Context, api TaggingAPI, opts Options) ([]DiscoveredRe
 
 // classify turns one tagging-API result into a DiscoveredResource,
 // building its lookup if its (service, resourceTypePrefix) pair is
-// classified — docs/discovery.md's own three-tier translation.
+// classified — ubiquex-knowledge/docs/engine/discovery.md's own three-tier translation.
 func classify(a ARN, m types.ResourceTagMapping) DiscoveredResource {
 	d := DiscoveredResource{ARN: a.String(), Tags: tagsToMap(m.Tags)}
 	spec, ok := ClassifyARN(a)
@@ -191,7 +191,7 @@ func tagFiltersFor(tags map[string][]string) []types.TagFilter {
 
 // ErrConfirmationRequired means Discover found more matched resources
 // than the configured limit, and the caller hasn't explicitly confirmed
-// proceeding (--yes) -- docs/discovery.md's own adversarial row 2: "the
+// proceeding (--yes) -- ubiquex-knowledge/docs/engine/discovery.md's own adversarial row 2: "the
 // matched count is printed and a --limit-gated confirmation is required
 // before any per-resource ReadResource call runs," the same
 // "friction by default" posture --confirm-destroys already established
@@ -200,7 +200,7 @@ var ErrConfirmationRequired = errors.New("matched resource count exceeds the lim
 
 // CheckLimit is the confirmation gate itself -- a small, pure function
 // so it's hermetically testable without needing thousands of real
-// resources (docs/discovery.md's own adversarial row 2 names this gap
+// resources (ubiquex-knowledge/docs/engine/discovery.md's own adversarial row 2 names this gap
 // honestly: real tagging-API pagination at that scale was never
 // triggered live, only this gate's own logic is asserted here).
 // limit <= 0 means DefaultLimit.

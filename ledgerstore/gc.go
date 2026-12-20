@@ -63,7 +63,7 @@ func (s *Store) OrphanedProposals(ctx context.Context) ([]string, error) {
 			// Listed under proposalsPrefix but doesn't match the real
 			// proposal-key shape -- never guess this is safe to delete;
 			// skip it and let a human look, the same "never a silent
-			// best-effort" posture docs/sdk.md's own row 5 already holds
+			// best-effort" posture ubiquex-knowledge/records/retired/sdk.md's own row 5 already holds
 			// the rest of this codebase to.
 			continue
 		}

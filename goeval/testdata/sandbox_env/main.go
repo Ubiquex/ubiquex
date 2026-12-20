@@ -18,7 +18,7 @@ type widgetConfig struct {
 
 // Env-var visibility is a real, expected exception -- the sandbox
 // (sandbox-exec/bwrap) is a filesystem/network policy, not an
-// environment-variable filter (docs/sdk.md). This program proves that
+// environment-variable filter (ubiquex-knowledge/records/retired/sdk.md). This program proves that
 // distinction directly: it does NOT fail, it succeeds with an empty
 // value, because the evaluator scrubs the environment separately
 // (cmd.Env), not via the sandbox profile itself.

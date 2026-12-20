@@ -14,7 +14,7 @@ import (
 )
 
 // gitLedgerStore is the reference LedgerStore implementation: today's
-// exact in-repo directory layout and behavior (docs/schema.md's Ledger
+// exact in-repo directory layout and behavior (ubiquex-knowledge/docs/engine/schema.md's Ledger
 // layout), moved here verbatim from what were core.Ledger's own direct
 // os.* calls before UBI-32 Arc B -- zero behavior change, proved by the
 // full pre-existing test suite passing unmodified against it. Every path
@@ -170,7 +170,7 @@ func (g *gitLedgerStore) ReadApply(ctx context.Context, proposalID string, attem
 
 // WriteApply writes to a temp file in the same directory, fsyncs, then
 // atomically renames -- so a crash mid-write never leaves a half-written,
-// ambiguously-corrupt file in the record's real place (docs/executor.md's
+// ambiguously-corrupt file in the record's real place (ubiquex-knowledge/docs/engine/executor.md's
 // own THE invariant: a state transition must be durable before the risky
 // operation it precedes is attempted).
 func (g *gitLedgerStore) WriteApply(ctx context.Context, proposalID string, attempt int64, data []byte) error {
@@ -225,7 +225,7 @@ func (g *gitLedgerStore) ListApplyAttempts(ctx context.Context, proposalID strin
 
 // ErrLedgerLocked means another process currently holds the ledger lock
 // and didn't release it within the wait window (UBI-20 workstream 4,
-// docs/architecture.md — Ledger lock). This is real contention between two
+// ubiquex-knowledge/records/retired/architecture.md — Ledger lock). This is real contention between two
 // legitimate, cooperating processes -- not evidence anything is broken.
 var ErrLedgerLocked = errors.New("ledger is locked by another process")
 

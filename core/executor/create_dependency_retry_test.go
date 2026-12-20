@@ -304,7 +304,7 @@ func TestShip_CreateFailsNotFound_DifferentErrorSurfacesOnRetry_StopsEarly(t *te
 // not because it's slow, but because it was created under a different
 // identity than the one this create referenced (confirmed live via
 // CloudTrail: CreateRole succeeded under a provider-auto-generated name,
-// never the name ubx_required's literal value assumed -- docs/executor.md's
+// never the name ubx_required's literal value assumed -- ubiquex-knowledge/docs/engine/executor.md's
 // UBI-93 amendment) -- must not grind out the full retry budget. Once
 // elapsed retry time clearly exceeds noProgressBailoutThreshold with every
 // attempt returning the IDENTICAL not-found shape (zero progress, not slow

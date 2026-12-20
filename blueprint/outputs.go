@@ -45,7 +45,7 @@ func resolveCallOutputs(callingStack string, desc *Description, resources []reso
 	// outside the evaluation can derive it. The runtime reports it
 	// instead: the synthesized caller passes each returned output to
 	// BlueprintOutputs, and the evaluated document carries the resolved
-	// addresses (UBI-261, docs/schema.md's own "Amendment: blueprint
+	// addresses (UBI-261, ubiquex-knowledge/docs/engine/schema.md's own "Amendment: blueprint
 	// output addresses").
 	//
 	// The address arrives already fully qualified, since the blueprint

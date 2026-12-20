@@ -24,7 +24,7 @@ func loadConfigFrom(t *testing.T, dir string) *Config {
 	return cfg
 }
 
-// TestInit_SuccessLine_V2Format is docs/cli-output-spec.md §v2's own
+// TestInit_SuccessLine_V2Format is ubiquex-knowledge/records/retired/cli-output-spec.md §v2's own
 // init success shape (UBI-63): an affirmative "+ <path> has been
 // generated successfully" line, followed by a dim "see <docs>" line --
 // replacing the old bare "wrote <path>" -- with the pre-existing
@@ -407,7 +407,7 @@ func TestInit_TTYPrompt_BlankSourceSkipsProvider(t *testing.T) {
 // hand-editing, is enough for `ubx plan` to resolve a real intent file --
 // no --provider/--source/--stack flags on the plan invocation at all,
 // exactly what "minimal RUNNABLE config" is supposed to mean. Uses the
-// same UBX_PROVIDER_MIRROR hermetic seam (docs/architecture.md, UBI-8)
+// same UBX_PROVIDER_MIRROR hermetic seam (ubiquex-knowledge/records/retired/architecture.md, UBI-8)
 // stackcascade_test.go's own TestPlan_FromDiagram_StackFromConfig_NoFlag
 // already relies on, rather than a real registry/network call.
 func TestInit_OutputImmediatelySupportsPlan_ViaMirror(t *testing.T) {

@@ -20,7 +20,7 @@ import (
 const configFileName = ".ubx/config"
 
 // Config is .ubx/config's parsed shape -- the five keys UBI-19 scoped in
-// (docs/architecture.md): provider identity, provider configuration,
+// (ubiquex-knowledge/records/retired/architecture.md): provider identity, provider configuration,
 // default stack, GitHub repository, and .tf directory -- plus UBI-22's
 // [k8s_audit] table, and UBI-43's own [providers]/[provider_configs]
 // tables (below). --ledger-dir is deliberately not one of them.
@@ -94,16 +94,16 @@ type IntentConfig struct {
 }
 
 // LedgerConfig is .ubx/config's [ledger] table (UBI-32 Arc B,
-// docs/architecture.md -- "Ledger stores"): which LedgerStore backs this
+// ubiquex-knowledge/records/retired/architecture.md -- "Ledger stores"): which LedgerStore backs this
 // stack. Store empty or "git" means today's exact in-repo directory
 // behavior, driven by --ledger-dir alone, unchanged -- Store only ever
 // names a remote store (s3://bucket/prefix/, gs://.../azblob://...; gs/
-// azblob designed but not yet wired, see docs/ledgerstore-adversarial.md).
+// azblob designed but not yet wired, see ubiquex-knowledge/records/ledgerstore-adversarial.md).
 // A stack name is always appended to Store as a further path segment
-// (docs/architecture.md's own addressing rule, <base store>/<stack>/),
+// (ubiquex-knowledge/records/retired/architecture.md's own addressing rule, <base store>/<stack>/),
 // never configured separately here.
 //
-// External is docs/architecture.md's own "the one thing ever declared":
+// External is ubiquex-knowledge/records/retired/architecture.md's own "the one thing ever declared":
 // a $cross "stack" reference to a stack living in a genuinely different
 // base (another team's bucket, another repo) -- keyed by stack name,
 // each value a full store address exactly like Store's own shape.
@@ -204,7 +204,7 @@ type LedgerConfig struct {
 // cli/ship.go and cli/resolve.go fall back to today's exact
 // --provider/--source/--provider-config flow unchanged when both are
 // empty; see cli/providerpool.go for the concrete executor.ApplierPool
-// this table drives once it's populated, and docs/resolver.md's own
+// this table drives once it's populated, and ubiquex-knowledge/docs/engine/resolver.md's own
 // staged --source/--provider-version retirement plan for what happens
 // when both a table and a flag are given at once.
 //
@@ -226,7 +226,7 @@ type LedgerConfig struct {
 // first time, a real, deliberate expansion of scope, not a silent one.
 
 // K8sAuditConfig is .ubx/config's [k8s_audit] table (UBI-22,
-// docs/architecture.md -- Kubernetes support): which EKS cluster's
+// ubiquex-knowledge/records/retired/architecture.md -- Kubernetes support): which EKS cluster's
 // control-plane audit log to search for Kubernetes/Helm drift
 // attribution. Unlike [provider]/[provider_config], this has no CLI flag
 // equivalent -- it's config-only, and entirely optional: a zero-value
@@ -248,7 +248,7 @@ type K8sAuditConfig struct {
 }
 
 // LoadConfig discovers and parses the full .ubx/config cascade (UBI-32
-// Arc A -- see configcascade.go and docs/architecture.md's "Config:
+// Arc A -- see configcascade.go and ubiquex-knowledge/records/retired/architecture.md's "Config:
 // cascading, per-key, child overrides parent"), walking from the current
 // working directory upward through every parent directory, merging every
 // `.ubx/config*` found per key, nearest wins. Returns a zero Config (not
@@ -304,7 +304,7 @@ func applyStackDefault(cmd *cobra.Command, stack *string, cfg *Config) {
 // file (if any) was actually consulted, so a caller whose config's own
 // `stack` didn't apply isn't left guessing why -- rather than the bare
 // "--stack is required" this project's own UBI-20 teaching-error
-// standard (principle 6, docs/cli-output-spec.md) says isn't enough.
+// standard (principle 6, ubiquex-knowledge/records/retired/cli-output-spec.md) says isn't enough.
 func stackRequiredError(verb string, files []string) error {
 	hint := "no .ubx/config.hcl found in the cascade"
 	if len(files) > 0 {
@@ -347,7 +347,7 @@ func applyProviderConfigDefault(cmd *cobra.Command, providerConfig *string, cfg 
 	return nil
 }
 
-// warnIfLegacyProviderFlagsGiven implements docs/resolver.md's own staged
+// warnIfLegacyProviderFlagsGiven implements ubiquex-knowledge/docs/engine/resolver.md's own staged
 // --source/--provider-version retirement plan, stage 2 (2026-07-18,
 // UBI-43 session 4): once a stack declares a real [providers] table,
 // that table is the authority for it, and the singular

@@ -39,7 +39,7 @@ func (p *fakeApplierPool) register(source, version string, app *fakeApplier) {
 }
 
 // failLaunch makes this pool's own Get return err for source@version instead
-// of a real Applier -- docs/multi-provider-adversarial.md row 4's own
+// of a real Applier -- ubiquex-knowledge/records/multi-provider-adversarial.md row 4's own
 // injection ("fails to launch: bad credentials, unreachable registry, a
 // crashed handshake"), and row 6's own stand-in for "the process was killed
 // before this provider's client ever launched" -- both leave the identical
@@ -78,7 +78,7 @@ func (p *fakeApplierPool) calls(source, version string) int {
 }
 
 // changeCreateJSONWithProvider mirrors changeCreateJSON (ship_test.go) but
-// also sets the "provider" field core/resolver now emits (docs/schema.md's
+// also sets the "provider" field core/resolver now emits (ubiquex-knowledge/docs/engine/schema.md's
 // own "Amendment: the provider field returns", UBI-43) -- hand-built here
 // for the identical "core/executor stays independently testable from
 // core/resolver" reason changeCreateJSON's own doc comment already gives.

@@ -1,7 +1,7 @@
 package cli
 
 // ExitCodeError lets a command's RunE request a specific process exit code
-// -- the CI contract (UBI-20, docs/architecture.md — Hardening pass: exit
+// -- the CI contract (UBI-20, ubiquex-knowledge/records/retired/architecture.md — Hardening pass: exit
 // codes, docs/exit-codes.mdx) applies to every verb, not just `ubx status`
 // where it started (UBI-17): 0 success/clean (nothing to flag), 1 an
 // actionable finding (drift found, a stale/parent-mismatched proposal, a

@@ -83,7 +83,7 @@ func shipChangeCreateForTest(t *testing.T, l *Ledger, addr Address, result json.
 
 // shipChangeInFlightForTest hand-builds a change proposal whose create
 // never got past in_flight -- a real `kill -9` mid-create, left unsealed
-// (docs/resolver-adversarial.md-style row 3): discovery must never
+// (ubiquex-knowledge/records/resolver-adversarial.md-style row 3): discovery must never
 // surface this resource as watchable.
 func shipChangeInFlightForTest(t *testing.T, l *Ledger, addr Address) *Proposal {
 	t.Helper()

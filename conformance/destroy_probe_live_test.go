@@ -12,7 +12,7 @@ import (
 )
 
 // UBI-58: probe 3's own real-cloud confirmation, deliberately left open by
-// docs/conformance-harness.md's own "Amendment (session 4, closing)" --
+// ubiquex-knowledge/records/conformance-harness.md's own "Amendment (session 4, closing)" --
 // probe 3 stayed hermetic-only through that arc, its live confirmation
 // named explicitly as "this arc's one deliberately-open item... a future
 // session picking this up should treat it as a fresh, standalone

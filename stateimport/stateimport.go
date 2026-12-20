@@ -1,11 +1,11 @@
 // Package stateimport parses Terraform state v4 JSON — UBI-18's bulk
-// onboarding enumeration source (docs/architecture.md — Bulk onboarding).
+// onboarding enumeration source (ubiquex-knowledge/records/retired/architecture.md — Bulk onboarding).
 // This file is read exactly once, at onboarding: a border-crossing
 // artifact, never an ongoing dependency. ubx never opens a state file
 // again after this package hands back the resources in it; the ledger
 // owns everything from that point on. Named for its role (importing
 // identity to bootstrap onboarding), not the Terraform file format it
-// happens to read (UBI-52 — docs/source-tree.md).
+// happens to read (UBI-52).
 package stateimport
 
 import (
@@ -21,7 +21,7 @@ import (
 // unparseable JSON, or an unsupported state format version. Anything
 // else "wrong" about a state file's content (a resource missing its own
 // id, an unrecognized type) surfaces later, per resource, as an ordinary
-// skip — never a hard failure here (docs/architecture.md: "the walk
+// skip — never a hard failure here (ubiquex-knowledge/records/retired/architecture.md: "the walk
 // never aborts").
 var ErrMalformedState = errors.New("malformed terraform state")
 
@@ -45,7 +45,7 @@ type ManagedResource struct {
 	// the root module, "network" for module.network, "network.subnet"
 	// for module.network.module.subnet) — recorded as an intent.summary
 	// hint by the caller, never an automatic stack split
-	// (docs/architecture.md).
+	// (ubiquex-knowledge/records/retired/architecture.md).
 	Module string
 
 	// Attributes is this instance's raw recorded state attributes — used
@@ -150,14 +150,14 @@ func indexKeyString(raw json.RawMessage) string {
 // hand-duplicated copy), hardcoded to "hashicorp/aws" since a bare
 // resourceType carries no provider-source information here and every
 // augmented type known to date is AWS's own (a pre-existing limitation,
-// not introduced by this consolidation — see docs/source-tree.md).
+// not introduced by this consolidation).
 // core/lookuphints' own augmentation data is NOT mechanically derived
 // from conformance.TypeSpec's IdentityFields, which answers a related but
 // distinct question (which attributes carry stable identity for
 // CloudTrail attribution) — the two don't always coincide: aws_sqs_queue's
 // IdentityFields includes "url" as a distinct field, but its lookup needs
 // no separate "url" key at all, since "id" already equals it. See
-// docs/architecture.md's "Building a lookup from state, per type".
+// ubiquex-knowledge/records/retired/architecture.md's "Building a lookup from state, per type".
 func BuildLookup(resourceType string, attrs map[string]json.RawMessage) (json.RawMessage, error) {
 	id, ok := attrs["id"]
 	if !ok || len(id) == 0 || string(id) == "null" {

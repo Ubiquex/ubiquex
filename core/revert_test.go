@@ -141,7 +141,7 @@ func TestRunScan_AfterRevertAccepted_ManualCorrection_ScanClean(t *testing.T) {
 	}
 
 	// Immediately after accepting: cloud is untouched, still "staging" --
-	// ubx never applies a revert itself (see docs/architecture.md). Honest
+	// ubx never applies a revert itself (see ubiquex-knowledge/records/retired/architecture.md). Honest
 	// behavior here is to STILL report drift: the ledger's truth (FoldState)
 	// is "prod" again (the revert restored it), but reality hasn't caught
 	// up yet, so they genuinely differ -- this is correctly recorded as an

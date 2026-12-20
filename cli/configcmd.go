@@ -9,7 +9,7 @@ import (
 )
 
 // newConfigCmd is UBI-32 Arc A's own provenance surface
-// (docs/architecture.md — "Config: cascading, per-key, child overrides
+// (ubiquex-knowledge/records/retired/architecture.md — "Config: cascading, per-key, child overrides
 // parent": "a resolved-config view printing every effective value AND
 // which file supplied it"). A cascade that merges per-key across
 // however many `.ubx/config*` files exist between cwd and the
@@ -23,11 +23,11 @@ func newConfigCmd() *cobra.Command {
 		Use:   "config",
 		Short: "Show the resolved .ubx/config cascade -- every effective value and which file supplied it",
 		Long: `Walk the .ubx/config cascade from the current directory upward until a cascade ceiling stops it
-(docs/architecture.md — Cascade ceiling: a root = true file, else the git repo boundary, else $HOME or the
+(ubiquex-knowledge/records/retired/architecture.md — Cascade ceiling: a root = true file, else the git repo boundary, else $HOME or the
 filesystem root), merge every file found per key, and print each key's effective value alongside the exact
 file that supplied it, plus ~/.ubx/config's own allowlisted personal-preference keys (User-global ~/.ubx/config)
 and where the walk stopped and why. If [ledger] names a remote store, also prints the full <store>/<stack>/
-address that store/--stack combination derives (docs/architecture.md — Addressing).`,
+address that store/--stack combination derives (ubiquex-knowledge/records/retired/architecture.md — Addressing).`,
 		// Same UBI-20 exit-code contract as `ubx init`: no "finding"
 		// concept here, just a load that either succeeds or hard-fails.
 		SilenceUsage:  true,

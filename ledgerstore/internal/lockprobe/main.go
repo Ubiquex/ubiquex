@@ -53,7 +53,7 @@ func main() {
 		// holder that crashed before it could clean up after itself. The
 		// lock object is left behind on real S3 with its own TTL; only
 		// that TTL, never a process-liveness check, can ever reclaim it
-		// (docs/architecture.md -- "Locking: a TTL, not a PID").
+		// (ubiquex-knowledge/records/retired/architecture.md -- "Locking: a TTL, not a PID").
 		_, err := store.Lock(ctx, time.Duration(*ttlMillis)*time.Millisecond)
 		if err != nil {
 			fmt.Println("LOCK_FAILED:", err)
