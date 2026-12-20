@@ -97,7 +97,7 @@ func checkPendingPlan(draft *core.Proposal, st *servedStack, hash string) error 
 
 type planToolInput struct {
 	Stack  string         `json:"stack" jsonschema:"a stack name, as the stacks tool lists it"`
-	Intent map[string]any `json:"intent" jsonschema:"the change, as an ubx:intent/v1 document: {\"intent\": {\"summary\": \"...\"}, \"resources\": [{\"type\": \"<type>\", \"name\": \"<name>\", \"op\": \"create\"|\"modify\", \"config\": {...}}], \"destroys\": [\"<stack>.<type>.<name>\"]}. stack, kind and schema_version are filled in. Use the schema tool for what config a type takes, and state for a modify's current values"`
+	Intent map[string]any `json:"intent" jsonschema:"the change, as an ubx:intent/v1 document: {\"intent\": {\"summary\": \"...\"}, \"resources\": [{\"type\": \"<type>\", \"name\": \"<name>\", \"op\": \"create\"|\"modify\", \"config\": {...}}], \"destroys\": [\"<stack>.<type>.<name>\"], \"overrides\": [{\"address\": \"<stack>.<type>.<name>\", \"config\": {...}}]}; an override replaces top-level config attributes of a resource this same intent names, and is applied before anything resolves. stack, kind and schema_version are filled in. Use the schema tool for what config a type takes, and state for a modify's current values"`
 }
 
 type planJSON struct {
@@ -151,6 +151,17 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 		intent, err := intentFromTool(in.Intent, st.Name)
 		if err != nil {
 			return nil, nil, err
+		}
+		// The call `ubx plan`, `ubx resolve` and `ubx promote` make before
+		// Resolve (UBI-329). Resolve does not read Overrides, so without
+		// this an agent's override was decoded and dropped, and the human
+		// approved a proposal without it. It runs before Resolve's
+		// WithLedgerScope pre-pass, which reads only the resources' merged
+		// config, so a $cross an override brings in is checked against
+		// the served set like any other. An override naming another
+		// stack, or a resource the intent does not name, is refused.
+		if err := resolver.ApplyOverrides(intent); err != nil {
+			return nil, nil, fmt.Errorf("plan: %w", err)
 		}
 
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
