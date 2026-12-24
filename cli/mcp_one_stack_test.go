@@ -213,6 +213,8 @@ func TestMCP_EveryToolRefusesASharedLedger(t *testing.T) {
 		"ubx_status":  {{"stack": "payments"}, {"stack": "payments", "drift": true}},
 		"ubx_history": {{"stack": "payments"}},
 		"ubx_scan":    {{"stack": "payments", "type": "fake_widget", "name": "mcp-fixture", "lookup": `{"name":"mcp-fixture"}`}},
+		"scan": {{"stack": "payments"}, {"stack": "payments", "address": g.addr}, {"stack": "payments", "address": "payments.fake_widget.nobody"},
+			{"stack": "payments", "type": "fake_widget", "name": "found", "lookup": `{"name":"found"}`}},
 		// schema answers from the provider and opens no ledger.
 		"schema": nil,
 	}
@@ -435,6 +437,7 @@ func TestMCP_AlteredEntryKeepsItsOwnError(t *testing.T) {
 				"stacks":      {},
 				"state":       {"stack": "payments"},
 				"history":     {"stack": "payments"},
+				"scan":        {"stack": "payments"},
 				"plan":        {"stack": "payments", "intent": createWidgetB},
 				"apply":       {"stack": "payments", "proposal_hash": own},
 				"ubx_why":     {"query": addr},

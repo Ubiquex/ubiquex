@@ -50,6 +50,19 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"why", "An id or prefix is matched only against this stack's own proposals and pending plans", "TestMCPWhy_AnotherStacksPrefixIsNotAmbiguous"},
 		{"why", "in the same words as one that does not exist", "TestMCPWhy_AnotherStacksProposalIsNotFound"},
 		{"why", "one that is another stack's is refused", "TestMCP_ProposalScope_BothStacksServed"},
+		{"scan", "It creates no proposal, never ships or accepts anything, and adds nothing to the ledger", "TestMCPScan_WalksTheStack"},
+		{"scan", "It creates no proposal", "TestMCPScan_SchemaIsReadOnly"},
+		{"scan", "It does write one thing to the stack: the ledger's salt, created on first use", "TestMCPScan_WritesOnlyTheSalt"},
+		{"scan", "With stack alone it reads every resource the stack's ledger holds; with address, that one", "TestMCPScan_WalksTheStack"},
+		{"scan", "A resource deleted outside ubx is unreadable", "TestMCPScan_UnreadableSaysWhy"},
+		{"scan", "A resource the ledger knows is read with the lookup", "TestMCPScan_UsesTheLookupFromAfterTheLastChange"},
+		{"scan", "through the provider, that the ledger recorded for it", "TestMCPScan_ReadsThroughTheRecordedProvider"},
+		{"scan", "through the provider, that the ledger recorded for it", "TestMCPScan_RecordedProviderTheStackDoesNotDeclare"},
+		{"scan", "a call that gives a lookup for one is refused", "TestMCPScan_RefusedCalls"},
+		{"scan", "no call can name a binary to run or supply provider configuration", "TestMCP_ProviderIsNeverNamedByTheCall"},
+		{"scan", "come from the stack's own .ubx/config, exactly as for schema, plan and apply", "TestMCP_ProviderComesFromTheStackConfig"},
+		{"scan", "A sensitive attribute's value is returned only as a salted fingerprint, in the diff as well", "TestMCPScan_SensitiveValuesAreFingerprints"},
+		{"scan", "none adopts an unmanaged resource, and none records or reverts drift", "TestMCP_ListTools"},
 		{"ubx_scan", "it never ships or accepts anything and never adds a proposal to the ledger", "TestMCP_Scan_New"},
 		{"ubx_scan", "It does write one thing to the stack: the ledger's salt, created on first use", "TestMCP_Scan_WritesOnlyTheSalt"},
 		{"ubx_scan", "no call can name a binary to run or supply provider configuration", "TestMCP_ProviderIsNeverNamedByTheCall"},
@@ -332,6 +345,7 @@ func TestMCP_ServedToolsAgreeWhetherAnythingIsServed(t *testing.T) {
 		"schema":      {"stack": "payments"},
 		"why":         {"stack": "payments", "subject": "payments.fake_widget.a"},
 		"history":     {"stack": "payments"},
+		"scan":        {"stack": "payments"},
 		"plan":        {"stack": "payments", "intent": map[string]any{}},
 		"apply":       {"stack": "payments", "proposal_hash": strings.Repeat("a", 64)},
 	}
@@ -402,7 +416,7 @@ func TestStackProposalCount_CountsOnlyTheStack(t *testing.T) {
 }
 
 // UBI-328, ADR 0010's 2026-12-20 amendment: an agent never names an
-// executable. ubx_scan and ubx_status take no provider_path, source,
+// executable. scan, ubx_scan and ubx_status take no provider_path, source,
 // provider_version or provider_config; the fields are gone from their
 // input schemas, so a call that still sends one is rejected by the schema
 // before any handler runs. provider_path here names a script that would
@@ -425,6 +439,10 @@ func TestMCP_ProviderIsNeverNamedByTheCall(t *testing.T) {
 		"provider_config":  `{"region":"us-east-1"}`,
 	}
 	base := map[string]map[string]any{
+		"scan": {
+			"stack": "payments", "type": "fake_widget", "name": "never-launched",
+			"lookup": `{"name":"never-launched"}`,
+		},
 		"ubx_scan": {
 			"stack": "payments", "type": "fake_widget", "name": "never-launched",
 			"lookup": `{"name":"never-launched"}`,
@@ -460,7 +478,7 @@ func TestMCP_ProviderIsNeverNamedByTheCall(t *testing.T) {
 		t.Errorf("a rejected call changed the stack: %v", changed(before, after))
 	}
 
-	// And neither schema offers the fields at all.
+	// And none of the schemas offers the fields at all.
 	res, err := session.ListTools(context.Background(), &mcp.ListToolsParams{})
 	if err != nil {
 		t.Fatal(err)
@@ -511,6 +529,9 @@ func TestMCP_ProviderComesFromTheStackConfig(t *testing.T) {
 	if payload := res.StructuredContent.(map[string]any); payload["outcome"] != "new" {
 		t.Fatalf("want outcome=new read through [providers.fake], got %v", payload)
 	}
+	if out, text := scanCall(t, session, map[string]any{"type": "fake_widget", "name": "from-config", "lookup": `{"name":"from-config"}`}); out.Summary.Unmanaged != 1 {
+		t.Fatalf("scan on a [providers]-only stack: %s", text)
+	}
 }
 
 // A stack whose .ubx/config names no provider is refused, and the call
@@ -521,12 +542,14 @@ func TestMCP_StackWithNoProviderIsRefused(t *testing.T) {
 	session := connectMCPTestClientServing(t, root)
 	before := snapshot(t, root)
 
-	text := callToolError(t, session, "ubx_scan", map[string]any{
-		"stack": "payments", "type": "fake_widget", "name": "no-provider",
-		"lookup": `{"name":"no-provider"}`,
-	})
-	if !strings.Contains(text, "configures no provider") || !strings.Contains(text, ".ubx/config") {
-		t.Fatalf("want a refusal naming the missing provider configuration, got %q", text)
+	for _, tool := range []string{"scan", "ubx_scan"} {
+		text := callToolError(t, session, tool, map[string]any{
+			"stack": "payments", "type": "fake_widget", "name": "no-provider",
+			"lookup": `{"name":"no-provider"}`,
+		})
+		if !strings.Contains(text, "configures no provider") || !strings.Contains(text, ".ubx/config") {
+			t.Fatalf("%s: want a refusal naming the missing provider configuration, got %q", tool, text)
+		}
 	}
 	if after := snapshot(t, root); fmt.Sprint(after) != fmt.Sprint(before) {
 		t.Errorf("a refused scan changed the stack: %v", changed(before, after))

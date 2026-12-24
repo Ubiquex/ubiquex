@@ -34,6 +34,16 @@ var errK8sAuditNotConfigured = errors.New("k8s_audit: not configured in .ubx/con
 // run. This never returns an error that could block `ubx scan` from
 // printing/writing the proposal it already generated.
 func attributeDrift(ctx context.Context, ledger *core.Ledger, addr core.Address, res *core.ScanResult, proposal *core.Proposal, providerConfig json.RawMessage, providerSource string, k8sAudit K8sAuditConfig) {
+	until, err := time.Parse(time.RFC3339, proposal.Resolution.ResolvedAt)
+	if err != nil {
+		until = time.Now().UTC()
+	}
+	proposal.Intent.Sources = append(proposal.Intent.Sources, driftSources(ctx, ledger, addr, res.Observed, until, providerConfig, providerSource, k8sAudit)...)
+}
+
+// driftSources is the attribution itself, for a caller with no proposal to
+// attach it to: the MCP scan tool, which creates none (UBI-308).
+func driftSources(ctx context.Context, ledger *core.Ledger, addr core.Address, observed json.RawMessage, until time.Time, providerConfig json.RawMessage, providerSource string, k8sAudit K8sAuditConfig) []core.IntentSource {
 	since, found, err := ledger.LastObservationTime(addr)
 	if err != nil || !found {
 		// Drift implies a prior observation exists (RunScan only classifies
@@ -43,10 +53,6 @@ func attributeDrift(ctx context.Context, ledger *core.Ledger, addr core.Address,
 		// default retention) rather than skipping attribution outright.
 		since = time.Now().UTC().Add(-90 * 24 * time.Hour)
 	}
-	until, err := time.Parse(time.RFC3339, proposal.Resolution.ResolvedAt)
-	if err != nil {
-		until = time.Now().UTC()
-	}
 
 	lookup, backend, closeFn, err := newAttributionBackend(ctx, providerSource, providerConfig, k8sAudit)
 	if err != nil {
@@ -54,15 +60,11 @@ func attributeDrift(ctx context.Context, ledger *core.Ledger, addr core.Address,
 		if errors.Is(err, errK8sAuditNotConfigured) {
 			reason = core.ReasonNotConfigured
 		}
-		proposal.Intent.Sources = append(proposal.Intent.Sources, core.IntentSource{
-			Kind: backend.UnattributedKind, Reason: reason, Backend: backend.Name,
-		})
-		return
+		return []core.IntentSource{{Kind: backend.UnattributedKind, Reason: reason, Backend: backend.Name}}
 	}
 	defer closeFn()
 
-	sources := core.AttributeDrift(ctx, lookup, addr, res.Observed, since, until, backend)
-	proposal.Intent.Sources = append(proposal.Intent.Sources, sources...)
+	return core.AttributeDrift(ctx, lookup, addr, observed, since, until, backend)
 }
 
 // attributeGenesis best-effort attaches genesis-attribution audit-log

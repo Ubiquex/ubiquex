@@ -80,7 +80,7 @@ fill the provider download cache:
   ubx_history  a stack's whole proposal chain, newest first -> what has happened, including what is now gone
   ubx_scan     single resource -> new/drifted/unchanged classification + the generated proposal, inline
 
-Five tools over the stacks this server was started to serve (UBI-295, UBI-306, UBI-307), each
+Six tools over the stacks this server was started to serve (UBI-295, UBI-306, UBI-307, UBI-308), each
 addressed by its stack name, never by a path. They answer what an agent needs before it proposes a
 change, whether a change it proposed has been approved, and what has happened in the stack:
 
@@ -90,6 +90,9 @@ change, whether a change it proposed has been approved, and what has happened in
   why      an address, attribute or proposal -> approved/pending/unapproved/not_reverifiable/failed,
            with every record behind it, each one's acceptance re-checked as ubx verify does
   history  one served stack's proposals, newest first, a page at a time
+  scan     one resource, or every resource in the stack, read live and compared with the ledger ->
+           clean/drifted/unmanaged/unreadable. It proposes nothing, and like ubx_scan it writes the
+           ledger's salt if the stack has none
 
 Two tools change a served stack, and neither can approve anything:
 
@@ -132,8 +135,8 @@ upward from its root, exactly like every other ubx command does from cwd), is th
 every call against that stack runs under, so a call against one stack never inherits another
 stack's provider identity or ledger store.
 
-No tool takes a provider either. Every tool that launches one (schema, plan, apply, ubx_scan, and
-ubx_status with drift) launches the provider the stack's .ubx/config names, with the configuration
+No tool takes a provider either. Every tool that launches one (schema, scan, plan, apply, ubx_scan,
+and ubx_status with drift) launches the provider the stack's .ubx/config names, with the configuration
 it gives: its [thirdparty_providers] and [providers] tables, or else [provider] and
 [provider_config]. An agent never names a binary for this server to run.`,
 		SilenceUsage:  true,
@@ -185,6 +188,7 @@ func newMCPServer(served *servedStacks, channel approval.Channel) *mcp.Server {
 	registerApplyTool(server, served, channel)
 	registerServedWhyTool(server, served, channel)
 	registerServedHistoryTool(server, served)
+	registerServedScanTool(server, served)
 	registerWhyTool(server, served)
 	registerStatusTool(server, served)
 	registerScanTool(server, served)
@@ -341,7 +345,7 @@ func registerWhyTool(server *mcp.Server, served *servedStacks) {
 	})
 }
 
-// providerFromStackClaim is what ubx_scan and ubx_status say about where
+// providerFromStackClaim is what scan, ubx_scan and ubx_status say about where
 // the provider comes from. It is a claim under test
 // (TestMCP_DescriptionClaimsAreTested).
 const providerFromStackClaim = "The provider it launches, and that provider's configuration, come from the stack's own .ubx/config, " +
