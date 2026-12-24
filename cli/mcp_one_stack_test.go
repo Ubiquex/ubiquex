@@ -198,7 +198,7 @@ func TestMCP_EveryToolRefusesASharedLedger(t *testing.T) {
 	billing := ledgerHead(t, g.root)
 
 	calls := map[string][]map[string]any{
-		"stacks":  {{}},
+		"stacks":  {{}, {"include_destroyed": true}},
 		"state":   {{"stack": "payments"}, {"stack": "payments", "address": g.addr}},
 		"history": {{"stack": "payments"}, {"stack": "payments", "before": approved}, {"stack": "payments", "before": billing}},
 		"why": {{"stack": "payments", "subject": g.addr}, {"stack": "payments", "subject": approved}, {"stack": "payments", "subject": approved[:12]},

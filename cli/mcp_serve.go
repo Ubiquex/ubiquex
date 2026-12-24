@@ -333,7 +333,9 @@ func (st *servedStack) providerSchemas(ctx context.Context) ([]stackSchema, erro
 
 // --- stacks ---
 
-type stacksToolInput struct{}
+type stacksToolInput struct {
+	IncludeDestroyed bool `json:"include_destroyed,omitempty" jsonschema:"also list, in each stack's destroyed, every address that has been destroyed and not recreated since, with the id of the proposal that destroyed it. Off by default"`
+}
 
 type stacksJSON struct {
 	Format int              `json:"format"`
@@ -345,18 +347,37 @@ type stackEntryJSON struct {
 	Root      string   `json:"root"`
 	Head      string   `json:"head"`
 	Resources []string `json:"resources"`
+	// Destroyed is present, even when empty, exactly when the call asked
+	// for it.
+	Destroyed []destroyedJSON `json:"destroyed,omitzero"`
 }
+
+type destroyedJSON struct {
+	Address     string `json:"address"`
+	DestroyedBy string `json:"destroyed_by"` // the proposal's id, as why takes it
+}
+
+// crossExample is the one place an agent is told how to write a $cross.
+// TestMCPStacks_CrossExamplePlans fills it in from what the tools return
+// and plans it, so it cannot drift from what core/resolver/refs.go takes.
+const crossExample = `{"$cross": {"ledger_dir": "<root>", "to": "<stack>.<type>.<name>.<attribute>"}}`
+
+const stacksToolDescription = "List the stacks this server serves, with each one's current ledger head and the address of every live resource " +
+	"(<stack>.<type>.<name>). These are the only stacks any tool here accepts; refer to a stack by the name given here, since no tool takes a path. " +
+	"With include_destroyed, each stack also lists the addresses that are gone and the proposal that destroyed each, which why explains; a destroy that has not been applied does not count. " +
+	"To use a value from another served stack in a plan, write this in place of the value in a resource's config: " + crossExample + ". " +
+	"<root> is that stack's root as given here, the rest of \"to\" is one of its live addresses, and state on that address shows its attributes. " +
+	"If the root is refused as not that stack's ledger, its ledger is in a remote store: write \"stack\": \"<stack>\" in place of ledger_dir, which looks for it in the planned stack's own store. " +
+	"A $cross in a plan may read only these stacks, each from its own ledger, and a pending plan whose cross-stack pin names any other stack or ledger cannot be approved. " +
+	"The one exception: a destroy also reads the ledgers this stack's own .ubx/config lists as known_dependents, only to refuse a destroy that would orphan something there. " +
+	"A stack is served only from a ledger that holds that stack and no other. If a stack's ledger comes to hold another stack's proposals, every call that opens it is refused, " +
+	"and so is a $cross or pin that reads it; no tool can change that, so tell the person who runs this server. " +
+	"Call this first: a modify or destroy in plan has to name an address that exists."
 
 func registerStacksTool(server *mcp.Server, served *servedStacks) {
 	mcp.AddTool(server, &mcp.Tool{
-		Name: "stacks",
-		Description: "List the stacks this server serves, with each one's current ledger head and the address of every live resource " +
-			"(<stack>.<type>.<name>). These are the only stacks any tool here accepts; refer to a stack by the name given here, since no tool takes a path. " +
-			"A $cross in a plan may read only these stacks, each from its own ledger, and a pending plan whose cross-stack pin names any other stack or ledger cannot be approved. " +
-			"The one exception: a destroy also reads the ledgers this stack's own .ubx/config lists as known_dependents, only to refuse a destroy that would orphan something there. " +
-			"A stack is served only from a ledger that holds that stack and no other. If a stack's ledger comes to hold another stack's proposals, every call that opens it is refused, " +
-			"and so is a $cross or pin that reads it; no tool can change that, so tell the person who runs this server. " +
-			"Call this first: a modify or destroy in plan has to name an address that exists.",
+		Name:        "stacks",
+		Description: stacksToolDescription,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in stacksToolInput) (*mcp.CallToolResult, any, error) {
 		if len(served.byName) == 0 {
 			return nil, nil, errNothingServed
@@ -368,24 +389,41 @@ func registerStacksTool(server *mcp.Server, served *servedStacks) {
 			if err != nil {
 				return nil, nil, fmt.Errorf("stack %s: %w", name, err)
 			}
-			head, herr := ledger.Head()
-			fleet, ferr := ledger.Fleet(name)
+			entry, err := stackEntry(ledger, st, in.IncludeDestroyed)
 			closeLedger()
-			if herr != nil {
-				return nil, nil, fmt.Errorf("stack %s: %w", name, herr)
+			if err != nil {
+				return nil, nil, fmt.Errorf("stack %s: %w", name, err)
 			}
-			if ferr != nil {
-				return nil, nil, fmt.Errorf("stack %s: %w", name, ferr)
-			}
-			entry := stackEntryJSON{Name: name, Root: st.Root, Head: head, Resources: []string{}}
-			for _, f := range fleet {
-				entry.Resources = append(entry.Resources, f.Address.String())
-			}
-			sort.Strings(entry.Resources)
-			out.Stacks = append(out.Stacks, entry)
+			out.Stacks = append(out.Stacks, *entry)
 		}
 		return nil, out, nil
 	})
+}
+
+// stackEntry folds st's ledger as of the head it reports, so the head and
+// both lists describe one moment. AddressesAt finds live addresses by the
+// rules Fleet does, and is what `ubx addresses` lists.
+func stackEntry(ledger *core.Ledger, st *servedStack, includeDestroyed bool) (*stackEntryJSON, error) {
+	head, err := ledger.Head()
+	if err != nil {
+		return nil, err
+	}
+	addresses, err := ledger.AddressesAt(head, st.Name, includeDestroyed)
+	if err != nil {
+		return nil, err
+	}
+	entry := &stackEntryJSON{Name: st.Name, Root: st.Root, Head: head, Resources: []string{}}
+	if includeDestroyed {
+		entry.Destroyed = []destroyedJSON{}
+	}
+	for _, a := range addresses {
+		if a.Tombstoned {
+			entry.Destroyed = append(entry.Destroyed, destroyedJSON{Address: a.Address.String(), DestroyedBy: a.TombstonedBy})
+		} else {
+			entry.Resources = append(entry.Resources, a.Address.String())
+		}
+	}
+	return entry, nil
 }
 
 // --- state ---
@@ -395,10 +433,9 @@ type stateToolInput struct {
 	Address string `json:"address,omitempty" jsonschema:"optional: one resource address (<stack>.<type>.<name>) to return the full recorded state of, every attribute and its current value. Omit to list the stack's resources without their values"`
 }
 
-// stateJSON is ubx_status's own format-1 payload (cli/status.go), with
-// one addition: the folded state of one resource when an address is
-// asked for. The payload `ubx status --json` and ubx_status return is
-// not changed or forked.
+// stateJSON is the format-1 payload of `ubx status --json`
+// (cli/status.go), which is not changed or forked, with one addition: the
+// folded state of one resource when an address is asked for.
 type stateJSON struct {
 	statusJSON
 	Address string          `json:"address,omitempty"`
@@ -410,8 +447,9 @@ func registerStateTool(server *mcp.Server, served *servedStacks) {
 		Name: "state",
 		Description: "Report what a served stack holds now, from its ledger: every live resource, the proposal that last changed it, and when. " +
 			"Pass address to also get that one resource's full recorded state (every attribute's current value), which is what a modify " +
-			"in plan has to be written against. Same JSON shape as ubx_status, plus address and state. Reads the ledger only; it never " +
-			"contacts a provider.",
+			"in plan has to be written against. summary.proposals_total counts every proposal the stack has recorded, so a stack with no live " +
+			"resources can still have a history. Reads the ledger only; it never contacts a provider, so it cannot say whether live " +
+			"infrastructure still matches. For that, call scan.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in stateToolInput) (*mcp.CallToolResult, any, error) {
 		st, err := served.get(in.Stack)
 		if err != nil {

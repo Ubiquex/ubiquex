@@ -84,8 +84,10 @@ Six tools over the stacks this server was started to serve (UBI-295, UBI-306, UB
 addressed by its stack name, never by a path. They answer what an agent needs before it proposes a
 change, whether a change it proposed has been approved, and what has happened in the stack:
 
-  stacks   the served stacks, each one's ledger head, and every live resource address
-  state    one served stack's resources from its ledger; with an address, that resource's full state
+  stacks   the served stacks, each one's ledger head, and every live resource address; on request, the
+           destroyed ones too, each with the proposal that destroyed it
+  state    one served stack's resources from its ledger; with an address, that resource's full state.
+           scan is the one that compares them with live infrastructure
   schema   the resource types a served stack's providers offer; with a type, its attributes
   why      an address, attribute or proposal -> approved/pending/unapproved/not_reverifiable/failed,
            with every record behind it, each one's acceptance re-checked as ubx verify does
