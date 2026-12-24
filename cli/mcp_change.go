@@ -306,11 +306,16 @@ func registerApplyTool(server *mcp.Server, served *servedStacks, channel approva
 		if !core.IsHash(in.ProposalHash) {
 			return nil, nil, fmt.Errorf("proposal_hash must be the full 64-character hash plan returned, got %q", in.ProposalHash)
 		}
-		ledger, closeLedger, err := st.openLedger(ctx)
+		opened, closeLedger, err := st.openLedger(ctx)
 		if err != nil {
 			return nil, nil, err
 		}
 		defer closeLedger()
+		// One apply is one operation (UBI-325): the gate below, executor.Ship's
+		// own gate and its state folds all read through this view, so each
+		// ledger entry is hashed against its id once rather than once per
+		// walk. The view lives for this call only.
+		ledger := opened.Operation()
 
 		p, err := ledger.Read(in.ProposalHash)
 		if errors.Is(err, core.ErrProposalNotFound) {
