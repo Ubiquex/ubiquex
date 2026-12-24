@@ -222,6 +222,43 @@ func realPath(p string) string {
 	return abs
 }
 
+// readStackProposal reads a proposal an MCP call or the approval page
+// names by id, if it is stack's. One git-local ledger can hold several
+// stacks' proposals, and an id is a name like any other: it resolves
+// among the named stack's proposals or is refused (ADR 0010's 2026-12-24
+// amendment, UBI-332). An id that is another stack's gets the error of
+// one that is nobody's, word for word, so it does not say which it was.
+// An entry altered after it was written keeps core.ErrLedgerEntryAltered,
+// whoever's it was: its stack field is as untrusted as the rest of it.
+//
+// core.Ledger.Read itself stays unscoped: the CLI, where a person names
+// the ledger, reads any proposal in it.
+func readStackProposal(ledger *core.Ledger, stack, id string) (*core.Proposal, error) {
+	p, err := ledger.Read(id)
+	if err != nil && !errors.Is(err, core.ErrProposalNotFound) {
+		return nil, err
+	}
+	if err != nil || p.Stack != stack {
+		return nil, fmt.Errorf("stack %s has no proposal %s: %w", stack, id, core.ErrProposalNotFound)
+	}
+	return p, nil
+}
+
+// readPlan is readPlanFile held to st in the same way: a stack root's
+// .ubx/plans/ can hold another stack's plans, and one of those is
+// os.ErrNotExist here. A file that does not parse names no stack, so its
+// error is returned as it is.
+func (st *servedStack) readPlan(hash string) (*core.Proposal, error) {
+	p, err := readPlanFile(st.Root, hash)
+	if err != nil {
+		return nil, err
+	}
+	if p.Stack != st.Name {
+		return nil, os.ErrNotExist
+	}
+	return p, nil
+}
+
 // openLedger opens st's ledger the same way every CLI verb does.
 func (st *servedStack) openLedger(ctx context.Context) (*core.Ledger, func() error, error) {
 	return openLedgerForStack(ctx, st.Root, st.Name, st.Cfg)

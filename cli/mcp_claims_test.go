@@ -23,8 +23,8 @@ import (
 // certain stacks) is a claim under test. Each such claim is listed below
 // with the test that proves it, and this test fails if either goes
 // missing. A new tool, or a new claim in an old one, adds its rows here
-// in the same change. apply's claims have their own table in
-// TestMCPApply_DescriptionClaimsAreTested.
+// in the same change. apply's claims about what it verifies have their own
+// table in TestMCPApply_DescriptionClaimsAreTested.
 //
 // The --serve flag's usage text says what every tool may reach, so it is
 // listed here too, as "--serve". Its claims and stacks' "only these
@@ -45,6 +45,12 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"history", "removed_method marks one that no longer exists", "TestMCPHistory_RemovedMethodsFixture"},
 		{"history", "Reads the stack's ledger only; it never contacts a provider", "TestMCPHistory_NeverContactsAProvider"},
 		{"history", "writes nothing", "TestMCPHistory_WritesNothing"},
+		{"apply", "A proposal_hash that is another stack's is refused before any provider is started", "TestMCPApply_AnotherStacksProposalIsRefused"},
+		{"apply", "in the same words as one that does not exist, even when both stacks share a ledger", "TestMCPApply_AnotherStacksProposalIsRefused"},
+		{"apply", "even when both stacks share a ledger", "TestMCP_ProposalScope_BothStacksServed"},
+		{"why", "An id or prefix is matched only against this stack's own proposals and pending plans", "TestMCPWhy_AnotherStacksPrefixIsNotAmbiguous"},
+		{"why", "in the same words as one that does not exist, even when both stacks share a ledger", "TestMCPWhy_AnotherStacksProposalIsNotFound"},
+		{"why", "even when both stacks share a ledger", "TestMCP_ProposalScope_BothStacksServed"},
 		{"ubx_scan", "it never ships or accepts anything and never adds a proposal to the ledger", "TestMCP_Scan_New"},
 		{"ubx_scan", "It does write one thing to the stack: the ledger's salt, created on first use", "TestMCP_Scan_WritesOnlyTheSalt"},
 		{"ubx_scan", "no call can name a binary to run or supply provider configuration", "TestMCP_ProviderIsNeverNamedByTheCall"},
