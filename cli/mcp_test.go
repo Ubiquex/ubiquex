@@ -146,7 +146,7 @@ func TestMCP_ListTools(t *testing.T) {
 	want := map[string]bool{
 		"ubx_why": true, "ubx_status": true, "ubx_scan": true, "ubx_history": true,
 		"stacks": true, "state": true, "schema": true, "plan": true, "apply": true,
-		"why": true,
+		"why": true, "history": true,
 	}
 	if len(res.Tools) != len(want) {
 		t.Fatalf("got %d tools, want %d", len(res.Tools), len(want))

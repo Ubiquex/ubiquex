@@ -120,6 +120,12 @@ type historyEntryJSON struct {
 	AcceptedAt  string   `json:"accepted_at,omitempty"`
 	AcceptedBy  []string `json:"accepted_by,omitempty"`
 	AcceptedVia string   `json:"accepted_via,omitempty"`
+	// RemovedMethod marks an AcceptedVia that names a method that no
+	// longer exists (pr_merge, pr_review; UBI-300), under the name
+	// `ubx verify --json` uses for it. Only the history MCP tool sets it
+	// (servedHistory): `ubx history --json` and ubx_history give the
+	// recorded method and nothing more, as they always have.
+	RemovedMethod bool `json:"removed_method,omitempty"`
 }
 
 type historyJSON struct {
