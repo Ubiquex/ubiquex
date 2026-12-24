@@ -32,15 +32,37 @@ var ErrFloatRejected = errors.New("floating-point number not allowed in hashed c
 // with delta arrays sorted by (stack, type, name). The canonicalization
 // runs through DoubleRun, so any nondeterminism in it is a hard failure
 // here rather than a silently unstable hash.
+//
+// Hash is the write path's hash: Accept mints an id with it, and every
+// caller that produces or compares ids for something about to be written
+// uses it. Read's own content check uses hashForVerification instead.
 func Hash(p *Proposal) (string, error) {
 	canon, err := DoubleRun(func() ([]byte, error) {
-		return canonicalProposalBytes(p)
+		return canonicalize(p)
 	})
 	if err != nil {
 		return "", err
 	}
 	return sha256Hex(append([]byte(hashDomainPrefix), canon...)), nil
 }
+
+// hashForVerification is Hash with one canonicalization run instead of
+// two, for Read's check that an entry still hashes to the id it is filed
+// under, and for nothing else (ADR 0009's 2026-12-20 amendment). There a
+// nondeterministic canonicalization produces a mismatch, which refuses:
+// the safe direction, so the double run adds cost and no safety. It
+// produced about 45% of what the check added (UBI-324's measurement).
+func hashForVerification(p *Proposal) (string, error) {
+	canon, err := canonicalize(p)
+	if err != nil {
+		return "", err
+	}
+	return sha256Hex(append([]byte(hashDomainPrefix), canon...)), nil
+}
+
+// canonicalize is canonicalProposalBytes, as a variable only so a test
+// can make it nondeterministic and show which path double-runs it.
+var canonicalize = canonicalProposalBytes
 
 // canonicalProposalBytes produces the canonical JSON encoding of a
 // Proposal's hashed content: Proposal-specific field exclusion and delta

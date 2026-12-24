@@ -38,6 +38,13 @@ type Ledger struct {
 	// copy of .ubx/config or importing anything ledgerstore-shaped.
 	baseStore      string
 	externalStacks map[string]string
+
+	// verified is non-nil only on a Ledger returned by Operation: the
+	// proposals Read has already checked during that one operation
+	// (UBI-325). A Ledger from Open, OpenStore or OpenStoreForStack never
+	// has one, so a long-lived Ledger never answers "verified" from
+	// memory.
+	verified *verifiedSet
 }
 
 // Open returns a Ledger backed by the git-directory reference
@@ -155,7 +162,11 @@ var ledgerLockTTL = 2 * time.Minute
 // Head returns the current ledger head hash, or "" if the ledger has no
 // accepted proposals yet (genesis state).
 func (l *Ledger) Head() (string, error) {
-	return l.store.Head(context.Background())
+	head, err := l.store.Head(context.Background())
+	if err == nil && l.verified != nil {
+		l.verified.observeHead(head)
+	}
+	return head, err
 }
 
 // Append writes p — which must already have ID/Status/Acceptance set, see
@@ -227,6 +238,7 @@ func (l *Ledger) Append(p *Proposal) error {
 		if err := l.store.AdvanceHead(ctx, head, p.ID); err != nil {
 			return fmt.Errorf("append: %w", err)
 		}
+		l.verified.reset(p.ID)
 		return nil
 	}
 
@@ -244,6 +256,7 @@ func (l *Ledger) Append(p *Proposal) error {
 	if err := l.store.AdvanceHead(ctx, head, p.ID); err != nil {
 		return fmt.Errorf("append: %w", err)
 	}
+	l.verified.reset(p.ID)
 	return nil
 }
 
@@ -260,14 +273,22 @@ func (l *Ledger) Append(p *Proposal) error {
 // do not verify addressing is not one. The single deliberate exception is
 // readUnverified, used only by VerifyChain, whose job is to report a bad
 // hash rather than stop at it.
+//
+// On a Ledger returned by Operation, an entry whose bytes are exactly the
+// ones that already passed this check during the operation is not hashed
+// again (UBI-325). Any other bytes are checked in full.
 func (l *Ledger) Read(id string) (*Proposal, error) {
 	p, raw, err := l.readUnverified(id)
 	if err != nil {
 		return nil, err
 	}
+	if l.verified.holds(id, raw) {
+		return p, nil
+	}
 	if err := l.checkFiledUnder(p, raw, id); err != nil {
 		return nil, err
 	}
+	l.verified.add(id, raw)
 	return p, nil
 }
 
@@ -302,8 +323,18 @@ func (l *Ledger) readUnverified(id string) (*Proposal, []byte, error) {
 // or a hand edit, and who until this check existed would have had the
 // entry used without complaint. So it says what is wrong, that nothing
 // built on the entry was used, and how to get back to a working ledger.
+//
+// It hashes with hashForVerification, a single canonicalization run, not
+// Hash's double run (ADR 0009's 2026-12-20 amendment). The double run
+// guards the write path, where an id is minted and a nondeterministic
+// canonicalization would mint one nothing can reproduce. Here a
+// nondeterministic canonicalization shows up as a mismatch, which
+// refuses, so a second run would only repeat the cost.
 func (l *Ledger) checkFiledUnder(p *Proposal, raw []byte, id string) error {
-	recomputed, herr := Hash(p)
+	if onContentVerified != nil {
+		onContentVerified(id)
+	}
+	recomputed, herr := hashForVerification(p)
 	if herr == nil && recomputed == id && p.ID == id {
 		return nil
 	}

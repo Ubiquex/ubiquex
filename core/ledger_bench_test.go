@@ -14,7 +14,9 @@ import (
 //
 //	go test ./core -run '^$' -bench 'BenchmarkChainFold' -benchtime 20x
 //
-// The result is recorded on UBI-324.
+// The result is recorded on UBI-324. UBI-325 added the apply-gate cases
+// (what apply does before its first provider call, with and without an
+// Operation) and recorded those figures there.
 
 func benchChain(b *testing.B, proposals, resourcesPer int) *Ledger {
 	b.Helper()
@@ -87,5 +89,40 @@ func BenchmarkChainFold(b *testing.B) {
 				}
 			}
 		})
+		// The work apply does before its first provider call: the
+		// handler's gate (ReadForExecution), executor.Ship's own gate
+		// (ReadForExecution again), and a state fold. UBI-325 measures
+		// this, not one fold, because the repetition is what it removes.
+		head, err := l.Head()
+		if err != nil {
+			b.Fatal(err)
+		}
+		b.Run(name+"/apply-gate", func(b *testing.B) {
+			for i := 0; i < b.N; i++ {
+				if err := benchApplyGate(l, head); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+		// The same three walks through one Operation, as apply now does:
+		// a fresh one per iteration, because each iteration is one apply.
+		b.Run(name+"/apply-gate-operation", func(b *testing.B) {
+			for i := 0; i < b.N; i++ {
+				if err := benchApplyGate(l.Operation(), head); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
+}
+
+func benchApplyGate(l *Ledger, head string) error {
+	if _, _, err := l.ReadForExecution(head); err != nil {
+		return err
+	}
+	if _, _, err := l.ReadForExecution(head); err != nil {
+		return err
+	}
+	_, err := l.Chain()
+	return err
 }

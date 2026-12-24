@@ -125,11 +125,17 @@ consistency shows its own work instead of sitting silent.`,
 			}
 			applyStackDefault(cmd, &stack, cfg)
 
-			ledger, closeLedger, err := openLedgerForStack(cmd.Context(), ledgerDir, stack, cfg)
+			opened, closeLedger, err := openLedgerForStack(cmd.Context(), ledgerDir, stack, cfg)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: %w", err)}
 			}
 			defer closeLedger()
+			// One ship is one operation (UBI-325): the gate, executor.Ship's
+			// own gate and its state folds read through this view, so each
+			// ledger entry is hashed against its id once rather than once
+			// per walk. An accept earlier in this command appends, and an
+			// append makes the view forget everything it had checked.
+			ledger := opened.Operation()
 
 			out := cmd.OutOrStdout()
 			st := newStylerFull(cmd, fullHashes)
