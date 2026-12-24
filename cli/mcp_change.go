@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -118,6 +119,7 @@ type planJSON struct {
 const planToolDescription = "Propose a change to a served stack. Resolves the intent against the stack's ledger and provider schema, " +
 	"and saves the result as a pending plan in the stack's .ubx/plans/ directory, named by its proposal_hash. It also deletes this stack's " +
 	"other plan files that the ledger has moved past, because those can never be approved. It returns the proposal_hash and an approval_url. " +
+	"A plan changes the named stack only: a destroy or override naming another stack's address is refused, whether or not that stack is served. " +
 	"No infrastructure is changed, nothing is added to the ledger, and no acceptance is created: a human has to open approval_url " +
 	"in a browser on the machine running this server and approve it there. You cannot approve it, and no tool can. " +
 	"render is exactly what the human will be shown. After the human says they have approved, call apply with the same proposal_hash."
@@ -184,6 +186,9 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 		defer closeLedger()
 
 		p, err := resolver.Resolve(ledger, providers, intent, knownDependentsFor(st.Cfg, nil), resolver.WithLedgerScope(st.set.ledgerScope()))
+		if errors.Is(err, resolver.ErrDestroyOutsideStack) {
+			return nil, nil, fmt.Errorf("plan: %w. Served stacks: %s. To destroy a served stack's resource, call plan with that stack", err, strings.Join(served.names(), ", "))
+		}
 		if err != nil {
 			return nil, nil, fmt.Errorf("plan: %w", err)
 		}

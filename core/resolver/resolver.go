@@ -521,6 +521,14 @@ var (
 	// contradictory (create/modify and destroy the same thing at once).
 	ErrDestroyResourceConflict = errors.New("resolve: address cannot be both created/modified and destroyed in the same intent file")
 
+	// ErrDestroyOutsideStack means destroys[] names another stack's
+	// address. A proposal changes its own stack and no other: creates and
+	// modifies have no way to name one, and an override that does is
+	// refused too. It is checked before the ledger is asked about the
+	// address, so it says nothing about whether the resource exists
+	// (UBI-333).
+	ErrDestroyOutsideStack = errors.New("resolve: destroy names another stack's address")
+
 	// ErrDestroyTargetMissing means destroys[] names an address the
 	// ledger has never recorded (or one already tombstoned by a prior
 	// destroy) -- the destroy-specific instance of ErrModifyTargetMissing's
@@ -1069,7 +1077,7 @@ func resolveOnce(l *core.Ledger, providers []DeclaredProvider, intent *IntentFil
 	// resolution, so its target set can be threaded into resolveValue/
 	// resolveRef below (a $ref into a resource this same proposal is also
 	// destroying is refused there, ErrRefToDestroyTarget).
-	destroyByKey, destroyOrder, err := parseDestroyBatch(l, intent.Destroys, batch)
+	destroyByKey, destroyOrder, err := parseDestroyBatch(l, intent.Stack, intent.Destroys, batch)
 	if err != nil {
 		return nil, err
 	}

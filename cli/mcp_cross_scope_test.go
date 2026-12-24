@@ -259,11 +259,24 @@ func TestMCP_HistoryWithAnUnservedCrossStillReadsAndVerifies(t *testing.T) {
 	}
 }
 
-// servesLedger compares what would be opened, not how it is spelled.
-func TestServedStacks_ServesLedger(t *testing.T) {
-	gitRoot := ubxRoot(t)
+// ownsLedger compares what would be opened, not how it is spelled, and
+// answers for one stack: a ledger that is another served stack's is not
+// this one's.
+func TestServedStack_OwnsLedger(t *testing.T) {
+	gitRoot := t.TempDir()
+	writeConfig(t, gitRoot, "stack = \"payments\"\n")
 	remoteRoot := t.TempDir()
 	writeConfig(t, remoteRoot, "stack = \"orders\"\n\n[ledger]\nstore = \"mem://acme-ledger/prod\"\n")
+	approveOnLoopback(t, gitRoot, "payments", "a")
+
+	// Two more roots holding payments' ledger/ by symlink. Only the one
+	// that has its head too is the same ledger.
+	shared, entriesOnly := t.TempDir(), t.TempDir()
+	shareLedger(t, gitRoot, shared)
+	if err := os.Symlink(filepath.Join(gitRoot, "ledger"), filepath.Join(entriesOnly, "ledger")); err != nil {
+		t.Fatal(err)
+	}
+
 	served, err := loadServedStacks([]string{gitRoot, remoteRoot}, &strings.Builder{})
 	if err != nil {
 		t.Fatal(err)
@@ -278,25 +291,30 @@ func TestServedStacks_ServesLedger(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for ref, want := range map[string]bool{
-		gitRoot:                                  true,
-		gitRoot + "/":                            true,
-		link:                                     true, // a symlink to a served root
-		rel:                                      true, // relative to the process cwd, as core.OpenRef reads it
-		filepath.Join(gitRoot, "child"):          false,
-		remoteRoot:                               false, // a remote stack's ledger is not in its root
-		t.TempDir():                              false,
-		"mem://acme-ledger/prod/orders/":         true,
-		"mem://ACME-ledger/prod/orders":          true,
-		"MEM://acme-ledger/prod/orders/":         true,
-		"mem://acme-ledger/prod/orders/?prefix=": true,
-		"mem://acme-ledger/prod/billing/":        false,
-		"mem://acme-ledger/prod/":                false,
-		"mem://other-ledger/prod/orders/":        false,
-		"mem://acme-ledger/prod/orders/x/":       false,
+	for ref, want := range map[string]string{
+		gitRoot:                                  "payments",
+		gitRoot + "/":                            "payments",
+		link:                                     "payments", // a symlink to a served root
+		rel:                                      "payments", // relative to the process cwd, as core.OpenRef reads it
+		shared:                                   "payments", // another root with the same ledger files
+		entriesOnly:                              "",         // the same entries under a different head
+		filepath.Join(gitRoot, "child"):          "",
+		remoteRoot:                               "", // a remote stack's ledger is not in its root
+		t.TempDir():                              "",
+		"mem://acme-ledger/prod/orders/":         "orders",
+		"mem://ACME-ledger/prod/orders":          "orders",
+		"MEM://acme-ledger/prod/orders/":         "orders",
+		"mem://acme-ledger/prod/orders/?prefix=": "orders",
+		"mem://acme-ledger/prod/payments/":       "", // payments is git-local
+		"mem://acme-ledger/prod/billing/":        "",
+		"mem://acme-ledger/prod/":                "",
+		"mem://other-ledger/prod/orders/":        "",
+		"mem://acme-ledger/prod/orders/x/":       "",
 	} {
-		if got := served.servesLedger(ref); got != want {
-			t.Errorf("servesLedger(%q) = %v, want %v", ref, got, want)
+		for _, stack := range []string{"payments", "orders"} {
+			if got := served.byName[stack].ownsLedger(ref); got != (stack == want) {
+				t.Errorf("%s.ownsLedger(%q) = %v", stack, ref, got)
+			}
 		}
 	}
 }

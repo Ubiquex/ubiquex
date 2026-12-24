@@ -28,10 +28,10 @@ import (
 // Every tool sees only these
 // (ubiquex-knowledge/decisions/0010-the-served-set-is-the-only-scope.md).
 // An agent addresses a stack by name and never by path: no tool takes a
-// ledger_dir, a $cross may read only a served stack's ledger
-// (servedStacks.ledgerScope, applied by plan), and a plan file whose
-// cross-stack pin names any other ledger is refused without that ledger
-// being opened (checkPendingPlan, used by the approval page and why). So
+// ledger_dir, a $cross may read only a served stack, from that stack's own
+// ledger (servedStacks.ledgerScope, applied by plan), and a plan file whose
+// cross-stack pin names any other stack or ledger is refused without that
+// ledger being opened (checkPendingPlan, used by the approval page and why). So
 // an agent cannot point the server at a stack nobody configured it to
 // serve. The one stated exception is known_dependents in a served
 // stack's own .ubx/config, opened only to refuse a destroy that would
@@ -152,55 +152,83 @@ func (s *servedStacks) get(name string) (*servedStack, error) {
 }
 
 // ledgerScope is the served set as a resolver.LedgerScope: a neighbour
-// ledger may be read only if it is a served stack's own ledger (ADR
-// 0010). The refusal names the served stacks and what the person running
-// the server does to allow the read: serve that stack too. There is no
-// second list of permitted targets.
+// stack may be read only if it is served, and only from its own ledger
+// (ADR 0010). The scope is the stack, not the directory: a served root's
+// ledger can also hold an unserved stack's resources, and those stay out
+// of reach (UBI-333). The refusal names the served stacks and what the
+// person running the server does to allow the read: serve that stack too.
+// There is no second list of permitted targets. It is written from the
+// names alone, before any ledger is opened, so it cannot say what an
+// unserved stack holds.
 func (s *servedStacks) ledgerScope() resolver.LedgerScope {
-	return func(ref string) error {
-		if s.servesLedger(ref) {
-			return nil
+	return func(stack, ref string) error {
+		names := strings.Join(s.names(), ", ")
+		if st, ok := s.byName[stack]; ok {
+			if st.ownsLedger(ref) {
+				return nil
+			}
+			own := "its own ledger"
+			if !st.remoteStore() {
+				own = "its own ledger, ledger_dir " + st.Root
+			}
+			return fmt.Errorf("that is not stack %s's ledger. Served stacks: %s. A served stack is read only from %s", stack, names, own)
 		}
-		fix := "serve that stack too, by adding --serve <its stack root> where this server is started"
-		if !strings.Contains(ref, "://") {
-			abs, _ := filepath.Abs(ref)
-			fix = fmt.Sprintf("serve it too, by adding --serve %s where this server is started", abs)
+		// ref is offered as the root to serve only when it is not one
+		// already: serving it again would not serve this stack.
+		root := "<its stack root>"
+		if !strings.Contains(ref, "://") && !s.servesRoot(ref) {
+			root, _ = filepath.Abs(ref)
 		}
-		return fmt.Errorf("that ledger is not a stack this server serves. Served stacks: %s. To reference it, the person running the server has to %s", strings.Join(s.names(), ", "), fix)
+		return fmt.Errorf("%q is not a stack this server serves. Served stacks: %s. To reference it, the person running the server has to serve it too, by adding --serve %s where this server is started", stack, names, root)
 	}
 }
 
-// servesLedger reports whether ref, a ledger address as core.OpenRef
-// takes it, is one of the served stacks' own ledgers: the same directory
-// for a git-local stack (symlinks resolved), or the same store and
-// prefix, once opened, for a remote one.
-func (s *servedStacks) servesLedger(ref string) bool {
-	if strings.Contains(ref, "://") {
-		want, err := ledgerstore.CanonicalAddress(ref)
-		if err != nil {
-			return false
-		}
-		for _, st := range s.byName {
-			if !st.remoteStore() {
-				continue
-			}
-			addr, err := ledgerstore.WithStack(st.Cfg.Ledger.Store, st.Name)
-			if err != nil {
-				continue
-			}
-			if got, err := ledgerstore.CanonicalAddress(addr); err == nil && got == want {
-				return true
-			}
-		}
-		return false
-	}
-	want := realPath(ref)
+// servesRoot reports whether dir is a served stack's root.
+func (s *servedStacks) servesRoot(dir string) bool {
 	for _, st := range s.byName {
-		if !st.remoteStore() && realPath(st.Root) == want {
+		if realPath(st.Root) == realPath(dir) {
 			return true
 		}
 	}
 	return false
+}
+
+// ownsLedger reports whether ref, a ledger address as core.OpenRef takes
+// it, is st's own ledger: for a git-local stack the same files, for a
+// remote one the same store and prefix, once opened.
+func (st *servedStack) ownsLedger(ref string) bool {
+	if strings.Contains(ref, "://") {
+		if !st.remoteStore() {
+			return false
+		}
+		want, err := ledgerstore.CanonicalAddress(ref)
+		if err != nil {
+			return false
+		}
+		addr, err := ledgerstore.WithStack(st.Cfg.Ledger.Store, st.Name)
+		if err != nil {
+			return false
+		}
+		got, err := ledgerstore.CanonicalAddress(addr)
+		return err == nil && got == want
+	}
+	return !st.remoteStore() && sameGitLedger(st.Root, ref)
+}
+
+// sameGitLedger reports whether two directories hold one git-local
+// ledger: they are the same directory, or both the entries (ledger/) and
+// the head (.ubx/ledger.lock) are the same files, which is how two stack
+// roots come to share a ledger. Symlinks are resolved.
+func sameGitLedger(a, b string) bool {
+	if realPath(a) == realPath(b) {
+		return true
+	}
+	for _, part := range []string{"ledger", filepath.Join(".ubx", "ledger.lock")} {
+		if realPath(filepath.Join(a, part)) != realPath(filepath.Join(b, part)) {
+			return false
+		}
+	}
+	return true
 }
 
 // remoteStore reports whether st's ledger lives in a remote store rather
@@ -220,6 +248,19 @@ func realPath(p string) string {
 		return real
 	}
 	return abs
+}
+
+// ownProposals is the proposals in ps that are stack's own, in order. A
+// git-local ledger's address lookup also finds another stack's proposal
+// that only read the resource through a $cross (UBI-333).
+func ownProposals(ps []*core.Proposal, stack string) []*core.Proposal {
+	var own []*core.Proposal
+	for _, p := range ps {
+		if p.Stack == stack {
+			own = append(own, p)
+		}
+	}
+	return own
 }
 
 // readStackProposal reads a proposal an MCP call or the approval page
@@ -317,7 +358,8 @@ func registerStacksTool(server *mcp.Server, served *servedStacks) {
 		Name: "stacks",
 		Description: "List the stacks this server serves, with each one's current ledger head and the address of every live resource " +
 			"(<stack>.<type>.<name>). These are the only stacks any tool here accepts; refer to a stack by the name given here, since no tool takes a path. " +
-			"A $cross in a plan may read only these stacks' ledgers, and a pending plan whose cross-stack pin names any other ledger cannot be approved. " +
+			"A $cross in a plan may read only these stacks, each from its own ledger, and a pending plan whose cross-stack pin names any other stack or ledger cannot be approved. " +
+			"That holds for a $cross and a pin even when a stack not listed here shares one of these stacks' ledgers. " +
 			"The one exception: a destroy also reads the ledgers this stack's own .ubx/config lists as known_dependents, only to refuse a destroy that would orphan something there. " +
 			"Call this first: a modify or destroy in plan has to name an address that exists.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in stacksToolInput) (*mcp.CallToolResult, any, error) {

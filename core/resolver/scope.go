@@ -9,23 +9,27 @@ import (
 	"github.com/ubiquex/ubiquex/core"
 )
 
-// LedgerScope says whether a neighbour ledger may be read: ref is the
-// ledger address a $cross resolves to, or a cross_stack_pin records,
-// exactly as core.OpenRef would be given it. It returns nil to allow the
-// read and an error, written for whoever has to act on it, to refuse it.
+// LedgerScope says whether a neighbour stack's resource may be read from
+// a ledger. stack is the stack of the address a $cross names in "to", or
+// a cross_stack_pin records. ref is the ledger that $cross resolves to, or
+// the pin records, exactly as core.OpenRef would be given it. Both are
+// needed: one git-local ledger can hold several stacks' resources, so the
+// ledger alone does not say whose is read (UBI-333). It returns nil to
+// allow the read and an error, written for whoever has to act on it, to
+// refuse it.
 //
 // `ubx mcp` passes one built from its served set, because there the
 // intent comes from an agent and the served set is the only scope
 // (ubiquex-knowledge/decisions/0010-the-served-set-is-the-only-scope.md).
 // The CLI passes none: a person running `ubx plan` names neighbour
 // ledgers on their own machine, as before.
-type LedgerScope func(ref string) error
+type LedgerScope func(stack, ref string) error
 
 // ErrCrossOutsideScope wraps a LedgerScope refusal of a $cross target or a
 // recorded cross-stack pin.
 var ErrCrossOutsideScope = errors.New("cross-stack reference is outside this server's scope")
 
-// WithLedgerScope refuses any $cross whose target ledger scope refuses.
+// WithLedgerScope refuses any $cross whose target scope refuses.
 // Every $cross in the intent is checked before anything is resolved and
 // before any ledger but the stack's own is opened, and again in
 // resolveCross immediately before its neighbour ledger is opened.
@@ -33,12 +37,14 @@ func WithLedgerScope(scope LedgerScope) ResolveOption {
 	return func(o *resolveOptions) { o.scope = scope }
 }
 
-// inScope applies scope to c's ledger address.
+// inScope applies scope to the stack c reads and the ledger it reads it
+// from. The stack is the one in "to": the "stack" form's own name only
+// says which ledger to open.
 func (c *crossTarget) inScope(scope LedgerScope) error {
 	if scope == nil {
 		return nil
 	}
-	if err := scope(c.ref); err != nil {
+	if err := scope(c.addr.Stack, c.ref); err != nil {
 		target := c.ref
 		if c.stack != "" {
 			target = fmt.Sprintf("stack %q (%s)", c.stack, c.ref)
@@ -119,8 +125,9 @@ func walkCross(v interface{}, fn func(map[string]interface{}) error) error {
 }
 
 // VerifyPinsWithin is VerifyPins for a proposal whose pins must lie
-// inside scope: a cross_stack_pin naming a ledger scope refuses is
-// reported, and that ledger is never opened. The approval page and the
+// inside scope: a cross_stack_pin on a stack or ledger scope refuses is
+// reported, and that ledger is never opened. So is one whose resource is
+// not an address, since nothing says whose it is. The approval page and the
 // served why tool use it; a plan file is something anyone with write
 // access to .ubx/plans/ can have edited, so its pins are agent input as
 // much as the intent that produced them.
@@ -130,7 +137,11 @@ func VerifyPinsWithin(p *core.Proposal, scope LedgerScope) error {
 			if in.Kind != "cross_stack_pin" {
 				continue
 			}
-			if err := scope(in.LedgerDir); err != nil {
+			addr, ok := core.ParseAddress(in.Resource)
+			if !ok {
+				return fmt.Errorf("%w: the pin on %s names %q, which is not a resource address", ErrCrossOutsideScope, in.LedgerDir, in.Resource)
+			}
+			if err := scope(addr.Stack, in.LedgerDir); err != nil {
 				return fmt.Errorf("%w: the pin for %s reads %s: %v", ErrCrossOutsideScope, in.Resource, in.LedgerDir, err)
 			}
 		}
