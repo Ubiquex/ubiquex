@@ -170,17 +170,17 @@ const whyServedToolDescription = "Answer \"is this what someone approved, and wh
 	"An id or prefix is matched only against this stack's own proposals and pending plans: one that is another stack's is refused in the same words as one that does not exist, even when both stacks share a ledger. " +
 	"The verdict comes first: approved (the acceptance re-checks: the page the human approved still hashes to what they were shown), " +
 	"not_reverifiable (someone approved it, but the approval cannot be checked again from the ledger: a local `ubx accept`/`ubx ship`, " +
-	"a removed acceptance method, or a check that could not reach a conclusion), failed (the check found the record does not hold, " +
+	"a removed acceptance method, a check that could not reach a conclusion, or a change made under another stack, which is not shown), failed (the check found the record does not hold, " +
 	"or the ledger chain is broken), unapproved (the record carries no acceptance, or a plan at the gate can no longer be approved), " +
 	"or pending (a plan waiting at the gate: approval_url is where the human approves it, and there are no records yet). " +
 	"For an address the verdict is for the record behind the current value, or for a destroyed resource the record that destroyed it; " +
 	"with attribute, for the record that set that attribute (the weakest of them, for an object whose leaves were set by several). " +
 	"chain_intact is on every answer. On a broken chain the verdict is failed and there are no records: the ledger will not read past an entry altered after it was written. " +
-	"records, newest first, are the proposals that touched the subject, each with its acceptance, its own check (the same check `ubx verify` runs), " +
+	"records, newest first, are this stack's own proposals that touched the subject (another stack's that only read it is not listed), each with its acceptance, its own check (the same check `ubx verify` runs), " +
 	"its sources, drift attribution, apply outcome, and a captured `ubx chat` conversation where one is named and still matches its recorded hash. " +
 	"For an address, attributes lists every current attribute with set_by, the index of the record that set it. " +
 	"It reads the stack's ledger, its pending plan files, and any dialogue file a record names; for a pending plan with a cross-stack pin, " +
-	"it also opens the ledger that pin names if that is a served stack's, and otherwise reports the plan unapproved without opening it. " +
+	"it also opens the ledger that pin names if the pinned stack is served and that is its own ledger, and otherwise reports the plan unapproved without opening it. " +
 	"It never contacts a provider and writes nothing."
 
 func registerServedWhyTool(server *mcp.Server, served *servedStacks, channel approval.Channel) {
@@ -372,6 +372,7 @@ func whyAddress(ledger *core.Ledger, st *servedStack, addr core.Address, attribu
 	if err != nil {
 		return fmt.Errorf("why: %w", err)
 	}
+	proposals = ownProposals(proposals, st.Name)
 	if len(proposals) == 0 {
 		return fmt.Errorf("no proposal in stack %s touches %s. The stacks tool lists the addresses it holds", st.Name, addr)
 	}
@@ -407,6 +408,9 @@ func whyAddress(ledger *core.Ledger, st *servedStack, addr core.Address, attribu
 	}
 
 	if attribute != "" {
+		if blame.Destroyed && out.DestroyedBy == nil {
+			return fmt.Errorf("%s was destroyed, so it has no current attribute %s. Ask without attribute for its history", addr, attribute)
+		}
 		if blame.Destroyed {
 			return fmt.Errorf("%s was destroyed by %s, so it has no current attribute %s. Ask without attribute for its history", addr, blame.DestroyedBy.ProposalID, attribute)
 		}
@@ -418,9 +422,11 @@ func whyAddress(ledger *core.Ledger, st *servedStack, addr core.Address, attribu
 		out.Attributes = matched
 		decided := map[int]bool{}
 		for _, a := range matched {
-			if a.SetBy != nil {
-				decided[*a.SetBy] = true
+			if a.SetBy == nil {
+				out.Verdict, out.VerdictWhy = madeUnderAnotherStack(st, "set the current value of "+a.Path)
+				return nil
 			}
+			decided[*a.SetBy] = true
 		}
 		out.Verdict, out.VerdictWhy = weakestVerdict(out.Records, decided)
 		if len(decided) > 1 {
@@ -430,7 +436,9 @@ func whyAddress(ledger *core.Ledger, st *servedStack, addr core.Address, attribu
 	}
 
 	switch {
-	case blame.Destroyed && out.DestroyedBy != nil:
+	case blame.Destroyed && out.DestroyedBy == nil:
+		out.Verdict, out.VerdictWhy = madeUnderAnotherStack(st, "destroyed it")
+	case blame.Destroyed:
 		out.Verdict, out.VerdictWhy = verdictOfRecord(out.Records[*out.DestroyedBy])
 		out.VerdictWhy = "destroyed; the verdict is for the record that destroyed it: " + out.VerdictWhy
 	default:
@@ -441,8 +449,10 @@ func whyAddress(ledger *core.Ledger, st *servedStack, addr core.Address, attribu
 		if found {
 			if i := at(last.ID); i != nil {
 				out.Verdict, out.VerdictWhy = verdictOfRecord(out.Records[*i])
-				return nil
+			} else {
+				out.Verdict, out.VerdictWhy = madeUnderAnotherStack(st, "set its current value")
 			}
+			return nil
 		}
 		// Nothing holds a current value: every create was approved but
 		// none has applied. The newest record is the latest decision.
@@ -450,6 +460,15 @@ func whyAddress(ledger *core.Ledger, st *servedStack, addr core.Address, attribu
 		out.VerdictWhy = "no current value: no record touching it has applied yet. The verdict is for the newest record: " + out.VerdictWhy
 	}
 	return nil
+}
+
+// madeUnderAnotherStack is the verdict when what the subject holds now
+// came from a proposal that is not st's own, which is not in records. A
+// shared ledger can hold one from before a destroy was held to its own
+// stack (UBI-333). Saying nothing would leave the verdict to a record
+// that did not decide it.
+func madeUnderAnotherStack(st *servedStack, did string) (string, string) {
+	return verdictNotReverifiable, fmt.Sprintf("the change that %s was not made under stack %s, so it is not in these records and they do not show who approved it. `ubx why` on the machine running this server shows it", did, st.Name)
 }
 
 // matchAttribute finds attribute among the current attributes: one leaf,

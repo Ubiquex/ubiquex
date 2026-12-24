@@ -301,9 +301,6 @@ func TestMCPApproval_AnotherStacksProposalIsNotShown(t *testing.T) {
 func TestMCP_ProposalScope_BothStacksServed(t *testing.T) {
 	payments, _ := servedFixtureStack(t)
 	billing := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(billing, ".ubx"), 0o755); err != nil {
-		t.Fatal(err)
-	}
 	logs := t.TempDir()
 	launches := func(stack string) int {
 		b, err := os.ReadFile(filepath.Join(logs, stack))
@@ -325,15 +322,7 @@ func TestMCP_ProposalScope_BothStacksServed(t *testing.T) {
 	for _, stack := range []string{"payments", "billing"} {
 		ids[stack] = approveOnLoopback(t, payments, stack, "shared")
 	}
-	// One ledger, two roots: billing's ledger is payments', by symlink.
-	if _, err := core.Open(payments).Salt(); err != nil {
-		t.Fatal(err)
-	}
-	for _, path := range []string{"ledger", filepath.Join(".ubx", "ledger.lock"), filepath.Join(".ubx", "salt")} {
-		if err := os.Symlink(filepath.Join(payments, path), filepath.Join(billing, path)); err != nil {
-			t.Fatal(err)
-		}
-	}
+	shareLedger(t, payments, billing)
 	h := newChangeHarnessForRoots(t, payments, billing)
 
 	other := map[string]string{"payments": "billing", "billing": "payments"}

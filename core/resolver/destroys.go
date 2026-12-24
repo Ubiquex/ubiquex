@@ -23,7 +23,7 @@ import (
 // result (the destroy-target set) can be threaded into resolveValue/
 // resolveRef to refuse a $ref into a resource this same proposal is
 // removing (ErrRefToDestroyTarget).
-func parseDestroyBatch(l *core.Ledger, destroys []string, resourceBatch map[string]*batchEntry) (byKey map[string]core.Address, order []string, err error) {
+func parseDestroyBatch(l *core.Ledger, stack string, destroys []string, resourceBatch map[string]*batchEntry) (byKey map[string]core.Address, order []string, err error) {
 	if len(destroys) == 0 {
 		return nil, nil, nil
 	}
@@ -33,6 +33,9 @@ func parseDestroyBatch(l *core.Ledger, destroys []string, resourceBatch map[stri
 		addr, ok := core.ParseAddress(s)
 		if !ok {
 			return nil, nil, fmt.Errorf("%w: %q is not a valid address", ErrRefNotFound, s)
+		}
+		if addr.Stack != stack {
+			return nil, nil, fmt.Errorf("%w: %s targets stack %q, this document is stack %q -- a destroy can only target its own stack's resources", ErrDestroyOutsideStack, addr, addr.Stack, stack)
 		}
 		key := addr.String()
 		if _, dup := byKey[key]; dup {

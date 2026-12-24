@@ -11,10 +11,10 @@ import (
 )
 
 // refuseAllBut is a LedgerScope allowing exactly the refs named, and
-// recording every ref it was asked about.
+// recording every stack and ref it was asked about, as "stack ref".
 func refuseAllBut(asked *[]string, allowed ...string) LedgerScope {
-	return func(ref string) error {
-		*asked = append(*asked, ref)
+	return func(stack, ref string) error {
+		*asked = append(*asked, stack+" "+ref)
 		for _, a := range allowed {
 			if ref == a {
 				return nil
@@ -65,15 +65,17 @@ func TestResolve_WithLedgerScope_ChecksTheStackFormsDerivedAddress(t *testing.T)
 	l := core.OpenStoreForStack(nil, testBase, nil)
 	opens := countingOpener(t)
 	intent := intentFile("payments",
-		ri("aws_db_instance", "db", OpCreate, `{"vpc_id":{"$cross":{"stack":"networking","to":"networking.aws_vpc.main.id"}}}`),
+		ri("aws_db_instance", "db", OpCreate, `{"vpc_id":{"$cross":{"stack":"networking","to":"billing.aws_vpc.main.id"}}}`),
 	)
 	var asked []string
 	_, err := Resolve(l, singleProvider(newFakeSchema()), intent, nil, WithLedgerScope(refuseAllBut(&asked)))
 	if !errors.Is(err, ErrCrossOutsideScope) {
 		t.Fatalf("want ErrCrossOutsideScope, got %v", err)
 	}
-	if len(asked) != 1 || asked[0] != testBase+"/networking/" {
-		t.Fatalf("the scope was asked about %v, want exactly the derived address", asked)
+	// The stack asked about is the one whose resource is read, billing,
+	// not the one the "stack" form opens a ledger for.
+	if len(asked) != 1 || asked[0] != "billing "+testBase+"/networking/" {
+		t.Fatalf("the scope was asked about %v, want exactly the stack in \"to\" and the derived address", asked)
 	}
 	if !strings.Contains(err.Error(), `stack "networking"`) {
 		t.Fatalf("the refusal must name the stack the $cross asked for: %v", err)
@@ -139,6 +141,29 @@ func TestVerifyPinsWithin_RefusesAForeignPinWithoutOpeningIt(t *testing.T) {
 	}
 	if *opens != 0 {
 		t.Fatalf("a refused pin's ledger was opened %d time(s)", *opens)
+	}
+}
+
+// A pin's stack comes from the resource it names. One that names none is
+// refused rather than let through on its ledger alone.
+func TestVerifyPinsWithin_ChecksTheStackThePinNames(t *testing.T) {
+	served := t.TempDir()
+	pin := func(resource string) *core.Proposal {
+		return &core.Proposal{Resolution: core.Resolution{Inputs: []core.ResolutionInput{
+			{Kind: "cross_stack_pin", Resource: resource, LedgerDir: served},
+		}}}
+	}
+	var asked []string
+	if err := VerifyPinsWithin(pin("billing.aws_vpc.main"), refuseAllBut(&asked, served)); err != nil {
+		t.Fatalf("an allowed pin was refused: %v", err)
+	}
+	if len(asked) != 1 || asked[0] != "billing "+served {
+		t.Fatalf("the scope was asked about %v, want the pin's stack and ledger", asked)
+	}
+	for _, resource := range []string{"", "billing"} {
+		if err := VerifyPinsWithin(pin(resource), refuseAllBut(&asked, served)); !errors.Is(err, ErrCrossOutsideScope) {
+			t.Errorf("a pin naming %q: want ErrCrossOutsideScope, got %v", resource, err)
+		}
 	}
 }
 

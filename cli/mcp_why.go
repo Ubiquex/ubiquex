@@ -56,6 +56,7 @@ func computeWhyJSON(ctx context.Context, cfg *Config, ledgerDir, stack, arg stri
 	if err != nil {
 		return nil, err
 	}
+	proposals = ownProposals(proposals, addr.Stack)
 	if len(proposals) == 0 {
 		return nil, fmt.Errorf("no proposals found for %s", addr)
 	}

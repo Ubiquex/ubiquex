@@ -3,6 +3,7 @@ package resolver
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -327,6 +328,34 @@ func TestResolve_DestroyTargetMissing_Rejected(t *testing.T) {
 	_, err := Resolve(l, singleProvider(newFakeSchema()), intent, nil)
 	if !errors.Is(err, ErrDestroyTargetMissing) {
 		t.Fatalf("got %v, want ErrDestroyTargetMissing", err)
+	}
+}
+
+// A destroy is held to its document's stack, like creates, modifies and
+// overrides (UBI-333). One git-local ledger can hold both stacks, and the
+// refusal is the same whether or not it holds the resource named.
+func TestResolve_DestroyOfAnotherStack_Rejected(t *testing.T) {
+	l := core.Open(t.TempDir())
+	seedLedger(t, l, core.Address{Stack: "billing", Type: "aws_vpc", Name: "main"}, `{"id":"vpc-1"}`)
+
+	refusal := func(name string) string {
+		intent := intentFile("payments")
+		intent.Destroys = []string{"billing.aws_vpc." + name}
+		_, err := Resolve(l, singleProvider(newFakeSchema()), intent, nil)
+		if !errors.Is(err, ErrDestroyOutsideStack) {
+			t.Fatalf("destroying billing.aws_vpc.%s from payments: got %v, want ErrDestroyOutsideStack", name, err)
+		}
+		return strings.ReplaceAll(err.Error(), name, "<name>")
+	}
+	if held, unknown := refusal("main"), refusal("ghost"); held != unknown {
+		t.Fatalf("the refusal says whether the resource exists:\n%s\n%s", held, unknown)
+	}
+
+	// billing's own document still destroys it.
+	intent := intentFile("billing")
+	intent.Destroys = []string{"billing.aws_vpc.main"}
+	if _, err := Resolve(l, singleProvider(newFakeSchema()), intent, nil); err != nil {
+		t.Fatalf("billing's own destroy: %v", err)
 	}
 }
 
