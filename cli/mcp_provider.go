@@ -11,12 +11,12 @@ import (
 	"github.com/ubiquex/ubiquex/provider"
 )
 
-// stackReaders is how ubx_scan, and ubx_status with drift, reach a
+// stackReaders is how scan, ubx_scan, and ubx_status with drift, reach a
 // provider: from the served stack's own .ubx/config and nothing else.
 //
 // An agent never names an executable
 // (ubiquex-knowledge/decisions/0010-the-served-set-is-the-only-scope.md,
-// 2026-12-20 amendment). These two tools used to take provider_path,
+// 2026-12-20 amendment). The two older tools used to take provider_path,
 // source, provider_version and provider_config per call, so the model
 // chose which binary ran on the operator's machine and what configuration
 // it got. Now the choice is the stack's, made the way apply makes it

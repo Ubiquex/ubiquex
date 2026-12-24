@@ -66,6 +66,8 @@ func TestMCP_UnservedStackIsRefusedByEveryTool(t *testing.T) {
 		{"why", map[string]any{"stack": "billing", "subject": "billing.fake_widget.mcp-fixture"}},
 		{"history", map[string]any{"stack": "billing"}},
 		{"history", map[string]any{"stack": "billing", "before": strings.Repeat("a", 64)}},
+		{"scan", map[string]any{"stack": "billing"}},
+		{"scan", map[string]any{"stack": "billing", "address": "billing.fake_widget.mcp-fixture"}},
 		{"plan", map[string]any{"stack": "billing", "intent": map[string]any{}}},
 		{"apply", map[string]any{"stack": "billing", "proposal_hash": strings.Repeat("a", 64)}},
 	}
@@ -94,6 +96,7 @@ func TestMCP_LedgerDirIsNeverHonoured(t *testing.T) {
 		{"ubx_status", map[string]any{"stack": "payments", "ledger_dir": other}},
 		{"ubx_history", map[string]any{"stack": "payments", "ledger_dir": other}},
 		{"history", map[string]any{"stack": "payments", "ledger_dir": other}},
+		{"scan", map[string]any{"stack": "payments", "ledger_dir": other}},
 		{"ubx_scan", map[string]any{
 			"stack": "payments", "type": "fake_widget", "name": "mcp-fixture",
 			"lookup":     `{"name":"mcp-fixture"}`,
