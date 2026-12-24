@@ -1,6 +1,10 @@
 package core
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"sort"
+	"strconv"
+)
 
 // RedactedMarkerKey is the JSON object key UBI-23's redaction convention
 // uses to mark a sensitive attribute value that's been replaced with a
@@ -72,4 +76,88 @@ func countRedactedValue(v interface{}) int {
 	default:
 		return 0
 	}
+}
+
+// RedactedPaths returns, sorted, the dot-path within raw of every value
+// that is a $redacted marker or holds one, for a caller that has to
+// refuse to send such a value to a provider (UBI-330). The marker is a
+// salted fingerprint of a sensitive attribute, never the secret, so a
+// create or modify carrying one would apply the fingerprint as though it
+// were the value.
+//
+// It looks everywhere such a marker can end up: in nested objects, in
+// arrays (an element's index is its path segment), and inside a string
+// that holds a JSON document, which is where the resolver re-encodes a
+// $cross or $ref it resolved inside a policy document or similar. A
+// string is reported at its own path, since the attribute is what a
+// person has to fix. A marker found at the root of raw is reported as "".
+// Anything that does not decode is reported as nothing: deciding whether
+// a value is well formed is not this function's job.
+func RedactedPaths(raw json.RawMessage) []string {
+	var v interface{}
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return nil
+	}
+	var paths []string
+	collectRedacted(v, "", &paths)
+	sort.Strings(paths)
+	return paths
+}
+
+// RedactedPathsIn is RedactedPaths over a map of values keyed by
+// dot-path, the shape a modify's after takes (core.DiffAttributes): every
+// key whose value is, or holds, a marker, with the path within the value
+// appended. The resolver's plan-time check and ship's decline both use
+// it, so the two cannot disagree about what a modify carries.
+func RedactedPathsIn(values map[string]json.RawMessage) []string {
+	var paths []string
+	for key, raw := range values {
+		for _, inner := range RedactedPaths(raw) {
+			paths = append(paths, joinRedactedPath(key, inner))
+		}
+	}
+	sort.Strings(paths)
+	return paths
+}
+
+func collectRedacted(v interface{}, path string, out *[]string) {
+	switch t := v.(type) {
+	case map[string]interface{}:
+		if isRedactedMarker(t) {
+			*out = append(*out, path)
+			return
+		}
+		for k, vv := range t {
+			collectRedacted(vv, joinRedactedPath(path, k), out)
+		}
+	case []interface{}:
+		for i, vv := range t {
+			collectRedacted(vv, joinRedactedPath(path, strconv.Itoa(i)), out)
+		}
+	case string:
+		var inner interface{}
+		if err := json.Unmarshal([]byte(t), &inner); err != nil {
+			return
+		}
+		// Only an object or array is a document; a string such as "3"
+		// or "\"x\"" also decodes, and holds nothing.
+		switch inner.(type) {
+		case map[string]interface{}, []interface{}:
+			var found []string
+			collectRedacted(inner, "", &found)
+			if len(found) > 0 {
+				*out = append(*out, path)
+			}
+		}
+	}
+}
+
+func joinRedactedPath(prefix, seg string) string {
+	switch {
+	case prefix == "":
+		return seg
+	case seg == "":
+		return prefix
+	}
+	return prefix + "." + seg
 }

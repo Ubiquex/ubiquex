@@ -2038,6 +2038,19 @@ func shipCreate(ctx context.Context, app Applier, providerConfig json.RawMessage
 		rcd.tally(core.ResourceFailed)
 		return rcd.persist()
 	}
+	// The backstop: Resolve already refuses such a create at plan time
+	// (resolver.ErrRedactedValue), so this fires only for a proposal
+	// planned before that check existed, or built some other way. It
+	// runs on the substituted config, before the provider is asked for
+	// anything and before in_flight is recorded, so nothing is sent and
+	// nothing may exist.
+	if paths := redactedConfigPaths(planned); len(paths) > 0 {
+		rcd.recordErr(ctx, ra, fmt.Sprintf(
+			"declined: value(s) at %s are redacted, and a redacted value can't be applied -- the ledger holds a salted fingerprint of a sensitive attribute, not the real secret material, and ubx will never send that fingerprint to the provider as though it were the value",
+			strings.Join(paths, ", ")), core.ErrorTerminal)
+		rcd.tally(core.ResourceFailed)
+		return rcd.persist()
+	}
 
 	providerSchema, resourceSchemas, err := app.Schema(ctx)
 	if err != nil {
@@ -2718,15 +2731,23 @@ func lookupFor(p *core.Proposal, addr core.Address) (json.RawMessage, bool) {
 // can never be shipped automatically (ubiquex-knowledge/docs/engine/executor.md, ubiquex-knowledge/docs/engine/schema.md's
 // apply-record amendment): the ledger never held the real material to
 // begin with.
+//
+// It uses core.RedactedPathsIn, the same detector a create's config goes
+// through (redactedConfigPaths) and the resolver refuses with at plan
+// time, so a marker in an array or inside a JSON-encoded string is
+// declined here too (UBI-330).
 func redactedAfterPaths(mod core.Modification) []string {
-	var paths []string
-	for path, raw := range mod.After {
-		if core.IsRedactedValue(raw) {
-			paths = append(paths, path)
-		}
-	}
-	sort.Strings(paths)
-	return paths
+	return core.RedactedPathsIn(mod.After)
+}
+
+// redactedConfigPaths is redactedAfterPaths for a create: every path in
+// its planned config that is, or holds, a $redacted marker (UBI-330).
+// Before this, only modifies were checked, so a create whose config had
+// a fingerprint in it, put there by a $cross or $ref to a sensitive
+// attribute or written in by hand, was sent to the provider as though
+// the fingerprint were the value.
+func redactedConfigPaths(planned json.RawMessage) []string {
+	return core.RedactedPaths(planned)
 }
 
 func recordTransition(ctx context.Context, ra *core.ResourceApply, state core.ResourceState, detail string) {

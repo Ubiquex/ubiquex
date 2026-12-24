@@ -603,6 +603,18 @@ var (
 	// safety check in this file.
 	ErrSecretEmbeddedInString = errors.New("resolve: a $secret value can't be embedded inside a JSON-encoded string attribute -- no redaction path exists for it there")
 
+	// ErrRedactedValue means a create's config, or a modify's changed
+	// value, is or holds a $redacted marker (UBI-330). A ledger never
+	// holds a sensitive attribute's real value, only its salted
+	// fingerprint, so a $ref or $cross to one resolves to the
+	// fingerprint, and so does a marker copied in from recorded state.
+	// Applying it would send the fingerprint to the provider as though
+	// it were the secret. Refused here, at plan time, so a human is never
+	// asked to approve a change that cannot be applied; ship declines it
+	// as well (core/executor's redactedConfigPaths and
+	// redactedAfterPaths), as the backstop.
+	ErrRedactedValue = errors.New("a redacted value can't be applied: the ledger holds only a salted fingerprint of a sensitive attribute, never the secret itself, so there is no real value to send the provider")
+
 	// ErrUnknownConfigKey means a resource intent's config carries a key
 	// that matches no real attribute or nested-block name in its type's
 	// own provider schema at the pinned version (UBI-66,
@@ -1264,6 +1276,9 @@ func resolveOnce(l *core.Ledger, providers []DeclaredProvider, intent *IntentFil
 			if len(e.ri.Sources) > 0 {
 				node["sources"] = e.ri.Sources
 			}
+			if err := refuseRedactedConfig(e.addr, e.resolvedConfig); err != nil {
+				return nil, err
+			}
 			b, err := json.Marshal(node)
 			if err != nil {
 				return nil, fmt.Errorf("resolve %s: %w", e.addr, err)
@@ -1280,6 +1295,12 @@ func resolveOnce(l *core.Ledger, providers []DeclaredProvider, intent *IntentFil
 			d := decisions[key]
 			if d == nil || d.dropped {
 				continue
+			}
+			// Only the changed values: an unchanged sensitive attribute
+			// the backfill restored from the ledger is redacted on both
+			// sides of the diff and never reaches after.
+			if err := refuseRedactedAfter(e.addr, d.after); err != nil {
+				return nil, err
 			}
 			modifies = append(modifies, core.Modification{
 				Target:    e.addr,
@@ -1348,6 +1369,32 @@ func currentAttrs(current json.RawMessage) map[string]interface{} {
 		return nil
 	}
 	return m
+}
+
+// refuseRedactedConfig refuses a create whose resolved config is, or
+// holds, a $redacted marker anywhere (ErrRedactedValue), naming each
+// attribute path.
+func refuseRedactedConfig(addr core.Address, config map[string]interface{}) error {
+	raw, err := json.Marshal(config)
+	if err != nil {
+		return fmt.Errorf("resolve %s: %w", addr, err)
+	}
+	return redactedError(addr, core.RedactedPaths(raw))
+}
+
+// refuseRedactedAfter is refuseRedactedConfig for a modify's changed
+// values, keyed by dot-path as core.DiffAttributes gives them. It uses
+// core.RedactedPathsIn, as ship's own decline does.
+func refuseRedactedAfter(addr core.Address, after map[string]json.RawMessage) error {
+	return redactedError(addr, core.RedactedPathsIn(after))
+}
+
+func redactedError(addr core.Address, paths []string) error {
+	if len(paths) == 0 {
+		return nil
+	}
+	return fmt.Errorf("resolve %s: %s: %w. A $ref or $cross to a sensitive attribute reads that fingerprint; supply the value with a $secret or as a literal instead",
+		addr, strings.Join(paths, ", "), ErrRedactedValue)
 }
 
 // modifyDecision is everything the delta loop needs about one modify,

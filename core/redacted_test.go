@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -57,6 +58,36 @@ func TestCountRedacted(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := CountRedacted(tc.raw); got != tc.want {
 				t.Errorf("CountRedacted(%s) = %d, want %d", tc.raw, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRedactedPaths(t *testing.T) {
+	const m = `{"$redacted":{"sha256":"ab"}}`
+	embedded, _ := json.Marshal(`{"p":` + m + `}`)
+	twice, _ := json.Marshal(`{"inner":` + string(embedded) + `}`)
+	cases := []struct {
+		name, raw string
+		want      []string
+	}{
+		{"none", `{"a":"x","b":{"c":[1,"2"]}}`, nil},
+		{"the root", m, []string{""}},
+		{"top level", `{"a":` + m + `,"b":"x"}`, []string{"a"}},
+		{"nested", `{"a":{"b":` + m + `}}`, []string{"a.b"}},
+		{"in an array", `{"a":["x",` + m + `]}`, []string{"a.1"}},
+		{"in a JSON-encoded string, reported at the string", `{"policy":` + string(embedded) + `}`, []string{"policy"}},
+		{"in a string inside a string", `{"policy":` + string(twice) + `}`, []string{"policy"}},
+		{"several, sorted", `{"z":` + m + `,"a":` + m + `}`, []string{"a", "z"}},
+		{"a marker with another key is not a marker", `{"a":{"$redacted":{"sha256":"ab"},"x":1}}`, nil},
+		{"a string that decodes to a scalar", `{"a":"3","b":"\"x\""}`, nil},
+		{"undecodable", `{`, nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := RedactedPaths(json.RawMessage(c.raw))
+			if strings.Join(got, ",") != strings.Join(c.want, ",") || len(got) != len(c.want) {
+				t.Fatalf("RedactedPaths(%s) = %q, want %q", c.raw, got, c.want)
 			}
 		})
 	}
