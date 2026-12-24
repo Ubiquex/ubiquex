@@ -224,8 +224,7 @@ func TestMCPScan_RefusedCalls(t *testing.T) {
 		"lookup not an object": {map[string]any{"type": "fake_widget", "name": "x", "lookup": `["x"]`}, "must be a JSON object"},
 		"empty lookup":         {map[string]any{"type": "fake_widget", "name": "x", "lookup": "{}"}, "must be a JSON object"},
 		"known, with a lookup": {map[string]any{"type": "fake_widget", "name": "mcp-fixture", "lookup": lookup}, "a lookup from the call is not accepted. Call scan with address " + g.addr},
-		"destroyed":            {map[string]any{"address": destroyed}, "records " + destroyed + " as destroyed"},
-		"destroyed, by lookup": {map[string]any{"type": "fake_widget", "name": "old", "lookup": lookup}, "records " + destroyed + " as destroyed"},
+		"destroyed, by lookup": {map[string]any{"type": "fake_widget", "name": "old", "lookup": lookup}, "records " + destroyed + " as destroyed, so a lookup from the call is not accepted. Call scan with address " + destroyed},
 	} {
 		c.args["stack"] = "payments"
 		if msg := callToolError(t, g.session, "scan", c.args); !strings.Contains(msg, c.want) {
@@ -408,14 +407,12 @@ func TestMCPScan_ReadsThroughTheRecordedProvider(t *testing.T) {
 }
 
 // TestMCPScan_RecordedProviderTheStackDoesNotDeclare: a resource is not
-// read through some other provider, or another version, because the config
-// has moved on. Nothing is acquired: these sources do not exist.
+// read through some other provider because the config has moved on. Nothing
+// is acquired: these sources do not exist.
 func TestMCPScan_RecordedProviderTheStackDoesNotDeclare(t *testing.T) {
 	for name, c := range map[string]struct{ config, want string }{
-		"single, other source":  {"[provider]\nsource = \"acme/other\"\nversion = \"1.0.0\"\n", "does not declare it"},
-		"single, other version": {"[provider]\nsource = \"acme/widgets\"\nversion = \"2.0.0\"\n", "at version 1.0.0 for this resource, and the stack's .ubx/config pins 2.0.0"},
-		"table, other source":   {"[thirdparty_providers]\n\"acme/other\" = \"1.0.0\"\n", "does not declare it"},
-		"table, other version":  {"[thirdparty_providers]\n\"acme/widgets\" = \"2.0.0\"\n", "at version 1.0.0 for this resource, and the stack's .ubx/config pins 2.0.0"},
+		"single, other source": {"[provider]\nsource = \"acme/other\"\nversion = \"1.0.0\"\n", "does not declare it"},
+		"table, other source":  {"[thirdparty_providers]\n\"acme/other\" = \"1.0.0\"\n", "does not declare it"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
@@ -432,13 +429,19 @@ func TestMCPScan_RecordedProviderTheStackDoesNotDeclare(t *testing.T) {
 
 // TestMCPScan_PathProviderRecordsNoName: a resource made through a provider
 // configured by path has a recorded provider with no name. It is read by
-// the path, and by type once the stack has a table.
+// the path, and by type once the stack has a table. The path also reads a
+// resource recorded under a name, which it cannot compare.
 func TestMCPScan_PathProviderRecordsNoName(t *testing.T) {
 	root, _ := servedFixtureStack(t)
 	address := seedShippedWidget(t, root, "payments", "made")
 	out, text := scanCall(t, connectMCPTestClientServing(t, root), map[string]any{"address": address})
 	if out.Resources[0].Status != scanClean {
 		t.Errorf("by path: %s", text)
+	}
+	createdBy(t, root, "named", "acme/widgets", "1.0.0")
+	out, text = scanCall(t, connectMCPTestClientServing(t, root), map[string]any{"address": "payments.fake_widget.named"})
+	if out.Resources[0].Status == scanUnreadable || strings.Contains(text, "_version") {
+		t.Errorf("recorded under a name, by path: %s", text)
 	}
 	withFakeDynamicLaunch(t)
 	writeConfig(t, root, "stack = \"payments\"\n\n[providers.fake]\nsource = \"ubiquex/fake\"\n")
@@ -466,10 +469,11 @@ func TestMCPScan_UsesTheLookupFromAfterTheLastChange(t *testing.T) {
 	}
 }
 
-// TestMCPScan_UnreadableSaysWhy: a known resource the provider has nothing
-// for, one it fails on, and one with no recorded lookup. None of the
-// reasons tells the agent to supply a lookup, which would be refused.
-func TestMCPScan_UnreadableSaysWhy(t *testing.T) {
+// TestMCPScan_NotFoundIsNotUnreadable: a known resource the provider has
+// nothing for is not_found, and its reason claims no deletion. One it fails
+// on and one with no recorded lookup are unreadable. None of the reasons
+// tells the agent to supply a lookup, which would be refused.
+func TestMCPScan_NotFoundIsNotUnreadable(t *testing.T) {
 	l := &liveProviders{types: map[string][]string{"one": {"fake_widget"}}, live: func(_ context.Context, lookup string) (string, error) {
 		if strings.Contains(lookup, "gone") {
 			return "", nil
@@ -482,11 +486,14 @@ func TestMCPScan_UnreadableSaysWhy(t *testing.T) {
 	}
 	adopt(t, root, paymentsAddr("fake_widget", "keyless"), `{"id":"k"}`, "")
 	out, text := scanCall(t, session, nil)
-	if statuses(out) != "payments.fake_widget.denied unreadable, payments.fake_widget.gone unreadable, payments.fake_widget.keyless unreadable" {
+	if statuses(out) != "payments.fake_widget.denied unreadable, payments.fake_widget.gone not_found, payments.fake_widget.keyless unreadable" {
 		t.Fatalf("got %s", text)
 	}
-	for i, want := range []string{"access denied", "no longer exists", "recorded no lookup"} {
-		if r := out.Resources[i]; !strings.Contains(r.Reason, want) || strings.Contains(r.Reason, "--lookup") {
+	if want := (scanServedSummary{Total: 3, NotFound: 1, Unreadable: 2}); out.Summary != want || !strings.Contains(text, `"not_found":1`) {
+		t.Errorf("summary %+v, want %+v\n%s", out.Summary, want, text)
+	}
+	for i, want := range []string{"access denied", "the resource no longer exists, or that lookup no longer finds it", "recorded no lookup"} {
+		if r := out.Resources[i]; !strings.Contains(r.Reason, want) || strings.Contains(r.Reason, "--lookup") || strings.Contains(r.Reason, "deleted") {
 			t.Errorf("%s: %q, want %q", r.Address, r.Reason, want)
 		}
 	}

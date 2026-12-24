@@ -83,6 +83,13 @@ func shipFakeWidgetCreate(t *testing.T, l *core.Ledger, addr core.Address, id st
 // unexported to core's own _test.go files too.
 func shipFakeWidgetDestroy(t *testing.T, l *core.Ledger, addr core.Address, state json.RawMessage) *core.Proposal {
 	t.Helper()
+	return shipDestroyWith(t, l, addr, state, &core.ProviderRef{Source: "fake/widget", Version: "0.1.0"}, core.DeriveLookupFromResult(state, nil))
+}
+
+// shipDestroyWith is shipFakeWidgetDestroy with the provider and the lookup
+// the destroy records.
+func shipDestroyWith(t *testing.T, l *core.Ledger, addr core.Address, state json.RawMessage, provider *core.ProviderRef, lookup json.RawMessage) *core.Proposal {
+	t.Helper()
 	head, err := l.Head()
 	if err != nil {
 		t.Fatal(err)
@@ -94,12 +101,12 @@ func shipFakeWidgetDestroy(t *testing.T, l *core.Ledger, addr core.Address, stat
 		Kind:          core.KindChange,
 		Intent:        core.Intent{Summary: "destroy " + addr.String()},
 		Delta: core.Delta{Destroys: []core.DestroyEntry{
-			{Address: addr, State: state, Provider: &core.ProviderRef{Source: "fake/widget", Version: "0.1.0"}},
+			{Address: addr, State: state, Provider: provider},
 		}},
 		Resolution: core.Resolution{
 			ResolvedAt: time.Now().UTC().Format(time.RFC3339),
 			Inputs: []core.ResolutionInput{
-				{Kind: "destroy_target", Resource: addr.String(), ObservedHash: "deadbeef", Lookup: core.DeriveLookupFromResult(state, nil)},
+				{Kind: "destroy_target", Resource: addr.String(), ObservedHash: "deadbeef", Lookup: lookup},
 			},
 		},
 		CostDelta:   core.CostDelta{MonthlyUSD: json.RawMessage(`0`)},

@@ -26,6 +26,7 @@ import (
 const (
 	scanClean      = "clean"
 	scanDrifted    = "drifted"
+	scanNotFound   = "not_found"
 	scanUnmanaged  = "unmanaged"
 	scanUnreadable = "unreadable"
 )
@@ -36,7 +37,7 @@ var scanTimeLimit = 60 * time.Second
 
 type scanServedInput struct {
 	Stack   string `json:"stack" jsonschema:"a stack name, as the stacks tool lists it"`
-	Address string `json:"address,omitempty" jsonschema:"optional: one resource the stack holds (<stack>.<type>.<name>). Omit to scan every resource the stack holds"`
+	Address string `json:"address,omitempty" jsonschema:"optional: one resource the stack holds, or one it has destroyed (<stack>.<type>.<name>). Omit to scan every live resource the stack holds"`
 	Type    string `json:"type,omitempty" jsonschema:"only for a resource the ledger does not know, with name and lookup and without address: its resource type, e.g. aws_s3_bucket"`
 	Name    string `json:"name,omitempty" jsonschema:"only with type: a name to report the resource under"`
 	Lookup  string `json:"lookup,omitempty" jsonschema:"only with type: a JSON object identifying the resource to the provider. Which attributes it needs differs per resource type and is often not id: an aws_sqs_queue is identified by queue_url. If it is wrong the resource comes back unreadable, with the attributes to use when the provider publishes them"`
@@ -52,10 +53,15 @@ type scanServedJSON struct {
 type scanServedResource struct {
 	Address     string              `json:"address"`
 	Status      string              `json:"status"`
-	Reason      string              `json:"reason,omitempty"`      // unreadable: why
+	Reason      string              `json:"reason,omitempty"`      // unreadable, not_found: why
 	Diff        []scanServedChange  `json:"diff,omitempty"`        // drifted: what
 	Attribution []core.IntentSource `json:"attribution,omitempty"` // drifted: who, best effort
 	State       json.RawMessage     `json:"state,omitempty"`       // unmanaged: the live state
+
+	// Both are set when the stack's config pins another version of the
+	// resource's provider than the ledger recorded for it.
+	RecordedVersion string `json:"recorded_version,omitempty"`
+	ReadVersion     string `json:"read_version,omitempty"`
 }
 
 // scanServedChange is one attribute that differs. Before is what the
@@ -70,18 +76,24 @@ type scanServedSummary struct {
 	Total      int `json:"total"`
 	Clean      int `json:"clean"`
 	Drifted    int `json:"drifted"`
+	NotFound   int `json:"not_found"`
 	Unmanaged  int `json:"unmanaged"`
 	Unreadable int `json:"unreadable"`
 }
 
-const scanToolDescription = "Compare a served stack with live infrastructure. With stack alone it reads every resource the stack's ledger holds; with address, that one. " +
+const scanToolDescription = "Compare a served stack with live infrastructure. With stack alone it reads every live resource the stack's ledger holds; with address, that one. " +
 	"Each comes back clean (live state matches the ledger); drifted, with diff (before is what the ledger holds, after is live) and attribution " +
-	"(who changed it, best effort, from the cloud's audit log, or why that is not known); or unreadable, with the reason. " +
-	"A resource deleted outside ubx is unreadable: the provider returns no state for it. " +
-	"To look at a resource the ledger does not know, pass type, name and lookup instead of address: it comes back unmanaged, with its live state, or unreadable. " +
+	"(who changed it, best effort, from the cloud's audit log, or why that is not known); not_found (the provider answered, and has no state for the lookup the ledger recorded); or unreadable, with the reason " +
+	"(the provider failed, the scan ran out of time, or the ledger recorded no lookup). " +
+	"not_found means the resource no longer exists, or the recorded lookup no longer finds it. The provider cannot tell the two apart, so do not report it as deleted. " +
+	"To check that a destroy worked, pass the address of the destroyed resource: not_found means the provider finds nothing there, and anything found is unmanaged, with its live state. " +
+	"A scan of the whole stack leaves destroyed resources out. " +
+	"To look at a resource the ledger does not know, pass type, name and lookup instead of address: it comes back unmanaged, with its live state, or unreadable, also when the lookup finds nothing. " +
 	"This makes real network reads. It creates no proposal, never ships or accepts anything, and adds nothing to the ledger. " +
 	"It does write one thing to the stack: the ledger's salt, created on first use if the stack has none (on a git store, .ubx/salt and a .gitignore line). " +
-	"A resource the ledger knows is read with the lookup, and through the provider, that the ledger recorded for it; a call that gives a lookup for one is refused. " +
+	"A resource the ledger knows, live or destroyed, is read with the lookup, and through the provider source, that the ledger recorded for it; a call that gives a lookup for one is refused. " +
+	"If the stack's .ubx/config no longer declares that source, the resource is unreadable, except that a [provider] given by path has no source to compare and reads every resource. If it pins another version of it, the pinned version does the reading and the resource carries " +
+	"recorded_version and read_version; a difference it shows can then come from the version, with nobody having changed anything. " +
 	providerFromStackClaim + " " +
 	"A sensitive attribute's value is returned only as a salted fingerprint, in the diff as well. " +
 	"No tool here acts on what this finds: none adopts an unmanaged resource, and none records or reverts drift. Tell the person you are working for what you found."
@@ -106,7 +118,8 @@ func registerServedScanTool(server *mcp.Server, served *servedStacks) {
 // scanTarget is one resource to read, and how.
 type scanTarget struct {
 	addr     core.Address
-	known    bool // the ledger holds it
+	live     bool // the ledger holds it
+	recorded bool // lookup is the ledger's: the resource is live, or was destroyed
 	lookup   json.RawMessage
 	provider *core.ProviderRef // the one the ledger recorded, if any
 }
@@ -144,9 +157,10 @@ func parseScanInput(stack string, in scanServedInput) (addr core.Address, lookup
 	return addr, json.RawMessage(in.Lookup), nil
 }
 
-// scanTargets is what the call reads, from the stack's live resources. A
+// scanTargets is what the call reads: the stack's live resources, or the
+// one at addr, which may also be one the ledger records as destroyed. A
 // lookup from the call is used only for a resource the ledger has never
-// recorded one for.
+// held.
 func scanTargets(ledger *core.Ledger, fleet []core.FleetEntry, addr core.Address, lookup json.RawMessage) ([]scanTarget, error) {
 	var targets []scanTarget
 	for _, e := range fleet {
@@ -156,25 +170,29 @@ func scanTargets(ledger *core.Ledger, fleet []core.FleetEntry, addr core.Address
 		if lookup != nil {
 			return nil, fmt.Errorf("the ledger already holds %s and recorded how to look it up, so a lookup from the call is not accepted. Call scan with address %s", addr, addr)
 		}
-		// Not e.Lookup: after a modify that is still the key the change
-		// was planned with, and LastLookup has the one from after it.
-		recorded, _, err := ledger.LastLookup(e.Address)
-		if err != nil {
-			return nil, err
-		}
-		targets = append(targets, scanTarget{addr: e.Address, known: true, lookup: recorded, provider: e.Provider})
+		targets = append(targets, scanTarget{addr: e.Address, live: true, recorded: true, lookup: e.Lookup, provider: e.Provider})
 	}
 	if addr == (core.Address{}) || len(targets) > 0 {
 		return targets, nil
 	}
-	_, seen, err := ledger.LastLookup(addr)
+	addresses, err := ledger.Addresses(addr.Stack, true)
 	if err != nil {
 		return nil, err
 	}
-	switch {
-	case seen:
-		return nil, fmt.Errorf("the ledger records %s as destroyed, so scan has nothing to compare it with. Call why with subject %s to see what destroyed it", addr, addr)
-	case lookup == nil:
+	for _, a := range addresses {
+		if a.Address != addr || !a.Tombstoned {
+			continue
+		}
+		if lookup != nil {
+			return nil, fmt.Errorf("the ledger records %s as destroyed, so a lookup from the call is not accepted. Call scan with address %s to read it with the lookup the ledger recorded", addr, addr)
+		}
+		recorded, _, err := ledger.LastLookup(addr)
+		if err != nil {
+			return nil, err
+		}
+		return []scanTarget{{addr: addr, recorded: true, lookup: recorded, provider: a.Provider}}, nil
+	}
+	if lookup == nil {
 		return nil, fmt.Errorf("stack %s holds no live resource at %s. Call stacks to see the addresses it does hold, or pass type, name and lookup to look at one the ledger does not know", addr.Stack, addr)
 	}
 	return []scanTarget{{addr: addr, lookup: lookup}}, nil
@@ -259,6 +277,8 @@ func (s *scanServedSummary) count(status string) {
 		s.Clean++
 	case scanDrifted:
 		s.Drifted++
+	case scanNotFound:
+		s.NotFound++
 	case scanUnmanaged:
 		s.Unmanaged++
 	default:
@@ -281,12 +301,16 @@ func readTarget(ctx context.Context, ledger *core.Ledger, readers *stackReaders,
 		// to record: the same as nothing recorded.
 		recorded = nil
 	}
-	if err := readers.checkRecorded(recorded); err != nil {
-		return nil, nil, err
-	}
-	prov, err = readers.forResource(ctx, target.addr, recorded)
+	through, err := readers.atPinnedVersion(recorded)
 	if err != nil {
 		return nil, nil, err
+	}
+	prov, err = readers.forResource(ctx, target.addr, through)
+	if err != nil {
+		return nil, nil, err
+	}
+	if through != nil && through.Version != recorded.Version {
+		r.RecordedVersion, r.ReadVersion = recorded.Version, through.Version
 	}
 	res, err := core.RunScan(ctx, prov.Reader, ledger, core.ScanRequest{
 		Address:        target.addr,
@@ -294,17 +318,19 @@ func readTarget(ctx context.Context, ledger *core.Ledger, readers *stackReaders,
 		CurrentState:   target.lookup,
 		ProviderSource: prov.Source,
 	})
-	if target.known && errors.Is(err, core.ErrResourceUnreadable) {
-		// The error's own text is about choosing a lookup, and here the
-		// ledger's was used.
-		return nil, nil, errors.New("the provider returned no state for the lookup the ledger recorded: the resource no longer exists, or is no longer found by it")
+	if target.recorded && errors.Is(err, core.ErrResourceUnreadable) {
+		// The provider answered. The error's own text is about choosing a
+		// lookup, and here the ledger's was used.
+		r.Status = scanNotFound
+		r.Reason = "the provider returned no state for the lookup the ledger recorded: the resource no longer exists, or that lookup no longer finds it"
+		return nil, prov, nil
 	}
 	if err != nil {
 		return nil, nil, err
 	}
 
 	switch {
-	case !target.known:
+	case !target.live:
 		r.Status, r.State = scanUnmanaged, res.Observed
 	case res.Outcome == core.ScanNew:
 		return nil, nil, errors.New("the ledger lists this resource but holds no state to compare it with")
@@ -322,31 +348,35 @@ func readTarget(ctx context.Context, ledger *core.Ledger, readers *stackReaders,
 	return res.Observed, prov, nil
 }
 
-// checkRecorded refuses to read a resource through any provider but the
-// one the ledger recorded for it. A provider table already refuses this
-// itself, in words about proposals; a single [provider] does not, since it
-// has nothing to choose between. A provider configured by path has no name
-// to compare.
-func (r *stackReaders) checkRecorded(recorded *core.ProviderRef) error {
+// atPinnedVersion is the provider scan reads a resource through, given the
+// one the ledger recorded for it: the same source, at the version the
+// stack's config pins now, so that a version bump does not hide every
+// resource until each is modified (UBI-335). A source the config does not
+// declare is refused. A provider configured by path, or under [providers],
+// has no version to compare.
+//
+// Only scan reads this way. apply ships through the exact version a
+// proposal was approved with, and providerPool.Get refuses any other.
+func (r *stackReaders) atPinnedVersion(recorded *core.ProviderRef) (*core.ProviderRef, error) {
 	if recorded == nil {
-		return nil
+		return nil, nil
 	}
 	pinned, declared := r.cfg.Provider.Version, r.cfg.Provider.Source == recorded.Source
 	if r.pool != nil {
 		if _, dynamic := r.cfg.Providers[recorded.Source]; dynamic {
-			return nil
+			return recorded, nil
 		}
 		pinned, declared = r.cfg.ThirdpartyProviders[recorded.Source]
 	} else if r.cfg.Provider.Path != "" {
-		return nil
+		return recorded, nil
 	}
-	switch {
-	case !declared:
-		return fmt.Errorf("the ledger recorded provider %s for this resource, and the stack's .ubx/config does not declare it", recorded.Source)
-	case recorded.Version != "" && recorded.Version != pinned:
-		return fmt.Errorf("the ledger recorded provider %s at version %s for this resource, and the stack's .ubx/config pins %s", recorded.Source, recorded.Version, pinned)
+	if !declared {
+		return nil, fmt.Errorf("the ledger recorded provider %s for this resource, and the stack's .ubx/config does not declare it", recorded.Source)
 	}
-	return nil
+	if recorded.Version == "" {
+		return recorded, nil
+	}
+	return &core.ProviderRef{Source: recorded.Source, Version: pinned}, nil
 }
 
 // driftDiff is what differs between the ledger and the live state, with
