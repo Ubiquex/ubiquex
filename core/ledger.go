@@ -45,6 +45,10 @@ type Ledger struct {
 	// has one, so a long-lived Ledger never answers "verified" from
 	// memory.
 	verified *verifiedSet
+
+	// only is non-nil on a view returned by OnlyStack: the one stack whose
+	// proposals the chain may hold.
+	only *onlyStack
 }
 
 // Open returns a Ledger backed by the git-directory reference

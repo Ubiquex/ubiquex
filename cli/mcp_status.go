@@ -10,13 +10,11 @@ import (
 // statusJSONOptions is computeStatusJSON's input -- mirrors `ubx
 // status`'s own flags exactly (UBI-25, ubiquex-knowledge/records/retired/architecture.md -- MCP
 // server), except the provider flags: with drift, the provider comes
-// from Config, never from the call (stackReaders, UBI-328).
+// from the served stack's config, never from the call (stackReaders,
+// UBI-328).
 type statusJSONOptions struct {
-	Config    *Config
-	LedgerDir string
-	Stack     string
-	Drift     bool
-	Timeout   time.Duration
+	Drift   bool
+	Timeout time.Duration
 }
 
 // stackProposalCount is how many proposals in chain belong to stack, or
@@ -51,14 +49,14 @@ func stackProposalCount(chain []*core.Proposal, stack string) int {
 // status in the payload, never a function-level error -- the walk always
 // completes, matching `ubx status`'s own "never abort the report"
 // behavior.
-func computeStatusJSON(ctx context.Context, opts statusJSONOptions) (*statusJSON, error) {
-	ledger, closeLedger, err := openLedgerForStack(ctx, opts.LedgerDir, opts.Stack, opts.Config)
+func computeStatusJSON(ctx context.Context, st *servedStack, opts statusJSONOptions) (*statusJSON, error) {
+	ledger, closeLedger, err := st.openLedgerToFold(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer closeLedger()
 
-	fleet, err := ledger.Fleet(opts.Stack)
+	fleet, err := ledger.Fleet(st.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -68,7 +66,7 @@ func computeStatusJSON(ctx context.Context, opts statusJSONOptions) (*statusJSON
 	if err != nil {
 		return nil, err
 	}
-	proposalsTotal := stackProposalCount(chain, opts.Stack)
+	proposalsTotal := stackProposalCount(chain, st.Name)
 
 	if !opts.Drift {
 		resources := make([]statusResourceJSON, 0, len(fleet))
@@ -95,14 +93,14 @@ func computeStatusJSON(ctx context.Context, opts statusJSONOptions) (*statusJSON
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	if err := requireStackProvider(opts.Config); err != nil {
+	if err := requireStackProvider(st.Cfg); err != nil {
 		return nil, err
 	}
 	salt, err := ledger.Salt()
 	if err != nil {
 		return nil, err
 	}
-	readers, err := newStackReaders(opts.Config, salt)
+	readers, err := newStackReaders(st.Cfg, salt)
 	if err != nil {
 		return nil, err
 	}

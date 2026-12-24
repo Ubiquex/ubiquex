@@ -17,7 +17,6 @@ import (
 
 	"github.com/ubiquex/ubiquex/approval"
 	"github.com/ubiquex/ubiquex/core"
-	"github.com/ubiquex/ubiquex/core/resolver"
 	"github.com/ubiquex/ubiquex/ledgerstore"
 	"github.com/ubiquex/ubiquex/provider"
 )
@@ -96,7 +95,8 @@ func loadServedSet(serve []string, warnOut io.Writer) (*servedStacks, error) {
 // since that name is the only handle an agent gets. The refusal for a
 // config with no stack is the same whether the root came from --serve or
 // from the working directory. Two roots naming the same stack are refused
-// rather than one silently shadowing the other.
+// rather than one silently shadowing the other, and so is any ledger that
+// holds more than its one stack (checkServedLedgers).
 func loadServedStacks(roots []string, warnOut io.Writer) (*servedStacks, error) {
 	out := &servedStacks{byName: map[string]*servedStack{}}
 	for _, r := range roots {
@@ -115,6 +115,9 @@ func loadServedStacks(roots []string, warnOut io.Writer) (*servedStacks, error) 
 			return nil, fmt.Errorf("--serve: stack %q is named by both %s and %s", cfg.Stack, prev.Root, root)
 		}
 		out.byName[cfg.Stack] = &servedStack{Name: cfg.Stack, Root: root, Cfg: cfg, set: out}
+	}
+	if err := out.checkServedLedgers(context.Background(), warnOut); err != nil {
+		return nil, fmt.Errorf("--serve: %w", err)
 	}
 	return out, nil
 }
@@ -151,36 +154,32 @@ func (s *servedStacks) get(name string) (*servedStack, error) {
 	return st, nil
 }
 
-// ledgerScope is the served set as a resolver.LedgerScope: a neighbour
+// Allow is the served set's half of resolver.LedgerScope: a neighbour
 // stack may be read only if it is served, and only from its own ledger
-// (ADR 0010). The scope is the stack, not the directory: a served root's
-// ledger can also hold an unserved stack's resources, and those stay out
-// of reach (UBI-333). The refusal names the served stacks and what the
-// person running the server does to allow the read: serve that stack too.
-// There is no second list of permitted targets. It is written from the
-// names alone, before any ledger is opened, so it cannot say what an
-// unserved stack holds.
-func (s *servedStacks) ledgerScope() resolver.LedgerScope {
-	return func(stack, ref string) error {
-		names := strings.Join(s.names(), ", ")
-		if st, ok := s.byName[stack]; ok {
-			if st.ownsLedger(ref) {
-				return nil
-			}
-			own := "its own ledger"
-			if !st.remoteStore() {
-				own = "its own ledger, ledger_dir " + st.Root
-			}
-			return fmt.Errorf("that is not stack %s's ledger. Served stacks: %s. A served stack is read only from %s", stack, names, own)
+// (ADR 0010). The scope is the stack, not the directory. The refusal names
+// the served stacks and what the person running the server does to allow
+// the read: serve that stack too. There is no second list of permitted
+// targets. It is written from the names alone, before any ledger is
+// opened, so it cannot say what an unserved stack holds.
+func (s servedScope) Allow(stack, ref string) error {
+	names := strings.Join(s.names(), ", ")
+	if st, ok := s.byName[stack]; ok {
+		if st.ownsLedger(ref) {
+			return nil
 		}
-		// ref is offered as the root to serve only when it is not one
-		// already: serving it again would not serve this stack.
-		root := "<its stack root>"
-		if !strings.Contains(ref, "://") && !s.servesRoot(ref) {
-			root, _ = filepath.Abs(ref)
+		own := "its own ledger"
+		if !st.remoteStore() {
+			own = "its own ledger, ledger_dir " + st.Root
 		}
-		return fmt.Errorf("%q is not a stack this server serves. Served stacks: %s. To reference it, the person running the server has to serve it too, by adding --serve %s where this server is started", stack, names, root)
+		return fmt.Errorf("that is not stack %s's ledger. Served stacks: %s. A served stack is read only from %s", stack, names, own)
 	}
+	// ref is offered as the root to serve only when it is not one
+	// already: serving it again would not serve this stack.
+	root := "<its stack root>"
+	if !strings.Contains(ref, "://") && !s.servesRoot(ref) {
+		root, _ = filepath.Abs(ref)
+	}
+	return fmt.Errorf("%q is not a stack this server serves. Served stacks: %s. To reference it, the person running the server has to serve it too, by adding --serve %s where this server is started", stack, names, root)
 }
 
 // servesRoot reports whether dir is a served stack's root.
@@ -300,11 +299,6 @@ func (st *servedStack) readPlan(hash string) (*core.Proposal, error) {
 	return p, nil
 }
 
-// openLedger opens st's ledger the same way every CLI verb does.
-func (st *servedStack) openLedger(ctx context.Context) (*core.Ledger, func() error, error) {
-	return openLedgerForStack(ctx, st.Root, st.Name, st.Cfg)
-}
-
 // providerSelection is the single-provider selection st's config makes,
 // exactly what applyProviderDefaults would fill in for a CLI verb given
 // no flags.
@@ -359,8 +353,9 @@ func registerStacksTool(server *mcp.Server, served *servedStacks) {
 		Description: "List the stacks this server serves, with each one's current ledger head and the address of every live resource " +
 			"(<stack>.<type>.<name>). These are the only stacks any tool here accepts; refer to a stack by the name given here, since no tool takes a path. " +
 			"A $cross in a plan may read only these stacks, each from its own ledger, and a pending plan whose cross-stack pin names any other stack or ledger cannot be approved. " +
-			"That holds for a $cross and a pin even when a stack not listed here shares one of these stacks' ledgers. " +
 			"The one exception: a destroy also reads the ledgers this stack's own .ubx/config lists as known_dependents, only to refuse a destroy that would orphan something there. " +
+			"A stack is served only from a ledger that holds that stack and no other. If a stack's ledger comes to hold another stack's proposals, every call that opens it is refused, " +
+			"and so is a $cross or pin that reads it; no tool can change that, so tell the person who runs this server. " +
 			"Call this first: a modify or destroy in plan has to name an address that exists.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in stacksToolInput) (*mcp.CallToolResult, any, error) {
 		if len(served.byName) == 0 {
@@ -369,7 +364,7 @@ func registerStacksTool(server *mcp.Server, served *servedStacks) {
 		out := stacksJSON{Format: jsonFormatVersion, Stacks: []stackEntryJSON{}}
 		for _, name := range served.names() {
 			st := served.byName[name]
-			ledger, closeLedger, err := st.openLedger(ctx)
+			ledger, closeLedger, err := st.openLedgerToFold(ctx)
 			if err != nil {
 				return nil, nil, fmt.Errorf("stack %s: %w", name, err)
 			}
@@ -422,7 +417,7 @@ func registerStateTool(server *mcp.Server, served *servedStacks) {
 		if err != nil {
 			return nil, nil, err
 		}
-		status, err := computeStatusJSON(ctx, statusJSONOptions{Config: st.Cfg, LedgerDir: st.Root, Stack: st.Name})
+		status, err := computeStatusJSON(ctx, st, statusJSONOptions{})
 		if err != nil {
 			return nil, nil, err
 		}
@@ -437,7 +432,7 @@ func registerStateTool(server *mcp.Server, served *servedStacks) {
 		if addr.Stack != st.Name {
 			return nil, nil, fmt.Errorf("address %s belongs to stack %q, not %q", in.Address, addr.Stack, st.Name)
 		}
-		ledger, closeLedger, err := st.openLedger(ctx)
+		ledger, closeLedger, err := st.openLedgerToFold(ctx)
 		if err != nil {
 			return nil, nil, err
 		}

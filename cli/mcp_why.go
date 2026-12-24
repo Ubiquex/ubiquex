@@ -17,13 +17,13 @@ import (
 // shared implementation, which stopped being true the moment that
 // happened and was never corrected until now. err is non-nil only for a
 // genuine failure (bad argument, unreadable ledger, no proposals found).
-func computeWhyJSON(ctx context.Context, cfg *Config, ledgerDir, stack, arg string) (*whyJSON, error) {
+func computeWhyJSON(ctx context.Context, st *servedStack, arg string) (*whyJSON, error) {
 	if proposalIDPattern.MatchString(arg) {
 		// A bare proposal ID carries no stack of its own (ubiquex-knowledge/records/retired/architecture.md
 		// -- Addressing) -- the caller-supplied stack is what a remote store
 		// needs to know which chain to open at all, exactly like `ubx why
 		// --stack`.
-		ledger, closeLedger, err := openLedgerForStack(ctx, ledgerDir, stack, cfg)
+		ledger, closeLedger, err := st.openLedger(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -32,7 +32,7 @@ func computeWhyJSON(ctx context.Context, cfg *Config, ledgerDir, stack, arg stri
 		// The stack is the served stack the call named (UBI-332). A
 		// git-local ledger opens whatever the stack, so the id has to be
 		// held to it here.
-		p, err := readStackProposal(ledger, stack, arg)
+		p, err := readStackProposal(ledger, st.Name, arg)
 		if err != nil {
 			return nil, err
 		}
@@ -46,7 +46,7 @@ func computeWhyJSON(ctx context.Context, cfg *Config, ledgerDir, stack, arg stri
 	// The address itself already names its own stack -- used directly,
 	// regardless of the caller-supplied stack, since it's unambiguous by
 	// construction (matching `ubx why`'s own address branch).
-	ledger, closeLedger, err := openLedgerForStack(ctx, ledgerDir, addr.Stack, cfg)
+	ledger, closeLedger, err := st.openLedgerToFold(ctx)
 	if err != nil {
 		return nil, err
 	}

@@ -18,10 +18,13 @@ import (
 )
 
 // UBI-333, ADR 0010: the scope is the stack, not the directory. Each test
-// has billing's resources in payments' own git-local ledger, and asks for
-// one through payments: by destroying it, by reading it with a $cross, by
-// a pin on it, or by why on an address it touched. Unserved, the call is
-// refused in words that do not depend on what billing holds.
+// asks payments for something of billing's: by destroying it, by reading
+// it with a $cross, by a pin on it, or by why on an address it touched.
+// The call is refused in words that do not depend on what billing holds.
+//
+// MCP serves no ledger that holds both (ADR 0011, mcp_one_stack_test.go).
+// These are the filters under that rule, tested over MCP where a
+// single-stack ledger still reaches them and directly where not.
 
 // shareLedger makes other a second stack root over owner's ledger: one
 // ledger, two roots, by symlink.
@@ -41,8 +44,7 @@ func shareLedger(t *testing.T, owner, other string) {
 }
 
 // sharedLedger is payments' root with billing's invoice, really created,
-// in the same ledger, and a root of billing's own over that ledger, for
-// the tests that serve it.
+// in the same ledger, and a root of billing's own over that ledger.
 func sharedLedger(t *testing.T) (payments, paymentsAddr, billing, billingAddr string) {
 	t.Helper()
 	payments, paymentsAddr = servedFixtureStack(t)
@@ -71,7 +73,8 @@ func refusedAlike(t *testing.T, session *mcp.ClientSession, tool string, args fu
 }
 
 func TestMCPPlan_DestroyInAnotherStackIsRefused(t *testing.T) {
-	payments, paymentsAddr, billing, billingAddr := sharedLedger(t)
+	payments, paymentsAddr := servedFixtureStack(t)
+	billing, billingAddr := billingStack(t), "billing.fake_widget.invoice"
 	unserved := newChangeHarnessForRoots(t, payments)
 	both := newChangeHarnessForRoots(t, payments, billing)
 	before := snapshot(t, payments)
@@ -90,7 +93,7 @@ func TestMCPPlan_DestroyInAnotherStackIsRefused(t *testing.T) {
 		t.Errorf("refused plans changed the stack root: %v", got)
 	}
 
-	// Each stack still plans its own destroy, on the same ledger.
+	// Each stack still plans its own destroy.
 	for stack, addr := range map[string]string{"payments": paymentsAddr, "billing": billingAddr} {
 		var out planJSON
 		callToolJSON(t, both.session, "plan", map[string]any{"stack": stack, "intent": destroyIntent(addr)}, &out)
@@ -128,49 +131,34 @@ func crossTo(cross map[string]any) map[string]any {
 	}
 }
 
-func TestMCPPlan_CrossInASharedLedger(t *testing.T) {
-	payments, _, billing, _ := sharedLedger(t)
+// TestMCPPlan_CrossReadsAStackOnlyFromItsOwnLedger: a $cross that reads
+// billing's resource out of payments' ledger is refused, whether billing
+// is served or not: serving a stack makes its own ledger readable, and no
+// other served stack's copy of it.
+func TestMCPPlan_CrossReadsAStackOnlyFromItsOwnLedger(t *testing.T) {
+	payments, _ := servedFixtureStack(t)
+	billing := billingStack(t)
 	call := func(name string) map[string]any {
 		return map[string]any{"stack": "payments", "intent": crossTo(map[string]any{
 			"ledger_dir": payments, "to": "billing.fake_widget." + name + ".name"})}
 	}
-
-	unserved := newChangeHarnessForRoots(t, payments)
-	before := snapshot(t, payments)
-	msg := refusedAlike(t, unserved.session, "plan", call)
-	for _, want := range []string{`"billing" is not a stack this server serves`, "Served stacks: payments.", "--serve <its stack root>"} {
-		if !strings.Contains(msg, want) {
-			t.Errorf("the refusal does not say %q:\n%s", want, msg)
+	for _, c := range []struct {
+		roots []string
+		wants []string
+	}{
+		{[]string{payments}, []string{`"billing" is not a stack this server serves`, "Served stacks: payments.", "--serve <its stack root>"}},
+		{[]string{payments, billing}, []string{"not stack billing's ledger", "Served stacks: billing, payments.", "ledger_dir " + billing}},
+	} {
+		h := newChangeHarnessForRoots(t, c.roots...)
+		before := snapshot(t, payments)
+		msg := refusedAlike(t, h.session, "plan", call)
+		for _, want := range c.wants {
+			if !strings.Contains(msg, want) {
+				t.Errorf("serving %v: the refusal does not say %q:\n%s", c.roots, want, msg)
+			}
 		}
-	}
-	if got := changed(before, snapshot(t, payments)); len(got) != 0 {
-		t.Errorf("refused plans changed the stack root: %v", got)
-	}
-
-	// The same call with billing served too is planned.
-	both := newChangeHarnessForRoots(t, payments, billing)
-	var out planJSON
-	callToolJSON(t, both.session, "plan", call("invoice"), &out)
-	if !strings.Contains(out.Render, "invoice-widget") {
-		t.Errorf("billing's value is not in the plan:\n%s", out.Render)
-	}
-}
-
-// TestMCPPlan_CrossReadsAStackOnlyFromItsOwnLedger: serving a stack makes
-// its own ledger readable, and no other served stack's copy of it.
-func TestMCPPlan_CrossReadsAStackOnlyFromItsOwnLedger(t *testing.T) {
-	payments, _ := servedFixtureStack(t)
-	seedShippedWidget(t, payments, "billing", "invoice")
-	billing := billingStack(t)
-	h := newChangeHarnessForRoots(t, payments, billing)
-
-	msg := refusedAlike(t, h.session, "plan", func(name string) map[string]any {
-		return map[string]any{"stack": "payments", "intent": crossTo(map[string]any{
-			"ledger_dir": payments, "to": "billing.fake_widget." + name + ".name"})}
-	})
-	for _, want := range []string{"not stack billing's ledger", "Served stacks: billing, payments.", "ledger_dir " + billing} {
-		if !strings.Contains(msg, want) {
-			t.Errorf("the refusal does not say %q:\n%s", want, msg)
+		if got := changed(before, snapshot(t, payments)); len(got) != 0 {
+			t.Errorf("serving %v: refused plans changed the stack root: %v", c.roots, got)
 		}
 	}
 }
@@ -249,63 +237,90 @@ func TestMCPPlan_CrossByStackName(t *testing.T) {
 	}
 }
 
-// TestMCP_PinOnAStackInASharedLedger: a plan file pinning billing through
-// payments' own ledger cannot be approved, and why says so, until billing
-// is served.
-func TestMCP_PinOnAStackInASharedLedger(t *testing.T) {
-	payments, _, billing, billingAddr := sharedLedger(t)
-	draft := stackChange("payments", ledgerHead(t, payments), "reader")
-	draft.Resolution.Inputs = []core.ResolutionInput{{Kind: "cross_stack_pin", Resource: billingAddr, From: "payments.fake_widget.reader",
-		ObservedHash: "sha256:01", PinnedHead: ledgerHead(t, payments), LedgerDir: payments}}
-	hash := savePlan(t, payments, draft)
-
+// TestMCP_PinReadsAStackOnlyFromItsOwnLedger: a plan file pinning billing
+// through payments' own ledger cannot be approved, and why says so, served
+// or not. The same pin on billing's own ledger can be once it is served.
+func TestMCP_PinReadsAStackOnlyFromItsOwnLedger(t *testing.T) {
+	payments, _ := servedFixtureStack(t)
+	billing := billingStack(t)
+	pinnedTo := func(root string) string {
+		draft := stackChange("payments", ledgerHead(t, payments), "reader")
+		draft.Resolution.Inputs = []core.ResolutionInput{{Kind: "cross_stack_pin", Resource: "billing.fake_widget.invoice", From: "payments.fake_widget.reader",
+			ObservedHash: "sha256:01", PinnedHead: ledgerHead(t, root), LedgerDir: root}}
+		return savePlan(t, payments, draft)
+	}
+	wrong, right := pinnedTo(payments), pinnedTo(billing)
 	unserved := newChangeHarnessForRoots(t, payments)
-	const want = `"billing" is not a stack this server serves. Served stacks: payments.`
-	if w := unserved.why(t, map[string]any{"subject": hash}); w.Verdict != verdictUnapproved || !strings.Contains(w.VerdictWhy, want) {
-		t.Errorf("why on a plan pinning an unserved stack: %s: %s", w.Verdict, w.VerdictWhy)
-	}
-	status, body := getPage(t, unserved.page.URL()+"/approve/payments/"+hash)
-	if status == http.StatusOK || !strings.Contains(body, "Served stacks: payments") || strings.Contains(body, "rendered_hash") {
-		t.Errorf("the page offered a plan pinning an unserved stack: status %d\n%s", status, body)
-	}
-
 	both := newChangeHarnessForRoots(t, payments, billing)
-	if w := both.why(t, map[string]any{"subject": hash}); w.Verdict != verdictPending {
-		t.Errorf("why with billing served: %s: %s", w.Verdict, w.VerdictWhy)
+
+	for _, c := range []struct {
+		h          *changeHarness
+		hash, want string
+	}{
+		{unserved, wrong, `"billing" is not a stack this server serves. Served stacks: payments.`},
+		{unserved, right, `"billing" is not a stack this server serves. Served stacks: payments.`},
+		{both, wrong, "not stack billing's ledger. Served stacks: billing, payments."},
+	} {
+		if w := c.h.why(t, map[string]any{"subject": c.hash}); w.Verdict != verdictUnapproved || !strings.Contains(w.VerdictWhy, c.want) {
+			t.Errorf("why: %s: %s, want unapproved: %s", w.Verdict, w.VerdictWhy, c.want)
+		}
+		status, body := getPage(t, c.h.page.URL()+"/approve/payments/"+c.hash)
+		if status == http.StatusOK || !strings.Contains(body, "Served stacks: ") || strings.Contains(body, "rendered_hash") {
+			t.Errorf("the page offered it: status %d\n%s", status, body)
+		}
 	}
-	if status, body := getPage(t, both.page.URL()+"/approve/payments/"+hash); status != http.StatusOK || !strings.Contains(body, "rendered_hash") {
-		t.Errorf("the page with billing served: status %d\n%s", status, body)
+	if w := both.why(t, map[string]any{"subject": right}); w.Verdict != verdictPending {
+		t.Errorf("why on a pin on served billing's own ledger: %s: %s", w.Verdict, w.VerdictWhy)
+	}
+	if status, body := getPage(t, both.page.URL()+"/approve/payments/"+right); status != http.StatusOK || !strings.Contains(body, "rendered_hash") {
+		t.Errorf("the page on a pin on served billing's own ledger: status %d\n%s", status, body)
 	}
 }
 
-// TestMCPWhy_AddressListsOnlyTheStacksOwnProposals: billing's change that
-// read payments' resource is not payments' history, served or not. The
-// CLI lists it, as before.
-func TestMCPWhy_AddressListsOnlyTheStacksOwnProposals(t *testing.T) {
-	payments, paymentsAddr, billing, _ := sharedLedger(t)
+// whyDirect is why on an address, past the check that would refuse root's
+// ledger: whyAddress on a ledger opened as the CLI opens it.
+func whyDirect(t *testing.T, st *servedStack, address, attribute string) (whyServedJSON, error) {
+	t.Helper()
+	addr, ok := core.ParseAddress(address)
+	if !ok {
+		t.Fatalf("%s is not an address", address)
+	}
+	var out whyServedJSON
+	err := whyAddress(core.Open(st.Root), st, addr, attribute, &out)
+	return out, err
+}
+
+// servedPayments is the served stack at root, loaded while its ledger
+// holds payments alone.
+func servedPayments(t *testing.T, root string) *servedStack {
+	t.Helper()
+	served, err := loadServedStacks([]string{root}, &strings.Builder{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return served.byName["payments"]
+}
+
+// TestWhyAddress_ListsOnlyTheStacksOwnProposals: billing's change that
+// read payments' resource is not payments' history. The CLI lists it, as
+// before.
+func TestWhyAddress_ListsOnlyTheStacksOwnProposals(t *testing.T) {
+	payments, paymentsAddr := servedFixtureStack(t)
+	st := servedPayments(t, payments)
 	pinAcross(t, payments, "billing", payments, paymentsAddr)
 	reader := ledgerHead(t, payments)
 
-	unserved := newChangeHarnessForRoots(t, payments)
-	both := newChangeHarnessForRoots(t, payments, billing)
-	for served, h := range map[string]*changeHarness{"payments": unserved, "both": both} {
-		w := h.why(t, map[string]any{"subject": paymentsAddr})
-		if len(w.Records) != 1 || w.Records[0].Kind != core.KindAdoption || w.Verdict != verdictNotReverifiable || !strings.Contains(w.VerdictWhy, "approved by") {
-			t.Errorf("serving %s: why %s: %+v", served, paymentsAddr, w)
-		}
-		res := callTool(t, h.session, "ubx_why", map[string]any{"stack": "payments", "query": paymentsAddr})
-		var chain whyJSON
-		if err := json.Unmarshal([]byte(toolTextContent(t, res)), &chain); err != nil || len(chain.Chain) != 1 || chain.Chain[0].Stack != "payments" {
-			t.Errorf("serving %s: ubx_why %s: %v\n%s", served, paymentsAddr, err, toolTextContent(t, res))
-		}
-		if text := toolTextContent(t, res); strings.Contains(text, reader) {
-			t.Errorf("serving %s: ubx_why names billing's change", served)
-		}
+	w, err := whyDirect(t, st, paymentsAddr, "")
+	if err != nil || len(w.Records) != 1 || w.Records[0].Kind != core.KindAdoption || w.Verdict != verdictNotReverifiable || !strings.Contains(w.VerdictWhy, "approved by") {
+		t.Errorf("why %s: %v %+v", paymentsAddr, err, w)
 	}
-
-	// billing, served, sees its own change under its own address.
-	if w := both.why(t, map[string]any{"stack": "billing", "subject": "billing.fake_widget.consumer"}); len(w.Records) != 1 || w.Records[0].Proposal != reader {
-		t.Errorf("why on billing's own resource: %+v", w)
+	addr, _ := core.ParseAddress(paymentsAddr)
+	touched, err := core.Open(payments).ProposalsForAddress(addr)
+	if err != nil || len(touched) != 2 {
+		t.Fatalf("fixture: want two proposals touching %s, got %d (%v)", paymentsAddr, len(touched), err)
+	}
+	if own := ownProposals(touched, "payments"); len(own) != 1 || own[0].Stack != "payments" {
+		t.Errorf("ownProposals kept %d", len(own))
 	}
 	out, err := runUbx(t, nil, "why", paymentsAddr, "--ledger-dir", payments, "--json")
 	if err != nil || !strings.Contains(out, reader) {
@@ -313,21 +328,23 @@ func TestMCPWhy_AddressListsOnlyTheStacksOwnProposals(t *testing.T) {
 	}
 }
 
-// TestMCPWhy_ValueSetUnderAnotherStackIsNotApproved: a shared ledger can
-// hold a billing proposal that destroyed or changed payments' resource,
-// from before destroys were held to their stack. It is not listed, and
-// why must not give the verdict of a record that did not decide the value.
-func TestMCPWhy_ValueSetUnderAnotherStackIsNotApproved(t *testing.T) {
+// TestWhyAddress_ValueSetUnderAnotherStackIsNotApproved: a shared ledger
+// can hold a billing proposal that destroyed or changed payments'
+// resource, from before destroys were held to their stack. It is not
+// listed, and why must not give the verdict of a record that did not
+// decide the value.
+func TestWhyAddress_ValueSetUnderAnotherStackIsNotApproved(t *testing.T) {
 	const want = "was not made under stack payments"
-	check := func(t *testing.T, h *changeHarness, foreign string, args map[string]any) {
+	check := func(t *testing.T, st *servedStack, foreign, address, attribute string) {
 		t.Helper()
-		w := h.why(t, args)
-		if w.Verdict != verdictNotReverifiable || !strings.Contains(w.VerdictWhy, want) || strings.Contains(w.VerdictWhy, foreign) || len(w.Records) != 1 {
-			t.Errorf("why %v: %s: %s (%d records)", args, w.Verdict, w.VerdictWhy, len(w.Records))
+		w, err := whyDirect(t, st, address, attribute)
+		if err != nil || w.Verdict != verdictNotReverifiable || !strings.Contains(w.VerdictWhy, want) || strings.Contains(w.VerdictWhy, foreign) || len(w.Records) != 1 {
+			t.Errorf("why %s %s: %v %s: %s (%d records)", address, attribute, err, w.Verdict, w.VerdictWhy, len(w.Records))
 		}
 	}
-	setup := func(t *testing.T, edit func(p *core.Proposal, addr core.Address)) (*changeHarness, *core.Ledger, *core.Proposal, core.Address) {
+	setup := func(t *testing.T, edit func(p *core.Proposal, addr core.Address)) (*servedStack, *core.Ledger, *core.Proposal, core.Address) {
 		root, a := servedFixtureStack(t)
+		st := servedPayments(t, root)
 		addr, _ := core.ParseAddress(a)
 		l := core.Open(root)
 		p := stackChange("billing", ledgerHead(t, root), "x")
@@ -337,24 +354,24 @@ func TestMCPWhy_ValueSetUnderAnotherStackIsNotApproved(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return newChangeHarnessFor(t, root, a), l, accepted, addr
+		return st, l, accepted, addr
 	}
 	input := func(kind string, addr core.Address) []core.ResolutionInput {
 		return []core.ResolutionInput{{Kind: kind, Resource: addr.String(), ObservedHash: "sha256:01", Lookup: json.RawMessage(`{"name":"mcp-fixture"}`)}}
 	}
 
 	t.Run("changed", func(t *testing.T) {
-		h, _, foreign, addr := setup(t, func(p *core.Proposal, addr core.Address) {
+		st, _, foreign, addr := setup(t, func(p *core.Proposal, addr core.Address) {
 			p.Kind = core.KindDriftAdopt
 			p.Delta.Modifies = []core.Modification{{Target: addr,
 				Before: map[string]json.RawMessage{"name": json.RawMessage(`"mcp-fixture"`)}, After: map[string]json.RawMessage{"name": json.RawMessage(`"renamed"`)}}}
 			p.Resolution.Inputs = input("live_state", addr)
 		})
-		check(t, h, foreign.ID, map[string]any{"subject": addr.String()})
-		check(t, h, foreign.ID, map[string]any{"subject": addr.String(), "attribute": "name"})
+		check(t, st, foreign.ID, addr.String(), "")
+		check(t, st, foreign.ID, addr.String(), "name")
 	})
 	t.Run("destroyed", func(t *testing.T) {
-		h, l, foreign, addr := setup(t, func(p *core.Proposal, addr core.Address) {
+		st, l, foreign, addr := setup(t, func(p *core.Proposal, addr core.Address) {
 			p.Delta.Destroys = []core.DestroyEntry{{Address: addr, State: json.RawMessage(`{"name":"mcp-fixture"}`)}}
 			p.BlastRadius.Destroys = 1
 			p.Resolution.Inputs = input("destroy_target", addr)
@@ -370,10 +387,9 @@ func TestMCPWhy_ValueSetUnderAnotherStackIsNotApproved(t *testing.T) {
 		if _, err := l.SealApply(rec, core.ApplySummary{Outcome: "applied", StartedAt: now, FinishedAt: now, ResourcesApplied: 1}); err != nil {
 			t.Fatal(err)
 		}
-		check(t, h, foreign.ID, map[string]any{"subject": addr.String()})
-		msg := callToolError(t, h.session, "why", map[string]any{"stack": "payments", "subject": addr.String(), "attribute": "name"})
-		if !strings.Contains(msg, "was destroyed") || strings.Contains(msg, foreign.ID) {
-			t.Errorf("why with attribute on it: %s", msg)
+		check(t, st, foreign.ID, addr.String(), "")
+		if _, err := whyDirect(t, st, addr.String(), "name"); err == nil || !strings.Contains(err.Error(), "was destroyed") || strings.Contains(err.Error(), foreign.ID) {
+			t.Errorf("why with attribute on it: %v", err)
 		}
 	})
 }

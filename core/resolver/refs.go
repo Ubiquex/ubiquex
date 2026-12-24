@@ -592,7 +592,7 @@ func resolveCross(inner map[string]interface{}, from string, l *core.Ledger, sco
 	}
 	to, addr, attrPath, ref := c.to, c.addr, c.attrPath, c.ref
 
-	neighbor, closeNeighbor, err := core.OpenRef(context.Background(), ref)
+	neighbor, closeNeighbor, err := openNeighbour(context.Background(), scope, addr.Stack, ref, true)
 	if err != nil {
 		return nil, nil, fmt.Errorf("resolve cross-stack ref %s: %w", to, err)
 	}

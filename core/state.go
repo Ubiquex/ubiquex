@@ -46,6 +46,9 @@ func (l *Ledger) ChainFrom(headID string) ([]*Proposal, error) {
 			}
 			return nil, fmt.Errorf("chain: %w", err)
 		}
+		if l.only.refuses(p.Stack) {
+			return nil, l.only.refusal
+		}
 		reversed = append(reversed, p)
 		id = p.Parent
 	}

@@ -724,22 +724,31 @@ func (e requiredAttributeError) Unwrap() error { return ErrMissingRequiredAttrib
 // VerifyPins opens whatever ledger each pin names. Where the proposal
 // came from an agent, use VerifyPinsWithin.
 func VerifyPins(p *core.Proposal) error {
-	return verifyPins(context.Background(), p)
+	return verifyPins(context.Background(), p, nil)
 }
 
-func verifyPins(ctx context.Context, p *core.Proposal) error {
+// verifyPins opens each ledger once, however many pins name it.
+func verifyPins(ctx context.Context, p *core.Proposal, scope LedgerScope) error {
+	type neighbour struct{ stack, ref string }
+	heads := map[neighbour]string{}
 	for _, in := range p.Resolution.Inputs {
 		if in.Kind != "cross_stack_pin" {
 			continue
 		}
-		neighbor, closeNeighbor, err := core.OpenRef(ctx, in.LedgerDir)
-		if err != nil {
-			return fmt.Errorf("verify pin for %s: %w", in.Resource, err)
-		}
-		head, err := neighbor.Head()
-		closeNeighbor()
-		if err != nil {
-			return fmt.Errorf("verify pin for %s: %w", in.Resource, err)
+		addr, _ := core.ParseAddress(in.Resource)
+		from := neighbour{addr.Stack, in.LedgerDir}
+		head, read := heads[from]
+		if !read {
+			neighbor, closeNeighbor, err := openNeighbour(ctx, scope, from.stack, from.ref, false)
+			if err != nil {
+				return fmt.Errorf("verify pin for %s: %w", in.Resource, err)
+			}
+			head, err = neighbor.Head()
+			closeNeighbor()
+			if err != nil {
+				return fmt.Errorf("verify pin for %s: %w", in.Resource, err)
+			}
+			heads[from] = head
 		}
 		if head != in.PinnedHead {
 			return fmt.Errorf("%w: %s (ledger %s) pinned at %s, now %s",

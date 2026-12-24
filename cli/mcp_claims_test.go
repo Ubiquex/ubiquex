@@ -40,17 +40,16 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"state", "Reads the ledger only; it never contacts a provider", "TestMCPState_NeverContactsAProvider"},
 		{"why", "It never contacts a provider", "TestMCPWhy_NeverContactsAProvider"},
 		{"why", "writes nothing", "TestMCPWhy_WritesNothing"},
-		{"history", "Returns only the named stack's proposals, and total counts only those", "TestMCPHistory_OnlyTheNamedStacksProposals"},
-		{"history", "their proposals are neither listed nor counted", "TestMCPHistory_OnlyTheNamedStacksProposals"},
+		{"history", "Returns only the named stack's proposals, and total counts only those", "TestServedHistory_OnlyTheNamedStacksProposals"},
 		{"history", "removed_method marks one that no longer exists", "TestMCPHistory_RemovedMethodsFixture"},
 		{"history", "Reads the stack's ledger only; it never contacts a provider", "TestMCPHistory_NeverContactsAProvider"},
 		{"history", "writes nothing", "TestMCPHistory_WritesNothing"},
 		{"apply", "A proposal_hash that is another stack's is refused before any provider is started", "TestMCPApply_AnotherStacksProposalIsRefused"},
-		{"apply", "in the same words as one that does not exist, even when both stacks share a ledger", "TestMCPApply_AnotherStacksProposalIsRefused"},
-		{"apply", "even when both stacks share a ledger", "TestMCP_ProposalScope_BothStacksServed"},
+		{"apply", "in the same words as one that does not exist", "TestMCPApply_AnotherStacksProposalIsRefused"},
+		{"apply", "A proposal_hash that is another stack's is refused", "TestMCP_ProposalScope_BothStacksServed"},
 		{"why", "An id or prefix is matched only against this stack's own proposals and pending plans", "TestMCPWhy_AnotherStacksPrefixIsNotAmbiguous"},
-		{"why", "in the same words as one that does not exist, even when both stacks share a ledger", "TestMCPWhy_AnotherStacksProposalIsNotFound"},
-		{"why", "even when both stacks share a ledger", "TestMCP_ProposalScope_BothStacksServed"},
+		{"why", "in the same words as one that does not exist", "TestMCPWhy_AnotherStacksProposalIsNotFound"},
+		{"why", "one that is another stack's is refused", "TestMCP_ProposalScope_BothStacksServed"},
 		{"ubx_scan", "it never ships or accepts anything and never adds a proposal to the ledger", "TestMCP_Scan_New"},
 		{"ubx_scan", "It does write one thing to the stack: the ledger's salt, created on first use", "TestMCP_Scan_WritesOnlyTheSalt"},
 		{"ubx_scan", "no call can name a binary to run or supply provider configuration", "TestMCP_ProviderIsNeverNamedByTheCall"},
@@ -63,23 +62,25 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"stacks", "A $cross in a plan may read only these stacks", "TestMCPPlan_CrossToAServedStackIsPlanned"},
 		{"stacks", "each from its own ledger", "TestMCPPlan_CrossReadsAStackOnlyFromItsOwnLedger"},
 		{"stacks", "a pending plan whose cross-stack pin names any other stack or ledger cannot be approved", "TestMCPApproval_PlanWithAForeignPinIsRefused"},
-		{"stacks", "a pending plan whose cross-stack pin names any other stack or ledger cannot be approved", "TestMCP_PinOnAStackInASharedLedger"},
-		{"stacks", "That holds for a $cross and a pin even when a stack not listed here shares one of these stacks' ledgers", "TestMCPPlan_CrossInASharedLedger"},
+		{"stacks", "a pending plan whose cross-stack pin names any other stack or ledger cannot be approved", "TestMCP_PinReadsAStackOnlyFromItsOwnLedger"},
+		{"stacks", "A stack is served only from a ledger that holds that stack and no other", "TestMCPStartup_SharedLedgerIsRefusedBeforeTheHandshake"},
+		{"stacks", "If a stack's ledger comes to hold another stack's proposals, every call that opens it is refused", "TestMCP_EveryToolRefusesASharedLedger"},
+		{"stacks", "and so is a $cross or pin that reads it", "TestMCP_NeighbourWithASharedLedgerIsRefused"},
 		{"plan", "a destroy or override naming another stack's address is refused, whether or not that stack is served", "TestMCPPlan_DestroyInAnotherStackIsRefused"},
 		{"plan", "a destroy or override naming another stack's address is refused", "TestMCPPlan_OverrideThatCannotApplyIsRefused"},
 		{"stacks", "only to refuse a destroy that would orphan something there", "TestMCPPlan_KnownDependentsExceptionOnlyRefusesAnOrphaningDestroy"},
 		{"why", "if the pinned stack is served and that is its own ledger, and otherwise reports the plan unapproved without opening it", "TestMCPWhy_ReportsAForeignPinRatherThanOpeningIt"},
-		{"why", "if the pinned stack is served and that is its own ledger", "TestMCP_PinOnAStackInASharedLedger"},
-		{"why", "another stack's that only read it is not listed", "TestMCPWhy_AddressListsOnlyTheStacksOwnProposals"},
-		{"why", "or a change made under another stack, which is not shown", "TestMCPWhy_ValueSetUnderAnotherStackIsNotApproved"},
+		{"why", "if the pinned stack is served and that is its own ledger", "TestMCP_PinReadsAStackOnlyFromItsOwnLedger"},
 		{"--serve", "Without --serve, the working directory, if it is a stack root", "TestMCPStartup_UbxRootWithoutServeServesThatStack"},
 		{"--serve", "Without --serve, the working directory, if it is a stack root", "TestMCPStartup_NoWalkUpwardFromASubdirectory"},
 		{"--serve", "Every tool sees only the served stacks", "TestMCP_UnservedStackIsRefusedByEveryTool"},
 		{"--serve", "none takes a path", "TestMCP_LedgerDirIsNeverHonoured"},
 		{"--serve", "a $cross or cross-stack pin outside them is refused", "TestMCPPlan_CrossToAnUnservedStackIsRefused"},
 		{"--serve", "a $cross or cross-stack pin outside them is refused", "TestMCPApproval_PlanWithAForeignPinIsRefused"},
-		{"--serve", "even when an unserved stack shares a served one's ledger", "TestMCPPlan_CrossInASharedLedger"},
-		{"--serve", "even when an unserved stack shares a served one's ledger", "TestMCP_PinOnAStackInASharedLedger"},
+		{"--serve", "the server does not start on a ledger several stacks share", "TestMCPStartup_SharedLedgerIsRefusedBeforeTheHandshake"},
+		{"--serve", "or with two roots that have one ledger", "TestMCPStartup_TwoRootsWithOneLedgerAreRefused"},
+		{"--serve", "refuses a call if a ledger becomes shared later", "TestMCP_EveryToolRefusesASharedLedger"},
+		{"--serve", "The ubx CLI still works on such a ledger", "TestCLI_StillWorksOnASharedLedger"},
 		{"--serve", "a destroy's known_dependents check", "TestMCPPlan_KnownDependentsExceptionOnlyRefusesAnOrphaningDestroy"},
 	}
 
@@ -369,43 +370,34 @@ const billingEntry = `{
   "status": "accepted"
 }`
 
-// TestMCPState_ProposalsTotalCountsOnlyTheStack: on a ledger holding two
-// stacks, state's proposals_total is the named stack's count, and so is
-// ubx_status's when it is given a stack.
-func TestMCPState_ProposalsTotalCountsOnlyTheStack(t *testing.T) {
+// TestStackProposalCount_CountsOnlyTheStack: on a ledger holding two
+// stacks, the count behind state's and ubx_status's proposals_total is the
+// named stack's. MCP refuses such a ledger (ADR 0011), so the filter is
+// tested directly; on one it does serve, the two tools agree.
+func TestStackProposalCount_CountsOnlyTheStack(t *testing.T) {
 	root, _ := servedFixtureStack(t)
-	head, err := core.Open(root).Head()
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeHandWrittenEntry(t, root, strings.Replace(billingEntry, "PARENT", head, 1), "2026-08-01T09:06:00Z", "invoice")
-	chain, err := core.Open(root).Chain()
-	if err != nil || len(chain) != 2 {
-		t.Fatalf("fixture: want a two-proposal, two-stack chain, got %d (%v)", len(chain), err)
-	}
-
 	h := newChangeHarnessFor(t, root, "")
 	var st stateJSON
 	callToolJSON(t, h.session, "state", map[string]any{"stack": "payments"}, &st)
-	if st.Summary.ProposalsTotal != 1 {
-		t.Fatalf("state(payments).proposals_total = %d, want 1: the billing proposal is not payments'", st.Summary.ProposalsTotal)
-	}
-
 	res := callTool(t, h.session, "ubx_status", map[string]any{"stack": "payments"})
 	if res.IsError {
 		t.Fatalf("ubx_status payments: %s", toolTextContent(t, res))
 	}
-	if got := res.StructuredContent.(map[string]any)["summary"].(map[string]any)["proposals_total"].(float64); got != 1 {
-		t.Errorf("ubx_status payments: proposals_total = %v, want 1", got)
+	if got := res.StructuredContent.(map[string]any)["summary"].(map[string]any)["proposals_total"].(float64); got != 1 || st.Summary.ProposalsTotal != 1 {
+		t.Errorf("proposals_total: ubx_status %v, state %d, want 1", got, st.Summary.ProposalsTotal)
 	}
-	// billing's proposal sits in payments' ledger, but billing is not
-	// served, so ubx_status will not report on it; nor, with no stack
-	// named, on the ledger as a whole (ADR 0010).
-	for _, stack := range []string{"billing", ""} {
-		msg := callToolError(t, h.session, "ubx_status", map[string]any{"stack": stack})
-		if !strings.Contains(msg, "Served stacks: payments") {
-			t.Errorf("ubx_status stack %q: want a refusal naming the served stacks, got %s", stack, msg)
-		}
+	msg := callToolError(t, h.session, "ubx_status", map[string]any{"stack": ""})
+	if !strings.Contains(msg, "Served stacks: payments") {
+		t.Errorf("ubx_status with no stack: want a refusal naming the served stacks, got %s", msg)
+	}
+
+	writeHandWrittenEntry(t, root, strings.Replace(billingEntry, "PARENT", ledgerHead(t, root), 1), "2026-08-01T09:06:00Z", "invoice")
+	chain, err := core.Open(root).Chain()
+	if err != nil || len(chain) != 2 {
+		t.Fatalf("fixture: want a two-proposal, two-stack chain, got %d (%v)", len(chain), err)
+	}
+	if got := stackProposalCount(chain, "payments"); got != 1 {
+		t.Errorf("payments' count is %d, want 1: the billing proposal is not payments'", got)
 	}
 }
 

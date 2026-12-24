@@ -14,8 +14,13 @@ import (
 
 // UBI-332, ADR 0010's 2026-12-24 amendment: a proposal id is a name, so
 // it resolves among the named stack's proposals or is refused, in the
-// words used for an id that exists nowhere. Each test puts a second
-// stack, billing, in payments' own git-local ledger.
+// words used for an id that exists nowhere.
+//
+// MCP serves no ledger whose chain holds a second stack (ADR 0011), but
+// the filter is still reached: billing's plan files can be in payments'
+// plans directory, and billing's entries can be in payments' ledger
+// directory without being on its chain, as a merge or a restored head
+// leaves them. Read finds those by id like any other.
 
 // nobodysID is a well-formed proposal id that is in no ledger.
 var nobodysID = strings.Repeat("e", 64)
@@ -82,11 +87,17 @@ func savePlan(t *testing.T, root string, p *core.Proposal) string {
 	return hash
 }
 
-// billingIn puts billing in root's ledger and plans directory in every
-// form an id can name: an approved change, a record-only adoption, and a
-// pending plan on the current head.
+// billingIn puts billing in root's ledger directory and plans directory in
+// every form an id can name: an approved change, a record-only adoption,
+// and a pending plan on the current head. The two entries are not on the
+// chain: root's head is put back to what it was.
 func billingIn(t *testing.T, root string) map[string]string {
 	t.Helper()
+	lock := filepath.Join(root, ".ubx", "ledger.lock")
+	head, err := os.ReadFile(lock)
+	if err != nil {
+		t.Fatal(err)
+	}
 	approved := approveOnLoopback(t, root, "billing", "invoice")
 	adoption := stackChange("billing", ledgerHead(t, root), "adopted")
 	adoption.Kind = core.KindAdoption
@@ -96,6 +107,7 @@ func billingIn(t *testing.T, root string) map[string]string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	writeFile(t, lock, string(head))
 	return map[string]string{
 		"approved change":      approved,
 		"record-only adoption": recorded.ID,
@@ -136,7 +148,7 @@ func TestMCPApply_AnotherStacksProposalIsRefused(t *testing.T) {
 	}
 
 	// The same server, ledger and provider do apply payments' own change,
-	// approved on top of billing's, so the refusals are about the stack.
+	// so the refusals are about the stack.
 	own := approveOnLoopback(t, g.root, "payments", "own")
 	var out applyJSON
 	callToolJSON(t, g.session, "apply", map[string]any{"stack": "payments", "proposal_hash": own}, &out)
@@ -219,7 +231,9 @@ func collide(t *testing.T, a, b func(name string) *core.Proposal) (pa, pb *core.
 // TestMCPWhy_AnotherStacksPrefixIsNotAmbiguous: a prefix payments' and
 // billing's proposals share means payments' one, whichever of the two is
 // in the ledger and whichever is a plan file. Two of payments' own are
-// still ambiguous.
+// still ambiguous. With billing in the ledger MCP refuses the call, so
+// every case asks resolveServedRef directly, and why as well where the
+// ledger is payments' alone.
 func TestMCPWhy_AnotherStacksPrefixIsNotAmbiguous(t *testing.T) {
 	for _, c := range []struct {
 		name, ledger, plan string
@@ -232,6 +246,11 @@ func TestMCPWhy_AnotherStacksPrefixIsNotAmbiguous(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			root, _ := servedFixtureStack(t)
 			head := ledgerHead(t, root)
+			h := newChangeHarnessFor(t, root, "")
+			served, err := loadServedStacks([]string{root}, &strings.Builder{})
+			if err != nil {
+				t.Fatal(err)
+			}
 			entry, plan, prefix := collide(t,
 				func(name string) *core.Proposal { return stackChange(c.ledger, head, name) },
 				func(name string) *core.Proposal { return stackChange(c.plan, head, name) })
@@ -240,18 +259,27 @@ func TestMCPWhy_AnotherStacksPrefixIsNotAmbiguous(t *testing.T) {
 				t.Fatal(err)
 			}
 			planHash := savePlan(t, root, plan)
-			h := newChangeHarnessFor(t, root, "")
 
+			got, _, err := resolveServedRef(core.Open(root), served.byName["payments"], prefix)
 			if c.ambiguous {
+				if err == nil || !strings.Contains(err.Error(), "ambiguous") || !strings.Contains(err.Error(), accepted.ID) || !strings.Contains(err.Error(), planHash) {
+					t.Fatalf("two of payments' own proposals share %s: %v", prefix, err)
+				}
 				msg := callToolError(t, h.session, "why", map[string]any{"stack": "payments", "subject": prefix})
-				if !strings.Contains(msg, "ambiguous") || !strings.Contains(msg, accepted.ID) || !strings.Contains(msg, planHash) {
-					t.Fatalf("two of payments' own proposals share %s: %s", prefix, msg)
+				if !strings.Contains(msg, err.Error()) {
+					t.Fatalf("why %s: %s, want %s", prefix, msg, err)
 				}
 				return
 			}
 			want := accepted.ID
 			if c.plan == "payments" {
 				want = planHash
+			}
+			if err != nil || got != want {
+				t.Fatalf("%s resolved to %s (%v), want payments' own %s", prefix, got, err, want)
+			}
+			if c.ledger != "payments" {
+				return
 			}
 			if w := h.why(t, map[string]any{"subject": prefix}); w.Subject.Proposal != want {
 				t.Fatalf("why %s resolved to %s, want payments' own %s", prefix, w.Subject.Proposal, want)
@@ -294,8 +322,8 @@ func TestMCPApproval_AnotherStacksProposalIsNotShown(t *testing.T) {
 	}
 }
 
-// TestMCP_ProposalScope_BothStacksServed: with both stacks in one ledger
-// and both served, the stack named in the call still decides. Each
+// TestMCP_ProposalScope_BothStacksServed: with both stacks served, each
+// from its own ledger, the stack named in the call decides. Each
 // stack's provider logs its own launches, so a change run with the other
 // stack's provider would show.
 func TestMCP_ProposalScope_BothStacksServed(t *testing.T) {
@@ -320,9 +348,8 @@ func TestMCP_ProposalScope_BothStacksServed(t *testing.T) {
 	}
 	ids := map[string]string{}
 	for _, stack := range []string{"payments", "billing"} {
-		ids[stack] = approveOnLoopback(t, payments, stack, "shared")
+		ids[stack] = approveOnLoopback(t, roots[stack], stack, "shared")
 	}
-	shareLedger(t, payments, billing)
 	h := newChangeHarnessForRoots(t, payments, billing)
 
 	other := map[string]string{"payments": "billing", "billing": "payments"}

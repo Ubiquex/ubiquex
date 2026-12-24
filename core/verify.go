@@ -135,6 +135,9 @@ func VerifyChain(l *Ledger) (*VerifyResult, error) {
 
 		recomputed, herr := Hash(s.p)
 		hashOK := herr == nil && recomputed == s.id
+		if hashOK && l.only.refuses(s.p.Stack) {
+			return nil, l.only.refusal
+		}
 		switch {
 		case !hashOK:
 			detail := fmt.Sprintf("recomputed content hash %s does not match its own id", recomputed)
