@@ -167,6 +167,7 @@ type whyServedAttribute struct {
 // decides. The claims in it are under test in mcp_why_served_test.go.
 const whyServedToolDescription = "Answer \"is this what someone approved, and who?\" for a served stack's resource, one of its attributes, or a proposal. " +
 	"subject is a resource address or a proposal id (a unique prefix of at least 4 hex characters will do); aliases are not accepted. " +
+	"An id or prefix is matched only against this stack's own proposals and pending plans: one that is another stack's is refused in the same words as one that does not exist, even when both stacks share a ledger. " +
 	"The verdict comes first: approved (the acceptance re-checks: the page the human approved still hashes to what they were shown), " +
 	"not_reverifiable (someone approved it, but the approval cannot be checked again from the ledger: a local `ubx accept`/`ubx ship`, " +
 	"a removed acceptance method, or a check that could not reach a conclusion), failed (the check found the record does not hold, " +
@@ -283,7 +284,7 @@ func computeServedWhy(ctx context.Context, st *servedStack, channel approval.Cha
 		return out, nil
 	}
 
-	p, err := ledger.Read(id)
+	p, err := readStackProposal(ledger, st.Name, id)
 	if err != nil {
 		return nil, fmt.Errorf("why: %w", err)
 	}
@@ -305,11 +306,15 @@ func brokenChain(out *whyServedJSON) *whyServedJSON {
 	return out
 }
 
-// resolveServedRef expands a proposal id or unique prefix against the
-// ledger's chain and the stack's pending plans. A full id that the ledger
-// holds wins over everything; otherwise a prefix has to match exactly one
-// hash across both, and ambiguity names the candidates. pending is the
-// plan file when the hash is at the gate rather than in the ledger.
+// resolveServedRef expands a proposal id or unique prefix against st's own
+// proposals in the ledger and its pending plans. A prefix has to match
+// exactly one hash across both, and ambiguity names the candidates.
+// pending is the plan file when the hash is at the gate rather than in
+// the ledger.
+//
+// Another stack's proposals and plans in the same ledger and directory do
+// not take part (UBI-332): an id of theirs is not found, a prefix is not
+// ambiguous on their account, and no message names them.
 func resolveServedRef(ledger *core.Ledger, st *servedStack, ref string) (id string, pending *core.Proposal, err error) {
 	ref = strings.ToLower(ref)
 	if len(ref) < minRefLen {
@@ -322,7 +327,7 @@ func resolveServedRef(ledger *core.Ledger, st *servedStack, ref string) (id stri
 	seen := map[string]bool{}
 	var matches []string
 	for _, p := range chain {
-		if strings.HasPrefix(p.ID, ref) && !seen[p.ID] {
+		if p.Stack == st.Name && strings.HasPrefix(p.ID, ref) && !seen[p.ID] {
 			seen[p.ID] = true
 			matches = append(matches, p.ID)
 		}
@@ -335,6 +340,9 @@ func resolveServedRef(ledger *core.Ledger, st *servedStack, ref string) (id stri
 	for _, e := range entries {
 		h, ok := strings.CutSuffix(e.Name(), ".json")
 		if !ok || !core.IsHash(h) || !strings.HasPrefix(h, ref) || seen[h] {
+			continue
+		}
+		if _, err := st.readPlan(h); os.IsNotExist(err) {
 			continue
 		}
 		seen[h] = true
@@ -352,7 +360,7 @@ func resolveServedRef(ledger *core.Ledger, st *servedStack, ref string) (id stri
 	if inLedger == 1 {
 		return id, nil, nil
 	}
-	draft, err := readPlanFile(st.Root, id)
+	draft, err := st.readPlan(id)
 	if err != nil {
 		return "", nil, fmt.Errorf("why: plan %s: %w", id, err)
 	}

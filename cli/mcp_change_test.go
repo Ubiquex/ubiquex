@@ -37,8 +37,16 @@ func newChangeHarness(t *testing.T) *changeHarness {
 // that needs to change the stack's config before the server reads it.
 func newChangeHarnessFor(t *testing.T, root, addr string) *changeHarness {
 	t.Helper()
+	h := newChangeHarnessForRoots(t, root)
+	h.addr = addr
+	return h
+}
+
+// newChangeHarnessForRoots serves several roots at once. root is the first.
+func newChangeHarnessForRoots(t *testing.T, roots ...string) *changeHarness {
+	t.Helper()
 	ensureFakeProviderStateDir(t)
-	served, err := loadServedStacks([]string{root}, &bytes.Buffer{})
+	served, err := loadServedStacks(roots, &bytes.Buffer{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +68,7 @@ func newChangeHarnessFor(t *testing.T, root, addr string) *changeHarness {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { session.Close() })
-	return &changeHarness{root: root, addr: addr, page: page, session: session}
+	return &changeHarness{root: roots[0], page: page, session: session}
 }
 
 func (h *changeHarness) plan(t *testing.T, intent map[string]any) planJSON {

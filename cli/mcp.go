@@ -110,7 +110,9 @@ else, it exits non-zero before the MCP handshake and says why. The approval page
 Every tool sees only the served stacks. None takes a path; a $cross in plan may read only a served
 stack's ledger and is refused, before anything is resolved, when it names any other; and the
 approval page and why refuse a plan whose cross-stack pin names an unserved ledger, without opening
-it. The one exception is known_dependents in a served stack's own .ubx/config: a destroy reads
+it. A proposal id resolves only among the named stack's proposals and plans, even when another
+stack shares its ledger; any other id is refused as one that does not exist.
+The one exception is known_dependents in a served stack's own .ubx/config: a destroy reads
 those ledgers, wherever they are, only to refuse a destroy that would orphan a dependant.
 
 Boundary by omission: ubx accept/revert-plan are NOT exposed here, deliberately, and no tool
@@ -295,7 +297,7 @@ func providerConfigJSON(m map[string]any) (string, error) {
 
 type whyToolInput struct {
 	Query string `json:"query" jsonschema:"a resource address (<stack>.<type>.<name>) or a 64-character-hex proposal ID. A resource address returns its FULL history (every adoption and drift, newest first); a proposal ID returns one specific decision in detail, including attribution (who/when/from where) and every changed attribute."`
-	Stack string `json:"stack,omitempty" jsonschema:"for a proposal-id query, the served stack whose ledger holds it, as the stacks tool lists it. A resource-address query names its own stack, which must be served"`
+	Stack string `json:"stack,omitempty" jsonschema:"for a proposal-id query, the served stack it belongs to, as the stacks tool lists it. A resource-address query names its own stack, which must be served"`
 }
 
 func registerWhyTool(server *mcp.Server, served *servedStacks) {

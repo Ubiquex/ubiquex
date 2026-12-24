@@ -35,7 +35,9 @@ var noChannelError = errors.New("this server serves no stacks, so nothing can be
 // its full hash, and an approved one is the ledger's own entry. Every
 // check `ubx ship` runs on a plan before its signing moment runs here
 // before a human is asked to approve, so a page can never offer
-// something that could not then ship.
+// something that could not then ship. A hash that is another stack's, in
+// the ledger or in the plans directory, is not pending here, exactly as
+// one that is nobody's (UBI-332).
 func pendingLookup(served *servedStacks) approval.Lookup {
 	return func(ctx context.Context, stack, hash string) (*approval.Pending, error) {
 		st, ok := served.byName[stack]
@@ -46,13 +48,13 @@ func pendingLookup(served *servedStacks) approval.Lookup {
 		if err != nil {
 			return nil, err
 		}
-		if p, err := ledger.Read(hash); err == nil {
+		if p, err := readStackProposal(ledger, st.Name, hash); err == nil {
 			return &approval.Pending{Ledger: ledger, Close: closeLedger, Accepted: p}, nil
 		} else if !errors.Is(err, core.ErrProposalNotFound) {
 			closeLedger()
 			return nil, err
 		}
-		draft, err := readPlanFile(st.Root, hash)
+		draft, err := st.readPlan(hash)
 		if os.IsNotExist(err) {
 			closeLedger()
 			return nil, fmt.Errorf("stack %s, plan %s: %w", stack, hash, approval.ErrNotPending)
@@ -283,6 +285,7 @@ type applyJSON struct {
 // every claim (UBI-322).
 const applyToolDescription = "Apply a planned change that a human has already approved. Refuses, and changes nothing, until the stack's ledger holds " +
 	"an acceptance for exactly this proposal_hash; the refusal says what the human has to do. " +
+	"A proposal_hash that is another stack's is refused before any provider is started, in the same words as one that does not exist, even when both stacks share a ledger. " +
 	"Before starting the provider it also checks the ledger, and refuses with nothing changed if any check fails: " +
 	"every proposal the change builds on, this one included, still hashes to its own id, so none was edited after it was written; " +
 	"the acceptance method is loopback (the approval page) or local (`ubx accept` or `ubx ship`), never a removed or unknown method; " +
@@ -317,7 +320,7 @@ func registerApplyTool(server *mcp.Server, served *servedStacks, channel approva
 		// walk. The view lives for this call only.
 		ledger := opened.Operation()
 
-		p, err := ledger.Read(in.ProposalHash)
+		p, err := readStackProposal(ledger, st.Name, in.ProposalHash)
 		if errors.Is(err, core.ErrProposalNotFound) {
 			return nil, nil, notApprovedError(st, channel, in.ProposalHash)
 		}
@@ -392,7 +395,7 @@ func registerApplyTool(server *mcp.Server, served *servedStacks, channel approva
 // hit in normal use, so it is written as an instruction to relay, naming
 // the place a human approves, rather than as a failure.
 func notApprovedError(st *servedStack, channel approval.Channel, hash string) error {
-	if _, err := readPlanFile(st.Root, hash); err != nil {
+	if _, err := st.readPlan(hash); err != nil {
 		return fmt.Errorf("stack %s has no plan %s, approved or pending. Plans the stack has moved past are removed. Call plan again to propose the change", st.Name, hash)
 	}
 	handle, err := channel.Request(st.Name, hash)

@@ -29,7 +29,10 @@ func computeWhyJSON(ctx context.Context, cfg *Config, ledgerDir, stack, arg stri
 		}
 		defer closeLedger()
 
-		p, err := ledger.Read(arg)
+		// The stack is the served stack the call named (UBI-332). A
+		// git-local ledger opens whatever the stack, so the id has to be
+		// held to it here.
+		p, err := readStackProposal(ledger, stack, arg)
 		if err != nil {
 			return nil, err
 		}
