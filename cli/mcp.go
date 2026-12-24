@@ -52,8 +52,9 @@ const (
 	serveFlagName  = "serve"
 	serveFlagUsage = "a stack root (a directory holding .ubx/, whose .ubx/config sets stack) for this server to serve; repeatable. " +
 		"Without --serve, the working directory, if it is a stack root. " +
-		"Every tool sees only the served stacks: none takes a path, and a $cross or cross-stack pin outside them is refused, even when an unserved stack shares a served one's ledger. " +
-		"The one exception is a destroy's known_dependents check, which reads what a served stack's own .ubx/config lists"
+		"Every tool sees only the served stacks: none takes a path, and a $cross or cross-stack pin outside them is refused. " +
+		"The one exception is a destroy's known_dependents check, which reads what a served stack's own .ubx/config lists. " +
+		"A stack is served only from a ledger that holds that stack and no other: the server does not start on a ledger several stacks share, or with two roots that have one ledger, and refuses a call if a ledger becomes shared later. The ubx CLI still works on such a ledger"
 )
 
 func newMCPCmd() *cobra.Command {
@@ -88,8 +89,7 @@ change, whether a change it proposed has been approved, and what has happened in
   schema   the resource types a served stack's providers offer; with a type, its attributes
   why      an address, attribute or proposal -> approved/pending/unapproved/not_reverifiable/failed,
            with every record behind it, each one's acceptance re-checked as ubx verify does
-  history  one served stack's proposals, newest first, a page at a time; other stacks recorded in the
-           same ledger are neither listed nor counted
+  history  one served stack's proposals, newest first, a page at a time
 
 Two tools change a served stack, and neither can approve anything:
 
@@ -107,13 +107,18 @@ must set stack = "<name>". Without --serve the server serves one stack: the one 
 own working directory. Only that directory counts, with no walk upward to a parent. Started anywhere
 else, it exits non-zero before the MCP handshake and says why. The approval page always starts.
 
+A stack is served only from a ledger that holds that stack and no other. A git-local ledger can hold
+several stacks' proposals in one chain; the server exits non-zero before the handshake if a served
+root's does, or if two served roots have the same ledger. It checks again each time a tool or the
+approval page opens a ledger, and refuses the call if the ledger has become shared since. The rest of
+the ubx CLI still works on a shared ledger.
+
 Every tool sees only the served stacks. None takes a path; a $cross in plan may read only a served
 stack, from that stack's own ledger, and is refused, before anything is resolved, when it names any
 other; and the approval page and why refuse a plan whose cross-stack pin names an unserved stack or
-ledger, without opening it. That holds for a $cross and a pin even when an unserved stack shares a
-served stack's ledger. A plan destroys only the named stack's own resources. A proposal id resolves
-only among the named stack's proposals and plans, even when another stack shares its ledger; any
-other id is refused as one that does not exist.
+ledger, without opening it. A plan destroys only the named stack's own resources, and one filed by
+hand that destroys another's cannot be approved. A proposal id resolves only among the named stack's
+proposals and plans; any other id is refused as one that does not exist.
 The one exception is known_dependents in a served stack's own .ubx/config: a destroy reads
 those ledgers, wherever they are, only to refuse a destroy that would orphan a dependant.
 
@@ -328,7 +333,7 @@ func registerWhyTool(server *mcp.Server, served *servedStacks) {
 		if err != nil {
 			return nil, nil, fmt.Errorf("ubx_why: %w", err)
 		}
-		payload, err := computeWhyJSON(ctx, st.Cfg, st.Root, st.Name, in.Query)
+		payload, err := computeWhyJSON(ctx, st, in.Query)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -375,12 +380,7 @@ func registerStatusTool(server *mcp.Server, served *servedStacks) {
 		if err != nil {
 			return nil, nil, fmt.Errorf("ubx_status: %w", err)
 		}
-		payload, err := computeStatusJSON(ctx, statusJSONOptions{
-			Config:    st.Cfg,
-			LedgerDir: st.Root,
-			Stack:     st.Name,
-			Drift:     in.Drift,
-		})
+		payload, err := computeStatusJSON(ctx, st, statusJSONOptions{Drift: in.Drift})
 		if err != nil {
 			return nil, nil, err
 		}
@@ -411,12 +411,7 @@ func registerHistoryTool(server *mcp.Server, served *servedStacks) {
 		if err != nil {
 			return nil, nil, fmt.Errorf("ubx_history: %w", err)
 		}
-		payload, err := computeHistoryJSON(ctx, historyJSONOptions{
-			Config:    st.Cfg,
-			LedgerDir: st.Root,
-			Stack:     st.Name,
-			Limit:     historyToolLimit(in.Limit),
-		})
+		payload, err := computeHistoryJSON(ctx, st, historyToolLimit(in.Limit))
 		if err != nil {
 			return nil, nil, fmt.Errorf("ubx_history: %w", err)
 		}
@@ -492,7 +487,6 @@ func registerScanTool(server *mcp.Server, served *servedStacks) {
 		if err != nil {
 			return nil, nil, fmt.Errorf("ubx_scan: %w", err)
 		}
-		cfg, stack := st.Cfg, st.Name
 		lookup := in.Lookup
 		if lookup == "" {
 			lookup = "{}"
@@ -501,16 +495,12 @@ func registerScanTool(server *mcp.Server, served *servedStacks) {
 			return nil, nil, fmt.Errorf("ubx_scan: stack, type, and name are all required")
 		}
 
-		payload, err := computeScanJSON(ctx, scanJSONOptions{
-			Config:        cfg,
-			Stack:         stack,
+		payload, err := computeScanJSON(ctx, st, scanJSONOptions{
 			ResourceType:  in.Type,
 			ResourceName:  in.Name,
 			Lookup:        lookup,
-			LedgerDir:     st.Root,
 			NoAttribution: in.NoAttribution,
 			Propose:       in.Propose,
-			K8sAudit:      cfg.K8sAudit,
 		})
 		if err != nil {
 			return nil, nil, err

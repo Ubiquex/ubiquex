@@ -34,15 +34,8 @@ import (
 // always existed and, through MCP, was usable only when a human pasted
 // an ID in, since nothing enumerated them. Enumerate then drill in is
 // how the CLI already works.
-type historyJSONOptions struct {
-	Config    *Config
-	LedgerDir string
-	Stack     string
-	Limit     int
-}
-
-func computeHistoryJSON(ctx context.Context, opts historyJSONOptions) (*historyJSON, error) {
-	ledger, closeLedger, err := openLedgerForStack(ctx, opts.LedgerDir, opts.Stack, opts.Config)
+func computeHistoryJSON(ctx context.Context, st *servedStack, limit int) (*historyJSON, error) {
+	ledger, closeLedger, err := st.openLedgerToFold(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -52,6 +45,6 @@ func computeHistoryJSON(ctx context.Context, opts historyJSONOptions) (*historyJ
 	if err != nil {
 		return nil, err
 	}
-	payload := historyToJSONLimited(chain, opts.Limit)
+	payload := historyToJSONLimited(chain, limit)
 	return &payload, nil
 }

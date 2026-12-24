@@ -10,18 +10,38 @@ import (
 	"github.com/ubiquex/ubiquex/core"
 )
 
-// refuseAllBut is a LedgerScope allowing exactly the refs named, and
-// recording every stack and ref it was asked about, as "stack ref".
-func refuseAllBut(asked *[]string, allowed ...string) LedgerScope {
-	return func(stack, ref string) error {
-		*asked = append(*asked, stack+" "+ref)
-		for _, a := range allowed {
-			if ref == a {
-				return nil
-			}
+// testScope is a LedgerScope allowing exactly the refs named, recording
+// every stack and ref it was asked about, as "stack ref", and every ledger
+// it opened.
+type testScope struct {
+	allowed []string
+	asked   *[]string
+	opened  []string
+	folds   []bool
+	refusal error // what OpenNeighbour returns instead of opening
+}
+
+func (s *testScope) Allow(stack, ref string) error {
+	*s.asked = append(*s.asked, stack+" "+ref)
+	for _, a := range s.allowed {
+		if ref == a {
+			return nil
 		}
-		return errors.New("not served")
 	}
+	return errors.New("not served")
+}
+
+func (s *testScope) OpenNeighbour(ctx context.Context, stack, ref string, folds bool) (*core.Ledger, func() error, error) {
+	s.opened = append(s.opened, stack+" "+ref)
+	s.folds = append(s.folds, folds)
+	if s.refusal != nil {
+		return nil, nil, s.refusal
+	}
+	return core.OpenRef(ctx, ref)
+}
+
+func refuseAllBut(asked *[]string, allowed ...string) *testScope {
+	return &testScope{asked: asked, allowed: allowed}
 }
 
 // countingOpener installs a remote opener that counts opens, so a test
@@ -177,5 +197,52 @@ func TestVerifyPinsWithin_NilScopeIsVerifyPins(t *testing.T) {
 	a, b := VerifyPinsWithin(p, nil), VerifyPins(p)
 	if a == nil || b == nil || a.Error() != b.Error() {
 		t.Fatalf("VerifyPinsWithin(nil) = %v, VerifyPins = %v; want the same refusal", a, b)
+	}
+}
+
+// A neighbour ledger is opened by the scope, for a $cross and for a pin,
+// so what the scope refuses on opening is refused here (UBI-334). A $cross
+// folds the chain it opens and says so; a pin reads only the head and must
+// not claim to. Pins on one ledger open it once.
+func TestLedgerScope_OpensEveryNeighbour(t *testing.T) {
+	neighborDir := t.TempDir()
+	seedLedger(t, core.Open(neighborDir), core.Address{Stack: "networking", Type: "aws_vpc", Name: "main"}, `{"id":"vpc-123"}`)
+	intent := intentFile("payments",
+		ri("aws_db_instance", "db", OpCreate, `{"vpc_id":{"$cross":{"ledger_dir":"`+neighborDir+`","to":"networking.aws_vpc.main.id"}}}`),
+	)
+	const neighbour = "networking "
+	var asked []string
+
+	scope := refuseAllBut(&asked, neighborDir)
+	p, err := Resolve(core.Open(t.TempDir()), singleProvider(newFakeSchema()), intent, nil, WithLedgerScope(scope))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(scope.opened) == 0 {
+		t.Fatal("the $cross was not opened through the scope")
+	}
+	for i, ref := range scope.opened {
+		if ref != neighbour+neighborDir || !scope.folds[i] {
+			t.Errorf("the $cross opened %s, folds %v", ref, scope.folds[i])
+		}
+	}
+
+	p.Resolution.Inputs = append(p.Resolution.Inputs, p.Resolution.Inputs[0])
+	scope = refuseAllBut(&asked, neighborDir)
+	if err := VerifyPinsWithin(p, scope); err != nil {
+		t.Fatal(err)
+	}
+	if len(scope.opened) != 1 || scope.opened[0] != neighbour+neighborDir || scope.folds[0] {
+		t.Errorf("two pins on one ledger opened %v, folds %v", scope.opened, scope.folds)
+	}
+
+	refusal := errors.New("holds another stack")
+	scope = refuseAllBut(&asked, neighborDir)
+	scope.refusal = refusal
+	if _, err := Resolve(core.Open(t.TempDir()), singleProvider(newFakeSchema()), intent, nil, WithLedgerScope(scope)); !errors.Is(err, refusal) {
+		t.Errorf("$cross: %v", err)
+	}
+	if err := VerifyPinsWithin(p, scope); !errors.Is(err, refusal) {
+		t.Errorf("pin: %v", err)
 	}
 }

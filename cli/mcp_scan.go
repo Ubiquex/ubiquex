@@ -29,18 +29,14 @@ func recordedProvider(ledger *core.Ledger, addr core.Address) (*core.ProviderRef
 // single-resource flags (UBI-25, ubiquex-knowledge/records/retired/architecture.md -- MCP server).
 // Deliberately excludes --all (bulk onboarding) -- "boundary by
 // omission." Excludes the provider flags too: the provider comes from
-// Config, never from the call (stackReaders, UBI-328).
+// the served stack's config, never from the call (stackReaders, UBI-328).
 type scanJSONOptions struct {
-	Config        *Config
-	Stack         string
 	ResourceType  string
 	ResourceName  string
 	Lookup        string
-	LedgerDir     string
 	Timeout       time.Duration
 	NoAttribution bool
 	Propose       string // "adopt" | "revert" | "both"; defaults to "adopt"
-	K8sAudit      K8sAuditConfig
 }
 
 // computeScanJSON is the `ubx_scan` MCP tool's own "read live state,
@@ -57,7 +53,7 @@ type scanJSONOptions struct {
 // of "new"/"drifted"/"unchanged" is always a successful result, never an
 // error, matching how a CLI --json caller already sees scan outcomes (the
 // exit-code-1-for-a-finding convention has no equivalent concept here).
-func computeScanJSON(ctx context.Context, opts scanJSONOptions) (*scanJSON, error) {
+func computeScanJSON(ctx context.Context, st *servedStack, opts scanJSONOptions) (*scanJSON, error) {
 	propose := opts.Propose
 	if propose == "" {
 		propose = "adopt"
@@ -68,7 +64,7 @@ func computeScanJSON(ctx context.Context, opts scanJSONOptions) (*scanJSON, erro
 		return nil, fmt.Errorf("scan: propose must be \"adopt\", \"revert\", or \"both\", got %q", propose)
 	}
 
-	addr := core.Address{Stack: opts.Stack, Type: opts.ResourceType, Name: opts.ResourceName}
+	addr := core.Address{Stack: st.Name, Type: opts.ResourceType, Name: opts.ResourceName}
 
 	timeout := opts.Timeout
 	if timeout == 0 {
@@ -77,30 +73,31 @@ func computeScanJSON(ctx context.Context, opts scanJSONOptions) (*scanJSON, erro
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	ledger, closeLedger, err := openLedgerForStack(ctx, opts.LedgerDir, opts.Stack, opts.Config)
+	ledger, closeLedger, err := st.openLedgerToFold(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("scan %s: %w", addr, err)
 	}
 	defer closeLedger()
 
-	// The provider is resolved before the salt is read: a stack with no
-	// provider configured is refused without writing anything.
-	if err := requireStackProvider(opts.Config); err != nil {
+	// Both of these come before the salt is read, because reading it can
+	// create it: a stack with no provider configured, or a ledger that
+	// cannot be folded, is refused without writing anything.
+	if err := requireStackProvider(st.Cfg); err != nil {
+		return nil, fmt.Errorf("scan %s: %w", addr, err)
+	}
+	recorded, err := recordedProvider(ledger, addr)
+	if err != nil {
 		return nil, fmt.Errorf("scan %s: %w", addr, err)
 	}
 	salt, err := ledger.Salt()
 	if err != nil {
 		return nil, fmt.Errorf("scan %s: %w", addr, err)
 	}
-	readers, err := newStackReaders(opts.Config, salt)
+	readers, err := newStackReaders(st.Cfg, salt)
 	if err != nil {
 		return nil, fmt.Errorf("scan %s: %w", addr, err)
 	}
 	defer readers.Close()
-	recorded, err := recordedProvider(ledger, addr)
-	if err != nil {
-		return nil, fmt.Errorf("scan %s: %w", addr, err)
-	}
 	prov, err := readers.forResource(ctx, addr, recorded)
 	if err != nil {
 		return nil, fmt.Errorf("scan %s: %w", addr, err)
@@ -128,29 +125,29 @@ func computeScanJSON(ctx context.Context, opts scanJSONOptions) (*scanJSON, erro
 	var proposals []*core.Proposal
 	switch {
 	case res.Outcome == core.ScanNew:
-		p, err := core.GenerateProposal(ledger, opts.Stack, res)
+		p, err := core.GenerateProposal(ledger, st.Name, res)
 		if err != nil {
 			return nil, fmt.Errorf("scan %s: %w", addr, err)
 		}
 		proposals = []*core.Proposal{p}
 	case propose == "adopt":
-		p, err := core.GenerateProposal(ledger, opts.Stack, res)
+		p, err := core.GenerateProposal(ledger, st.Name, res)
 		if err != nil {
 			return nil, fmt.Errorf("scan %s: %w", addr, err)
 		}
 		proposals = []*core.Proposal{p}
 	case propose == "revert":
-		p, err := core.GenerateRevertProposal(ledger, opts.Stack, res)
+		p, err := core.GenerateRevertProposal(ledger, st.Name, res)
 		if err != nil {
 			return nil, fmt.Errorf("scan %s: %w", addr, err)
 		}
 		proposals = []*core.Proposal{p}
 	default: // both
-		adopt, err := core.GenerateProposal(ledger, opts.Stack, res)
+		adopt, err := core.GenerateProposal(ledger, st.Name, res)
 		if err != nil {
 			return nil, fmt.Errorf("scan %s: %w", addr, err)
 		}
-		revert, err := core.GenerateRevertProposal(ledger, opts.Stack, res)
+		revert, err := core.GenerateRevertProposal(ledger, st.Name, res)
 		if err != nil {
 			return nil, fmt.Errorf("scan %s: %w", addr, err)
 		}
@@ -167,7 +164,7 @@ func computeScanJSON(ctx context.Context, opts scanJSONOptions) (*scanJSON, erro
 		}
 	}
 	if adoptProposal != nil && !opts.NoAttribution {
-		attributeDrift(ctx, ledger, addr, res, adoptProposal, prov.Config, prov.Source, opts.K8sAudit)
+		attributeDrift(ctx, ledger, addr, res, adoptProposal, prov.Config, prov.Source, st.Cfg.K8sAudit)
 	}
 
 	kindLabel := "new"

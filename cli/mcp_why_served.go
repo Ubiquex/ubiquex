@@ -167,16 +167,16 @@ type whyServedAttribute struct {
 // decides. The claims in it are under test in mcp_why_served_test.go.
 const whyServedToolDescription = "Answer \"is this what someone approved, and who?\" for a served stack's resource, one of its attributes, or a proposal. " +
 	"subject is a resource address or a proposal id (a unique prefix of at least 4 hex characters will do); aliases are not accepted. " +
-	"An id or prefix is matched only against this stack's own proposals and pending plans: one that is another stack's is refused in the same words as one that does not exist, even when both stacks share a ledger. " +
+	"An id or prefix is matched only against this stack's own proposals and pending plans: one that is another stack's is refused in the same words as one that does not exist. " +
 	"The verdict comes first: approved (the acceptance re-checks: the page the human approved still hashes to what they were shown), " +
 	"not_reverifiable (someone approved it, but the approval cannot be checked again from the ledger: a local `ubx accept`/`ubx ship`, " +
-	"a removed acceptance method, a check that could not reach a conclusion, or a change made under another stack, which is not shown), failed (the check found the record does not hold, " +
+	"a removed acceptance method, or a check that could not reach a conclusion), failed (the check found the record does not hold, " +
 	"or the ledger chain is broken), unapproved (the record carries no acceptance, or a plan at the gate can no longer be approved), " +
 	"or pending (a plan waiting at the gate: approval_url is where the human approves it, and there are no records yet). " +
 	"For an address the verdict is for the record behind the current value, or for a destroyed resource the record that destroyed it; " +
 	"with attribute, for the record that set that attribute (the weakest of them, for an object whose leaves were set by several). " +
 	"chain_intact is on every answer. On a broken chain the verdict is failed and there are no records: the ledger will not read past an entry altered after it was written. " +
-	"records, newest first, are this stack's own proposals that touched the subject (another stack's that only read it is not listed), each with its acceptance, its own check (the same check `ubx verify` runs), " +
+	"records, newest first, are this stack's own proposals that touched the subject, each with its acceptance, its own check (the same check `ubx verify` runs), " +
 	"its sources, drift attribution, apply outcome, and a captured `ubx chat` conversation where one is named and still matches its recorded hash. " +
 	"For an address, attributes lists every current attribute with set_by, the index of the record that set it. " +
 	"It reads the stack's ledger, its pending plan files, and any dialogue file a record names; for a pending plan with a cross-stack pin, " +
@@ -205,7 +205,7 @@ func computeServedWhy(ctx context.Context, st *servedStack, channel approval.Cha
 	if subject == "" {
 		return nil, errors.New("subject is required: a resource address (<stack>.<type>.<name>) or a proposal id")
 	}
-	ledger, closeLedger, err := st.openLedger(ctx)
+	ledger, closeLedger, err := st.openLedgerToFold(ctx)
 	if err != nil {
 		return nil, err
 	}

@@ -35,7 +35,7 @@ const historyServedToolDescription = "List what has happened in a served stack: 
 	"how many resources it creates, changes and terminates, and who accepted it, when and by what method. " +
 	"Use this for questions about the past. state reports only what the stack holds now: a resource that was created and later destroyed is gone from state, " +
 	"while its proposals stay here, so a stack with no resources can still have a history. " +
-	"Returns only the named stack's proposals, and total counts only those: when the ledger also records other stacks, their proposals are neither listed nor counted. " +
+	"Returns only the named stack's proposals, and total counts only those. " +
 	"Returns at most limit entries. truncated is true when the stack has older proposals than the last one returned; to get them, call again with before set to that entry's id. " +
 	"total is always the stack's whole history, whatever before and limit are. " +
 	"accepted_via is the acceptance method as recorded; removed_method marks one that no longer exists, kept as history. " +
@@ -54,7 +54,7 @@ func registerServedHistoryTool(server *mcp.Server, served *servedStacks) {
 		if in.Before != "" && !core.IsHash(in.Before) {
 			return nil, nil, fmt.Errorf("before must be a full 64-character proposal id, as history returns it, got %q", in.Before)
 		}
-		ledger, closeLedger, err := st.openLedger(ctx)
+		ledger, closeLedger, err := st.openLedgerToFold(ctx)
 		if err != nil {
 			return nil, nil, fmt.Errorf("history: %w", err)
 		}

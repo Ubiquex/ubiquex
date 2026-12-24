@@ -10,20 +10,42 @@ import (
 )
 
 // LedgerScope says whether a neighbour stack's resource may be read from
-// a ledger. stack is the stack of the address a $cross names in "to", or
-// a cross_stack_pin records. ref is the ledger that $cross resolves to, or
-// the pin records, exactly as core.OpenRef would be given it. Both are
-// needed: one git-local ledger can hold several stacks' resources, so the
-// ledger alone does not say whose is read (UBI-333). It returns nil to
-// allow the read and an error, written for whoever has to act on it, to
-// refuse it.
+// a ledger, and opens that ledger if so. stack is the stack of the address
+// a $cross names in "to", or a cross_stack_pin records. ref is the ledger
+// that $cross resolves to, or the pin records, exactly as core.OpenRef
+// would be given it. Both are needed: one git-local ledger can hold
+// several stacks' resources, so the ledger alone does not say whose is
+// read (UBI-333).
 //
 // `ubx mcp` passes one built from its served set, because there the
 // intent comes from an agent and the served set is the only scope
 // (ubiquex-knowledge/decisions/0010-the-served-set-is-the-only-scope.md).
 // The CLI passes none: a person running `ubx plan` names neighbour
 // ledgers on their own machine, as before.
-type LedgerScope func(stack, ref string) error
+//
+// The scope opens what it allows as well as deciding it, so that a
+// neighbour ledger is opened under the same rules as the server's own. The
+// only ledgers this package opens without asking it are known_dependents
+// ones (crossStackOrphanCheck), which ADR 0010 states as its exception.
+type LedgerScope interface {
+	// Allow returns nil to allow the read, and an error written for
+	// whoever has to act on it to refuse. It opens nothing.
+	Allow(stack, ref string) error
+	// OpenNeighbour opens ref, a ledger Allow has allowed stack to be read
+	// from, as core.OpenRef does. folds says the caller folds the chain
+	// before it uses anything from it, so a check the fold makes itself
+	// need not be made on opening too.
+	OpenNeighbour(ctx context.Context, stack, ref string, folds bool) (*core.Ledger, func() error, error)
+}
+
+// openNeighbour opens ref for a read of stack's: through scope if there is
+// one, and with core.OpenRef if not.
+func openNeighbour(ctx context.Context, scope LedgerScope, stack, ref string, folds bool) (*core.Ledger, func() error, error) {
+	if scope == nil {
+		return core.OpenRef(ctx, ref)
+	}
+	return scope.OpenNeighbour(ctx, stack, ref, folds)
+}
 
 // ErrCrossOutsideScope wraps a LedgerScope refusal of a $cross target or a
 // recorded cross-stack pin.
@@ -44,7 +66,7 @@ func (c *crossTarget) inScope(scope LedgerScope) error {
 	if scope == nil {
 		return nil
 	}
-	if err := scope(c.addr.Stack, c.ref); err != nil {
+	if err := scope.Allow(c.addr.Stack, c.ref); err != nil {
 		target := c.ref
 		if c.stack != "" {
 			target = fmt.Sprintf("stack %q (%s)", c.stack, c.ref)
@@ -141,10 +163,10 @@ func VerifyPinsWithin(p *core.Proposal, scope LedgerScope) error {
 			if !ok {
 				return fmt.Errorf("%w: the pin on %s names %q, which is not a resource address", ErrCrossOutsideScope, in.LedgerDir, in.Resource)
 			}
-			if err := scope(addr.Stack, in.LedgerDir); err != nil {
+			if err := scope.Allow(addr.Stack, in.LedgerDir); err != nil {
 				return fmt.Errorf("%w: the pin for %s reads %s: %v", ErrCrossOutsideScope, in.Resource, in.LedgerDir, err)
 			}
 		}
 	}
-	return verifyPins(context.Background(), p)
+	return verifyPins(context.Background(), p, scope)
 }

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"reflect"
@@ -32,13 +33,21 @@ func historyIDs(h historyJSON) []string {
 
 // writeTwoStackLedger writes one git-local ledger whose chain alternates
 // between two stacks, starting and ending on billing, so payments' pages
-// have the other stack's entries before, between and after their own.
+// have the other stack's entries before, between and after their own. MCP
+// refuses such a ledger, so tests on it call servedHistory directly.
 // Returns the root and each stack's ids, newest first.
 func writeTwoStackLedger(t *testing.T) (root string, payments, billing []string) {
 	t.Helper()
+	return writeStacksLedger(t, "billing", "payments", "billing", "payments", "payments", "billing", "payments", "payments", "billing")
+}
+
+// writeStacksLedger writes one git-local ledger with one entry per name in
+// stacks, oldest first.
+func writeStacksLedger(t *testing.T, stacks ...string) (root string, payments, billing []string) {
+	t.Helper()
 	root = t.TempDir()
 	parent := ""
-	for i, stack := range []string{"billing", "payments", "billing", "payments", "payments", "billing", "payments", "payments", "billing"} {
+	for i, stack := range stacks {
 		name := fmt.Sprintf("%s-%d", stack, i)
 		at := fmt.Sprintf("2026-08-%02dT09:00:00Z", i+1)
 		entry := fmt.Sprintf(`{
@@ -61,63 +70,86 @@ func writeTwoStackLedger(t *testing.T) (root string, payments, billing []string)
 	return root, payments, billing
 }
 
-// TestMCPHistory_OnlyTheNamedStacksProposals: on a ledger holding two
-// stacks, history lists and counts the named stack's proposals only, on
-// one page and across pages, and total agrees with state's own count.
-func TestMCPHistory_OnlyTheNamedStacksProposals(t *testing.T) {
-	root, payments, billing := writeTwoStackLedger(t)
-	h := serveLedger(t, root, "payments")
-
-	all := h.history(t, map[string]any{})
-	if !reflect.DeepEqual(historyIDs(all), payments) || all.Total != len(payments) || all.Truncated {
-		t.Fatalf("history(payments) = %v, total %d, truncated %v; want exactly %v", historyIDs(all), all.Total, all.Truncated, payments)
+// historyOf is servedHistory over root's whole chain, as the history tool
+// calls it, for a ledger MCP does not serve.
+func historyOf(t *testing.T, root, stack string) func(args map[string]any) (*historyJSON, error) {
+	t.Helper()
+	chain, err := core.Open(root).Chain()
+	if err != nil {
+		t.Fatal(err)
 	}
-	var st stateJSON
-	callToolJSON(t, h.session, "state", map[string]any{"stack": "payments"}, &st)
-	if st.Summary.ProposalsTotal != all.Total {
-		t.Fatalf("state counts %d proposals, history %d", st.Summary.ProposalsTotal, all.Total)
+	return func(args map[string]any) (*historyJSON, error) {
+		before, _ := args["before"].(string)
+		limit, _ := args["limit"].(int)
+		return servedHistory(chain, stack, before, historyToolLimit(limit))
 	}
+}
 
-	// Paging the way the description says to: before is the last entry's
-	// id, for as long as truncated is true.
-	for _, limit := range []int{1, 2, 3, len(payments)} {
+// checkPages asks history for want, newest first, whole and paged the way
+// the description says to: before is the last entry's id, for as long as
+// truncated is true.
+func checkPages(t *testing.T, history func(args map[string]any) (*historyJSON, error), want []string) {
+	t.Helper()
+	ask := func(args map[string]any) *historyJSON {
+		t.Helper()
+		out, err := history(args)
+		if err != nil {
+			t.Fatalf("history %v: %v", args, err)
+		}
+		return out
+	}
+	all := ask(map[string]any{})
+	if !reflect.DeepEqual(historyIDs(*all), want) || all.Total != len(want) || all.Truncated {
+		t.Fatalf("history = %v, total %d, truncated %v; want exactly %v", historyIDs(*all), all.Total, all.Truncated, want)
+	}
+	for _, limit := range []int{1, 2, 3, len(want)} {
 		var got []string
 		args := map[string]any{"limit": limit}
 		for page := 0; ; page++ {
-			if page > len(payments) {
+			if page > len(want) {
 				t.Fatalf("limit %d: paging does not end", limit)
 			}
-			out := h.history(t, args)
-			if out.Total != len(payments) {
-				t.Fatalf("limit %d, page %d: total = %d, want the stack's whole history, %d", limit, page, out.Total, len(payments))
+			out := ask(args)
+			if out.Total != len(want) {
+				t.Fatalf("limit %d, page %d: total = %d, want the stack's whole history, %d", limit, page, out.Total, len(want))
 			}
 			if len(out.Entries) == 0 || len(out.Entries) > limit {
 				t.Fatalf("limit %d, page %d: %d entries", limit, page, len(out.Entries))
 			}
-			got = append(got, historyIDs(out)...)
-			if want := len(got) < len(payments); out.Truncated != want {
-				t.Fatalf("limit %d, page %d: truncated = %v with %d of %d seen", limit, page, out.Truncated, len(got), len(payments))
+			got = append(got, historyIDs(*out)...)
+			if more := len(got) < len(want); out.Truncated != more {
+				t.Fatalf("limit %d, page %d: truncated = %v with %d of %d seen", limit, page, out.Truncated, len(got), len(want))
 			}
 			if !out.Truncated {
 				break
 			}
 			args = map[string]any{"limit": limit, "before": got[len(got)-1]}
 		}
-		if !reflect.DeepEqual(got, payments) {
-			t.Fatalf("limit %d: pages gave %v, want %v", limit, got, payments)
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("limit %d: pages gave %v, want %v", limit, got, want)
 		}
 	}
+}
 
-	// Nothing is older than the oldest entry. That is an empty page, not
-	// an error, and entries is a list rather than null.
-	res := callTool(t, h.session, "history", map[string]any{"stack": "payments", "before": payments[len(payments)-1]})
-	if text := toolTextContent(t, res); res.IsError || !strings.Contains(text, `"entries":[]`) || !strings.Contains(text, `"truncated":false`) {
-		t.Fatalf("before the oldest entry: %s", text)
-	}
+// TestServedHistory_OnlyTheNamedStacksProposals: out of a chain holding
+// two stacks, history lists and counts the named stack's proposals only,
+// on one page and across pages.
+func TestServedHistory_OnlyTheNamedStacksProposals(t *testing.T) {
+	root, payments, billing := writeTwoStackLedger(t)
+	history := historyOf(t, root, "payments")
+	checkPages(t, history, payments)
 
 	// No answer carries anything of billing's.
-	for _, args := range []map[string]any{{"stack": "payments"}, {"stack": "payments", "limit": 2}, {"stack": "payments", "before": payments[1]}} {
-		text := toolTextContent(t, callTool(t, h.session, "history", args))
+	for _, args := range []map[string]any{{}, {"limit": 2}, {"before": payments[1]}} {
+		out, err := history(args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := json.Marshal(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(b)
 		if strings.Contains(text, "billing") {
 			t.Errorf("history %v mentions the other stack: %s", args, text)
 		}
@@ -129,22 +161,43 @@ func TestMCPHistory_OnlyTheNamedStacksProposals(t *testing.T) {
 	}
 }
 
-// TestMCPHistory_BeforeOutsideTheStackIsRefused: an id that belongs to
-// another stack in the same ledger and an id that is in no ledger get the
-// same refusal, word for word, so the refusal does not say which it was.
-func TestMCPHistory_BeforeOutsideTheStackIsRefused(t *testing.T) {
-	root, _, billing := writeTwoStackLedger(t)
+// TestMCPHistory_Pages: the same through the tool, and total agrees with
+// state's own count.
+func TestMCPHistory_Pages(t *testing.T) {
+	root, payments, _ := writeStacksLedger(t, "payments", "payments", "payments", "payments", "payments")
 	h := serveLedger(t, root, "payments")
-
-	nobodys := strings.Repeat("e", 64)
-	refusal := func(id string) string {
-		msg := callToolError(t, h.session, "history", map[string]any{"stack": "payments", "before": id})
-		if !strings.Contains(msg, "is not in stack payments's history") {
-			t.Errorf("before %s: %s", id, msg)
-		}
-		return strings.ReplaceAll(msg, id, "<id>")
+	checkPages(t, func(args map[string]any) (*historyJSON, error) {
+		out := h.history(t, args)
+		return &out, nil
+	}, payments)
+	var st stateJSON
+	callToolJSON(t, h.session, "state", map[string]any{"stack": "payments"}, &st)
+	if st.Summary.ProposalsTotal != len(payments) {
+		t.Fatalf("state counts %d proposals, history %d", st.Summary.ProposalsTotal, len(payments))
 	}
-	want := refusal(nobodys)
+
+	// Nothing is older than the oldest entry. That is an empty page, not
+	// an error, and entries is a list rather than null.
+	res := callTool(t, h.session, "history", map[string]any{"stack": "payments", "before": payments[len(payments)-1]})
+	if text := toolTextContent(t, res); res.IsError || !strings.Contains(text, `"entries":[]`) || !strings.Contains(text, `"truncated":false`) {
+		t.Fatalf("before the oldest entry: %s", text)
+	}
+}
+
+// TestServedHistory_BeforeOutsideTheStackIsRefused: an id that belongs to
+// another stack in the same chain and an id that is in no ledger get the
+// same refusal, word for word, so the refusal does not say which it was.
+func TestServedHistory_BeforeOutsideTheStackIsRefused(t *testing.T) {
+	root, _, billing := writeTwoStackLedger(t)
+	history := historyOf(t, root, "payments")
+	refusal := func(id string) string {
+		_, err := history(map[string]any{"before": id})
+		if err == nil || !strings.Contains(err.Error(), "is not in stack payments's history") {
+			t.Fatalf("before %s: %v", id, err)
+		}
+		return strings.ReplaceAll(err.Error(), id, "<id>")
+	}
+	want := refusal(nobodysID)
 	if strings.Contains(want, "billing") {
 		t.Fatalf("the refusal names the other stack: %s", want)
 	}
@@ -153,10 +206,14 @@ func TestMCPHistory_BeforeOutsideTheStackIsRefused(t *testing.T) {
 			t.Errorf("another stack's id is refused differently from an unknown one:\n%s\n%s", got, want)
 		}
 	}
+}
 
-	// Not an id at all: a prefix is refused before the ledger is opened,
-	// so it cannot be used to probe for one either.
-	for _, bad := range []string{billing[0][:12], "prod-rollback"} {
+// TestMCPHistory_BeforeHasToBeAnID: a prefix or an alias is refused before
+// the ledger is opened, so it cannot be used to probe for an id.
+func TestMCPHistory_BeforeHasToBeAnID(t *testing.T) {
+	root, payments, _ := writeStacksLedger(t, "payments")
+	h := serveLedger(t, root, "payments")
+	for _, bad := range []string{payments[0][:12], "prod-rollback"} {
 		if msg := callToolError(t, h.session, "history", map[string]any{"stack": "payments", "before": bad}); !strings.Contains(msg, "full 64-character proposal id") {
 			t.Errorf("before %q: %s", bad, msg)
 		}
@@ -253,7 +310,7 @@ func TestMCPHistory_NeverContactsAProvider(t *testing.T) {
 // leaves the stack root as it found it. The ledger here has no salt, so a
 // call that created one would show.
 func TestMCPHistory_WritesNothing(t *testing.T) {
-	root, payments, billing := writeTwoStackLedger(t)
+	root, payments, _ := writeStacksLedger(t, "payments", "payments", "payments")
 	h := serveLedger(t, root, "payments")
 	before := snapshot(t, root)
 	if _, ok := before[filepath.Join(".ubx", "salt")]; ok {
@@ -261,7 +318,7 @@ func TestMCPHistory_WritesNothing(t *testing.T) {
 	}
 	h.history(t, map[string]any{})
 	h.history(t, map[string]any{"limit": 2, "before": payments[1]})
-	callToolError(t, h.session, "history", map[string]any{"stack": "payments", "before": billing[0]})
+	callToolError(t, h.session, "history", map[string]any{"stack": "payments", "before": nobodysID})
 	if got := changed(before, snapshot(t, root)); len(got) != 0 {
 		t.Fatalf("history changed files in the stack root: %v", got)
 	}

@@ -76,7 +76,9 @@ func pendingLookup(served *servedStacks) approval.Lookup {
 // to approve it: it is the stack's, it hashes to the name it is filed
 // under, its cross-stack pins are still fresh, and its delta forms a
 // dependency graph. The same checks, in the same order, as `ubx ship`'s
-// own resolveAndValidatePlan and ValidateChangeGraph, with one more: a
+// own resolveAndValidatePlan and ValidateChangeGraph, with two more. A
+// destroy of another stack's address is refused: plan makes no such plan
+// (UBI-333), but one written by hand, or before that, can be filed here. A
 // pin naming a ledger outside the served set is refused without that
 // ledger being opened (ADR 0010).
 func checkPendingPlan(draft *core.Proposal, st *servedStack, hash string) error {
@@ -89,6 +91,11 @@ func checkPendingPlan(draft *core.Proposal, st *servedStack, hash string) error 
 	}
 	if computed != hash {
 		return fmt.Errorf("the plan filed as %s hashes to %s: it was edited or corrupted after it was made. Ask the agent to plan the change again", hash, computed)
+	}
+	for _, d := range draft.Delta.Destroys {
+		if d.Address.Stack != st.Name {
+			return fmt.Errorf("plan %s destroys %s, which is not one of stack %s's resources, so it cannot be approved. A plan destroys only its own stack's resources. Ask the agent to plan the change again", hash, d.Address, st.Name)
+		}
 	}
 	if err := resolver.VerifyPinsWithin(draft, st.set.ledgerScope()); err != nil {
 		return err
@@ -170,6 +177,13 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		defer cancel()
+		// Before a provider is started for its schema, so a ledger that is
+		// refused starts nothing.
+		ledger, closeLedger, err := st.openLedger(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		defer closeLedger()
 		loaded, err := st.providerSchemas(ctx)
 		if err != nil {
 			return nil, nil, err
@@ -178,12 +192,6 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 		for _, l := range loaded {
 			providers = append(providers, resolver.DeclaredProvider{Source: l.Source, Version: l.Version, Schema: newSchemaInspector(l.Schemas)})
 		}
-
-		ledger, closeLedger, err := st.openLedger(ctx)
-		if err != nil {
-			return nil, nil, err
-		}
-		defer closeLedger()
 
 		p, err := resolver.Resolve(ledger, providers, intent, knownDependentsFor(st.Cfg, nil), resolver.WithLedgerScope(st.set.ledgerScope()))
 		if errors.Is(err, resolver.ErrDestroyOutsideStack) {
@@ -290,7 +298,7 @@ type applyJSON struct {
 // every claim (UBI-322).
 const applyToolDescription = "Apply a planned change that a human has already approved. Refuses, and changes nothing, until the stack's ledger holds " +
 	"an acceptance for exactly this proposal_hash; the refusal says what the human has to do. " +
-	"A proposal_hash that is another stack's is refused before any provider is started, in the same words as one that does not exist, even when both stacks share a ledger. " +
+	"A proposal_hash that is another stack's is refused before any provider is started, in the same words as one that does not exist. " +
 	"Before starting the provider it also checks the ledger, and refuses with nothing changed if any check fails: " +
 	"every proposal the change builds on, this one included, still hashes to its own id, so none was edited after it was written; " +
 	"the acceptance method is loopback (the approval page) or local (`ubx accept` or `ubx ship`), never a removed or unknown method; " +
