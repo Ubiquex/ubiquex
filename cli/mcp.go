@@ -20,9 +20,9 @@
 // separately (a real, if narrow, divergence this session found and
 // closed -- see each compute*JSON function's own doc comment).
 //
-// The newer tools (stacks, state, schema, why, plan, apply) are in
-// cli/mcp_serve.go, cli/mcp_change.go and cli/mcp_why_served.go. Every
-// tool, old or new, addresses a served stack by name; none takes a path
+// The newer tools (stacks, state, schema, why, history, plan, apply) are
+// in cli/mcp_serve.go, cli/mcp_change.go, cli/mcp_why_served.go and
+// cli/mcp_history_served.go. Every tool, old or new, addresses a served stack by name; none takes a path
 // (ubiquex-knowledge/decisions/0010-the-served-set-is-the-only-scope.md).
 //
 // Boundary by omission, stated here and in --help, not left to be
@@ -79,15 +79,17 @@ fill the provider download cache:
   ubx_history  a stack's whole proposal chain, newest first -> what has happened, including what is now gone
   ubx_scan     single resource -> new/drifted/unchanged classification + the generated proposal, inline
 
-Four tools over the stacks this server was started to serve (UBI-295, UBI-307), each addressed by its
-stack name, never by a path. They answer what an agent needs before it proposes a change, and
-whether a change it proposed has been approved:
+Five tools over the stacks this server was started to serve (UBI-295, UBI-306, UBI-307), each
+addressed by its stack name, never by a path. They answer what an agent needs before it proposes a
+change, whether a change it proposed has been approved, and what has happened in the stack:
 
   stacks   the served stacks, each one's ledger head, and every live resource address
   state    one served stack's resources from its ledger; with an address, that resource's full state
   schema   the resource types a served stack's providers offer; with a type, its attributes
   why      an address, attribute or proposal -> approved/pending/unapproved/not_reverifiable/failed,
            with every record behind it, each one's acceptance re-checked as ubx verify does
+  history  one served stack's proposals, newest first, a page at a time; other stacks recorded in the
+           same ledger are neither listed nor counted
 
 Two tools change a served stack, and neither can approve anything:
 
@@ -173,6 +175,7 @@ func newMCPServer(served *servedStacks, channel approval.Channel) *mcp.Server {
 	registerPlanTool(server, served, channel)
 	registerApplyTool(server, served, channel)
 	registerServedWhyTool(server, served, channel)
+	registerServedHistoryTool(server, served)
 	registerWhyTool(server, served)
 	registerStatusTool(server, served)
 	registerScanTool(server, served)
@@ -417,7 +420,7 @@ func registerHistoryTool(server *mcp.Server, served *servedStacks) {
 	})
 }
 
-// historyToolLimit applies ubx_history's own default and ceiling.
+// historyToolLimit applies ubx_history's and history's default and ceiling.
 //
 // A real default rather than "everything": a long-lived ledger's whole
 // chain dumped into a model's context is an unbounded cost, and the
