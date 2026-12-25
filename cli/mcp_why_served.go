@@ -69,6 +69,7 @@ type whyServedInput struct {
 	Stack     string `json:"stack" jsonschema:"a stack name, as the stacks tool lists it"`
 	Subject   string `json:"subject" jsonschema:"what to explain: a resource address (<stack>.<type>.<name>), or a proposal id or a unique prefix of one (at least 4 hex characters). Aliases are not accepted"`
 	Attribute string `json:"attribute,omitempty" jsonschema:"address subjects only: one attribute path, as attributes lists it (for example tags.env). A leading config. is accepted. The verdict is then for the record that set this attribute"`
+	Address   string `json:"address,omitempty" jsonschema:"proposal id subjects only: one resource address the proposal changes. The record then holds only that resource's changes, with every value however long. Use it for a change that came back with attributes_omitted"`
 }
 
 type whyServedSubject struct {
@@ -77,18 +78,21 @@ type whyServedSubject struct {
 }
 
 type whyServedJSON struct {
-	Format      int                  `json:"format"`
-	Stack       string               `json:"stack"`
-	Subject     whyServedSubject     `json:"subject"`
-	Attribute   string               `json:"attribute,omitempty"`
-	Verdict     string               `json:"verdict"`
-	VerdictWhy  string               `json:"verdict_detail"`
-	ChainIntact bool                 `json:"chain_intact"`
-	Findings    []chainFindingJSON   `json:"chain_findings,omitempty"`
-	ApprovalURL string               `json:"approval_url,omitempty"`
-	Records     []whyServedRecord    `json:"records"`
-	Attributes  []whyServedAttribute `json:"attributes,omitempty"`
-	DestroyedBy *int                 `json:"destroyed_by,omitempty"`
+	Format      int                `json:"format"`
+	Stack       string             `json:"stack"`
+	Subject     whyServedSubject   `json:"subject"`
+	Attribute   string             `json:"attribute,omitempty"`
+	Verdict     string             `json:"verdict"`
+	VerdictWhy  string             `json:"verdict_detail"`
+	ChainIntact bool               `json:"chain_intact"`
+	Findings    []chainFindingJSON `json:"chain_findings,omitempty"`
+	ApprovalURL string             `json:"approval_url,omitempty"`
+	Records     []whyServedRecord  `json:"records"`
+	// RecordsOmitted is the start of the id of each record left out,
+	// newest first (limitRecords).
+	RecordsOmitted []string             `json:"records_omitted,omitempty"`
+	Attributes     []whyServedAttribute `json:"attributes,omitempty"`
+	DestroyedBy    *int                 `json:"destroyed_by,omitempty"`
 }
 
 type whyServedRecord struct {
@@ -104,7 +108,11 @@ type whyServedRecord struct {
 	Sources     []whyServedSource    `json:"sources,omitempty"`
 	Attribution *whyServedAttrib     `json:"attribution,omitempty"`
 	Applied     *whyServedApplied    `json:"applied,omitempty"`
-	Dialogue    *whyServedDialogue   `json:"dialogue,omitempty"`
+	Changes     []whyServedChange    `json:"changes"`
+	// OtherResources is set when Changes holds one resource only: how many
+	// more the proposal names.
+	OtherResources *int               `json:"other_resources,omitempty"`
+	Dialogue       *whyServedDialogue `json:"dialogue,omitempty"`
 }
 
 type whyServedAcceptance struct {
@@ -174,7 +182,17 @@ const whyServedToolDescription = "Answer \"is this what someone approved, and wh
 	"with attribute, for the record that set that attribute (the weakest of them, for an object whose leaves were set by several). " +
 	"chain_intact is on every answer. On a broken chain the verdict is failed and there are no records: the ledger will not read past an entry altered after it was written. " +
 	"records, newest first, are this stack's own proposals that touched the subject, each with its acceptance, its own check (the same check `ubx verify` runs), " +
-	"its sources, drift attribution, apply outcome, and a captured `ubx chat` conversation where one is named and still matches its recorded hash. " +
+	"its sources, drift attribution, apply outcome, changes, and a captured `ubx chat` conversation where one is named and still matches its recorded hash. " +
+	"changes is what the proposal sets out to change, as the ledger recorded it: for each resource an op (create, modify or destroy) and each attribute's value before and after, " +
+	"where one that is missing was not recorded. For an address, a record holds that resource's changes only, and other_resources counts the other resources the proposal changes; " +
+	"changes is empty if the proposal only read the address, as it does a data source. A create that has not been applied is found by its proposal id, not by address. " +
+	"An approved change may never have happened: before saying one did, read the record's applied and the change's own outcome. " +
+	"outcome is applied if the last apply of that resource succeeded, not_applied if no apply has recorded it, and otherwise the state the apply left it in, such as failed. " +
+	"recorded is for an adoption or adopted drift: the infrastructure was already so, and a create there made nothing. " +
+	"A create lists what was asked for, not what the provider computed; a value taken from a resource created in the same proposal is a $computed reference. " +
+	"A sensitive value recorded as a fingerprint is returned as that fingerprint. One the ledger holds in the clear, such as one recorded before the provider marked its attribute sensitive, is returned as stored. " +
+	"Long answers are limited, and say so: attributes_omitted on a change is how many attributes were left out because the values did not fit; " +
+	"to get them, pass that record's proposal id as subject with the resource as address. records_omitted lists the ids of an address's older records that were left out; pass one the same way. " +
 	"For an address, attributes lists every current attribute with set_by, the index of the record that set it. " +
 	"It reads the stack's ledger, its pending plan files, and any dialogue file a record names; for a pending plan with a cross-stack pin, " +
 	"it also opens the ledger that pin names if the pinned stack is served and that is its own ledger, and otherwise reports the plan unapproved without opening it. " +
@@ -201,6 +219,17 @@ func computeServedWhy(ctx context.Context, st *servedStack, channel approval.Cha
 	subject := strings.TrimSpace(in.Subject)
 	if subject == "" {
 		return nil, errors.New("subject is required: a resource address (<stack>.<type>.<name>) or a proposal id")
+	}
+	var only *core.Address
+	if in.Address != "" {
+		if _, ok := core.ParseAddress(subject); ok {
+			return nil, errors.New("address narrows a proposal id subject to one resource; this subject is already a resource address")
+		}
+		a, ok := core.ParseAddress(in.Address)
+		if !ok {
+			return nil, fmt.Errorf("address %q is not of the form <stack>.<type>.<name>", in.Address)
+		}
+		only = &a
 	}
 	ledger, closeLedger, err := st.openLedgerToFold(ctx)
 	if err != nil {
@@ -230,6 +259,10 @@ func computeServedWhy(ctx context.Context, st *servedStack, channel approval.Cha
 		}
 		if err := whyAddress(ledger, st, addr, in.Attribute, out); err != nil {
 			return nil, err
+		}
+		limitRecords(out, whyMaxRecords)
+		if err := limitValues(out.Records, whyMaxValueBytes); err != nil {
+			return nil, fmt.Errorf("why: %w", err)
 		}
 		return out, nil
 	}
@@ -285,11 +318,19 @@ func computeServedWhy(ctx context.Context, st *servedStack, channel approval.Cha
 	if err != nil {
 		return nil, fmt.Errorf("why: %w", err)
 	}
-	rec, err := buildServedRecord(ledger, st, p, nil)
+	rec, err := buildServedRecord(ledger, st, p, only)
 	if err != nil {
 		return nil, err
 	}
+	if only != nil && len(rec.Changes) == 0 {
+		return nil, fmt.Errorf("proposal %s changes nothing on %s. Ask without address to get every resource it changes", id, only)
+	}
 	out.Records = append(out.Records, rec)
+	if only == nil {
+		if err := limitValues(out.Records, whyMaxValueBytes); err != nil {
+			return nil, fmt.Errorf("why: %w", err)
+		}
+	}
 	out.Verdict, out.VerdictWhy = verdictOfRecord(rec)
 	return out, nil
 }
@@ -525,8 +566,9 @@ func buildServedRecord(ledger *core.Ledger, st *servedStack, p *core.Proposal, a
 		}
 	}
 
+	var attempts []*core.ApplyRecord
 	if p.Kind == core.KindChange || p.Kind == core.KindDriftRevert {
-		attempts, err := ledger.ApplyAttempts(p.ID)
+		attempts, err = ledger.ApplyAttempts(p.ID)
 		if err != nil {
 			return rec, fmt.Errorf("why: %w", err)
 		}
@@ -538,6 +580,15 @@ func buildServedRecord(ledger *core.Ledger, st *servedStack, p *core.Proposal, a
 				rec.Applied.FinishedAt = last.Summary.FinishedAt
 			}
 		}
+	}
+
+	changes, others, err := servedChanges(p, addr, attempts)
+	if err != nil {
+		return rec, fmt.Errorf("why: %w", err)
+	}
+	rec.Changes = changes
+	if addr != nil {
+		rec.OtherResources = &others
 	}
 
 	rec.Dialogue = servedDialogue(st.Root, p)

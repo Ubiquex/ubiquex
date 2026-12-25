@@ -81,8 +81,8 @@ func TestMCPHistory_AnswersWhatStateCannot(t *testing.T) {
 func TestMCP_StateAndHistoryDescriptions_CoverAnEmptyFold(t *testing.T) {
 	session := connectMCPTestClient(t)
 	for tool, phrases := range map[string][]string{
-		"state":   {"summary.proposals_total counts every proposal", "a stack with no live resources can still have a history"},
-		"history": {"a stack with no resources can still have a history", "pass an id to why"},
+		"state":   {"summary.proposals_total counts every proposal", "a stack with no live resources can still have a history", "if it has proposals and no resources, call history"},
+		"history": {"a stack with no resources can still have a history", "pass an id to why", "what the proposal changed"},
 	} {
 		d := toolDescription(t, session, tool)
 		for _, want := range phrases {
