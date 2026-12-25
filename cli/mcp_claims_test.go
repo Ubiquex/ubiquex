@@ -90,6 +90,8 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"scan", "not_found means the provider finds nothing there, and anything found is unmanaged, with its live state", "TestMCPScan_DestroyedResource"},
 		{"scan", "If that one carries managed_as, the destroy did not fail", "TestMCPScan_DestroyedButManagedUnderAnotherAddress"},
 		{"scan", "Only this stack is checked for that", "TestMCPScan_DestroyedButManagedByAnotherStack"},
+		{"scan", "the stack already manages it, at the addresses listed there: it has live resources of the same type, recorded with exactly this lookup", "TestMCPScan_LookupOfWhatTheStackManages"},
+		{"scan", "may still manage it under a lookup with other attributes, and another stack may manage it", "TestMCPScan_LookupOfWhatTheStackManages"},
 		{"scan", "A scan of the whole stack leaves destroyed resources out", "TestMCPScan_DestroyedResource"},
 		{"scan", "A resource the ledger knows, live or destroyed, is read with the lookup", "TestMCPScan_UsesTheLookupFromAfterTheLastChange"},
 		{"scan", "A resource the ledger knows, live or destroyed, is read with the lookup", "TestMCPScan_DestroyedResource"},

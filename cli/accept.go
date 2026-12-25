@@ -119,7 +119,7 @@ func newAcceptCmd() *cobra.Command {
 			// real provider round trip, checking whether a neighbor ledger's
 			// head has moved is a free, local filesystem read, so there's no
 			// cost/latency reason to make an operator ask for it explicitly.
-			if err := resolver.VerifyPins(p); err != nil {
+			if err := verifyPins(ledger, p); err != nil {
 				return &ExitCodeError{Code: acceptErrorCode(err), Err: fmt.Errorf("accept: %w", err)}
 			}
 

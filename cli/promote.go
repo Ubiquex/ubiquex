@@ -214,10 +214,14 @@ the result is saved as a hash-addressed plan file under --to's own .ubx/plans/, 
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}
 			}
 
+			base, err := sourceStackBase(sourceLedger, ledgerDir)
+			if err != nil {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}
+			}
 			np.Intent.Sources = append(np.Intent.Sources, core.IntentSource{
 				Kind: "promotion",
 				Ref:  p.ID,
-				Base: sourceStackBase(sourceLedger, ledgerDir),
+				Base: base,
 			})
 
 			hash, err := core.Hash(np)
@@ -350,10 +354,11 @@ func promoteSDKSource(ctx context.Context, authSource *core.IntentSource) (*reso
 // one is configured, or the source's own --ledger-dir for the default
 // git-local store, which carries no separate base-store concept of its
 // own -- either way, the "staging" half of why's own "promoted from
-// staging/8f3c…" rendering.
-func sourceStackBase(l *core.Ledger, ledgerDir string) string {
+// staging/8f3c…" rendering. A store address is recorded without
+// credentials (UBI-340).
+func sourceStackBase(l *core.Ledger, ledgerDir string) (string, error) {
 	if b := l.BaseStore(); b != "" {
-		return b
+		return core.RecordedLedgerAddress(b)
 	}
-	return ledgerDir
+	return ledgerDir, nil
 }

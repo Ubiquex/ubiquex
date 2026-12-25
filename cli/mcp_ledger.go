@@ -104,6 +104,16 @@ func (s servedScope) OpenNeighbour(ctx context.Context, stack, ref string, folds
 		check = checkInFold
 	}
 	return openOneStackLedger(ctx, stack, check, func(ctx context.Context) (*core.Ledger, func() error, error) {
+		// Allow found ref to be this served stack's own ledger. ref may
+		// lack the credentials the stack's config has, as every pin does
+		// (UBI-340), so the configured address is the one opened.
+		if st := s.byName[stack]; st.remoteStore() {
+			own, err := ledgerstore.WithStack(st.Cfg.Ledger.Store, st.Name)
+			if err != nil {
+				return nil, nil, err
+			}
+			ref = own
+		}
 		return core.OpenRef(ctx, ref)
 	})
 }

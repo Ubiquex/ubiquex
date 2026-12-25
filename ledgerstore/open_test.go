@@ -126,7 +126,7 @@ func TestWithoutCredentials(t *testing.T) {
 			t.Errorf("WithoutCredentials(%q)\n got %q, %v\nwant %q", in, got, err, want)
 		}
 	}
-	for _, in := range []string{"s3://b/%zz?token=secret", "s3://b/?endpoint=" + neturl.QueryEscape("http://u:secret@min io")} {
+	for _, in := range []string{"s3://b/%zz?token=secret", "s3://u:%zzsecret@b", "s3://u:1/secret@b", "s3:u:secret@b", "u:secret@b", "s3://b/?endpoint=" + neturl.QueryEscape("http://u:secret@min io")} {
 		got, err := WithoutCredentials(in)
 		if err == nil || strings.Contains(err.Error(), "secret") {
 			t.Errorf("WithoutCredentials(%q) = %q, %v", in, got, err)

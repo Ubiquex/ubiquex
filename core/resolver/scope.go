@@ -66,10 +66,10 @@ func (c *crossTarget) inScope(scope LedgerScope) error {
 	if scope == nil {
 		return nil
 	}
-	if err := scope.Allow(c.addr.Stack, c.ref); err != nil {
-		target := c.ref
+	if err := scope.Allow(c.addr.Stack, c.name); err != nil {
+		target := c.name
 		if c.stack != "" {
-			target = fmt.Sprintf("stack %q (%s)", c.stack, c.ref)
+			target = fmt.Sprintf("stack %q (%s)", c.stack, c.name)
 		}
 		return fmt.Errorf("%w: $cross to %s reads %s: %v", ErrCrossOutsideScope, c.to, target, err)
 	}
@@ -161,10 +161,10 @@ func VerifyPinsWithin(p *core.Proposal, scope LedgerScope) error {
 			}
 			addr, ok := core.ParseAddress(in.Resource)
 			if !ok {
-				return fmt.Errorf("%w: the pin on %s names %q, which is not a resource address", ErrCrossOutsideScope, in.LedgerDir, in.Resource)
+				return fmt.Errorf("%w: the pin on %s names %q, which is not a resource address", ErrCrossOutsideScope, core.LedgerName(in.LedgerDir), in.Resource)
 			}
 			if err := scope.Allow(addr.Stack, in.LedgerDir); err != nil {
-				return fmt.Errorf("%w: the pin for %s reads %s: %v", ErrCrossOutsideScope, in.Resource, in.LedgerDir, err)
+				return fmt.Errorf("%w: the pin for %s reads %s: %v", ErrCrossOutsideScope, in.Resource, core.LedgerName(in.LedgerDir), err)
 			}
 		}
 	}

@@ -38,6 +38,9 @@ func RegisterRemoteLedgerOpener(fn func(ctx context.Context, storeURI string) (L
 // can name a remote store's own full address anywhere a git directory
 // path was accepted before, with no separate syntax.
 //
+// ref is the ledger's full address, with any credentials it has. An error
+// names it without them.
+//
 // The returned close func must be called once the caller is done with
 // the Ledger -- a no-op for the git-directory case, a real bucket close
 // for a remote one (matching ledgerstore.Open's own contract).
@@ -46,11 +49,11 @@ func OpenRef(ctx context.Context, ref string) (*Ledger, func() error, error) {
 		return Open(ref), func() error { return nil }, nil
 	}
 	if remoteLedgerOpener == nil {
-		return nil, nil, fmt.Errorf("open %s: no remote ledger store support registered in this build", ref)
+		return nil, nil, fmt.Errorf("open %s: no remote ledger store support registered in this build", LedgerName(ref))
 	}
 	store, closeFn, err := remoteLedgerOpener(ctx, ref)
 	if err != nil {
-		return nil, nil, fmt.Errorf("open %s: %w", ref, err)
+		return nil, nil, fmt.Errorf("open %s: %w", LedgerName(ref), err)
 	}
 	return OpenStore(store), closeFn, nil
 }

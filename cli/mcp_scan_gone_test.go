@@ -145,6 +145,54 @@ func TestMCPScan_DestroyedButManagedByAnotherStack(t *testing.T) {
 	}
 }
 
+// TestMCPScan_LookupOfWhatTheStackManages: a lookup from the call, under a
+// name the ledger does not know, that finds what the stack already manages
+// says at which addresses (UBI-340).
+func TestMCPScan_LookupOfWhatTheStackManages(t *testing.T) {
+	found := `{"id":"there"}`
+	l := &liveProviders{types: map[string][]string{"one": {"fake_widget", "fake_other"}}, live: func(context.Context, string) (string, error) { return found, nil }}
+	root, _ := serveLive(t, l)
+	billing := t.TempDir()
+	writeConfig(t, billing, "stack = \"billing\"\n\n[providers.one]\nsource = \"ubiquex/one\"\n")
+	session := connectMCPTestClientServing(t, root, billing)
+	const lookup = `{"id":"there","n":9007199254740993}`
+	scan := func(lookup string) (scanServedResource, string) {
+		t.Helper()
+		out, text := scanCall(t, session, map[string]any{"type": "fake_widget", "name": "found", "lookup": lookup})
+		if len(out.Resources) != 1 {
+			t.Fatalf("scan: %s", text)
+		}
+		return out.Resources[0], text
+	}
+
+	// Not the same resource by the ledger: another number, another type,
+	// one destroyed, one of another stack's.
+	adopt(t, root, paymentsAddr("fake_widget", "near"), found, `{"id":"there","n":9007199254740992}`)
+	adopt(t, root, paymentsAddr("fake_other", "other"), found, lookup)
+	adopt(t, root, paymentsAddr("fake_widget", "gone"), found, lookup)
+	shipDestroyWith(t, core.Open(root), paymentsAddr("fake_widget", "gone"), json.RawMessage(found), &core.ProviderRef{Source: "one"}, json.RawMessage(lookup))
+	adopt(t, billing, core.Address{Stack: "billing", Type: "fake_widget", Name: "theirs"}, found, lookup)
+	if r, text := scan(lookup); r.Status != scanUnmanaged || r.State == nil || strings.Contains(text, "managed_as") || strings.Contains(text, "billing") {
+		t.Errorf("before the stack manages it: %s", text)
+	}
+
+	adopt(t, root, paymentsAddr("fake_widget", "b"), found, lookup)
+	adopt(t, root, paymentsAddr("fake_widget", "c"), found, lookup)
+	for _, same := range []string{lookup, `{ "n":9007199254740993, "id":"there" }`} {
+		if r, text := scan(same); r.Status != scanUnmanaged || r.State == nil || strings.Join(r.ManagedAs, " ") != "payments.fake_widget.b payments.fake_widget.c" {
+			t.Errorf("%s: %s", same, text)
+		}
+	}
+	if r, text := scan(`{"id":"there"}`); r.Status != scanUnmanaged || r.ManagedAs != nil {
+		t.Errorf("a lookup with other attributes: %s", text)
+	}
+
+	found = ""
+	if r, text := scan(lookup); r.Status != scanUnreadable || r.ManagedAs != nil {
+		t.Errorf("nothing there: %s", text)
+	}
+}
+
 // mirrorWidgets puts acme/widgets 1.0.0 and 2.0.0 in a provider mirror.
 // Both are the fake provider; each launch is appended to the log, and with
 // V2_TAG set, 2.0.0 reports a tag 1.0.0 does not.

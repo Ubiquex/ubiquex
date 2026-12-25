@@ -101,7 +101,7 @@ func WalkPinChain(ctx context.Context, p *core.Proposal) ([]PinHop, error) {
 			pinnedProp, readErr := neighbor.Read(in.PinnedHead)
 			closeNeighbor()
 			if readErr != nil {
-				return fmt.Errorf("walk pin chain for %s: read pinned proposal %s at %s: %w", in.Resource, in.PinnedHead, in.LedgerDir, readErr)
+				return fmt.Errorf("walk pin chain for %s: read pinned proposal %s at %s: %w", in.Resource, in.PinnedHead, core.LedgerName(in.LedgerDir), readErr)
 			}
 			if err := walk(pinnedProp); err != nil {
 				return err

@@ -54,9 +54,10 @@ type scanServedResource struct {
 	Attribution []core.IntentSource `json:"attribution,omitempty"` // drifted: who, best effort
 	State       json.RawMessage     `json:"state,omitempty"`       // unmanaged: the live state
 
-	// ManagedAs is set for a destroyed address that comes back unmanaged:
-	// the stack's live resources of the same type that the ledger looks up
-	// in the same way, so what was found is one of theirs (UBI-336).
+	// ManagedAs is set for what comes back unmanaged, a destroyed address
+	// or a lookup from the call: the stack's live resources of the same
+	// type that the ledger looks up in the same way, so what was found is
+	// one of theirs (UBI-336, UBI-340).
 	ManagedAs []string `json:"managed_as,omitempty"`
 
 	// Both are set when the stack's config pins another version of the
@@ -97,6 +98,8 @@ const scanToolDescription = "Compare a served stack with live infrastructure. Wi
 	"Only this stack is checked for that, so without managed_as the resource may still belong to another stack. " +
 	"A scan of the whole stack leaves destroyed resources out. " +
 	"To look at a resource the ledger does not know, pass type, name and lookup instead of address: it comes back unmanaged, with its live state, or unreadable, also when the lookup finds nothing. " +
+	"If that one carries managed_as, the stack already manages it, at the addresses listed there: it has live resources of the same type, recorded with exactly this lookup. " +
+	"Without managed_as, this stack may still manage it under a lookup with other attributes, and another stack may manage it. " +
 	"This makes real network reads. It creates no proposal, never ships or accepts anything, and adds nothing to the ledger. " +
 	"It does write one thing to the stack: the ledger's salt, created on first use if the stack has none (on a git store, .ubx/salt and a .gitignore line). " +
 	"A resource the ledger knows, live or destroyed, is read with the lookup, and through the provider source, that the ledger recorded for it; a call that gives a lookup for one is refused. " +
@@ -269,7 +272,7 @@ func computeServedScan(ctx context.Context, st *servedStack, in scanServedInput)
 				out.Resources[i].Attribution = driftSources(limited, ledger, target.addr, observed, time.Now().UTC(), prov.Config, prov.Source, st.Cfg.K8sAudit)
 			})
 		}
-		if r.Status == scanUnmanaged && target.recorded {
+		if r.Status == scanUnmanaged {
 			r.ManagedAs = managedAs(fleet, target)
 		}
 		out.Resources = append(out.Resources, r)

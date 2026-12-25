@@ -84,13 +84,6 @@ func OpenStoreForStack(store LedgerStore, base string, external map[string]strin
 // ordinary git-directory Open/OpenStore cases.
 func (l *Ledger) BaseStore() string { return l.baseStore }
 
-// ExternalStack looks up stack in l's own [ledger.external] table (set
-// via OpenStoreForStack), if any.
-func (l *Ledger) ExternalStack(stack string) (string, bool) {
-	v, ok := l.externalStacks[stack]
-	return v, ok
-}
-
 // Dir returns the root directory l was opened with, or "" for a Ledger
 // opened via OpenStore against a non-git-directory store.
 func (l *Ledger) Dir() string { return l.dir }

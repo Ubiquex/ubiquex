@@ -19,7 +19,6 @@ import (
 
 	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/core/executor"
-	"github.com/ubiquex/ubiquex/core/resolver"
 	"github.com/ubiquex/ubiquex/provider"
 )
 
@@ -171,7 +170,7 @@ consistency shows its own work instead of sitting silent.`,
 				// unlike before, this is no longer silent -- the receipt
 				// renders again and a typed "yes" is the real signing
 				// moment (or --yes, for automation).
-				draft, fullHash, verr := resolveAndValidatePlan(ledgerDir, hashArg, confirmDestroys || confirmTerminate)
+				draft, fullHash, verr := resolveAndValidatePlan(ledger, ledgerDir, hashArg, confirmDestroys || confirmTerminate)
 				if verr != nil {
 					return &ExitCodeError{Code: acceptErrorCode(verr), Err: fmt.Errorf("ship: %w", verr)}
 				}
@@ -393,7 +392,7 @@ func newShipPool(ctx context.Context, cfg *Config, salt []byte, providerPath, so
 // all fast-fail checks that must run before ever asking a human to type
 // "yes" -- there's no point rendering a receipt and prompting for
 // something this will refuse regardless of the answer.
-func resolveAndValidatePlan(ledgerDir, hash string, confirmDestroys bool) (draft *core.Proposal, fullHash string, err error) {
+func resolveAndValidatePlan(ledger *core.Ledger, ledgerDir, hash string, confirmDestroys bool) (draft *core.Proposal, fullHash string, err error) {
 	// resolvePlanHash (UBI-49 finding #6) accepts hash as either a full
 	// content hash or a unique prefix of one -- whatever `ubx scan
 	// --propose`/`ubx terminate` printed as their own short "next: ubx
@@ -420,7 +419,10 @@ func resolveAndValidatePlan(ledgerDir, hash string, confirmDestroys bool) (draft
 	if err := checkDestroysConfirmed(draft, confirmDestroys); err != nil {
 		return nil, "", err
 	}
-	if err := resolver.VerifyPins(draft); err != nil {
+	if err := draft.CheckNoCredentials(); err != nil {
+		return nil, "", err
+	}
+	if err := verifyPins(ledger, draft); err != nil {
 		return nil, "", err
 	}
 	return draft, fullHash, nil

@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/ubiquex/ubiquex/core"
+	"github.com/ubiquex/ubiquex/core/resolver"
 	"github.com/ubiquex/ubiquex/ledgerstore"
 )
 
@@ -45,7 +46,7 @@ func openLedgerForStack(ctx context.Context, ledgerDir, stack string, cfg *Confi
 		return core.Open(ledgerDir), func() error { return nil }, nil
 	}
 	if stack == "" {
-		return nil, nil, fmt.Errorf("--stack is required to open a remote ledger store (.ubx/config's [ledger] store is %q, not git) -- a remote store's own per-stack chain means opening one at all requires knowing which stack first", cfg.Ledger.Store)
+		return nil, nil, fmt.Errorf("--stack is required to open a remote ledger store (.ubx/config's [ledger] store is %q, not git) -- a remote store's own per-stack chain means opening one at all requires knowing which stack first", core.StoreName(cfg.Ledger.Store))
 	}
 	storeURI, err := ledgerstore.WithStack(cfg.Ledger.Store, stack)
 	if err != nil {
@@ -53,9 +54,47 @@ func openLedgerForStack(ctx context.Context, ledgerDir, stack string, cfg *Confi
 	}
 	store, closeFn, err := openRemoteLedgerStore(ctx, storeURI)
 	if err != nil {
-		return nil, nil, fmt.Errorf("ledger store: open %s: %w", storeURI, err)
+		return nil, nil, fmt.Errorf("ledger store: open %s: %w", core.StoreName(storeURI), err)
 	}
 	return core.OpenStoreForStack(store, cfg.Ledger.Store, cfg.Ledger.External), closeFn, nil
+}
+
+// verifyPins is resolver.VerifyPins for a CLI verb on l. A pin records its
+// ledger's address without credentials (UBI-340), which is enough to open
+// it, except in a store that needs the login in the address
+// (core.WithoutCredentials). So where l's own configuration has the full
+// address of the ledger a pin names, that is the one opened.
+func verifyPins(l *core.Ledger, p *core.Proposal) error {
+	return resolver.VerifyPinsWithin(p, configuredLedgers{l})
+}
+
+// configuredLedgers allows everything: a person running the CLI names
+// neighbour ledgers on their own machine.
+type configuredLedgers struct{ own *core.Ledger }
+
+func (configuredLedgers) Allow(stack, ref string) error { return nil }
+
+func (c configuredLedgers) OpenNeighbour(ctx context.Context, stack, ref string, folds bool) (*core.Ledger, func() error, error) {
+	if configured, err := c.own.StackAddress(stack); err == nil && configured != "" && sameLedgerAddress(configured, ref) {
+		ref = configured
+	}
+	return core.OpenRef(ctx, ref)
+}
+
+// sameLedgerAddress reports whether a and b, two store URIs, name one
+// ledger, whatever credentials either has.
+func sameLedgerAddress(a, b string) bool {
+	canonical := func(ref string) (string, bool) {
+		safe, err := ledgerstore.WithoutCredentials(ref)
+		if err != nil {
+			return "", false
+		}
+		addr, err := ledgerstore.CanonicalAddress(safe)
+		return addr, err == nil
+	}
+	x, okX := canonical(a)
+	y, okY := canonical(b)
+	return okX && okY && x == y
 }
 
 func init() {

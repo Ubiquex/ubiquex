@@ -695,6 +695,13 @@ func weakestVerdict(records []whyServedRecord, decided map[int]bool) (string, st
 	return verdict, detail
 }
 
+// withoutCredentials is s as why returns it. A promotion recorded before
+// UBI-340 can have credentials in base, the source stack's store address.
+func withoutCredentials(s core.IntentSource) core.IntentSource {
+	s.Base = core.LedgerName(s.Base)
+	return s
+}
+
 // servedSources lists p's sources: its document-level intent.sources,
 // then the resource-level sources on its creates, modifies and destroys
 // (for addr only, when addr is given). A blueprint source on a restore
@@ -706,14 +713,14 @@ func servedSources(ledger *core.Ledger, p *core.Proposal, addr *core.Address) ([
 		if s.Kind == "restore" && restoredHead == "" {
 			restoredHead = s.Ref
 		}
-		out = append(out, whyServedSource{IntentSource: s})
+		out = append(out, whyServedSource{IntentSource: withoutCredentials(s)})
 	}
 	add := func(a core.Address, sources []core.IntentSource) error {
 		if addr != nil && a != *addr {
 			return nil
 		}
 		for _, s := range sources {
-			src := whyServedSource{Address: a.String(), IntentSource: s}
+			src := whyServedSource{Address: a.String(), IntentSource: withoutCredentials(s)}
 			if s.Kind == "blueprint" && restoredHead != "" {
 				cf, err := carriedForward(ledger, p.ID, restoredHead, a, s)
 				if err != nil {

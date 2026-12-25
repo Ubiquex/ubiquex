@@ -85,14 +85,16 @@ var (
 // "stack" at all, matching ubiquex-knowledge/records/retired/architecture.md's own addressing rule
 // that a store never maps anything per stack itself.
 type Store struct {
-	bucket *blob.Bucket
+	bucket *safeBucket
 }
 
 // New wraps bucket as a core.LedgerStore. Exposed directly (as well as
 // via Open) so a caller that already has its own *blob.Bucket -- a
 // hermetic test's memblob bucket, say -- never has to round-trip through
 // a URL string just to get one.
-func New(bucket *blob.Bucket) *Store { return &Store{bucket: bucket} }
+func New(bucket *blob.Bucket) *Store {
+	return &Store{bucket: &safeBucket{bucket, func(err error) error { return err }}}
+}
 
 func (s *Store) Exists(ctx context.Context) (bool, error) {
 	iter := s.bucket.List(nil)
