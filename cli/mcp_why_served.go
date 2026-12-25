@@ -185,7 +185,7 @@ const whyServedToolDescription = "Answer \"is this what someone approved, and wh
 	"its sources, drift attribution, apply outcome, changes, and a captured `ubx chat` conversation where one is named and still matches its recorded hash. " +
 	"changes is what the proposal sets out to change, as the ledger recorded it: for each resource an op (create, modify or destroy) and each attribute's value before and after, " +
 	"where one that is missing was not recorded. For an address, a record holds that resource's changes only, and other_resources counts the other resources the proposal changes; " +
-	"changes is empty if the proposal only read the address, as it does a data source. " +
+	"a proposal that only read a data source with that address is not among the records. " +
 	"An address whose create has not taken effect is refused, and the refusal gives the id and outcome of the newest proposal that creates it: ask for that id. " +
 	"An approved change may never have happened: before saying one did, read the record's applied and the change's own outcome. " +
 	"outcome is applied if the last apply of that resource succeeded, not_applied if no apply has recorded it, and otherwise the state the apply left it in, such as failed. " +
@@ -288,7 +288,7 @@ func computeServedWhy(ctx context.Context, st *servedStack, channel approval.Cha
 	}
 	out.Subject.Proposal = id
 	if pending != nil {
-		if err := checkPendingPlan(pending, st, id); err != nil {
+		if err := checkPendingPlan(ledger, pending, st, id); err != nil {
 			out.Verdict = verdictUnapproved
 			out.VerdictWhy = "a plan is filed under this hash but can no longer be approved: " + err.Error() + ". Call plan again to propose the change"
 			return out, nil

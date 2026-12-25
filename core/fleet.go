@@ -72,7 +72,7 @@ func (l *Ledger) Fleet(stack string) ([]FleetEntry, error) {
 			Kind:       r.latest.Kind,
 			ProposalID: r.latest.ID,
 			AcceptedAt: r.acceptedAt(),
-			Lookup:     r.lookup,
+			Lookup:     r.trail.lookup,
 			Provider:   r.provider(),
 		})
 	}
@@ -87,7 +87,7 @@ type ledgerResource struct {
 	latest      *Proposal    // the last one to touch it while it was live
 	createdWith *ProviderRef // the provider of its last applied create
 	destroyedBy string       // the applied destroy that removed it, "" while it is live
-	lookup      json.RawMessage
+	trail       lookupTrail
 }
 
 func (r *ledgerResource) acceptedAt() string {
@@ -110,11 +110,11 @@ func (r *ledgerResource) provider() *ProviderRef {
 // its order (creates, then destroys), so an address is live here exactly
 // when that fold finds it: TestFleet_IsWhatFoldStateFinds.
 //
-// withLookups also fills in lookup, by LastLookup's rule (UBI-335): within
-// one proposal, the key its apply recorded for a shipped create or modify,
-// or else the first one its inputs carry, which is the key from before it
-// was applied. That reads the apply records of modifies as well, so a
-// caller that does not need it leaves it out.
+// withLookups also completes each trail, by LastLookup's rule (UBI-335):
+// within one proposal, the key its apply recorded for a shipped create or
+// modify, or else the first one its inputs about the resource carry, which
+// is the key from before it was applied. That reads the apply records of
+// modifies as well, so a caller that does not need it leaves it out.
 func (l *Ledger) resourcesOverChain(chain []*Proposal, stack string, withLookups bool) ([]*ledgerResource, error) {
 	// known also holds addresses that only an input or a destroy names.
 	known := map[Address]*ledgerResource{}
@@ -127,15 +127,20 @@ func (l *Ledger) resourcesOverChain(chain []*Proposal, stack string, withLookups
 		return r
 	}
 	for _, p := range chain {
+		for _, in := range p.Resolution.Inputs {
+			if addr, ok := ParseAddress(in.Resource); ok {
+				at(addr).trail.read(in)
+			}
+		}
 		planned := map[Address]bool{}
 		for _, in := range p.Resolution.Inputs {
 			addr, ok := ParseAddress(in.Resource)
-			if !ok {
+			if !ok || !in.AboutResource() {
 				continue
 			}
 			r := at(addr)
 			if len(in.Lookup) > 0 && !planned[addr] {
-				r.lookup = in.Lookup
+				r.trail.planned(p, in)
 				planned[addr] = true
 			}
 			if r.live {
@@ -149,8 +154,8 @@ func (l *Ledger) resourcesOverChain(chain []*Proposal, stack string, withLookups
 				if err != nil {
 					return nil, err
 				}
-				if shipped && len(lookup) > 0 {
-					at(target).lookup = lookup
+				if shipped {
+					at(target).trail.applied(lookup)
 				}
 			}
 		}
@@ -176,9 +181,7 @@ func (l *Ledger) resourcesOverChain(chain []*Proposal, stack string, withLookups
 			}
 			r := at(addr)
 			r.live, r.latest, r.destroyedBy, r.createdWith = true, p, "", createNodeProvider(raw)
-			if len(lookup) > 0 {
-				r.lookup = lookup
-			}
+			r.trail.applied(lookup)
 		}
 		for i := range p.Delta.Destroys {
 			addr := p.Delta.Destroys[i].Address
@@ -268,46 +271,17 @@ func nodeProviderForAddress(p *Proposal, addr Address) *ProviderRef {
 // lookup frozen at create time forever, and every later freshness check
 // would compare against it -- confirmed live, fake_widget's own
 // degenerate constant "id" forcing its mutable "name" into that role.
+//
+// A data source's lookup is never returned for a resource with the same
+// address, nor is one that an earlier plan took from there (UBI-339).
 func (l *Ledger) LastLookup(addr Address) (lookup json.RawMessage, found bool, err error) {
 	chain, err := l.Chain()
 	if err != nil {
 		return nil, false, fmt.Errorf("last lookup: %w", err)
 	}
-	target := addr.String()
-	for i := len(chain) - 1; i >= 0; i-- {
-		p := chain[i]
-		if p.Kind == KindChange {
-			for _, raw := range p.Delta.Creates {
-				a, ok := createNodeAddress(raw)
-				if !ok || a != addr || !isChangeCreateNode(raw) {
-					continue
-				}
-				_, shippedLookup, _, shipped, ferr := l.shippedCreateFold(p.ID, addr)
-				if ferr != nil {
-					return nil, false, fmt.Errorf("last lookup: %w", ferr)
-				}
-				if shipped && len(shippedLookup) > 0 {
-					return shippedLookup, true, nil
-				}
-			}
-			for _, mod := range p.Delta.Modifies {
-				if mod.Target != addr {
-					continue
-				}
-				shippedLookup, shipped, ferr := l.shippedModifyFold(p.ID, addr)
-				if ferr != nil {
-					return nil, false, fmt.Errorf("last lookup: %w", ferr)
-				}
-				if shipped && len(shippedLookup) > 0 {
-					return shippedLookup, true, nil
-				}
-			}
-		}
-		for _, in := range p.Resolution.Inputs {
-			if in.Resource == target && len(in.Lookup) > 0 {
-				return in.Lookup, true, nil
-			}
-		}
+	trail, err := l.lookupTrailOver(chain, addr)
+	if err != nil {
+		return nil, false, fmt.Errorf("last lookup: %w", err)
 	}
-	return nil, false, nil
+	return trail.lookup, len(trail.lookup) > 0, nil
 }

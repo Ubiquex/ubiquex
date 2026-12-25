@@ -712,21 +712,11 @@ func GenerateRevertProposal(l *Ledger, stack string, res *ScanResult) (*Proposal
 // (TestVerifyFreshness_RealChangeStillBlocksAlongsideNoise) -- this only
 // ever downgrades a false positive, never masks a real one.
 func VerifyFreshness(ctx context.Context, prov StateReader, l *Ledger, addr Address, providerSource string, providerConfig json.RawMessage, p *Proposal) error {
-	target := addr.String()
-	var recorded string
-	var lookup json.RawMessage
-	found := false
-	for _, in := range p.Resolution.Inputs {
-		if in.Resource == target {
-			recorded = in.ObservedHash
-			lookup = in.Lookup
-			found = true
-			break
-		}
-	}
+	in, found := p.ResourceInput(addr)
 	if !found {
 		return fmt.Errorf("verify freshness: no resolution.inputs entry for %s", addr)
 	}
+	recorded, lookup := in.ObservedHash, in.Lookup
 	if len(lookup) == 0 {
 		return fmt.Errorf("verify freshness: resolution.inputs entry for %s has no recorded lookup key", addr)
 	}
@@ -785,7 +775,7 @@ func VerifyFreshness(ctx context.Context, prov StateReader, l *Ledger, addr Addr
 // this codebase already uses, deliberately not a new struct.
 func VerifyDataSourceFreshness(ctx context.Context, prov StateReader, providerSource string, providerConfig json.RawMessage, p *Proposal) error {
 	for _, in := range p.Resolution.Inputs {
-		if in.Kind != "data_source" {
+		if in.Kind != inputKindDataSource {
 			continue
 		}
 		addr, ok := ParseAddress(in.Resource)

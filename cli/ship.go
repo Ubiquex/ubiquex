@@ -252,6 +252,9 @@ consistency shows its own work instead of sitting silent.`,
 			if _, _, err := ledger.ReadForExecution(p.ID); err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: nothing was applied: %w", err)}
 			}
+			if err := ledger.VerifyLookups(p); err != nil {
+				return &ExitCodeError{Code: acceptErrorCode(err), Err: fmt.Errorf("ship: nothing was applied: %w", err)}
+			}
 
 			ctx, cancel := context.WithTimeout(cmd.Context(), timeout)
 			defer cancel()
@@ -465,6 +468,10 @@ func confirmAndAccept(cmd *cobra.Command, ledger *core.Ledger, st *styler, draft
 	// and a race between the two still lands there.
 	if head, err := ledger.Head(); err == nil && head != draft.Parent {
 		return nil, staleplanError(ledger, draft)
+	}
+	// Nobody is asked to sign what Ship would then refuse (UBI-339).
+	if err := ledger.VerifyLookups(draft); err != nil {
+		return nil, err
 	}
 
 	age := "unknown age"
