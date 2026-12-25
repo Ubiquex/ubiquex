@@ -59,22 +59,26 @@ func openLedgerForStack(ctx context.Context, ledgerDir, stack string, cfg *Confi
 	return core.OpenStoreForStack(store, cfg.Ledger.Store, cfg.Ledger.External), closeFn, nil
 }
 
-// verifyPins is resolver.VerifyPins for a CLI verb on l. A pin records its
-// ledger's address without credentials (UBI-340), which is enough to open
-// it, except in a store that needs the login in the address
-// (core.WithoutCredentials). So where l's own configuration has the full
-// address of the ledger a pin names, that is the one opened.
+// verifyPins is resolver.VerifyPinsWithin for a CLI verb on l.
 func verifyPins(l *core.Ledger, p *core.Proposal) error {
-	return resolver.VerifyPinsWithin(p, configuredLedgers{l})
+	return resolver.VerifyPinsWithin(p, allowAllLedgers{l})
 }
 
-// configuredLedgers allows everything: a person running the CLI names
-// neighbour ledgers on their own machine.
-type configuredLedgers struct{ own *core.Ledger }
+// allowAllLedgers is the resolver.LedgerScope of every CLI verb. It allows
+// everything: a person running the CLI names neighbour ledgers on their
+// own machine. Nothing `ubx mcp` runs may use it, since there an agent
+// names them (TestMCP_LedgersAreOpenedInOnePlace).
+//
+// A pin records its ledger's address without credentials (UBI-340), which
+// is enough to open it, except in a store that needs the login in the
+// address (core.WithoutCredentials). So where own, the verb's own ledger,
+// is configured with the full address of the ledger a pin names, that is
+// the one opened.
+type allowAllLedgers struct{ own *core.Ledger }
 
-func (configuredLedgers) Allow(stack, ref string) error { return nil }
+func (allowAllLedgers) Allow(stack, ref string) error { return nil }
 
-func (c configuredLedgers) OpenNeighbour(ctx context.Context, stack, ref string, folds bool) (*core.Ledger, func() error, error) {
+func (c allowAllLedgers) OpenNeighbour(ctx context.Context, stack, ref string, folds bool) (*core.Ledger, func() error, error) {
 	if configured, err := c.own.StackAddress(stack); err == nil && configured != "" && sameLedgerAddress(configured, ref) {
 		ref = configured
 	}

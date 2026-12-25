@@ -9,6 +9,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"html"
 	"net/http"
 	"net/url"
 	"os"
@@ -328,25 +329,114 @@ func TestMCPState_ProposalOfAnotherStackInASharedLedger(t *testing.T) {
 	requireSharedRefusal(t, "state", callToolError(t, h.session, "state", map[string]any{"stack": "payments"}), "payments", "billing", reader)
 }
 
-// TestMCPApproval_DestroyOutsideTheStackIsRefused: on a ledger that is
-// payments' alone, a plan file that destroys billing's resource, as plan
-// could write before UBI-333 or as a hand can, is not offered for
-// approval, and why says it cannot be.
-func TestMCPApproval_DestroyOutsideTheStackIsRefused(t *testing.T) {
+// outsidePayments is a payments proposal for each way to change address, a
+// resource of another stack's, written by hand. Each also changes one of
+// payments' own, first.
+func outsidePayments(t *testing.T, root, own, address string) map[string]*core.Proposal {
+	t.Helper()
+	parse := func(s string) core.Address {
+		addr, ok := core.ParseAddress(s)
+		if !ok {
+			t.Fatalf("%s is not an address", s)
+		}
+		return addr
+	}
+	mine, theirs, state := parse(own), parse(address), json.RawMessage(`{"name":"x"}`)
+	input := func(kind string, addr core.Address) core.ResolutionInput {
+		return core.ResolutionInput{Kind: kind, Resource: addr.String(), ObservedHash: "sha256:01", Lookup: state}
+	}
+	modify := func(addr core.Address) core.Modification {
+		return core.Modification{Target: addr, Before: map[string]json.RawMessage{"name": json.RawMessage(`"x"`)}, After: map[string]json.RawMessage{"name": json.RawMessage(`"y"`)}}
+	}
+	base := func() *core.Proposal { return stackChange("payments", ledgerHead(t, root), "first") }
+
+	creates := base()
+	creates.Delta.Creates = append(creates.Delta.Creates, stackChange(theirs.Stack, "", theirs.Name).Delta.Creates...)
+	creates.BlastRadius.Creates = 2
+
+	modifies := base()
+	modifies.Delta = core.Delta{Modifies: []core.Modification{modify(mine), modify(theirs)}}
+	modifies.BlastRadius = core.BlastRadius{Modifies: 2}
+	modifies.Resolution.Inputs = []core.ResolutionInput{input("live_state", mine), input("live_state", theirs)}
+
+	reverts := base()
+	*reverts = *modifies
+	reverts.Kind = core.KindDriftRevert
+
+	destroys := base()
+	destroys.Delta = core.Delta{Destroys: []core.DestroyEntry{{Address: mine, State: state}, {Address: theirs, State: state}}}
+	destroys.BlastRadius = core.BlastRadius{Destroys: 2}
+	destroys.Resolution.Inputs = []core.ResolutionInput{input("destroy_target", mine), input("destroy_target", theirs)}
+
+	return map[string]*core.Proposal{"creates": creates, "modifies": modifies, "destroys": destroys, "reverts": reverts}
+}
+
+// verbOf is the word a refusal uses for a proposal outsidePayments made.
+func verbOf(name string) string {
+	if name == "reverts" {
+		return "modifies"
+	}
+	return name
+}
+
+// TestMCPApproval_ChangeOutsideTheStackIsRefused: on a ledger that is
+// payments' alone, a plan file that creates, modifies or destroys billing's
+// resource is not offered for approval, and why says it cannot be
+// (UBI-333, UBI-331).
+func TestMCPApproval_ChangeOutsideTheStackIsRefused(t *testing.T) {
 	h := newChangeHarness(t)
-	hash := destroysBilling(t, h.root, "billing.fake_widget.invoice")
-	const want = "destroys billing.fake_widget.invoice, which is not one of stack payments&#39;s resources"
-	status, body := getPage(t, h.page.URL()+"/approve/payments/"+hash)
-	if status == http.StatusOK || strings.Contains(body, "rendered_hash") || !strings.Contains(body, want) {
-		t.Errorf("the page offered it: status %d\n%s", status, body)
+	for name, p := range outsidePayments(t, h.root, h.addr, "billing.fake_widget.invoice") {
+		hash := savePlan(t, h.root, p)
+		want := verbOf(name) + ` billing.fake_widget.invoice, which is not in stack "payments"`
+		status, body := getPage(t, h.page.URL()+"/approve/payments/"+hash)
+		if status == http.StatusOK || strings.Contains(body, "rendered_hash") || !strings.Contains(body, html.EscapeString(want)) {
+			t.Errorf("%s: the page offered it: status %d\n%s", name, status, body)
+		}
+		if w := h.why(t, map[string]any{"subject": hash}); w.Verdict != verdictUnapproved || w.ApprovalURL != "" || !strings.Contains(w.VerdictWhy, want) {
+			t.Errorf("%s: why: %s %q: %s", name, w.Verdict, w.ApprovalURL, w.VerdictWhy)
+		}
 	}
-	if w := h.why(t, map[string]any{"subject": hash}); w.Verdict != verdictUnapproved || w.ApprovalURL != "" || !strings.Contains(w.VerdictWhy, strings.ReplaceAll(want, "&#39;", "'")) {
-		t.Errorf("why: %s %q: %s", w.Verdict, w.ApprovalURL, w.VerdictWhy)
+	// The same changes to payments' own resources are offered.
+	for name, p := range outsidePayments(t, h.root, h.addr, "payments.fake_widget.second") {
+		if status, body := getPage(t, h.page.URL()+"/approve/payments/"+savePlan(t, h.root, p)); status != http.StatusOK || !strings.Contains(body, "rendered_hash") {
+			t.Errorf("%s, payments' own: status %d\n%s", name, status, body)
+		}
 	}
-	// Its own resource, filed the same way, is offered.
-	own := destroysBilling(t, h.root, h.addr)
-	if status, body := getPage(t, h.page.URL()+"/approve/payments/"+own); status != http.StatusOK || !strings.Contains(body, "rendered_hash") {
-		t.Errorf("payments' own destroy: status %d\n%s", status, body)
+}
+
+// TestMCPApproval_ChangeOutsideTheStackOpensNoOtherLedger: the refusal
+// comes before the pins are checked.
+func TestMCPApproval_ChangeOutsideTheStackOpensNoOtherLedger(t *testing.T) {
+	roots, opened := remoteStacks(t, "payments", "billing")
+	h := newChangeHarnessForRoots(t, roots["payments"], roots["billing"])
+	head, err := secretLedger(t, roots["payments"], "payments").Head()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := stackChange("billing", head, "invoice")
+	p.Stack = "payments"
+	p.Resolution.Inputs = []core.ResolutionInput{{Kind: "cross_stack_pin", Resource: "billing.fake_widget.main", ObservedHash: "sha256:01", PinnedHead: nobodysID, LedgerDir: remoteStoreName + "/billing/"}}
+	*opened = nil
+	_, body := getPage(t, h.page.URL()+"/approve/payments/"+savePlan(t, roots["payments"], p))
+	if !strings.Contains(body, "creates billing.fake_widget.invoice") || len(*opened) != 0 {
+		t.Errorf("opened %v:\n%s", *opened, body)
+	}
+}
+
+// TestMCPApply_ChangeOutsideTheStackIsRefused: one that is already in the
+// ledger, accepted before the page refused it or with `ubx accept`, is not
+// applied, and no provider is started (UBI-331).
+func TestMCPApply_ChangeOutsideTheStackIsRefused(t *testing.T) {
+	for _, name := range []string{"creates", "modifies", "destroys", "reverts"} {
+		t.Run(name, func(t *testing.T) {
+			g := newApplyGate(t)
+			l := core.Open(g.root)
+			accepted, err := core.Accept(l, outsidePayments(t, g.root, g.addr, "billing.fake_widget.invoice")[name])
+			if err != nil {
+				t.Fatal(err)
+			}
+			g.refused(t, accepted.ID, verbOf(name)+` billing.fake_widget.invoice, which is not in stack "payments"`)
+		})
 	}
 }
 
@@ -487,6 +577,8 @@ func TestMCP_LedgersAreOpenedInOnePlace(t *testing.T) {
 		"openLedgerForStack": true, "openRemoteLedgerStore": true,
 		"core.Open": true, "core.OpenRef": true, "core.OpenStore": true, "core.OpenStoreForStack": true,
 		"ledgerstore.Open": true, "ledgerstore.New": true,
+		// The CLI's scope, which allows an agent any ledger (UBI-331).
+		"allowAllLedgers": true, "verifyPins": true, "renderPinChain": true, "pinChainForEntry": true,
 	}
 	files, err := filepath.Glob("mcp*.go")
 	if err != nil {

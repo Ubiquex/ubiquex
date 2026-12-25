@@ -179,7 +179,7 @@ func TestResolve_HallucinatedAttributeNames_Refused(t *testing.T) {
 // version of ubiquex-knowledge/records/resolver-adversarial.md row 5: a proposal resolved with
 // a $cross reference pins the neighbor ledger's head at resolve time; if
 // that neighbor ledger advances before the proposal is accepted, `ubx
-// accept` must refuse it (resolver.VerifyPins, wired into both accept
+// accept` must refuse it (verifyPins, wired into both accept
 // paths this session) rather than silently accepting a decision made
 // against since-superseded neighbor state.
 func TestResolveAccept_CrossStackPin_StaleBlocksAccept(t *testing.T) {

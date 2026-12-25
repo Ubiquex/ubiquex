@@ -506,7 +506,7 @@ var (
 
 	// ErrCrossStackPinStale means a cross_stack_pin's neighbor ledger has
 	// advanced since resolve time (ubiquex-knowledge/records/resolver-adversarial.md row 5) --
-	// VerifyPins' own sentinel.
+	// VerifyPinsWithin's own sentinel.
 	ErrCrossStackPinStale = errors.New("resolve: cross-stack pin is stale -- the neighbor ledger has advanced since this proposal was resolved")
 
 	// The following are ubiquex-knowledge/docs/engine/resolver.md's "Amendment (2026-07-17, UBI-30):
@@ -707,27 +707,8 @@ func (e requiredAttributeError) Error() string {
 
 func (e requiredAttributeError) Unwrap() error { return ErrMissingRequiredAttribute }
 
-// VerifyPins re-derives every cross-stack pin recorded in p (every
-// resolution.inputs entry with kind "cross_stack_pin") and confirms its
-// neighbor ledger's CURRENT head still matches the PinnedHead recorded at
-// resolve time -- ubiquex-knowledge/docs/engine/resolver.md's own "neighbor-advance staleness"
-// mechanism, made checkable (ubiquex-knowledge/records/resolver-adversarial.md row 5), the same
-// "resolved-time truth vs. accept-time reality" shape core.VerifyFreshness
-// already enforces for live cloud state, one level up. Returns
-// ErrCrossStackPinStale (wrapping which pin and its two head values) on
-// the first mismatch found. in.LedgerDir is already a fully-resolved
-// address by the time it's recorded here (resolveCross's own job, at
-// resolve time) -- a git-directory path or a store URI alike, so
-// core.OpenRef handles both uniformly, no addressing metadata needed at
-// verify time. Wired into `ubx accept` (both acceptance tiers).
-//
-// VerifyPins opens whatever ledger each pin names. Where the proposal
-// came from an agent, use VerifyPinsWithin.
-func VerifyPins(p *core.Proposal) error {
-	return verifyPins(context.Background(), p, nil)
-}
-
-// verifyPins opens each ledger once, however many pins name it.
+// verifyPins is VerifyPinsWithin once scope has allowed every pin. It opens
+// each ledger once, however many pins name it.
 func verifyPins(ctx context.Context, p *core.Proposal, scope LedgerScope) error {
 	type neighbour struct{ stack, ref string }
 	heads := map[neighbour]string{}
@@ -739,7 +720,7 @@ func verifyPins(ctx context.Context, p *core.Proposal, scope LedgerScope) error 
 		from := neighbour{addr.Stack, in.LedgerDir}
 		head, read := heads[from]
 		if !read {
-			neighbor, closeNeighbor, err := openNeighbour(ctx, scope, from.stack, from.ref, false)
+			neighbor, closeNeighbor, err := scope.OpenNeighbour(ctx, from.stack, from.ref, false)
 			if err != nil {
 				return fmt.Errorf("verify pin for %s: %w", in.Resource, err)
 			}

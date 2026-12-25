@@ -151,7 +151,7 @@ func foreignPinPlan(t *testing.T, h *changeHarness, billing string) string {
 		Kind: "cross_stack_pin", Resource: "billing.fake_widget.invoice", From: "payments.fake_widget.b",
 		PinnedHead: head, LedgerDir: billing,
 	})
-	if err := resolver.VerifyPins(draft); err != nil {
+	if err := resolver.VerifyPinsWithin(draft, allowAllLedgers{core.Open(h.root)}); err != nil {
 		t.Fatalf("precondition: unscoped, this pin should verify: %v", err)
 	}
 	hash, err := core.Hash(draft)

@@ -232,7 +232,7 @@ func readProposalArg(ledgerDir, ref string) (p *core.Proposal, planHash string, 
 // acceptErrorCode classifies core.Accept's failures for the UBI-20
 // exit-code contract: ErrStaleObservation (VerifyFreshness),
 // ErrParentMismatch (Accept/Append), and resolver.ErrCrossStackPinStale
-// (VerifyPins) all mean "the world moved since this proposal was
+// (verifyPins) all mean "the world moved since this proposal was
 // resolved" -- an actionable finding (exit 1), matching the "stale
 // block"/"proposal rejected" examples in ubiquex-knowledge/records/retired/architecture.md's Hardening
 // pass section. ErrDestroysNotConfirmed (UBI-30) joins the same tier for a

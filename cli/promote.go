@@ -209,7 +209,7 @@ the result is saved as a hash-addressed plan file under --to's own .ubx/plans/, 
 			// promoting into a target that already held those addresses
 			// failed with ErrCreateTargetExists, which is every promotion
 			// after the first.
-			np, err := resolver.Resolve(targetLedger, providers, intent, knownDependentsFor(targetCfg, knownDependents), resolver.WithInferredOp())
+			np, err := resolver.Resolve(targetLedger, providers, intent, knownDependentsFor(targetCfg, knownDependents), resolver.WithInferredOp(), resolver.WithLedgerScope(allowAllLedgers{targetLedger}))
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}
 			}

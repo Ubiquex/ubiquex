@@ -364,8 +364,8 @@ func unionDependsOn(edges []string, dependsOn []string, batch map[string]*batchE
 // removing (ErrRefToDestroyTarget); nil/empty for a proposal with no
 // destroys, same as always.
 //
-// scope is the WithLedgerScope check, nil when the caller set none;
-// resolveCross applies it before opening any neighbour ledger.
+// scope is the WithLedgerScope check, nil when the caller set none, which
+// refuses every $cross. resolveCross applies it before opening any neighbour ledger.
 func resolveValue(v interface{}, path, typeName, from string, l *core.Ledger, schema SchemaInspector, batch map[string]*batchEntry, destroyAddrs map[string]bool, scope LedgerScope) (interface{}, []core.ResolutionInput, error) {
 	switch t := v.(type) {
 	case map[string]interface{}:
@@ -592,7 +592,7 @@ func resolveCross(inner map[string]interface{}, from string, l *core.Ledger, sco
 	}
 	to, addr, attrPath := c.to, c.addr, c.attrPath
 
-	neighbor, closeNeighbor, err := openNeighbour(context.Background(), scope, addr.Stack, c.ref, true)
+	neighbor, closeNeighbor, err := scope.OpenNeighbour(context.Background(), addr.Stack, c.ref, true)
 	if err != nil {
 		return nil, nil, fmt.Errorf("resolve cross-stack ref %s: %w", to, err)
 	}

@@ -2,8 +2,8 @@ package resolver
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -187,16 +187,94 @@ func TestVerifyPinsWithin_ChecksTheStackThePinNames(t *testing.T) {
 	}
 }
 
-// With no scope VerifyPinsWithin is VerifyPins: the CLI's own accept and
-// ship keep opening whatever a pin names, as before.
-func TestVerifyPinsWithin_NilScopeIsVerifyPins(t *testing.T) {
-	neighborDir := filepath.Join(t.TempDir(), "never-initialized")
+// TestNoLedgerScope_RefusesEveryNeighbour: a caller that forgets to choose
+// a scope reads no other stack's ledger, through any entry point, and is
+// told what it forgot (UBI-331).
+func TestNoLedgerScope_RefusesEveryNeighbour(t *testing.T) {
+	const neighbour = "mem://acme-ledger/prod/networking/"
+	opened := countingOpener(t)
+	l := core.OpenStoreForStack(nil, "mem://acme-ledger/prod", nil)
+	// Resolve is refused before it reads its own ledger, so this one can
+	// be empty. OpenStoreForStack is only here for the "stack" form.
+	git := core.Open(t.TempDir())
+	const byDir = `{"$cross":{"ledger_dir":"` + neighbour + `","to":"networking.aws_vpc.main.id"}}`
+	const byStack = `{"$cross":{"stack":"networking","to":"networking.aws_vpc.main.id"}}`
+	resolve := func(l *core.Ledger, intent *IntentFile, opts ...ResolveOption) error {
+		_, err := Resolve(l, singleProvider(newFakeSchema()), intent, nil, opts...)
+		return err
+	}
+	config := func(vpc string) *IntentFile {
+		return intentFile("payments", ri("aws_db_instance", "db", OpCreate, `{"vpc_id":`+vpc+`}`))
+	}
+	lookup := intentFile("payments")
+	lookup.DataSources = []DataSourceIntent{{Type: "data_aws_vpc", Name: "v", Lookup: json.RawMessage(`{"id":` + byDir + `}`)}}
+	embedded, err := json.Marshal(`{"Resource":` + byDir + `}`)
+	if err != nil {
+		t.Fatal(err)
+	}
 	p := &core.Proposal{Resolution: core.Resolution{Inputs: []core.ResolutionInput{
-		{Kind: "cross_stack_pin", Resource: "networking.aws_vpc.main", LedgerDir: neighborDir, PinnedHead: "abc"},
+		{Kind: "cross_stack_pin", Resource: "networking.aws_vpc.main", LedgerDir: neighbour, PinnedHead: "abc"},
 	}}}
-	a, b := VerifyPinsWithin(p, nil), VerifyPins(p)
-	if a == nil || b == nil || a.Error() != b.Error() {
-		t.Fatalf("VerifyPinsWithin(nil) = %v, VerifyPins = %v; want the same refusal", a, b)
+
+	for name, call := range map[string]func() error{
+		"Resolve, ledger_dir":          func() error { return resolve(git, config(byDir)) },
+		"Resolve, stack":               func() error { return resolve(l, config(byStack)) },
+		"Resolve, in a data source":    func() error { return resolve(git, lookup) },
+		"Resolve, in a JSON string":    func() error { return resolve(git, config(string(embedded))) },
+		"Resolve, another option":      func() error { return resolve(git, config(byDir), WithInferredOp()) },
+		"Resolve, WithLedgerScope nil": func() error { return resolve(git, config(byDir), WithLedgerScope(nil)) },
+		"resolveCross": func() error {
+			_, _, err := resolveCross(map[string]any{"ledger_dir": neighbour, "to": "networking.aws_vpc.main.id"}, "payments.aws_db_instance.db", git, nil)
+			return err
+		},
+		"VerifyPinsWithin": func() error { return VerifyPinsWithin(p, nil) },
+		"WalkPinChain":     func() error { _, err := WalkPinChain(context.Background(), p, nil); return err },
+	} {
+		err := call()
+		if !errors.Is(err, ErrNoLedgerScope) || !strings.Contains(err.Error(), "the caller gave no ledger scope") || !strings.Contains(err.Error(), neighbour) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if *opened != 0 {
+		t.Errorf("the neighbour ledger was opened %d time(s)", *opened)
+	}
+
+	// Nothing to refuse, nothing refused.
+	if err := VerifyPinsWithin(&core.Proposal{}, nil); err != nil {
+		t.Errorf("a proposal without pins: %v", err)
+	}
+	if hops, err := WalkPinChain(context.Background(), &core.Proposal{}, nil); err != nil || len(hops) != 0 {
+		t.Errorf("a proposal without pins: %v, %v", hops, err)
+	}
+	if err := resolve(git, intentFile("payments", ri("aws_vpc", "main", OpCreate, `{"cidr_block":"10.0.0.0/16"}`))); err != nil {
+		t.Errorf("an intent without a $cross: %v", err)
+	}
+}
+
+// TestWalkPinChain_AsksTheScopeAtEveryHop: a neighbour's own pin leads to
+// a third ledger, which the scope refuses.
+func TestWalkPinChain_AsksTheScopeAtEveryHop(t *testing.T) {
+	pA, _, _ := threeStackFixture(t)
+	var asked []string
+	networking, security := testBase+"/networking/", testBase+"/security/"
+
+	scope := refuseAllBut(&asked, networking)
+	hops, err := WalkPinChain(context.Background(), pA, scope)
+	if !errors.Is(err, ErrCrossOutsideScope) || !strings.Contains(err.Error(), security) || hops != nil {
+		t.Errorf("the second hop: %v, %v", hops, err)
+	}
+	if len(scope.opened) != 1 || !strings.HasSuffix(scope.opened[0], " "+networking) {
+		t.Errorf("opened %v", scope.opened)
+	}
+
+	scope = refuseAllBut(&asked)
+	if _, err := WalkPinChain(context.Background(), pA, scope); !errors.Is(err, ErrCrossOutsideScope) || len(scope.opened) != 0 {
+		t.Errorf("the first hop: %v, opened %v", err, scope.opened)
+	}
+
+	scope = refuseAllBut(&asked, networking, security)
+	if hops, err := WalkPinChain(context.Background(), pA, scope); err != nil || len(hops) != 2 || len(scope.opened) != 2 {
+		t.Errorf("both allowed: %v, %v, opened %v", hops, err, scope.opened)
 	}
 }
 

@@ -517,7 +517,7 @@ func TestResolve_CrossStackOrphanCheck_Refused(t *testing.T) {
 	crossIntent := intentFile("networking",
 		ri("aws_db_instance", "consumer", OpCreate, `{"vpc_cidr":{"$cross":{"ledger_dir":"`+l.Dir()+`","to":"payments.aws_vpc.main.id"}}}`),
 	)
-	crossResolved, err := Resolve(neighbor, singleProvider(schema), crossIntent, nil)
+	crossResolved, err := Resolve(neighbor, singleProvider(schema), crossIntent, nil, WithLedgerScope(allowAll{}))
 	if err != nil {
 		t.Fatalf("resolve cross-stack consumer: %v", err)
 	}
@@ -528,7 +528,7 @@ func TestResolve_CrossStackOrphanCheck_Refused(t *testing.T) {
 	intent := intentFile("payments")
 	intent.Destroys = []string{"payments.aws_vpc.main"}
 
-	_, err = Resolve(l, singleProvider(schema), intent, []string{neighbor.Dir()})
+	_, err = Resolve(l, singleProvider(schema), intent, []string{neighbor.Dir()}, WithLedgerScope(allowAll{}))
 	if !errors.Is(err, ErrDestroyOrphaned) {
 		t.Fatalf("got %v, want ErrDestroyOrphaned (a real cross-stack pin exists)", err)
 	}

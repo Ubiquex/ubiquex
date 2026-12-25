@@ -121,7 +121,7 @@ func newWhyCmd() *cobra.Command {
 
 				if !jsonOut {
 					renderProposal(out, st, p)
-					renderPinChain(out, st, cmd.Context(), p)
+					renderPinChain(out, st, cmd.Context(), ledger, p)
 					renderApplies(out, st, attempts)
 					if dialogue {
 						renderDialogue(out, p, dlg)
@@ -242,11 +242,11 @@ func renderProposal(out io.Writer, st *styler, p *core.Proposal) {
 // A real error walking the chain (a neighbor 2+ hops away being
 // unreachable, say) is rendered as its own line rather than aborting
 // the rest of `ubx why`'s otherwise-working output -- this is
-// visibility, not the real blocking check (VerifyPins, called from `ubx
+// visibility, not the real blocking check (verifyPins, called from `ubx
 // accept`/`ubx ship`, an entirely separate code path this never touches
 // or influences).
-func renderPinChain(out io.Writer, st *styler, ctx context.Context, p *core.Proposal) {
-	hops, err := resolver.WalkPinChain(ctx, p)
+func renderPinChain(out io.Writer, st *styler, ctx context.Context, l *core.Ledger, p *core.Proposal) {
+	hops, err := resolver.WalkPinChain(ctx, p, allowAllLedgers{l})
 	if err != nil {
 		fmt.Fprintf(out, "pin chain: %v\n", err)
 		return

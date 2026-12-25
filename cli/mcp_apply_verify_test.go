@@ -304,6 +304,7 @@ func TestMCPApply_DescriptionClaimsAreTested(t *testing.T) {
 		{"Refuses, and changes nothing, until the stack's ledger holds an acceptance for exactly this proposal_hash", "TestMCPChange_PlanRefuseApproveApply"},
 		{"Before starting the provider", "TestMCPApply_RefusesRewrittenConfig"},
 		{"every proposal the change builds on, this one included, still hashes to its own id", "TestMCPApply_RefusesAlteredAncestor"},
+		{"every resource it creates, modifies or destroys is in the named stack", "TestMCPApply_ChangeOutsideTheStackIsRefused"},
 		{"never a removed or unknown method", "TestMCPApply_RefusesFabricatedPRMerge"},
 		{"never a removed or unknown method", "TestMCPApply_RefusesUnknownMethod"},
 		{"the stored page the human was shown still hashes to the acceptance's rendered_hash", "TestMCPApply_RefusesOverwrittenStoredRender"},
@@ -329,7 +330,7 @@ func TestMCPApply_DescriptionClaimsAreTested(t *testing.T) {
 		t.Fatal("apply is not listed")
 	}
 	var sources strings.Builder
-	for _, f := range []string{"mcp_apply_verify_test.go", "mcp_change_test.go", "datasource_lookup_test.go"} {
+	for _, f := range []string{"mcp_apply_verify_test.go", "mcp_change_test.go", "mcp_one_stack_test.go", "datasource_lookup_test.go"} {
 		b, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)

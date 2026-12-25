@@ -310,7 +310,7 @@ func pinChainForEntry(ctx context.Context, ledger *core.Ledger, e core.AddressEn
 			chainCache[e.ProposalID] = nil
 			return nil
 		}
-		walked, err := resolver.WalkPinChain(ctx, p)
+		walked, err := resolver.WalkPinChain(ctx, p, allowAllLedgers{ledger})
 		if err != nil {
 			walked = nil
 		}

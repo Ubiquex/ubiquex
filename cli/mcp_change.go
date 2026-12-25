@@ -77,8 +77,10 @@ func pendingLookup(served *servedStacks) approval.Lookup {
 // under, its cross-stack pins are still fresh, and its delta forms a
 // dependency graph. The same checks, in the same order, as `ubx ship`'s
 // own resolveAndValidatePlan and ValidateChangeGraph, with two more. A
-// destroy of another stack's address is refused: plan makes no such plan
-// (UBI-333), but one written by hand, or before that, can be filed here. A
+// create, modify or destroy of another stack's address is refused: plan
+// makes no such plan (UBI-333), but one written by hand, or before that,
+// can be filed here (UBI-331). That comes before any other ledger is
+// opened. A
 // pin naming a ledger outside the served set is refused without that
 // ledger being opened (ADR 0010). A plan that apply would refuse because it
 // carries a data source's lookup is refused here too (UBI-339), and so is
@@ -94,10 +96,8 @@ func checkPendingPlan(ledger *core.Ledger, draft *core.Proposal, st *servedStack
 	if computed != hash {
 		return fmt.Errorf("the plan filed as %s hashes to %s: it was edited or corrupted after it was made. Ask the agent to plan the change again", hash, computed)
 	}
-	for _, d := range draft.Delta.Destroys {
-		if d.Address.Stack != st.Name {
-			return fmt.Errorf("plan %s destroys %s, which is not one of stack %s's resources, so it cannot be approved. A plan destroys only its own stack's resources. Ask the agent to plan the change again", hash, d.Address, st.Name)
-		}
+	if err := draft.CheckOwnStack(); err != nil {
+		return fmt.Errorf("plan %s cannot be approved: %w. Ask the agent to plan the change again", hash, err)
 	}
 	if err := draft.CheckNoCredentials(); err != nil {
 		return fmt.Errorf("plan %s: %w", hash, err)
@@ -308,6 +308,7 @@ const applyToolDescription = "Apply a planned change that a human has already ap
 	"an acceptance for exactly this proposal_hash; the refusal says what the human has to do. " +
 	"A proposal_hash that is another stack's is refused before any provider is started, in the same words as one that does not exist. " +
 	"Before starting the provider it also checks the ledger, and refuses with nothing changed if any check fails: " +
+	"every resource it creates, modifies or destroys is in the named stack; " +
 	"every proposal the change builds on, this one included, still hashes to its own id, so none was edited after it was written; " +
 	"the acceptance method is loopback (the approval page) or local (`ubx accept` or `ubx ship`), never a removed or unknown method; " +
 	"for a loopback acceptance, the stored page the human was shown still hashes to the acceptance's rendered_hash; " +
@@ -367,6 +368,11 @@ func registerApplyTool(server *mcp.Server, served *servedStacks, channel approva
 		}
 		if p.Kind != core.KindChange && p.Kind != core.KindDriftRevert {
 			return nil, nil, fmt.Errorf("proposal %s is kind %q, which apply does not execute", p.ID, p.Kind)
+		}
+		// The page refuses such a plan, but this one may have been accepted
+		// before it did, or with `ubx accept` (UBI-331).
+		if err := p.CheckOwnStack(); err != nil {
+			return nil, nil, fmt.Errorf("not applied: proposal %s cannot be applied: %w", p.ID, err)
 		}
 		// ADR 0009, before a provider is started: the chain this change
 		// builds on hashes to its ids, and the acceptance is one that
