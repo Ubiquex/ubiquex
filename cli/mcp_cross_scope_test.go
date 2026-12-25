@@ -247,9 +247,9 @@ func TestMCP_HistoryWithAnUnservedCrossStillReadsAndVerifies(t *testing.T) {
 			out.Verdict, out.ChainIntact, len(out.Records), out.VerdictWhy)
 	}
 	var hist map[string]any
-	callToolJSON(t, h.session, "ubx_history", map[string]any{"stack": "payments"}, &hist)
+	callToolJSON(t, h.session, "history", map[string]any{"stack": "payments"}, &hist)
 	if entries, _ := hist["entries"].([]any); len(entries) != 1 {
-		t.Fatalf("ubx_history: want the one entry, got %v", hist)
+		t.Fatalf("history: want the one entry, got %v", hist)
 	}
 	var st stateJSON
 	callToolJSON(t, h.session, "state", map[string]any{"stack": "payments", "address": "payments.fake_widget.reader"}, &st)

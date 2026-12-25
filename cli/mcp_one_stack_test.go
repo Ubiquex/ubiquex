@@ -209,10 +209,6 @@ func TestMCP_EveryToolRefusesASharedLedger(t *testing.T) {
 			"resources": []any{map[string]any{"type": "no_such_type", "name": "x", "op": "create", "config": map[string]any{}}}}}},
 		"apply": {{"stack": "payments", "proposal_hash": approved}, {"stack": "payments", "proposal_hash": pending.ProposalHash},
 			{"stack": "payments", "proposal_hash": billing}, {"stack": "payments", "proposal_hash": nobodysID}},
-		"ubx_why":     {{"query": g.addr}, {"stack": "payments", "query": approved}, {"stack": "payments", "query": billing}, {"stack": "payments", "query": nobodysID}},
-		"ubx_status":  {{"stack": "payments"}, {"stack": "payments", "drift": true}},
-		"ubx_history": {{"stack": "payments"}},
-		"ubx_scan":    {{"stack": "payments", "type": "fake_widget", "name": "mcp-fixture", "lookup": `{"name":"mcp-fixture"}`}},
 		"scan": {{"stack": "payments"}, {"stack": "payments", "address": g.addr}, {"stack": "payments", "address": "payments.fake_widget.nobody"},
 			{"stack": "payments", "type": "fake_widget", "name": "found", "lookup": `{"name":"found"}`}},
 		// schema answers from the provider and opens no ledger.
@@ -329,9 +325,7 @@ func TestMCPState_ProposalOfAnotherStackInASharedLedger(t *testing.T) {
 	h := newChangeHarness(t)
 	pinAcross(t, h.root, "billing", h.root, h.addr)
 	reader := ledgerHead(t, h.root)
-	for _, tool := range []string{"state", "ubx_status"} {
-		requireSharedRefusal(t, tool, callToolError(t, h.session, tool, map[string]any{"stack": "payments"}), "payments", "billing", reader)
-	}
+	requireSharedRefusal(t, "state", callToolError(t, h.session, "state", map[string]any{"stack": "payments"}), "payments", "billing", reader)
 }
 
 // TestMCPApproval_DestroyOutsideTheStackIsRefused: on a ledger that is
@@ -434,16 +428,12 @@ func TestMCP_AlteredEntryKeepsItsOwnError(t *testing.T) {
 
 			h := newChangeHarnessFor(t, root, "")
 			for tool, args := range map[string]map[string]any{
-				"stacks":      {},
-				"state":       {"stack": "payments"},
-				"history":     {"stack": "payments"},
-				"scan":        {"stack": "payments"},
-				"plan":        {"stack": "payments", "intent": createWidgetB},
-				"apply":       {"stack": "payments", "proposal_hash": own},
-				"ubx_why":     {"query": addr},
-				"ubx_status":  {"stack": "payments"},
-				"ubx_history": {"stack": "payments"},
-				"ubx_scan":    {"stack": "payments", "type": "fake_widget", "name": "x", "lookup": `{"name":"x"}`},
+				"stacks":  {},
+				"state":   {"stack": "payments"},
+				"history": {"stack": "payments"},
+				"scan":    {"stack": "payments"},
+				"plan":    {"stack": "payments", "intent": createWidgetB},
+				"apply":   {"stack": "payments", "proposal_hash": own},
 			} {
 				msg := callToolError(t, h.session, tool, args)
 				if !strings.Contains(msg, strings.TrimPrefix(want.Error(), "chain: ")) || strings.Contains(msg, "single-stack") {

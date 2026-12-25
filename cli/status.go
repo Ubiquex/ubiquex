@@ -376,9 +376,8 @@ type statusSummaryJSON struct {
 	Drifted    int `json:"drifted"`
 	Unreadable int `json:"unreadable"`
 	// ProposalsTotal is how many proposals this ledger's chain holds,
-	// which is NOT Total. Over MCP (computeStatusJSON: state, and
-	// ubx_status with a stack) it counts only the named stack's proposals
-	// (UBI-322). `ubx status --json` still counts the whole chain.
+	// which is NOT Total. Over MCP (computeStatusJSON, for
+	// state) it counts only the named stack's proposals (UBI-322). `ubx status --json` still counts the whole chain.
 	//
 	// Total is a fold, and a fold can legitimately be empty while the
 	// ledger holds real history: a resource created and later destroyed

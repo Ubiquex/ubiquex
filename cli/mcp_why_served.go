@@ -25,9 +25,6 @@ import (
 // behind it after. It takes in what `ubx blame` reports per attribute and
 // what `ubx verify` decides per acceptance. The acceptance checks are
 // verify's own (checkAcceptance), not a second implementation.
-//
-// ubx_why stays alongside it for now: removing it is a later step of the
-// migration, not this one.
 
 // whyVerdict values. Ordered weakest-first by verdictRank, which is how a
 // subject with several deciding records (an object attribute whose leaves

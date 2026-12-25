@@ -123,8 +123,8 @@ type historyEntryJSON struct {
 	// RemovedMethod marks an AcceptedVia that names a method that no
 	// longer exists (pr_merge, pr_review; UBI-300), under the name
 	// `ubx verify --json` uses for it. Only the history MCP tool sets it
-	// (servedHistory): `ubx history --json` and ubx_history give the
-	// recorded method and nothing more, as they always have.
+	// (servedHistory): `ubx history --json` gives the recorded method
+	// and nothing more, as it always has.
 	RemovedMethod bool `json:"removed_method,omitempty"`
 }
 
@@ -137,7 +137,7 @@ type historyJSON struct {
 	//
 	// The CLI never limits: `ubx history` prints the whole chain, so
 	// Total == len(Entries) and Truncated is false on every CLI
-	// invocation. The ubx_history MCP tool does limit, because an
+	// invocation. The history MCP tool does limit, because an
 	// unbounded chain dumped into a model's context is a real cost with
 	// no ceiling, and a silently short list would read as a complete
 	// history.

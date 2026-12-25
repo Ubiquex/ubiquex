@@ -216,8 +216,7 @@ func TestMCPStacks_CrossExamplePlansWithARemoteStore(t *testing.T) {
 
 // TestMCPState_LeavesDriftToScan: the resource has drifted. state reports
 // what the ledger holds and claims no comparison; scan, which its
-// description names, is the one that finds it. Neither description leans on
-// a tool that is going away (UBI-311).
+// description names, is the one that finds it.
 func TestMCPState_LeavesDriftToScan(t *testing.T) {
 	g := scanFixture(t)
 	const address = "payments.fake_widget.retagged"
@@ -237,10 +236,5 @@ func TestMCPState_LeavesDriftToScan(t *testing.T) {
 	}
 	if out, text := scanCall(t, g.session, map[string]any{"address": address}); out.Summary.Drifted != 1 {
 		t.Errorf("scan: %s", text)
-	}
-	for _, tool := range []string{"stacks", "state"} {
-		if d := toolDescription(t, g.session, tool); strings.Contains(d, "ubx_") {
-			t.Errorf("%s's description refers to an older tool:\n%s", tool, d)
-		}
 	}
 }

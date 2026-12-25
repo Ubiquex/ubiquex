@@ -1,19 +1,18 @@
 package cli
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 )
 
-// The scenario that produced this tool, reproduced end to end.
+// The scenario that produced the history tool, reproduced end to end.
 //
 // An MCP session concluded a ledger was empty when it held two
-// proposals. It was not wrong about what ubx_status told it: status
-// reports the current fold, a created-then-destroyed resource is
-// tombstoned and skipped (core/fleet.go), and the fold is genuinely
-// empty. There was no tool that could answer what had happened, since
-// ubx_why needs an address or proposal ID the caller does not have yet.
+// proposals. It was not wrong about what it was told: it had asked for
+// the current fold, a created-then-destroyed resource is tombstoned and
+// skipped (core/fleet.go), and the fold is genuinely empty. There was no
+// tool that could answer what had happened, since explaining a resource
+// or a proposal needs an address or an ID the caller does not have yet.
 //
 // createThenDestroy builds exactly that ledger: real proposals, empty
 // fold. It seeds through seedShippedWidget (cli/knowndependents_test.go)
@@ -41,91 +40,56 @@ func createThenDestroy(t *testing.T) (ledgerDir, addr string) {
 	return ledgerDir, addr
 }
 
-func TestMCP_History_AnswersWhatStatusCannot(t *testing.T) {
+func TestMCPHistory_AnswersWhatStateCannot(t *testing.T) {
 	ledgerDir, addr := createThenDestroy(t)
-	session := connectServingFixture(t, ledgerDir)
+	h := serveLedger(t, ledgerDir, "payments")
 
-	// The premise: status is genuinely empty here, and correct to be.
-	statusRes := callTool(t, session, "ubx_status", map[string]any{"stack": "payments"})
-	if statusRes.IsError {
-		t.Fatalf("ubx_status: %s", toolTextContent(t, statusRes))
+	// The premise: state is genuinely empty here, and correct to be. It
+	// says how much history exists, so the wrong conclusion is not
+	// reachable from one call.
+	var st stateJSON
+	callToolJSON(t, h.session, "state", map[string]any{"stack": "payments"}, &st)
+	if len(st.Resources) != 0 {
+		t.Fatalf("precondition failed: the fold should be empty after a shipped destroy, got %v", st.Resources)
 	}
-	statusPayload := statusRes.StructuredContent.(map[string]any)
-	if resources, _ := statusPayload["resources"].([]any); len(resources) != 0 {
-		t.Fatalf("precondition failed: the fold should be empty after a shipped destroy, got %v", resources)
-	}
-
-	// The fix to the premise: an empty fold now says how much history
-	// exists, so the wrong conclusion is not reachable from one call.
-	summary := statusPayload["summary"].(map[string]any)
-	total, ok := summary["proposals_total"].(float64)
-	if !ok || total < 2 {
-		t.Fatalf("an empty fold must report how many proposals the ledger holds, got summary %v", summary)
+	if st.Summary.ProposalsTotal < 2 {
+		t.Fatalf("an empty fold must report how many proposals the ledger holds, got summary %+v", st.Summary)
 	}
 
-	// The answer itself.
-	histRes := callTool(t, session, "ubx_history", map[string]any{"stack": "payments"})
-	if histRes.IsError {
-		t.Fatalf("ubx_history: %s", toolTextContent(t, histRes))
+	// The answer itself: the create and the destroy, newest first, naming
+	// the resource that no longer exists.
+	out := h.history(t, map[string]any{})
+	if len(out.Entries) != st.Summary.ProposalsTotal || out.Entries[0].Terminates != 1 {
+		t.Fatalf("expected the create and the destroy in history, got %+v", out)
 	}
-	histPayload := histRes.StructuredContent.(map[string]any)
-	entries, _ := histPayload["entries"].([]any)
-	if len(entries) < 2 {
-		t.Fatalf("expected the create and the destroy in history, got %v", histPayload)
-	}
-
-	text := toolTextContent(t, histRes)
-	if !strings.Contains(text, addr) {
-		t.Fatalf("history did not name the resource that no longer exists: %s", text)
+	if !strings.Contains(out.Entries[0].Summary, addr) {
+		t.Fatalf("history did not name the resource that no longer exists: %+v", out.Entries[0])
 	}
 
-	// Newest first, and every entry carries an ID ubx_why takes
-	// directly. That pairing is half the reason this is a tool: ubx_why's
-	// proposal-ID mode was unreachable through MCP without one.
-	first := entries[0].(map[string]any)
-	id, _ := first["id"].(string)
-	if len(id) != 64 {
-		t.Fatalf("expected a full proposal ID on the newest entry, got %q", id)
-	}
-	whyRes := callTool(t, session, "ubx_why", map[string]any{"query": id, "stack": "payments"})
-	if whyRes.IsError {
-		t.Fatalf("a proposal ID from ubx_history was not accepted by ubx_why: %s", toolTextContent(t, whyRes))
+	// Every entry carries an ID why takes directly.
+	w := h.why(t, map[string]any{"subject": out.Entries[0].ID})
+	if len(w.Records) != 1 || w.Records[0].Proposal != out.Entries[0].ID {
+		t.Fatalf("why on history's newest id (%s): %+v", addr, w)
 	}
 }
 
-// A limit that shortens the list must say so, and must still report how
-// much history exists. A silently short list reads as a complete one.
-func TestMCP_History_LimitReportsTruncation(t *testing.T) {
-	ledgerDir := t.TempDir()
-	for i := 0; i < 3; i++ {
-		seedShippedWidget(t, ledgerDir, "payments", fmt.Sprintf("w%d", i))
-	}
-	session := connectServingFixture(t, ledgerDir)
-
-	res := callTool(t, session, "ubx_history", map[string]any{"stack": "payments", "limit": 2})
-	if res.IsError {
-		t.Fatalf("ubx_history: %s", toolTextContent(t, res))
-	}
-	payload := res.StructuredContent.(map[string]any)
-	entries, _ := payload["entries"].([]any)
-	if len(entries) != 2 {
-		t.Fatalf("limit was not applied, got %d entries", len(entries))
-	}
-	if payload["truncated"] != true {
-		t.Fatalf("a shortened list must say it is shortened: %v", payload)
-	}
-	if total, _ := payload["total"].(float64); int(total) != 3 {
-		t.Fatalf("total must count the whole chain, not the returned subset: %v", payload)
-	}
-
-	// An unshortened answer must not claim truncation.
-	full := callTool(t, session, "ubx_history", map[string]any{"stack": "payments"})
-	fullPayload := full.StructuredContent.(map[string]any)
-	if fullPayload["truncated"] != false {
-		t.Fatalf("a complete list must not report truncation: %v", fullPayload)
-	}
-	if fullEntries, _ := fullPayload["entries"].([]any); len(fullEntries) != 3 {
-		t.Fatalf("the default limit must not shorten a 3-proposal chain, got %d", len(fullEntries))
+// The description is the model's UX for this surface
+// (ubiquex-knowledge/records/retired/architecture.md), and the failure
+// above was tool selection. state's description has to say that no live
+// resources is not an empty ledger, and history's that this is what it is
+// for and that why explains one entry.
+func TestMCP_StateAndHistoryDescriptions_CoverAnEmptyFold(t *testing.T) {
+	session := connectMCPTestClient(t)
+	for tool, phrases := range map[string][]string{
+		"state":   {"summary.proposals_total counts every proposal", "a stack with no live resources can still have a history"},
+		"history": {"a stack with no resources can still have a history", "pass an id to why"},
+	} {
+		d := toolDescription(t, session, tool)
+		for _, want := range phrases {
+			if !strings.Contains(d, want) {
+				t.Errorf("%s's description must say %q: %s", tool, want, d)
+			}
+		}
 	}
 }
 
@@ -142,49 +106,5 @@ func TestHistoryToolLimit(t *testing.T) {
 		if got := historyToolLimit(tc.requested); got != tc.want {
 			t.Errorf("historyToolLimit(%d) = %d, want %d", tc.requested, got, tc.want)
 		}
-	}
-}
-
-// ubx_history is subject to the same served-set rule as every other
-// tool that opens a ledger: an unserved stack is refused by name, never
-// answered with an empty history.
-func TestMCP_History_RefusesAnUnservedStack(t *testing.T) {
-	session := connectMCPTestClientServing(t, ubxRoot(t))
-	msg := callToolError(t, session, "ubx_history", map[string]any{"stack": "billing"})
-	if !strings.Contains(msg, `stack "billing" is not served here. Served stacks: payments`) {
-		t.Fatalf("expected the served-stack refusal, got: %s", msg)
-	}
-}
-
-// The description is the model's UX for this surface
-// (ubiquex-knowledge/records/retired/architecture.md), and the specific failure here was tool
-// selection: the model committed to ubx_status before any field
-// description was in play. ubx_status's own description has to say that
-// zero resources is not an empty ledger, and name where to look.
-func TestMCP_StatusDescription_PointsAtHistoryForAnEmptyFold(t *testing.T) {
-	session := connectMCPTestClient(t)
-	res, err := session.ListTools(t.Context(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var status, history string
-	for _, tool := range res.Tools {
-		switch tool.Name {
-		case "ubx_status":
-			status = tool.Description
-		case "ubx_history":
-			history = tool.Description
-		}
-	}
-	if status == "" || history == "" {
-		t.Fatal("expected both ubx_status and ubx_history to be registered")
-	}
-	for _, want := range []string{"ubx_history", "proposals_total"} {
-		if !strings.Contains(status, want) {
-			t.Errorf("ubx_status's description must mention %q so an empty fold has a next step: %s", want, status)
-		}
-	}
-	if !strings.Contains(history, "ubx_why") {
-		t.Errorf("ubx_history's description should name ubx_why as the drill-in: %s", history)
 	}
 }

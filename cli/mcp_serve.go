@@ -455,7 +455,7 @@ func registerStateTool(server *mcp.Server, served *servedStacks) {
 		if err != nil {
 			return nil, nil, err
 		}
-		status, err := computeStatusJSON(ctx, st, statusJSONOptions{})
+		status, err := computeStatusJSON(ctx, st)
 		if err != nil {
 			return nil, nil, err
 		}

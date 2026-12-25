@@ -11,7 +11,7 @@ import (
 // A served root, and the two ways a path once lied to a caller.
 //
 // Both were reported from a real Claude Desktop session against the
-// live server, back when every older tool took a ledger_dir. No tool
+// live server, back when every tool took a ledger_dir. No tool
 // takes a path now (ADR 0010); the only paths are the --serve roots, and
 // both properties still have to hold for them.
 //
@@ -68,7 +68,7 @@ func TestMCPServeRoot_FreshlyInitializedRootReportsZero(t *testing.T) {
 	}
 
 	session := connectMCPTestClientServing(t, dir)
-	res := callTool(t, session, "ubx_status", map[string]any{"stack": "payments"})
+	res := callTool(t, session, "state", map[string]any{"stack": "payments"})
 	if res.IsError {
 		t.Fatalf("a freshly initialized stack must report zero resources, not an error: %s", toolTextContent(t, res))
 	}
@@ -116,9 +116,9 @@ func TestMCPServeRoot_TildeExpandsToTheRealLedger(t *testing.T) {
 		t.Fatalf("~/payments resolved to %s, want %s", got, stackDir)
 	}
 	session := connectServed(t, served)
-	res := callTool(t, session, "ubx_why", map[string]any{"query": addr})
+	res := callTool(t, session, "why", map[string]any{"stack": "payments", "subject": addr})
 	if res.IsError {
-		t.Fatalf("ubx_why against a tilde-served root: %s", toolTextContent(t, res))
+		t.Fatalf("why against a tilde-served root: %s", toolTextContent(t, res))
 	}
 }
 

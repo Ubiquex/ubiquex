@@ -89,7 +89,7 @@ func TestMCP_ConfigComesFromTheServedRootNotTheServersCwd(t *testing.T) {
 	withConfigSearchDir(t, remoteStoreRoot(t))
 
 	session := connectMCPTestClientServing(t, stackRoot)
-	res := callTool(t, session, "ubx_status", map[string]any{"stack": "payments"})
+	res := callTool(t, session, "state", map[string]any{"stack": "payments"})
 	if res.IsError {
 		t.Fatalf("unexpected error: %s", toolTextContent(t, res))
 	}
@@ -98,9 +98,9 @@ func TestMCP_ConfigComesFromTheServedRootNotTheServersCwd(t *testing.T) {
 		t.Fatalf("expected the one resource in the served root's own ledger, got: %v", res.StructuredContent)
 	}
 
-	whyRes := callTool(t, session, "ubx_why", map[string]any{"query": addr})
+	whyRes := callTool(t, session, "why", map[string]any{"stack": "payments", "subject": addr})
 	if whyRes.IsError {
-		t.Fatalf("ubx_why did not read the served root's own config: %s", toolTextContent(t, whyRes))
+		t.Fatalf("why did not read the served root's own config: %s", toolTextContent(t, whyRes))
 	}
 }
 
@@ -119,9 +119,9 @@ func TestMCP_ConfigWithoutServeIsTheCwdRoots(t *testing.T) {
 		t.Fatalf("the cwd root's own config was not the served stack's: %+v", st)
 	}
 	session := connectServed(t, served)
-	res := callTool(t, session, "ubx_status", map[string]any{"stack": "payments"})
+	res := callTool(t, session, "state", map[string]any{"stack": "payments"})
 	if res.IsError {
-		t.Fatalf("ubx_status against the cwd root's remote store: %s", toolTextContent(t, res))
+		t.Fatalf("state against the cwd root's remote store: %s", toolTextContent(t, res))
 	}
 }
 
@@ -159,7 +159,7 @@ func TestMCP_ConfigAtTheServedRootBeatsItsParent(t *testing.T) {
 	}
 
 	session := connectMCPTestClientServing(t, child)
-	res := callTool(t, session, "ubx_status", map[string]any{"stack": "payments"})
+	res := callTool(t, session, "state", map[string]any{"stack": "payments"})
 	if res.IsError {
 		t.Fatalf("the nearer config declaring a git store was not honoured: %s", toolTextContent(t, res))
 	}
