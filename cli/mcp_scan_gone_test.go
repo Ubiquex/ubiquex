@@ -71,6 +71,80 @@ func TestMCPScan_DestroyedResource(t *testing.T) {
 	}
 }
 
+// TestMCPScan_DestroyedButManagedUnderAnotherAddress: a is destroyed, and
+// b is recorded with the same lookup. scan on a finds b's resource, and
+// says whose it is (UBI-336).
+func TestMCPScan_DestroyedButManagedUnderAnotherAddress(t *testing.T) {
+	l := &liveProviders{types: map[string][]string{"one": {"fake_widget", "fake_other"}}, live: func(_ context.Context, lookup string) (string, error) {
+		if strings.Contains(lookup, "gone") {
+			return "", nil
+		}
+		return `{"id":"there"}`, nil
+	}}
+	root, session := serveLive(t, l)
+	record := func(name, lookup string) { adopt(t, root, paymentsAddr("fake_widget", name), `{"id":"there"}`, lookup) }
+	destroy := func(name, lookup string) {
+		record(name, lookup)
+		shipDestroyWith(t, core.Open(root), paymentsAddr("fake_widget", name), json.RawMessage(`{"id":"there"}`), &core.ProviderRef{Source: "one"}, json.RawMessage(lookup))
+	}
+	scan := func(name string) (scanServedResource, string) {
+		t.Helper()
+		out, text := scanCall(t, session, map[string]any{"address": "payments.fake_widget." + name})
+		if len(out.Resources) != 1 {
+			t.Fatalf("scan %s: %s", name, text)
+		}
+		return out.Resources[0], text
+	}
+
+	destroy("a", `{"id":"there","n":9007199254740993}`)
+	// Not the same resource: another number, another type, one destroyed.
+	record("near", `{"id":"there","n":9007199254740992}`)
+	adopt(t, root, paymentsAddr("fake_other", "b"), `{"id":"there"}`, `{"id":"there","n":9007199254740993}`)
+	destroy("also", `{"id":"there","n":9007199254740993}`)
+	if r, text := scan("a"); r.Status != scanUnmanaged || r.ManagedAs != nil || strings.Contains(text, "managed_as") {
+		t.Errorf("before anything else manages it: %s", text)
+	}
+
+	record("b", `{"n":9007199254740993,"id":"there"}`)
+	r, text := scan("a")
+	if r.Status != scanUnmanaged || r.State == nil || strings.Join(r.ManagedAs, " ") != "payments.fake_widget.b" {
+		t.Errorf("recorded again as b: %s", text)
+	}
+	record("c", `{"id":"there","n":9007199254740993}`)
+	if r, text := scan("a"); strings.Join(r.ManagedAs, " ") != "payments.fake_widget.b payments.fake_widget.c" {
+		t.Errorf("recorded twice: %s", text)
+	}
+
+	// Nothing is found, so there is nothing to say whose it is. A live
+	// resource never carries it.
+	destroy("vanished", `{"id":"gone"}`)
+	record("heir", `{"id":"gone"}`)
+	if r, text := scan("vanished"); r.Status != scanNotFound || r.ManagedAs != nil {
+		t.Errorf("nothing there: %s", text)
+	}
+	if r, text := scan("b"); r.Status != scanClean || r.ManagedAs != nil {
+		t.Errorf("a live one: %s", text)
+	}
+}
+
+// TestMCPScan_DestroyedButManagedByAnotherStack: billing, also served,
+// holds what payments destroyed. scan on payments does not say so.
+func TestMCPScan_DestroyedButManagedByAnotherStack(t *testing.T) {
+	l := &liveProviders{types: map[string][]string{"one": {"fake_widget"}}, live: func(context.Context, string) (string, error) { return `{"id":"there"}`, nil }}
+	payments, _ := serveLive(t, l)
+	billing := t.TempDir()
+	writeConfig(t, billing, "stack = \"billing\"\n\n[providers.one]\nsource = \"ubiquex/one\"\n")
+	a, lookup := paymentsAddr("fake_widget", "a"), `{"id":"there"}`
+	adopt(t, payments, a, `{"id":"there"}`, lookup)
+	shipDestroyWith(t, core.Open(payments), a, json.RawMessage(`{"id":"there"}`), &core.ProviderRef{Source: "one"}, json.RawMessage(lookup))
+	adopt(t, billing, core.Address{Stack: "billing", Type: "fake_widget", Name: "b"}, `{"id":"there"}`, lookup)
+
+	out, text := scanCall(t, connectMCPTestClientServing(t, payments, billing), map[string]any{"address": a.String()})
+	if len(out.Resources) != 1 || out.Resources[0].Status != scanUnmanaged || strings.Contains(text, "billing") || strings.Contains(text, "managed_as") {
+		t.Errorf("scan: %s", text)
+	}
+}
+
 // mirrorWidgets puts acme/widgets 1.0.0 and 2.0.0 in a provider mirror.
 // Both are the fake provider; each launch is appended to the log, and with
 // V2_TAG set, 2.0.0 reports a tag 1.0.0 does not.

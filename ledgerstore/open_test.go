@@ -2,7 +2,10 @@ package ledgerstore
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	neturl "net/url"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -102,5 +105,81 @@ func TestOpen_UnrelatedUnregisteredScheme_NoMisleadingHint(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "cloudblob") {
 		t.Errorf("Open(totallyfake://...) error = %q, must not mention cloudblob for an unrelated scheme", err)
+	}
+}
+
+func TestWithoutCredentials(t *testing.T) {
+	for in, want := range map[string]string{
+		"s3://acme-ledger/prod/":                                        "s3://acme-ledger/prod/",
+		"s3://acme-ledger":                                              "s3://acme-ledger",
+		"s3://AKIA:secret@acme-ledger/prod/#secret":                     "s3://acme-ledger/prod/",
+		"s3://acme-ledger/prod/?region=eu-west-1&token=secret":          "s3://acme-ledger/prod/?region=eu-west-1",
+		"s3://b/?profile=ledger&role=arn%3Aaws%3Aiam%3A%3A1%3Arole%2Fr": "s3://b/?profile=ledger&role=arn%3Aaws%3Aiam%3A%3A1%3Arole%2Fr",
+		"s3://b/?endpoint=" + neturl.QueryEscape("http://u:secret@minio:9000/s3?token=secret") + "&use_path_style=true": "s3://b/?endpoint=" + neturl.QueryEscape("http://minio:9000/s3") + "&use_path_style=true",
+		"s3://b/?endpoint=" + neturl.QueryEscape("u:secret@minio:9000"):                                                 "s3://b/?endpoint=" + neturl.QueryEscape("minio:9000"),
+		"s3://b/?endpoint=" + neturl.QueryEscape("localhost:9000"):                                                      "s3://b/?endpoint=" + neturl.QueryEscape("localhost:9000"),
+		"s3://b/?endpoint=": "s3://b/?endpoint=",
+		"gs://b/p/?access_id=me%40x.iam&private_key_path=%2Fkeys%2Fk.pem": "gs://b/p/?access_id=me%40x.iam",
+		"azblob://c/p/?storage_account=acme&sig=secret":                   "azblob://c/p/?storage_account=acme",
+	} {
+		if got, err := WithoutCredentials(in); err != nil || got != want {
+			t.Errorf("WithoutCredentials(%q)\n got %q, %v\nwant %q", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"s3://b/%zz?token=secret", "s3://b/?endpoint=" + neturl.QueryEscape("http://u:secret@min io")} {
+		got, err := WithoutCredentials(in)
+		if err == nil || strings.Contains(err.Error(), "secret") {
+			t.Errorf("WithoutCredentials(%q) = %q, %v", in, got, err)
+		}
+	}
+}
+
+// TestWithoutCredentials_OpensTheSameLedger asks a stand-in for S3 what it
+// is sent: a user and password in the address are not used, so an address
+// without them sends the same requests. The exception is the one
+// WithoutCredentials names.
+func TestWithoutCredentials_OpensTheSameLedger(t *testing.T) {
+	t.Setenv("AWS_ACCESS_KEY_ID", "from-env")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "from-env")
+	t.Setenv("AWS_SESSION_TOKEN", "")
+	t.Setenv("AWS_PROFILE", "")
+	t.Setenv("AWS_CONFIG_FILE", filepath.Join(t.TempDir(), "none"))
+	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", filepath.Join(t.TempDir(), "none"))
+	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
+	var sent string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		who, _, _ := strings.Cut(r.Header.Get("Authorization"), "/")
+		sent = r.Method + " " + r.URL.String() + " " + who
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer srv.Close()
+	host := strings.TrimPrefix(srv.URL, "http://")
+	request := func(uri string) string {
+		t.Helper()
+		sent = ""
+		s, closeStore, err := Open(context.Background(), uri)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer closeStore()
+		_, _ = s.Exists(context.Background())
+		return sent
+	}
+	for _, c := range []struct {
+		uri  string
+		same bool
+	}{
+		{"s3://AKIA:secret@acme/prod/?region=eu-west-1&use_path_style=true&endpoint=" + neturl.QueryEscape("http://"+host), true},
+		{"s3://acme/prod/?region=eu-west-1&use_path_style=true&endpoint=" + neturl.QueryEscape("http://u:secret@"+host), true},
+		{"s3://acme/prod/?region=eu-west-1&use_path_style=true&anonymous=true&endpoint=" + neturl.QueryEscape("http://u:secret@"+host), false},
+	} {
+		clean, err := WithoutCredentials(c.uri)
+		if err != nil {
+			t.Fatal(err)
+		}
+		with, without := request(c.uri), request(clean)
+		if with == "" || (with == without) != c.same {
+			t.Errorf("%s sends\n %q, and without credentials\n %q", c.uri, with, without)
+		}
 	}
 }

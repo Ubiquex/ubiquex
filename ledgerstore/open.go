@@ -2,6 +2,7 @@ package ledgerstore
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"strings"
@@ -146,6 +147,74 @@ func WithStack(baseStoreURI, stack string) (string, error) {
 		return "", fmt.Errorf("ledgerstore: parse store URI: %w", err)
 	}
 	u.Path = "/" + joinPrefix(strings.TrimPrefix(u.Path, "/"), stack)
+	return u.String(), nil
+}
+
+// keptParams are the query parameters WithoutCredentials keeps: what the
+// s3, gs and azblob drivers and blob.OpenBucket read to find a bucket and
+// talk to it, none of which holds a secret. gs's private_key_path is left
+// out. It points at a key, which only signs URLs, and no ledger does that.
+var keptParams = map[string]bool{
+	"prefix": true, "key": true,
+	// s3
+	"region": true, "endpoint": true, "hostname_immutable": true, "use_path_style": true, "s3ForcePathStyle": true,
+	"disable_https": true, "accelerate": true, "dualstack": true, "fips": true, "rate_limiter_capacity": true,
+	"request_checksum_calculation": true, "response_checksum_validation": true, "ssetype": true, "kmskeyid": true,
+	"profile": true, "role": true, "anonymous": true, "awssdk": true,
+	// gs
+	"access_id": true, "universe_domain": true,
+	// azblob
+	"domain": true, "protocol": true, "cdn": true, "localemu": true, "storage_account": true,
+}
+
+// WithoutCredentials is storeURI without anything that could be a
+// credential, for showing to someone who may not have them (UBI-336). It
+// names the same ledger, and opens it too: the drivers take credentials
+// from the environment and ignore a user and password in the address.
+//
+// The one exception is an s3 endpoint with a user and password in it,
+// used with anonymous=true. The client does send those, so the address
+// without them is refused by whatever asks for them.
+//
+// A query parameter not in keptParams is dropped, whatever it is. No
+// driver opens an address that has one it does not know, so that loses
+// nothing that works today.
+func WithoutCredentials(storeURI string) (string, error) {
+	u, err := url.Parse(storeURI)
+	if err != nil {
+		return "", errors.New("ledgerstore: the store URI does not parse")
+	}
+	u.User, u.Fragment, u.RawFragment = nil, "", ""
+	q := u.Query()
+	for name, values := range q {
+		if !keptParams[name] {
+			delete(q, name)
+			continue
+		}
+		if name != "endpoint" {
+			continue
+		}
+		for i, v := range values {
+			if v == "" {
+				continue
+			}
+			// Without a scheme, "host:9000" would parse as a scheme.
+			bare := !strings.Contains(v, "://")
+			if bare {
+				v = "//" + v
+			}
+			endpoint, err := url.Parse(v)
+			if err != nil || endpoint.Host == "" {
+				return "", errors.New("ledgerstore: the store URI's endpoint is not a URL with a host")
+			}
+			endpoint.User, endpoint.RawQuery, endpoint.Fragment, endpoint.RawFragment = nil, "", "", ""
+			values[i] = endpoint.String()
+			if bare {
+				values[i] = strings.TrimPrefix(values[i], "//")
+			}
+		}
+	}
+	u.RawQuery = q.Encode()
 	return u.String(), nil
 }
 

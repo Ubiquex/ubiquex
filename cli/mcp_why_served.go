@@ -185,7 +185,8 @@ const whyServedToolDescription = "Answer \"is this what someone approved, and wh
 	"its sources, drift attribution, apply outcome, changes, and a captured `ubx chat` conversation where one is named and still matches its recorded hash. " +
 	"changes is what the proposal sets out to change, as the ledger recorded it: for each resource an op (create, modify or destroy) and each attribute's value before and after, " +
 	"where one that is missing was not recorded. For an address, a record holds that resource's changes only, and other_resources counts the other resources the proposal changes; " +
-	"changes is empty if the proposal only read the address, as it does a data source. A create that has not been applied is found by its proposal id, not by address. " +
+	"changes is empty if the proposal only read the address, as it does a data source. " +
+	"An address whose create has not taken effect is refused, and the refusal gives the id and outcome of the newest proposal that creates it: ask for that id. " +
 	"An approved change may never have happened: before saying one did, read the record's applied and the change's own outcome. " +
 	"outcome is applied if the last apply of that resource succeeded, not_applied if no apply has recorded it, and otherwise the state the apply left it in, such as failed. " +
 	"recorded is for an adoption or adopted drift: the infrastructure was already so, and a create there made nothing. " +
@@ -405,6 +406,38 @@ func resolveServedRef(ledger *core.Ledger, st *servedStack, ref string) (id stri
 	return id, draft, nil
 }
 
+// neverCreated is the refusal for an address that recorded proposals of
+// st's create, when none of those creates has taken effect (UBI-337,
+// UBI-336). It is nil if no proposal creates it. The caller has found that
+// ProposalsForAddress lists none: that rule, which the CLI shares, counts
+// a create only once it has been applied.
+func neverCreated(ledger *core.Ledger, st *servedStack, addr core.Address) error {
+	chain, err := ledger.Chain()
+	if err != nil {
+		return fmt.Errorf("why: %w", err)
+	}
+	var newest *core.Proposal
+	n := 0
+	for _, p := range ownProposals(chain, st.Name) {
+		if p.SetsOutToCreate(addr) {
+			newest = p
+			n++
+		}
+	}
+	if newest == nil {
+		return nil
+	}
+	attempts, err := ledger.ApplyAttempts(newest.ID)
+	if err != nil {
+		return fmt.Errorf("why: %w", err)
+	}
+	outcome := changeOutcome(newest.Kind, attempts, addr)
+	if n == 1 {
+		return fmt.Errorf("%s has not been created, so there is no verdict on it. Proposal %s creates it, and that create has not taken effect: its outcome is %s. Call why with that id as the subject", addr, newest.ID, outcome)
+	}
+	return fmt.Errorf("%s has not been created, so there is no verdict on it. %d proposals create it, and none of those creates has taken effect. The newest is %s, where its outcome is %s. Call why with that id as the subject", addr, n, newest.ID, outcome)
+}
+
 func whyAddress(ledger *core.Ledger, st *servedStack, addr core.Address, attribute string, out *whyServedJSON) error {
 	proposals, err := ledger.ProposalsForAddress(addr)
 	if err != nil {
@@ -412,6 +445,9 @@ func whyAddress(ledger *core.Ledger, st *servedStack, addr core.Address, attribu
 	}
 	proposals = ownProposals(proposals, st.Name)
 	if len(proposals) == 0 {
+		if err := neverCreated(ledger, st, addr); err != nil {
+			return err
+		}
 		return fmt.Errorf("no proposal in stack %s touches %s. The stacks tool lists the addresses it holds", st.Name, addr)
 	}
 	index := map[string]int{}

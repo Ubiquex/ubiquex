@@ -110,6 +110,28 @@ func isChangeCreateNode(raw json.RawMessage) bool {
 	return ok
 }
 
+// SetsOutToCreate reports whether p is a change that creates addr, whether
+// or not it was ever applied. An adoption creates nothing.
+func (p *Proposal) SetsOutToCreate(addr Address) bool {
+	for _, raw := range p.Delta.Creates {
+		if a, ok := createNodeAddress(raw); ok && a == addr && isChangeCreateNode(raw) {
+			return true
+		}
+	}
+	return false
+}
+
+// isAdoptedNode reports whether raw is an adoption's node, which carries
+// the resource's state and is in effect as soon as it is accepted.
+func isAdoptedNode(raw json.RawMessage) bool {
+	var node map[string]interface{}
+	if err := json.Unmarshal(raw, &node); err != nil {
+		return false
+	}
+	_, ok := node["state"].(map[string]interface{})
+	return ok
+}
+
 // LastObservedHash returns the most recently recorded observed_hash for
 // addr — the newest resolution.inputs entry, across the whole ledger
 // chain, whose resource matches addr's canonical address string; falling

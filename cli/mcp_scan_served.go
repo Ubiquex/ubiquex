@@ -1,10 +1,12 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -54,6 +56,11 @@ type scanServedResource struct {
 	Attribution []core.IntentSource `json:"attribution,omitempty"` // drifted: who, best effort
 	State       json.RawMessage     `json:"state,omitempty"`       // unmanaged: the live state
 
+	// ManagedAs is set for a destroyed address that comes back unmanaged:
+	// the stack's live resources of the same type that the ledger looks up
+	// in the same way, so what was found is one of theirs (UBI-336).
+	ManagedAs []string `json:"managed_as,omitempty"`
+
 	// Both are set when the stack's config pins another version of the
 	// resource's provider than the ledger recorded for it.
 	RecordedVersion string `json:"recorded_version,omitempty"`
@@ -88,6 +95,8 @@ const scanToolDescription = "Compare a served stack with live infrastructure. Wi
 	"(the provider failed, the scan ran out of time, or the ledger recorded no lookup). " +
 	"not_found means the resource no longer exists, or the recorded lookup no longer finds it. The provider cannot tell the two apart, so do not report it as deleted. " +
 	"To check that a destroy worked, pass the address of the destroyed resource: not_found means the provider finds nothing there, and anything found is unmanaged, with its live state. " +
+	"If that one carries managed_as, the destroy did not fail: the stack has live resources of the same type, recorded with the same lookup, at the addresses listed there, and what was found is theirs. " +
+	"Only this stack is checked for that, so without managed_as the resource may still belong to another stack. " +
 	"A scan of the whole stack leaves destroyed resources out. " +
 	"To look at a resource the ledger does not know, pass type, name and lookup instead of address: it comes back unmanaged, with its live state, or unreadable, also when the lookup finds nothing. " +
 	"This makes real network reads. It creates no proposal, never ships or accepts anything, and adds nothing to the ledger. " +
@@ -262,6 +271,9 @@ func computeServedScan(ctx context.Context, st *servedStack, in scanServedInput)
 				out.Resources[i].Attribution = driftSources(limited, ledger, target.addr, observed, time.Now().UTC(), prov.Config, prov.Source, st.Cfg.K8sAudit)
 			})
 		}
+		if r.Status == scanUnmanaged && target.recorded {
+			r.ManagedAs = managedAs(fleet, target)
+		}
 		out.Resources = append(out.Resources, r)
 		out.Summary.count(r.Status)
 	}
@@ -269,6 +281,31 @@ func computeServedScan(ctx context.Context, st *servedStack, in scanServedInput)
 		f()
 	}
 	return out, nil
+}
+
+// managedAs lists the resources in fleet, one stack's live ones, that the
+// ledger records with target's type and lookup.
+func managedAs(fleet []core.FleetEntry, target scanTarget) []string {
+	var addresses []string
+	for _, e := range fleet {
+		if e.Address.Type == target.addr.Type && sameLookup(e.Lookup, target.lookup) {
+			addresses = append(addresses, e.Address.String())
+		}
+	}
+	return addresses
+}
+
+// sameLookup reports whether two recorded lookups are the same JSON,
+// whatever order their attributes are in. Numbers are compared as written.
+func sameLookup(a, b json.RawMessage) bool {
+	decode := func(raw json.RawMessage) (v any, err error) {
+		d := json.NewDecoder(bytes.NewReader(raw))
+		d.UseNumber()
+		return v, d.Decode(&v)
+	}
+	x, errX := decode(a)
+	y, errY := decode(b)
+	return errX == nil && errY == nil && reflect.DeepEqual(x, y)
 }
 
 func (s *scanServedSummary) count(status string) {

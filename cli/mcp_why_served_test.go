@@ -273,7 +273,7 @@ func TestMCPWhy_RemovedMethodsFixture(t *testing.T) {
 	}
 	// Neither create was ever applied, so, as for `ubx why`, no record
 	// touches the address yet: the proposal is the subject to ask about.
-	if msg := callToolError(t, h.session, "why", map[string]any{"stack": "demo", "subject": "demo.fake_widget.queue"}); !strings.Contains(msg, "touches") {
+	if msg := callToolError(t, h.session, "why", map[string]any{"stack": "demo", "subject": "demo.fake_widget.queue"}); !strings.Contains(msg, "has not taken effect: its outcome is not_applied") {
 		t.Fatalf("why on an address whose create never applied: %s", msg)
 	}
 }

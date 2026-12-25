@@ -171,7 +171,8 @@ func remoteStacks(t *testing.T, stacks ...string) (roots map[string]string, open
 	bucket := memblob.OpenBucket(nil)
 	t.Cleanup(func() { bucket.Close() })
 	open := func(ctx context.Context, ref string) (*ledgerstore.Store, func() error, error) {
-		parts := strings.Split(strings.TrimSuffix(ref, "/"), "/")
+		address, _, _ := strings.Cut(ref, "?")
+		parts := strings.Split(strings.TrimSuffix(address, "/"), "/")
 		return ledgerstore.New(blob.PrefixedBucket(bucket, parts[len(parts)-1]+"/")), func() error { return nil }, nil
 	}
 	orig := openRemoteLedgerStore
