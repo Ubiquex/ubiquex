@@ -136,6 +136,20 @@ func SingleApplierPool(app Applier, config json.RawMessage) ApplierPool {
 	return singleApplierPool{app: app, config: config}
 }
 
+// declaredBy is the declared argument of core.Ledger.VerifyPlan for pool:
+// what pool itself says if it has a Declares method, as the CLI's pool of a
+// stack's declared providers does. The one provider of a SingleApplierPool
+// is source. Any other pool cannot say, so nothing is assumed to be gone.
+func declaredBy(pool ApplierPool, source string) func(string) bool {
+	switch p := pool.(type) {
+	case interface{ Declares(source string) bool }:
+		return p.Declares
+	case singleApplierPool:
+		return func(s string) bool { return s == source }
+	}
+	return nil
+}
+
 type singleApplierPool struct {
 	app    Applier
 	config json.RawMessage
@@ -453,7 +467,7 @@ func Ship(ctx context.Context, l *core.Ledger, pool ApplierPool, providerSource 
 	if err != nil {
 		return nil, err
 	}
-	if err := l.VerifyLookups(p); err != nil {
+	if err := l.VerifyPlan(p, declaredBy(pool, providerSource)); err != nil {
 		return nil, fmt.Errorf("ship: nothing was applied: %w", err)
 	}
 	switch p.Kind {

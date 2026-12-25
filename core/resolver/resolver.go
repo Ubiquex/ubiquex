@@ -578,6 +578,11 @@ var (
 	// shipped -- never derived new here.
 	ErrModifyTargetNoLookup = errors.New("resolve: modify target has no recorded lookup key in ledger history")
 
+	// ErrProviderSwitched means a modify or destroy would go through another
+	// provider than the one the ledger recorded for the resource, and the
+	// stack still declares that one (UBI-345).
+	ErrProviderSwitched = errors.New("resolve: the resource belongs to another provider this stack declares")
+
 	// ErrMarkerStringLiteral means a config value is a plain string that
 	// LOOKS like an attempt at a $ref/$cross/$secret/$computed/$ephemeral
 	// marker (starts with the marker's own key + ":", e.g. "$ref:payments.
@@ -988,6 +993,27 @@ func Resolve(l *core.Ledger, providers []DeclaredProvider, intent *IntentFile, k
 	return resolved, nil
 }
 
+// keepsProvider refuses a modify or destroy of addr through chosen while
+// the stack still declares another provider that the ledger recorded for
+// the resource. The same lookup finds a different object there.
+// core.Ledger.VerifyPlan would refuse the plan.
+func keepsProvider(l *core.Ledger, providers []DeclaredProvider, addr core.Address, chosen DeclaredProvider) error {
+	recorded, err := l.ProviderSource(addr)
+	if err != nil {
+		return fmt.Errorf("resolve %s: %w", addr, err)
+	}
+	if recorded == "" || chosen.Source == "" || recorded == chosen.Source {
+		return nil
+	}
+	for _, p := range providers {
+		if p.Source == recorded {
+			return fmt.Errorf("%w: %s was last applied with %q, and this would use %q. Use %q, or remove it from the stack's config if %q is to take its resources over",
+				ErrProviderSwitched, addr, recorded, chosen.Source, recorded, chosen.Source)
+		}
+	}
+	return nil
+}
+
 func resolveOnce(l *core.Ledger, providers []DeclaredProvider, intent *IntentFile, knownDependents []string, resolvedAt string, dsCache *dataSourceReadCache, opts resolveOptions) (*core.Proposal, error) {
 	if intent.Kind != IntentFileKind {
 		return nil, fmt.Errorf("%w: got %q", ErrUnknownIntentKind, intent.Kind)
@@ -1032,6 +1058,9 @@ func resolveOnce(l *core.Ledger, providers []DeclaredProvider, intent *IntentFil
 		case OpModify:
 			if !found {
 				return nil, fmt.Errorf("%w: %s", ErrModifyTargetMissing, addr)
+			}
+			if err := keepsProvider(l, providers, addr, prov); err != nil {
+				return nil, err
 			}
 		}
 

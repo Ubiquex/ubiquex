@@ -197,8 +197,8 @@ func TestShip_RefusesADataSourcesLookup(t *testing.T) {
 			w := newSharedAddress(t)
 			p := w.accept(oldPlan(t, tc.plan(w)))
 			_, err := Ship(context.Background(), w.l, noProvider{t}, "", p)
-			if !errors.Is(err, core.ErrMisdirectedLookup) {
-				t.Fatalf("got %v, want ErrMisdirectedLookup", err)
+			if !errors.Is(err, core.ErrDisagreesWithLedger) {
+				t.Fatalf("got %v, want ErrDisagreesWithLedger", err)
 			}
 			for _, want := range []string{"nothing was applied", logsAddr.String(), tc.again} {
 				if !strings.Contains(err.Error(), want) {

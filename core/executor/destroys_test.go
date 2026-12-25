@@ -342,6 +342,7 @@ func TestShipDestroy_MixedProposal_ReversedOrder(t *testing.T) {
 	// the replacement exists.
 	dependentMod := core.Modification{
 		Target:    dependentAddr,
+		Before:    map[string]json.RawMessage{"value": json.RawMessage(`"points-at-original"`)},
 		After:     map[string]json.RawMessage{"value": json.RawMessage(`"points-at-new"`)},
 		DependsOn: []string{newAddr.String()},
 	}

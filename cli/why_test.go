@@ -149,7 +149,7 @@ const handWrittenDriftProposal = `{
 func TestWhy_RendersAttributedCloudTrailSource(t *testing.T) {
 	ledgerDir := t.TempDir()
 	proposalPath := filepath.Join(t.TempDir(), "drift.json")
-	writeFile(t, proposalPath, handWrittenDriftProposal)
+	writeFile(t, proposalPath, onItsLedger(t, ledgerDir, handWrittenDriftProposal))
 
 	acceptOut, err := runUbx(t, nil, "accept", proposalPath, "--ledger-dir", ledgerDir)
 	if err != nil {
@@ -181,7 +181,7 @@ func TestWhy_RendersAttributedCloudTrailSource(t *testing.T) {
 func TestWhy_RendersUnattributedReasonInWords(t *testing.T) {
 	ledgerDir := t.TempDir()
 	proposalPath := filepath.Join(t.TempDir(), "drift.json")
-	writeFile(t, proposalPath, handWrittenDriftProposal)
+	writeFile(t, proposalPath, onItsLedger(t, ledgerDir, handWrittenDriftProposal))
 
 	acceptOut, err := runUbx(t, nil, "accept", proposalPath, "--ledger-dir", ledgerDir)
 	if err != nil {

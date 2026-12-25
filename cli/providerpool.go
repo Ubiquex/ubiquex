@@ -180,6 +180,27 @@ func (p *providerPool) getDynamic(ctx context.Context, key string) (executor.App
 	return app, config, nil
 }
 
+// Declares reports whether the stack's config declares source, under the
+// name a proposal records for it (core.Ledger.VerifyPlan). A
+// [thirdparty_providers] entry that a [providers] one replaces is not.
+func (p *providerPool) Declares(source string) bool {
+	_, ok := resolvedProviderVersions(&Config{ThirdpartyProviders: p.versions, Providers: p.dynamic})[source]
+	return ok
+}
+
+// declaresProvider is what providerPool.Declares says for a stack with a
+// provider table, before there is a pool. Without a table, a stack has the
+// one provider that path or source names.
+func declaresProvider(cfg *Config, path, source string) func(string) bool {
+	return func(s string) bool {
+		if hasProviderTable(cfg) {
+			_, ok := resolvedProviderVersions(cfg)[s]
+			return ok
+		}
+		return path == "" && s == source
+	}
+}
+
 // Close closes every provider client this pool actually launched (never
 // more than one per declared source, per Get's own caching) -- called
 // once, by the CLI command, after executor.Ship/whatever else used this

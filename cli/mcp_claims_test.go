@@ -65,6 +65,14 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"apply", "A proposal_hash that is another stack's is refused before any provider is started", "TestMCPApply_AnotherStacksProposalIsRefused"},
 		{"apply", "in the same words as one that does not exist", "TestMCPApply_AnotherStacksProposalIsRefused"},
 		{"apply", "A proposal_hash that is another stack's is refused", "TestMCP_ProposalScope_BothStacksServed"},
+		{"apply", "Before starting the provider", "TestMCPApply_RefusesAPlanThatDisagreesWithTheLedger"},
+		{"apply", "what the change says is there now agrees with the ledger as it was when the change was planned", "TestMCPApply_RefusesAPlanThatDisagreesWithTheLedger"},
+		{"apply", "the lookup that finds it, its observed_hash, the before values of a modify or the state of a destroy", "TestVerifyPlan_ValuesAreTheRecordedOnes"},
+		{"apply", "its provider source, unless the ledger recorded no provider or the stack no longer declares that one", "TestPlan_ProviderSourceIsTheLedgers"},
+		{"apply", "its provider source, unless the ledger recorded no provider or the stack no longer declares that one", "TestVerifyPlan_ProviderSource"},
+		{"apply", "The ledger has to hold the resource as live", "TestMCPApply_RefusesAPlanThatDisagreesWithTheLedger"},
+		{"apply", "If any of it disagrees, the refusal names the resource and what differs, but no values", "TestMCPApply_RefusesAPlanThatDisagreesWithTheLedger"},
+		{"apply", "it is the lookup and the values it puts back; its before values are what a scan read, and are not checked", "TestMCPApply_AppliesAPlanThatAgrees"},
 		{"apply", "before applying anything, it reads every resource the change still has to destroy. If one differs from what was approved", "TestMCPApply_ChangedDestroyTargetStopsTheChange"},
 		{"apply", "If one differs from what was approved, or cannot be read, nothing is applied", "TestMCPApply_UnreadableDestroyTargetStopsTheChange"},
 		{"apply", "If one differs from what was approved, or cannot be read, nothing is applied", "TestShipDestroy_ChangedTargetStopsTheChange"},
@@ -155,6 +163,8 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 	files, _ := filepath.Glob("*_test.go")
 	executorFiles, _ := filepath.Glob("../core/executor/*_test.go")
 	files = append(files, executorFiles...)
+	coreFiles, _ := filepath.Glob("../core/*_test.go")
+	files = append(files, coreFiles...)
 	decl := regexp.MustCompile(`(?m)^func (Test\w+)\(t \*testing\.T\)`)
 	for _, f := range files {
 		b, err := os.ReadFile(f)

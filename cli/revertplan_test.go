@@ -36,8 +36,13 @@ const revertPlanProposal = `{
 
 func acceptRevertPlanProposal(t *testing.T, ledgerDir string) string {
 	t.Helper()
+	return acceptRevertPlanProposalIn(t, core.Open(ledgerDir), ledgerDir)
+}
+
+func acceptRevertPlanProposalIn(t *testing.T, l *core.Ledger, ledgerDir string) string {
+	t.Helper()
 	proposalPath := filepath.Join(t.TempDir(), "revert.json")
-	writeFile(t, proposalPath, revertPlanProposal)
+	writeFile(t, proposalPath, onLedger(t, l, revertPlanProposal))
 	acceptOut, err := runUbx(t, nil, "accept", proposalPath, "--ledger-dir", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx accept: %v\noutput: %s", err, acceptOut)
@@ -158,7 +163,7 @@ const driftAdoptProposal = `{
 func acceptDriftAdoptProposal(t *testing.T, ledgerDir string) string {
 	t.Helper()
 	proposalPath := filepath.Join(t.TempDir(), "drift.json")
-	writeFile(t, proposalPath, driftAdoptProposal)
+	writeFile(t, proposalPath, onItsLedger(t, ledgerDir, driftAdoptProposal))
 	acceptOut, err := runUbx(t, nil, "accept", proposalPath, "--ledger-dir", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx accept: %v\noutput: %s", err, acceptOut)

@@ -331,7 +331,8 @@ func TestMCPState_ProposalOfAnotherStackInASharedLedger(t *testing.T) {
 
 // outsidePayments is a payments proposal for each way to change address, a
 // resource of another stack's, written by hand. Each also changes one of
-// payments' own, first.
+// payments' own, first. What a proposal says is there now is what the
+// ledger at root holds, if it holds the resource.
 func outsidePayments(t *testing.T, root, own, address string) map[string]*core.Proposal {
 	t.Helper()
 	parse := func(s string) core.Address {
@@ -341,12 +342,46 @@ func outsidePayments(t *testing.T, root, own, address string) map[string]*core.P
 		}
 		return addr
 	}
-	mine, theirs, state := parse(own), parse(address), json.RawMessage(`{"name":"x"}`)
+	mine, theirs := parse(own), parse(address)
+	l := core.Open(root)
+	recorded := func(addr core.Address) (state, name, lookup json.RawMessage) {
+		state, name, lookup = json.RawMessage(`{"name":"x"}`), json.RawMessage(`"x"`), json.RawMessage(`{"name":"x"}`)
+		held, found, err := l.FoldState(addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if found {
+			var attrs map[string]json.RawMessage
+			if err := json.Unmarshal(held, &attrs); err != nil {
+				t.Fatal(err)
+			}
+			state, name = held, attrs["name"]
+			if lookup, _, err = l.LastLookup(addr); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return state, name, lookup
+	}
 	input := func(kind string, addr core.Address) core.ResolutionInput {
-		return core.ResolutionInput{Kind: kind, Resource: addr.String(), ObservedHash: "sha256:01", Lookup: state}
+		state, _, lookup := recorded(addr)
+		hash, err := core.ObservedHash(state)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return core.ResolutionInput{Kind: kind, Resource: addr.String(), ObservedHash: hash, Lookup: lookup}
 	}
 	modify := func(addr core.Address) core.Modification {
-		return core.Modification{Target: addr, Before: map[string]json.RawMessage{"name": json.RawMessage(`"x"`)}, After: map[string]json.RawMessage{"name": json.RawMessage(`"y"`)}}
+		_, name, _ := recorded(addr)
+		return core.Modification{Target: addr, Before: map[string]json.RawMessage{"name": name}, After: map[string]json.RawMessage{"name": json.RawMessage(`"y"`)}}
+	}
+	revert := func(addr core.Address) core.Modification {
+		m := modify(addr)
+		m.Before, m.After = m.After, m.Before
+		return m
+	}
+	destroy := func(addr core.Address) core.DestroyEntry {
+		state, _, _ := recorded(addr)
+		return core.DestroyEntry{Address: addr, State: state}
 	}
 	base := func() *core.Proposal { return stackChange("payments", ledgerHead(t, root), "first") }
 
@@ -362,9 +397,10 @@ func outsidePayments(t *testing.T, root, own, address string) map[string]*core.P
 	reverts := base()
 	*reverts = *modifies
 	reverts.Kind = core.KindDriftRevert
+	reverts.Delta = core.Delta{Modifies: []core.Modification{revert(mine), revert(theirs)}}
 
 	destroys := base()
-	destroys.Delta = core.Delta{Destroys: []core.DestroyEntry{{Address: mine, State: state}, {Address: theirs, State: state}}}
+	destroys.Delta = core.Delta{Destroys: []core.DestroyEntry{destroy(mine), destroy(theirs)}}
 	destroys.BlastRadius = core.BlastRadius{Destroys: 2}
 	destroys.Resolution.Inputs = []core.ResolutionInput{input("destroy_target", mine), input("destroy_target", theirs)}
 
@@ -397,6 +433,7 @@ func TestMCPApproval_ChangeOutsideTheStackIsRefused(t *testing.T) {
 		}
 	}
 	// The same changes to payments' own resources are offered.
+	adopt(t, h.root, paymentsAddr("fake_widget", "second"), `{"name":"second"}`, `{"name":"second"}`)
 	for name, p := range outsidePayments(t, h.root, h.addr, "payments.fake_widget.second") {
 		if status, body := getPage(t, h.page.URL()+"/approve/payments/"+savePlan(t, h.root, p)); status != http.StatusOK || !strings.Contains(body, "rendered_hash") {
 			t.Errorf("%s, payments' own: status %d\n%s", name, status, body)

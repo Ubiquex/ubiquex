@@ -73,7 +73,7 @@ func TestAccept_DestroysRequireConfirmFlag_Refused(t *testing.T) {
 func TestAccept_DestroysWithConfirmFlag_Accepted(t *testing.T) {
 	ledgerDir := t.TempDir()
 	proposalPath := filepath.Join(t.TempDir(), "destroy.json")
-	writeFile(t, proposalPath, destroyProposalJSON)
+	writeFile(t, proposalPath, onItsLedger(t, ledgerDir, destroyProposalJSON))
 
 	out, err := runUbx(t, nil, "accept", proposalPath, "--ledger-dir", ledgerDir, "--confirm-destroys")
 	if err != nil {

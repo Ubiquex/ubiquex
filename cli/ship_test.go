@@ -104,7 +104,7 @@ func TestConfirmAndAccept_StalePlanRefusedBeforeAnythingRenders(t *testing.T) {
 	cmd.SetOut(&out)
 	// No --yes and no TTY: if the refusal did NOT come first, this would
 	// fail on the confirmation instead, which is the tell.
-	_, err := confirmAndAccept(cmd, ledger, newStyler(cmd), stale, false)
+	_, err := confirmAndAccept(cmd, ledger, newStyler(cmd), stale, nil, false)
 	if err == nil {
 		t.Fatal("want a refusal for a plan the ledger has moved past")
 	}

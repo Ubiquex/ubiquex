@@ -3,6 +3,9 @@ package cli
 import (
 	"strings"
 	"testing"
+
+	"github.com/ubiquex/ubiquex/core"
+	"github.com/ubiquex/ubiquex/ledgerstore"
 )
 
 // UBI-32: `ubx revert-plan` now reads `.ubx/config`'s own
@@ -24,10 +27,10 @@ func TestRevertPlan_RemoteStore_RequiresStack(t *testing.T) {
 }
 
 func TestRevertPlan_RemoteStore_WithStack_ReadsFromStore(t *testing.T) {
-	storeName, _ := remoteStoreFixture(t)
+	storeName, bucket := remoteStoreFixture(t)
 	remoteConfigDir(t, storeName)
 
-	id := acceptRevertPlanProposal(t, ".")
+	id := acceptRevertPlanProposalIn(t, core.OpenStoreForStack(ledgerstore.New(bucket), storeName, nil), ".")
 
 	out, err := runUbx(t, nil, "revert-plan", id, "--stack", "s", "--ledger-dir", ".")
 	if err != nil {
