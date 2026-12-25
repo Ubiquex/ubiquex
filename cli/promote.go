@@ -31,7 +31,7 @@ import (
 // evidence").
 //
 // UBI-224 removed the .md/.d2 re-drafting paths this command used to
-// dispatch to (draftFromDoc/draftFromDiagram, propose.go) along with the
+// dispatch to (draftFromDoc/draftFromDiagram) along with the
 // markdown/diagram authoring mediums themselves, and refuses to promote a
 // dialogue-sourced proposal outright (promoteDialogueSourceRefusal, below)
 // -- chat's own re-resolution machinery is gone with the medium that

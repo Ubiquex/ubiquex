@@ -18,7 +18,7 @@ import (
 	"github.com/ubiquex/ubiquex/core/resolver"
 )
 
-// newPlanCmd is UBI-49's own terraform-shaped fusion of propose+resolve+
+// newPlanCmd is UBI-49's own terraform-shaped fusion of resolve and
 // preview into one command (ubiquex-knowledge/records/retired/architecture.md's "Two-step fusion"
 // amendment): takes either input this codebase now knows how to turn
 // into an ubx:intent/v1 document (a hand-written intent file, or
@@ -28,14 +28,13 @@ import (
 // questions) for a human to review right here, and saves the result as a
 // hash-addressed local plan file `ubx ship <hash>` can later pick up for
 // inline local-tier acceptance. Never touches the ledger itself -- exactly
-// like `ubx resolve` and `ubx propose` today, this is preview-only; only
-// `ubx accept`/`ubx ship` ever record anything.
+// like `ubx resolve`, this is preview-only; only `ubx accept`/`ubx ship`
+// ever record anything.
 //
 // UBI-224 removed this command's own --from-doc and --from-diagram
 // modes along with the markdown and diagram authoring mediums: both
 // used to draft an intent/v1 document from a real authoring input
-// before resolving it here in the same command, the same two real
-// draft producers `ubx propose` itself used to expose separately.
+// before resolving it here in the same command.
 // --from-code has no draft step to remove: an SDK program has no
 // ambiguity to review before resolving, by construction.
 func newPlanCmd() *cobra.Command {
@@ -56,7 +55,7 @@ func newPlanCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "plan [intent-file]",
 		Short: "Resolve an intent file or an SDK program into a draft proposal, render its full receipt, and save it as a hash-addressed plan for `ubx ship`",
-		Long: `Fuses "ubx propose" + "ubx resolve" + a preview render into one command -- the
+		Long: `Fuses "ubx resolve" + a preview render into one command -- the
 terraform-shaped, two-step half of this project's own workflow (plan, then "ubx ship <hash>").
 
 One file argument, dispatched by its own extension: an ubx:intent/v1 file, or a
@@ -74,12 +73,11 @@ terminal for review, and the resolved-but-unaccepted proposal is written to
 .ubx/plans/<hash>.json, keyed by the exact hash "ubx ship <hash>" will later look for.
 
 This command never touches a ledger -- nothing here is accepted or shipped. Run "ubx ship
-<hash>" to accept (local tier) and ship in one step, or run "ubx accept"/"ubx propose" by
-hand against the written plan file for the four-verb ceremony (PR-merge signing, a separate
-propose-time PR trailer hash, etc.).`,
+<hash>" to accept (local tier) and ship in one step, or run "ubx accept <hash>" first to
+record the approval on its own and "ubx ship <hash>" later.`,
 		Args: cobra.MaximumNArgs(1),
 		// plan has no "finding" concept, the same audit outcome as
-		// propose/resolve (UBI-20 exit-code contract): it either resolves
+		// resolve (UBI-20 exit-code contract): it either resolves
 		// or it doesn't. 0 or 2 only.
 		SilenceUsage:  true,
 		SilenceErrors: true,

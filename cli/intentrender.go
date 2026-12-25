@@ -6,40 +6,21 @@ import (
 	"strings"
 
 	"github.com/ubiquex/ubiquex/core"
-	"github.com/ubiquex/ubiquex/core/resolver"
 )
 
-// renderAmbiguity is `ubx propose --from-doc`'s own human-facing render
-// of a draft's ambiguity content (ambiguity is visible, reviewable
-// content) -- printed before the
-// raw JSON draft so a reviewer sees exactly what the intent provider
-// interpreted, filled in, or was unsure about, without first having to
-// parse the draft file by hand. The JSON draft itself already carries
-// this content in full (nothing here is the only copy) -- this is
-// purely a readability aid: the plain-JSON draft is already reviewable,
-// and a nicer human-facing rendering is polish, not a schema change.
+// renderAmbiguityStyled renders an intent's ambiguity content -- the
+// questions, assumptions and defaults its author recorded -- so a
+// reviewer sees what was interpreted, filled in, or left unsure without
+// parsing the plan file by hand. Nothing here is the only copy.
 //
 // ubiquex-knowledge/records/retired/cli-output-spec.md principle 4 ("the AI's judgment gets visual
-// rank") reshaped this session: questions (blocking review items) render
-// first, in their own red-accented block; assumptions and defaults merge
-// into ONE purple "AI defaults — you are signing these:" block, since
-// both are the same thing from a reviewer's chair -- an interpretive
-// choice the human is being asked to sign off on, not two separate kinds
-// of content.
-func renderAmbiguity(w io.Writer, st *styler, draft *resolver.IntentFile) {
-	// `ubx propose --from-doc`/`--from-diagram`'s own pre-resolve draft
-	// review is out of UBI-72's scope (that ticket is `ubx plan`'s own
-	// receipt specifically -- its collapsed one-liner names "the saved
-	// plan file," a concept this draft-only step doesn't have yet) --
-	// always the full block here, unaffected by [intent] show_defaults.
-	renderAmbiguityStyled(w, st, draft.Intent.Assumptions, draft.Intent.Defaults, draft.Intent.Questions, true)
-}
-
-// renderAmbiguityStyled is renderAmbiguity's own styled/reusable core --
-// renderPlanReceipt calls this directly (it already has a *styler and
-// the three slices in hand from a resolved proposal's own Intent, not a
-// draft IntentFile) rather than going through renderAmbiguity's
-// IntentFile-shaped wrapper. showDefaults is UBI-72's own [intent]
+// rank") sets the shape: questions (blocking review items) render first,
+// in their own red-accented block; assumptions and defaults merge into
+// ONE purple "AI defaults — you are signing these:" block, since both are
+// the same thing from a reviewer's chair -- an interpretive choice the
+// human is being asked to sign off on, not two separate kinds of content.
+//
+// showDefaults is UBI-72's own [intent]
 // show_defaults/--show-defaults/--hide-defaults resolution (config.go's
 // resolveShowDefaults) -- false collapses the AI-defaults block to a
 // one-line count; Questions are never affected by it (see renderQuestions'

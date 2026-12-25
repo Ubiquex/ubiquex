@@ -19,16 +19,10 @@ import (
 	"github.com/ubiquex/ubiquex/tseval"
 )
 
-// newResolveCmd is UBI-27's resolver CLI surface: a new verb, not a flag
-// on `ubx propose`. `ubx propose` has one narrow, already-established job
-// -- hash an already-resolved draft proposal for a PR body's trailer -- and
-// explicitly refuses anything that isn't already fully resolved; folding
-// intent-file resolution into it as a mode flag would conflate two
-// genuinely different operations the same way this codebase never
-// conflates scan/accept/ship into one multi-purpose verb. `ubx resolve`
-// instead slots into the existing pipeline exactly like `ubx scan` already
-// does: it reads some input (an intent file, not live drift) and produces
-// a draft proposal, which `ubx propose`/`ubx accept` then take unchanged.
+// newResolveCmd is UBI-27's resolver CLI surface. It slots into the
+// existing pipeline exactly like `ubx scan` already does: it reads some
+// input (an intent file, not live drift) and produces a draft proposal,
+// which `ubx accept` then takes unchanged.
 //
 // Unlike scan/status/ship, resolve never reads live provider state at all
 // -- ubiquex-knowledge/docs/engine/resolver.md's own contract names "live state via
@@ -82,11 +76,12 @@ in this stack. Omitting it doesn't mean "no dependents exist" -- it means none w
 the resolved proposal records that gap honestly (resolution.inputs' own cross_stack_orphan_check
 entry) rather than silently.
 
-The result is a draft: it has no id or acceptance yet. Pipe it into "ubx propose" for a PR-body
-trailer hash, or "ubx accept" directly, exactly like a proposal ubx scan generates.`,
+The result is a draft: it has no id or acceptance yet. Write it to a file with --out and give
+that file to "ubx accept", exactly like a proposal ubx scan generates. To get the proposal's
+hash, run "ubx plan --full-hashes" instead: it resolves the same input and prints it.`,
 		Args: cobra.MaximumNArgs(1),
 		// resolve has no "finding" concept, the same audit outcome as
-		// propose/init/version (UBI-20 exit-code contract): it either
+		// plan/init/version (UBI-20 exit-code contract): it either
 		// resolves or it doesn't. 0 or 2 only.
 		SilenceUsage:  true,
 		SilenceErrors: true,

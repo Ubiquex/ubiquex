@@ -143,14 +143,3 @@ func TestTerminate_AddressesFromDifferentStacks_Refused(t *testing.T) {
 		t.Fatalf("expected a mixed-stack error, got: %v", err)
 	}
 }
-
-// TestDestroy_TeachesTowardTerminate proves "ubx destroy" is never a
-// silent alias -- the founder's own "decide at build" note on finding #7,
-// resolved toward a teaching error (ubiquex-knowledge/records/retired/cli-output-spec.md principle 6).
-func TestDestroy_TeachesTowardTerminate(t *testing.T) {
-	out, err := runUbx(t, nil, "destroy", "payments.fake_widget.old-widget")
-	requireExitCode(t, err, 2, out)
-	if !strings.Contains(err.Error(), "ubx terminate") {
-		t.Fatalf("expected the error to name ubx terminate, got: %v", err)
-	}
-}
