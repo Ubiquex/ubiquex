@@ -10,17 +10,19 @@ import (
 )
 
 // ErrDisagreesWithLedger means a proposal says something about a resource
-// it changes or destroys that the ledger does not.
+// it changes or destroys that the ledger does not, or creates one the ledger
+// already holds.
 var ErrDisagreesWithLedger = errors.New("this proposal disagrees with the ledger")
 
-// VerifyPlan refuses a proposal that modifies or destroys a resource and
-// says something about that resource, as it is now, that the ledger does
-// not (ErrDisagreesWithLedger). A plan states what should change, which a
+// VerifyPlan refuses a proposal that says something about a resource it
+// modifies, destroys or creates, as it is now, that the ledger does not
+// (ErrDisagreesWithLedger). A plan states what should change, which a
 // person approves, and what is there now, which the ledger knows. The
 // executor finds the resource by the second kind, so a plan file edited by
 // hand could show one resource and act on another (UBI-345).
 //
-// Compared for every target, which the ledger must hold as live:
+// Compared for every resource it modifies or destroys, which the ledger must
+// hold as live:
 //
 //   - The lookup, with the one the ledger recorded. This also refuses a
 //     plan from before UBI-339 that copied a data source's lookup.
@@ -30,6 +32,11 @@ var ErrDisagreesWithLedger = errors.New("this proposal disagrees with the ledger
 //   - The provider source, with that of the last applied change. A
 //     resource only ever adopted has none recorded. The version is not
 //     compared: it comes from the stack's config, and changes with it.
+//
+// A change may not create at an address the ledger holds as live, nor carry
+// the state of what it creates: the fold takes a create that has one as the
+// resource's current state from the moment it is accepted, which is what an
+// adoption is for. No verb makes either (UBI-346).
 //
 // Every resolution input about the target is compared, so two that
 // disagree with each other are refused.
@@ -47,7 +54,11 @@ var ErrDisagreesWithLedger = errors.New("this proposal disagrees with the ledger
 // this works for a draft and for an accepted proposal alike. A target p
 // has already applied is passed over: nothing more will be done to it.
 func (l *Ledger) VerifyPlan(p *Proposal, declared func(source string) bool) error {
-	if len(p.Delta.Modifies)+len(p.Delta.Destroys) == 0 {
+	var creates []json.RawMessage
+	if p.Kind == KindChange {
+		creates = p.Delta.Creates
+	}
+	if len(creates)+len(p.Delta.Modifies)+len(p.Delta.Destroys) == 0 {
 		return nil
 	}
 	chain, err := l.chainUpTo(p.Parent)
@@ -61,11 +72,7 @@ func (l *Ledger) VerifyPlan(p *Proposal, declared func(source string) bool) erro
 	}
 
 	var wrong []string
-	check := func(t planTarget, applied func() (bool, error)) error {
-		says, err := l.disagreements(chain, p, t, declared)
-		if err != nil {
-			return fmt.Errorf("verify plan: %w", err)
-		}
+	report := func(addr Address, says []string, applied func() (bool, error)) error {
 		if len(says) == 0 {
 			return nil
 		}
@@ -74,9 +81,28 @@ func (l *Ledger) VerifyPlan(p *Proposal, declared func(source string) bool) erro
 			return fmt.Errorf("verify plan: %w", err)
 		}
 		if !done {
-			wrong = append(wrong, t.addr.String()+": "+strings.Join(says, ", "))
+			wrong = append(wrong, addr.String()+": "+strings.Join(says, ", "))
 		}
 		return nil
+	}
+	check := func(t planTarget, applied func() (bool, error)) error {
+		says, err := l.disagreements(chain, p, t, declared)
+		if err != nil {
+			return fmt.Errorf("verify plan: %w", err)
+		}
+		return report(t.addr, says, applied)
+	}
+	for _, raw := range creates {
+		addr, says, err := l.createDisagreements(chain, raw)
+		if err != nil {
+			return fmt.Errorf("verify plan: %w", err)
+		}
+		if err := report(addr, says, func() (bool, error) {
+			_, _, _, done, err := l.shippedCreateFold(id, addr)
+			return done, err
+		}); err != nil {
+			return err
+		}
 	}
 	for i := range p.Delta.Modifies {
 		m := &p.Delta.Modifies[i]
@@ -123,6 +149,35 @@ func (l *Ledger) chainUpTo(parent string) ([]*Proposal, error) {
 		}
 	}
 	return chain, nil
+}
+
+// createDisagreements is what is wrong with one create of a change. It is
+// decoded as the executor decodes it, so the address checked is the one that
+// would be created, and a "state" key counts however it is capitalized and
+// whatever it holds.
+func (l *Ledger) createDisagreements(chain []*Proposal, raw json.RawMessage) (Address, []string, error) {
+	var create struct {
+		Stack string          `json:"stack"`
+		Type  string          `json:"type"`
+		Name  string          `json:"name"`
+		State json.RawMessage `json:"state"`
+	}
+	if err := json.Unmarshal(raw, &create); err != nil {
+		return Address{}, nil, fmt.Errorf("decode create: %w", err)
+	}
+	addr := Address{Stack: create.Stack, Type: create.Type, Name: create.Name}
+	fold, err := l.foldStateOverChain(chain, addr)
+	if err != nil {
+		return addr, nil, err
+	}
+	var says []string
+	if fold.Found {
+		says = append(says, "it creates the resource, and the ledger already holds a live one there")
+	}
+	if len(create.State) > 0 {
+		says = append(says, "it creates the resource and states what it is, which only an adoption does")
+	}
+	return addr, says, nil
 }
 
 // planTarget is one resource a proposal modifies or destroys.

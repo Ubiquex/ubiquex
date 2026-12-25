@@ -173,6 +173,7 @@ type whyServedAttribute struct {
 const whyServedToolDescription = "Answer \"is this what someone approved, and who?\" for a served stack's resource, one of its attributes, or a proposal. " +
 	"subject is a resource address or a proposal id (a unique prefix of at least 4 hex characters will do); aliases are not accepted. " +
 	"An id or prefix is matched only against this stack's own proposals and pending plans: one that is another stack's is refused in the same words as one that does not exist. " +
+	"A pending plan is one this running server's plan tool made. It is lost when the server stops, and a plan file made any other way is not found here. " +
 	"The verdict comes first: approved (the acceptance re-checks: the page the human approved still hashes to what they were shown), " +
 	"not_reverifiable (someone approved it, but the approval cannot be checked again from the ledger: a local `ubx accept`/`ubx ship`, " +
 	"a removed acceptance method, or a check that could not reach a conclusion), failed (the check found the record does not hold, " +
@@ -195,7 +196,7 @@ const whyServedToolDescription = "Answer \"is this what someone approved, and wh
 	"Long answers are limited, and say so: attributes_omitted on a change is how many attributes were left out because the values did not fit; " +
 	"to get them, pass that record's proposal id as subject with the resource as address. records_omitted lists the ids of an address's older records that were left out; pass one the same way. " +
 	"For an address, attributes lists every current attribute with set_by, the index of the record that set it. " +
-	"It reads the stack's ledger, its pending plan files, and any dialogue file a record names; for a pending plan with a cross-stack pin, " +
+	"It reads the stack's ledger, the pending plans in this server's memory, and any dialogue file a record names; for a pending plan with a cross-stack pin, " +
 	"it also opens the ledger that pin names if the pinned stack is served and that is its own ledger, and otherwise reports the plan unapproved without opening it. " +
 	"It never contacts a provider and writes nothing."
 
@@ -290,7 +291,7 @@ func computeServedWhy(ctx context.Context, st *servedStack, channel approval.Cha
 	if pending != nil {
 		if err := checkPendingPlan(ledger, pending, st, id); err != nil {
 			out.Verdict = verdictUnapproved
-			out.VerdictWhy = "a plan is filed under this hash but can no longer be approved: " + err.Error() + ". Call plan again to propose the change"
+			out.VerdictWhy = "this plan can no longer be approved: " + err.Error() + ". Call plan again to propose the change"
 			return out, nil
 		}
 		head, err := ledger.Head()
@@ -299,7 +300,7 @@ func computeServedWhy(ctx context.Context, st *servedStack, channel approval.Cha
 		}
 		if pending.Parent != head {
 			out.Verdict = verdictUnapproved
-			out.VerdictWhy = fmt.Sprintf("a plan is filed under this hash but the ledger has moved past it (it was made on head %s; the head is now %s), so it can never be approved. Call plan again to propose the change", pending.Parent, head)
+			out.VerdictWhy = fmt.Sprintf("the ledger has moved past this plan (it was made on head %s; the head is now %s), so it can never be approved. Call plan again to propose the change", pending.Parent, head)
 			return out, nil
 		}
 		if channel == nil {
@@ -346,14 +347,15 @@ func brokenChain(out *whyServedJSON) *whyServedJSON {
 }
 
 // resolveServedRef expands a proposal id or unique prefix against st's own
-// proposals in the ledger and its pending plans. A prefix has to match
-// exactly one hash across both, and ambiguity names the candidates.
-// pending is the plan file when the hash is at the gate rather than in
-// the ledger.
+// proposals in the ledger and the pending plans this server made. A prefix
+// has to match exactly one hash across both, and ambiguity names the
+// candidates. pending is the plan when the hash is at the gate rather than
+// in the ledger. Plan files take no part (ADR 0012), so why never calls a
+// plan pending that the approval page does not offer.
 //
-// Another stack's proposals and plans in the same ledger and directory do
-// not take part (UBI-332): an id of theirs is not found, a prefix is not
-// ambiguous on their account, and no message names them.
+// Another stack's proposals in the same ledger do not take part either
+// (UBI-332): an id of theirs is not found, a prefix is not ambiguous on
+// their account, and no message names them.
 func resolveServedRef(ledger *core.Ledger, st *servedStack, ref string) (id string, pending *core.Proposal, err error) {
 	ref = strings.ToLower(ref)
 	if len(ref) < minRefLen {
@@ -372,25 +374,16 @@ func resolveServedRef(ledger *core.Ledger, st *servedStack, ref string) (id stri
 		}
 	}
 	inLedger := len(matches)
-	entries, err := os.ReadDir(filepath.Join(st.Root, ".ubx", "plans"))
-	if err != nil && !os.IsNotExist(err) {
-		return "", nil, err
-	}
-	for _, e := range entries {
-		h, ok := strings.CutSuffix(e.Name(), ".json")
-		if !ok || !core.IsHash(h) || !strings.HasPrefix(h, ref) || seen[h] {
-			continue
+	for _, h := range st.plans.hashes() {
+		if strings.HasPrefix(h, ref) && !seen[h] {
+			seen[h] = true
+			matches = append(matches, h)
 		}
-		if _, err := st.readPlan(h); os.IsNotExist(err) {
-			continue
-		}
-		seen[h] = true
-		matches = append(matches, h)
 	}
 	sort.Strings(matches)
 	switch len(matches) {
 	case 0:
-		return "", nil, fmt.Errorf("%w: stack %s has no proposal or pending plan %s. Plans the stack has moved past are removed", ErrRefNotFound, st.Name, ref)
+		return "", nil, fmt.Errorf("%w: stack %s has no proposal or pending plan %s. Only plans made by this running server's plan tool are pending here: a waiting plan is lost when the server stops, and one the stack has moved past is removed", ErrRefNotFound, st.Name, ref)
 	case 1:
 	default:
 		return "", nil, fmt.Errorf("%w: %q matches %d proposals (%s) -- give more characters", ErrRefAmbiguous, ref, len(matches), strings.Join(matches, ", "))
@@ -399,9 +392,13 @@ func resolveServedRef(ledger *core.Ledger, st *servedStack, ref string) (id stri
 	if inLedger == 1 {
 		return id, nil, nil
 	}
-	draft, err := st.readPlan(id)
+	draft, ok, err := st.plans.get(id)
 	if err != nil {
-		return "", nil, fmt.Errorf("why: plan %s: %w", id, err)
+		return "", nil, fmt.Errorf("why: %w", err)
+	}
+	if !ok {
+		// Approved or dropped since it was listed.
+		return "", nil, fmt.Errorf("why: plan %s is no longer pending. Ask again", id)
 	}
 	return id, draft, nil
 }

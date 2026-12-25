@@ -28,7 +28,7 @@ import (
 // (ubiquex-knowledge/decisions/0010-the-served-set-is-the-only-scope.md).
 // An agent addresses a stack by name and never by path: no tool takes a
 // ledger_dir, a $cross may read only a served stack, from that stack's own
-// ledger (servedStacks.ledgerScope, applied by plan), and a plan file whose
+// ledger (servedStacks.ledgerScope, applied by plan), and a pending plan whose
 // cross-stack pin names any other stack or ledger is refused without that
 // ledger being opened (checkPendingPlan, used by the approval page and why). So
 // an agent cannot point the server at a stack nobody configured it to
@@ -42,8 +42,11 @@ type servedStack struct {
 	Cfg  *Config
 
 	// set is the served set st belongs to: what a $cross from st, or a
-	// pin in one of st's plan files, may read (servedStacks.ledgerScope).
+	// pin in one of st's pending plans, may read (servedStacks.ledgerScope).
 	set *servedStacks
+
+	// plans is what the approval page may offer for st.
+	plans madePlans
 
 	schemaMu sync.Mutex
 	schemas  []stackSchema
@@ -303,21 +306,6 @@ func readStackProposal(ledger *core.Ledger, stack, id string) (*core.Proposal, e
 	}
 	if err != nil || p.Stack != stack {
 		return nil, fmt.Errorf("stack %s has no proposal %s: %w", stack, id, core.ErrProposalNotFound)
-	}
-	return p, nil
-}
-
-// readPlan is readPlanFile held to st in the same way: a stack root's
-// .ubx/plans/ can hold another stack's plans, and one of those is
-// os.ErrNotExist here. A file that does not parse names no stack, so its
-// error is returned as it is.
-func (st *servedStack) readPlan(hash string) (*core.Proposal, error) {
-	p, err := readPlanFile(st.Root, hash)
-	if err != nil {
-		return nil, err
-	}
-	if p.Stack != st.Name {
-		return nil, os.ErrNotExist
 	}
 	return p, nil
 }

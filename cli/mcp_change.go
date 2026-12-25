@@ -32,13 +32,13 @@ import (
 var noChannelError = errors.New("this server serves no stacks, so nothing can be planned or applied. It has to be started with `ubx mcp --serve <stack-root>`, once per stack; ask the person who configured it to add one")
 
 // pendingLookup is the approval page's view of the served stacks: a
-// pending proposal is a plan file in the stack's own .ubx/plans/, keyed by
-// its full hash, and an approved one is the ledger's own entry. Every
-// check `ubx ship` runs on a plan before its signing moment runs here
-// before a human is asked to approve, so a page can never offer
-// something that could not then ship. A hash that is another stack's, in
-// the ledger or in the plans directory, is not pending here, exactly as
-// one that is nobody's (UBI-332).
+// pending proposal is one plan made in this running server (madePlans), and
+// an approved one is the ledger's own entry. .ubx/plans/ is never read, so a
+// hash this server did not make is not pending whether or not a file is
+// there for it (ADR 0012). Every check `ubx ship` runs on a plan before its
+// signing moment runs here before a human is asked to approve, so a page can
+// never offer something that could not then ship. A hash that is another
+// stack's is not pending here, exactly as one that is nobody's (UBI-332).
 func pendingLookup(served *servedStacks) approval.Lookup {
 	return func(ctx context.Context, stack, hash string) (*approval.Pending, error) {
 		st, ok := served.byName[stack]
@@ -55,14 +55,14 @@ func pendingLookup(served *servedStacks) approval.Lookup {
 			closeLedger()
 			return nil, err
 		}
-		draft, err := st.readPlan(hash)
-		if os.IsNotExist(err) {
-			closeLedger()
-			return nil, fmt.Errorf("stack %s, plan %s: %w", stack, hash, approval.ErrNotPending)
-		}
+		draft, ok, err := st.plans.get(hash)
 		if err != nil {
 			closeLedger()
 			return nil, err
+		}
+		if !ok {
+			closeLedger()
+			return nil, fmt.Errorf("stack %s, plan %s: %w", stack, hash, approval.ErrNotPending)
 		}
 		if err := checkPendingPlan(ledger, draft, st, hash); err != nil {
 			closeLedger()
@@ -72,21 +72,23 @@ func pendingLookup(served *servedStacks) approval.Lookup {
 	}
 }
 
-// checkPendingPlan is what a plan file must satisfy before anyone is asked
-// to approve it: it is the stack's, it hashes to the name it is filed
-// under, its cross-stack pins are still fresh, and its delta forms a
-// dependency graph. The same checks, in the same order, as `ubx ship`'s
-// own resolveAndValidatePlan and ValidateChangeGraph, with three more. A
-// create, modify or destroy of another stack's address is refused: plan
-// makes no such plan (UBI-333), but one written by hand, or before that,
-// can be filed here (UBI-331). That comes before any other ledger is
-// opened. A pin naming a ledger outside the served set is refused without
-// that ledger being opened (ADR 0010). So is a plan that would put
-// credentials in the ledger (UBI-340).
+// checkPendingPlan is what a plan must satisfy before anyone is asked to
+// approve it: it is the stack's, it hashes to the name it is kept under,
+// its cross-stack pins are still fresh, and its delta forms a dependency
+// graph. The same checks, in the same order, as `ubx ship`'s own
+// resolveAndValidatePlan and ValidateChangeGraph, with three more. A
+// create, modify or destroy of another stack's address is refused (UBI-331),
+// before any other ledger is opened. A pin naming a ledger outside the
+// served set is refused without that ledger being opened (ADR 0010). So is
+// a plan that would put credentials in the ledger (UBI-340).
 //
 // A plan that says something about a resource it changes or destroys, as
 // it is now, that the ledger does not is refused wherever a plan can be
-// accepted (UBI-345).
+// accepted (UBI-345), and so is a change that creates what is already live
+// or states what it creates (UBI-346).
+//
+// The page only gets plans this server made, and plan makes none that fails
+// the checks on the plan alone. They stay as a second line (ADR 0012).
 func checkPendingPlan(ledger *core.Ledger, draft *core.Proposal, st *servedStack, hash string) error {
 	if draft.Stack != st.Name {
 		return fmt.Errorf("plan %s is for stack %q, not %q", hash, draft.Stack, st.Name)
@@ -96,7 +98,7 @@ func checkPendingPlan(ledger *core.Ledger, draft *core.Proposal, st *servedStack
 		return err
 	}
 	if computed != hash {
-		return fmt.Errorf("the plan filed as %s hashes to %s: it was edited or corrupted after it was made. Ask the agent to plan the change again", hash, computed)
+		return fmt.Errorf("the plan kept as %s hashes to %s: it was edited or corrupted after it was made. Ask the agent to plan the change again", hash, computed)
 	}
 	if err := draft.CheckOwnStack(); err != nil {
 		return fmt.Errorf("plan %s cannot be approved: %w. Ask the agent to plan the change again", hash, err)
@@ -134,8 +136,11 @@ type planJSON struct {
 // claims are listed, each with the test behind it, in
 // TestMCP_DescriptionClaimsAreTested (UBI-322).
 const planToolDescription = "Propose a change to a served stack. Resolves the intent against the stack's ledger and provider schema, " +
-	"and saves the result as a pending plan in the stack's .ubx/plans/ directory, named by its proposal_hash. It also deletes this stack's " +
-	"other plan files that the ledger has moved past, because those can never be approved. It returns the proposal_hash and an approval_url. " +
+	"and keeps the result in this server's memory as a pending plan. It also writes a copy to the stack's .ubx/plans/ directory, named by its proposal_hash, " +
+	"for people and for `ubx ship`, and drops this stack's other pending plans and plan files that the ledger has moved past, because those can never be approved. " +
+	"It returns the proposal_hash and an approval_url. " +
+	"The approval page offers only plans this tool made in this running server, and never reads the plan files: changing or adding one there changes nothing on the page. " +
+	"A waiting plan is lost when this server stops, and then has to be planned again. A plan that was approved is in the ledger and is not lost. " +
 	"A plan changes the named stack only: a destroy or override naming another stack's address is refused, whether or not that stack is served. " +
 	"No infrastructure is changed, nothing is added to the ledger, and no acceptance is created: a human has to open approval_url " +
 	"in a browser on the machine running this server and approve it there. You cannot approve it, and no tool can. " +
@@ -148,8 +153,8 @@ func planNext(stack, approvalURL string, pruned int) string {
 	if pruned > 0 {
 		removed = fmt.Sprintf(" and %d older plan file(s) for this stack that the ledger had moved past were deleted", pruned)
 	}
-	return "The plan was saved as a file in the stack's .ubx/plans/" + removed + ". No infrastructure has been changed and nothing has been " +
-		"approved. Ask the human to open " + approvalURL + " in a browser on the machine running ubx, " +
+	return "The plan is waiting for approval in this server, and is lost if the server stops before then. A copy was saved as a file in the stack's .ubx/plans/" + removed +
+		". No infrastructure has been changed and nothing has been approved. Ask the human to open " + approvalURL + " in a browser on the machine running ubx, " +
 		"read the change, and approve it there if it is right. You cannot approve it yourself. When they say they have, " +
 		"call apply with stack " + stack + " and this proposal_hash."
 }
@@ -224,9 +229,14 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 		if _, err := writePlanFile(st.Root, hash, data); err != nil {
 			return nil, nil, fmt.Errorf("plan: %w", err)
 		}
+		// This is the one place a plan is put where the page looks.
+		st.plans.keep(hash, p, data)
 		// The same tidy-up `ubx plan` does: a plan the ledger has moved
 		// past can never be approved, so it goes. Never fatal.
 		pruned, _ := pruneUnshippablePlans(st.Root, ledger, st.Name, hash)
+		if head, err := ledger.Head(); err == nil {
+			st.plans.prune(head, hash)
+		}
 
 		render, err := core.RenderProposal(p)
 		if err != nil {
@@ -311,6 +321,7 @@ const applyToolDescription = "Apply a planned change that a human has already ap
 	"A proposal_hash that is another stack's is refused before any provider is started, in the same words as one that does not exist. " +
 	"Before starting the provider it also checks the ledger, and refuses with nothing changed if any check fails: " +
 	"every resource it creates, modifies or destroys is in the named stack; " +
+	"nothing it creates is at an address the ledger held as live when the change was planned, and no create states what the resource is, which only an adoption does; " +
 	"every proposal the change builds on, this one included, still hashes to its own id, so none was edited after it was written; " +
 	"the acceptance method is loopback (the approval page) or local (`ubx accept` or `ubx ship`), never a removed or unknown method; " +
 	"for a loopback acceptance, the stored page the human was shown still hashes to the acceptance's rendered_hash; " +
@@ -456,8 +467,9 @@ func driftedDestroys(rec *core.ApplyRecord) []string {
 // hit in normal use, so it is written as an instruction to relay, naming
 // the place a human approves, rather than as a failure.
 func notApprovedError(st *servedStack, channel approval.Channel, hash string) error {
-	if _, err := st.readPlan(hash); err != nil {
-		return fmt.Errorf("stack %s has no plan %s, approved or pending. Plans the stack has moved past are removed. Call plan again to propose the change", st.Name, hash)
+	if _, ok, err := st.plans.get(hash); err != nil || !ok {
+		return fmt.Errorf("stack %s has no plan %s, approved or pending. Only plans made by this running server's plan tool are pending here: "+
+			"a waiting plan is lost when the server stops, and one the stack has moved past is removed. Call plan again to propose the change", st.Name, hash)
 	}
 	handle, err := channel.Request(st.Name, hash)
 	if err != nil {
@@ -465,16 +477,18 @@ func notApprovedError(st *servedStack, channel approval.Channel, hash string) er
 	}
 	return fmt.Errorf("not applied: nobody has approved this change yet, and nothing was changed. "+
 		"Ask the human to open %s in a browser on the machine running ubx, read the change, and approve it there if it is right. "+
-		"You cannot approve it yourself. Once they say they have, call apply again with the same proposal_hash", handle.URL)
+		"You cannot approve it yourself. Once they say they have, call apply again with the same proposal_hash. "+
+		"The plan is lost if this server stops before it is approved, and then you have to call plan again", handle.URL)
 }
 
-// servedPlanConsumed removes a plan file once its proposal is accepted,
-// the same tidy-up `ubx ship` does at its signing moment. The ledger now
-// holds the proposal, so the file is redundant. Failure is ignored: a
-// leftover file is pruned by the next plan for that stack.
+// servedPlanConsumed drops a plan, and removes its file, once its proposal
+// is accepted, the same tidy-up `ubx ship` does at its signing moment. The
+// ledger now holds the proposal, so both are redundant. Failure is ignored:
+// a leftover file is pruned by the next plan for that stack.
 func servedPlanConsumed(served *servedStacks) approval.Accepted {
 	return func(stack, hash string) {
 		if st, ok := served.byName[stack]; ok {
+			st.plans.drop(hash)
 			_ = os.Remove(planFilePath(st.Root, hash))
 		}
 	}
