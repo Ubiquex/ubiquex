@@ -451,20 +451,22 @@ func TestMCPWhy_OmittedRecordsAreNamed(t *testing.T) {
 	}
 }
 
-// TestMCPWhy_ReadingAResourceIsNotChangingIt: a proposal that read a data
-// source is among that address's records, with no changes to it.
-func TestMCPWhy_ReadingAResourceIsNotChangingIt(t *testing.T) {
+// TestMCPWhy_ADataSourceIsNotTheResource: a proposal that read a data
+// source with the resource's address is not one of the resource's records,
+// so its verdict is not the resource's either (UBI-339).
+func TestMCPWhy_ADataSourceIsNotTheResource(t *testing.T) {
 	root := t.TempDir()
 	a := paymentsAddr("fake_widget", "a")
 	adopt(t, root, a, `{"id":"a"}`, `{"id":"a"}`)
-	p := stackChange("payments", ledgerHead(t, root), "b")
+	adopted := ledgerHead(t, root)
+	p := stackChange("payments", adopted, "b")
 	p.Resolution.Inputs = []core.ResolutionInput{{Kind: "data_source", Resource: a.String(), ObservedHash: "sha256:01"}}
 	if _, err := core.Accept(core.Open(root), p); err != nil {
 		t.Fatal(err)
 	}
 	h := serveLedger(t, root, "payments")
-	rec := h.why(t, map[string]any{"subject": a.String()}).Records[0]
-	if rec.Changes == nil || len(rec.Changes) != 0 || *rec.OtherResources != 1 {
-		t.Errorf("changes %v, other_resources %d; want an empty list and 1", rec.Changes, *rec.OtherResources)
+	w := h.why(t, map[string]any{"subject": a.String()})
+	if len(w.Records) != 1 || w.Records[0].Proposal != adopted {
+		t.Errorf("records %+v, want the adoption %s alone", w.Records, adopted)
 	}
 }

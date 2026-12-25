@@ -64,7 +64,7 @@ func pendingLookup(served *servedStacks) approval.Lookup {
 			closeLedger()
 			return nil, err
 		}
-		if err := checkPendingPlan(draft, st, hash); err != nil {
+		if err := checkPendingPlan(ledger, draft, st, hash); err != nil {
 			closeLedger()
 			return nil, err
 		}
@@ -80,8 +80,9 @@ func pendingLookup(served *servedStacks) approval.Lookup {
 // destroy of another stack's address is refused: plan makes no such plan
 // (UBI-333), but one written by hand, or before that, can be filed here. A
 // pin naming a ledger outside the served set is refused without that
-// ledger being opened (ADR 0010).
-func checkPendingPlan(draft *core.Proposal, st *servedStack, hash string) error {
+// ledger being opened (ADR 0010). A plan that apply would refuse because it
+// carries a data source's lookup is refused here too (UBI-339).
+func checkPendingPlan(ledger *core.Ledger, draft *core.Proposal, st *servedStack, hash string) error {
 	if draft.Stack != st.Name {
 		return fmt.Errorf("plan %s is for stack %q, not %q", hash, draft.Stack, st.Name)
 	}
@@ -98,6 +99,9 @@ func checkPendingPlan(draft *core.Proposal, st *servedStack, hash string) error 
 		}
 	}
 	if err := resolver.VerifyPinsWithin(draft, st.set.ledgerScope()); err != nil {
+		return err
+	}
+	if err := ledger.VerifyLookups(draft); err != nil {
 		return err
 	}
 	return executor.ValidateChangeGraph(draft)
@@ -302,7 +306,8 @@ const applyToolDescription = "Apply a planned change that a human has already ap
 	"Before starting the provider it also checks the ledger, and refuses with nothing changed if any check fails: " +
 	"every proposal the change builds on, this one included, still hashes to its own id, so none was edited after it was written; " +
 	"the acceptance method is loopback (the approval page) or local (`ubx accept` or `ubx ship`), never a removed or unknown method; " +
-	"and for a loopback acceptance, the stored page the human was shown still hashes to the acceptance's rendered_hash. " +
+	"for a loopback acceptance, the stored page the human was shown still hashes to the acceptance's rendered_hash; " +
+	"and no resource it changes or destroys was planned with the lookup of a data source that has the same address, which only a plan made by an older ubx can have. " +
 	"A local acceptance carries no record of what was shown, so the apply record's acceptance_tier says \"convenience\" for it, and \"loopback_render_checked\" otherwise. " +
 	"Safe to call again: a change already applied is reported, not applied twice. " +
 	"Returns the acceptance (who approved, how, and the hash of what they were shown) and the apply record."
@@ -359,6 +364,10 @@ func registerApplyTool(server *mcp.Server, served *servedStacks, channel approva
 		// the early refusal, not the only one.
 		if _, _, err := ledger.ReadForExecution(p.ID); err != nil {
 			return nil, nil, fmt.Errorf("not applied: %w", err)
+		}
+		// Ship checks this again too. Here it is before a provider starts.
+		if err := ledger.VerifyLookups(p); err != nil {
+			return nil, nil, fmt.Errorf("not applied: proposal %s: %w", p.ID, err)
 		}
 
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)

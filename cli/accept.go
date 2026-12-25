@@ -123,6 +123,10 @@ func newAcceptCmd() *cobra.Command {
 				return &ExitCodeError{Code: acceptErrorCode(err), Err: fmt.Errorf("accept: %w", err)}
 			}
 
+			if err := ledger.VerifyLookups(p); err != nil {
+				return &ExitCodeError{Code: acceptErrorCode(err), Err: fmt.Errorf("accept: %w", err)}
+			}
+
 			accepted, err := core.Accept(ledger, p)
 			if err != nil {
 				return &ExitCodeError{Code: acceptErrorCode(err), Err: err}
@@ -235,11 +239,14 @@ func readProposalArg(ledgerDir, ref string) (p *core.Proposal, planHash string, 
 // different reason -- not staleness, but a human needing to explicitly
 // acknowledge a destructive proposal before it's accepted -- still exactly
 // as actionable (add --confirm-destroys and re-run) as any of the above.
+// So is core.ErrMisdirectedLookup (UBI-339): the proposal has to be made
+// again.
 // Anything else (a malformed proposal, a double-accept attempt, ledger
 // I/O) is a genuine error (exit 2).
 func acceptErrorCode(err error) int {
 	if errors.Is(err, core.ErrStaleObservation) || errors.Is(err, core.ErrParentMismatch) ||
-		errors.Is(err, resolver.ErrCrossStackPinStale) || errors.Is(err, ErrDestroysNotConfirmed) {
+		errors.Is(err, resolver.ErrCrossStackPinStale) || errors.Is(err, ErrDestroysNotConfirmed) ||
+		errors.Is(err, core.ErrMisdirectedLookup) {
 		return 1
 	}
 	return 2

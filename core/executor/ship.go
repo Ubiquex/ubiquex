@@ -453,6 +453,9 @@ func Ship(ctx context.Context, l *core.Ledger, pool ApplierPool, providerSource 
 	if err != nil {
 		return nil, err
 	}
+	if err := l.VerifyLookups(p); err != nil {
+		return nil, fmt.Errorf("ship: nothing was applied: %w", err)
+	}
 	switch p.Kind {
 	case core.KindDriftRevert:
 		app, providerConfig, err := pool.Get(ctx, providerSource, "")
@@ -2715,14 +2718,12 @@ func destroyTargetFor(p *core.Proposal, addr core.Address) (lookup json.RawMessa
 	return nil, "", false
 }
 
+// lookupFor is the lookup p planned for the resource at addr, from the
+// input core.VerifyFreshness checks. A data source p read at the same
+// address does not supply it (UBI-339).
 func lookupFor(p *core.Proposal, addr core.Address) (json.RawMessage, bool) {
-	target := addr.String()
-	for _, in := range p.Resolution.Inputs {
-		if in.Resource == target {
-			return in.Lookup, len(in.Lookup) > 0
-		}
-	}
-	return nil, false
+	in, _ := p.ResourceInput(addr)
+	return in.Lookup, len(in.Lookup) > 0
 }
 
 // redactedAfterPaths returns every dot-path in mod.After whose value is a

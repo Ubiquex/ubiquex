@@ -134,7 +134,8 @@ func isAdoptedNode(raw json.RawMessage) bool {
 
 // LastObservedHash returns the most recently recorded observed_hash for
 // addr — the newest resolution.inputs entry, across the whole ledger
-// chain, whose resource matches addr's canonical address string; falling
+// chain, that is about the resource at addr (ResolutionInput.AboutResource,
+// so never a data source read at the same address); falling
 // back (UBI-29) to a change proposal's own shipped-create apply record
 // (ubiquex-knowledge/docs/engine/schema.md's "Amendment: apply-record lookup key + Fleet
 // discovery") when no resolution.inputs entry exists at all -- a create
@@ -146,13 +147,10 @@ func (l *Ledger) LastObservedHash(addr Address) (hash string, found bool, err er
 	if err != nil {
 		return "", false, fmt.Errorf("last observed hash: %w", err)
 	}
-	target := addr.String()
 	for i := len(chain) - 1; i >= 0; i-- {
 		p := chain[i]
-		for _, in := range p.Resolution.Inputs {
-			if in.Resource == target {
-				return in.ObservedHash, true, nil
-			}
+		if in, ok := p.ResourceInput(addr); ok {
+			return in.ObservedHash, true, nil
 		}
 		if p.Kind != KindChange {
 			continue
@@ -194,17 +192,14 @@ func (l *Ledger) LastObservationTime(addr Address) (t time.Time, found bool, err
 	if err != nil {
 		return time.Time{}, false, fmt.Errorf("last observation time: %w", err)
 	}
-	target := addr.String()
 	for i := len(chain) - 1; i >= 0; i-- {
 		p := chain[i]
-		for _, in := range p.Resolution.Inputs {
-			if in.Resource == target {
-				parsed, err := time.Parse(time.RFC3339, p.Resolution.ResolvedAt)
-				if err != nil {
-					return time.Time{}, false, fmt.Errorf("last observation time: %s: bad resolved_at %q: %w", addr, p.Resolution.ResolvedAt, err)
-				}
-				return parsed, true, nil
+		if _, ok := p.ResourceInput(addr); ok {
+			parsed, err := time.Parse(time.RFC3339, p.Resolution.ResolvedAt)
+			if err != nil {
+				return time.Time{}, false, fmt.Errorf("last observation time: %s: bad resolved_at %q: %w", addr, p.Resolution.ResolvedAt, err)
 			}
+			return parsed, true, nil
 		}
 		if p.Kind != KindChange {
 			continue
@@ -232,9 +227,11 @@ func (l *Ledger) LastObservationTime(addr Address) (t time.Time, found bool, err
 }
 
 // ProposalsForAddress returns every proposal in the ledger that recorded an
-// observation of addr — any proposal with a resolution.inputs entry whose
-// Resource matches addr's canonical string form, the same field
-// LastObservedHash/LastObservationTime already key off — plus (UBI-29) the
+// observation of addr — any proposal with a resolution.inputs entry about
+// the resource there, the same entries LastObservedHash/LastObservationTime
+// read, so not one that only read a data source at addr — or that read the
+// resource through a $cross, which a ledger several stacks share can hold;
+// plus (UBI-29) the
 // change proposal that created addr, once shipped, even though a create
 // never gets a resolution.inputs entry for its own address. In practice
 // this is addr's adoption (or shipped-create) proposal plus every
@@ -247,16 +244,10 @@ func (l *Ledger) ProposalsForAddress(addr Address) ([]*Proposal, error) {
 	if err != nil {
 		return nil, fmt.Errorf("proposals for address: %w", err)
 	}
-	target := addr.String()
 	var matched []*Proposal
 	for _, p := range chain {
-		found := false
-		for _, in := range p.Resolution.Inputs {
-			if in.Resource == target {
-				found = true
-				break
-			}
-		}
+		_, found := p.ResourceInput(addr)
+		found = found || p.pinsResource(addr)
 		if !found && p.Kind == KindChange {
 			for _, raw := range p.Delta.Creates {
 				a, ok := createNodeAddress(raw)

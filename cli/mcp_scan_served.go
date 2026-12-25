@@ -1,12 +1,10 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"reflect"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -288,24 +286,11 @@ func computeServedScan(ctx context.Context, st *servedStack, in scanServedInput)
 func managedAs(fleet []core.FleetEntry, target scanTarget) []string {
 	var addresses []string
 	for _, e := range fleet {
-		if e.Address.Type == target.addr.Type && sameLookup(e.Lookup, target.lookup) {
+		if e.Address.Type == target.addr.Type && core.SameLookup(e.Lookup, target.lookup) {
 			addresses = append(addresses, e.Address.String())
 		}
 	}
 	return addresses
-}
-
-// sameLookup reports whether two recorded lookups are the same JSON,
-// whatever order their attributes are in. Numbers are compared as written.
-func sameLookup(a, b json.RawMessage) bool {
-	decode := func(raw json.RawMessage) (v any, err error) {
-		d := json.NewDecoder(bytes.NewReader(raw))
-		d.UseNumber()
-		return v, d.Decode(&v)
-	}
-	x, errX := decode(a)
-	y, errY := decode(b)
-	return errX == nil && errY == nil && reflect.DeepEqual(x, y)
 }
 
 func (s *scanServedSummary) count(status string) {

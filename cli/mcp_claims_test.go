@@ -48,7 +48,7 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"why", "An approved change may never have happened", "TestMCPWhy_ApprovedOnThePageIsNotApplied"},
 		{"why", "outcome is applied if the last apply of that resource succeeded, not_applied if no apply has recorded it", "TestMCPWhy_UnappliedChangesSaySo"},
 		{"why", "An address whose create has not taken effect is refused, and the refusal gives the id and outcome of the newest proposal that creates it", "TestMCPWhy_CreateThatNeverHappened"},
-		{"why", "changes is empty if the proposal only read the address", "TestMCPWhy_ReadingAResourceIsNotChangingIt"},
+		{"why", "a proposal that only read a data source with that address is not among the records", "TestMCPWhy_ADataSourceIsNotTheResource"},
 		{"why", "recorded is for an adoption or adopted drift", "TestMCPWhy_ChangesAreAsRecorded"},
 		{"why", "A sensitive value recorded as a fingerprint is returned as that fingerprint", "TestMCPWhy_ChangesAreAsRecorded"},
 		{"why", "One the ledger holds in the clear, such as one recorded before the provider marked its attribute sensitive, is returned as stored", "TestMCPWhy_ChangesAreAsRecorded"},

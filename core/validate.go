@@ -14,7 +14,8 @@ var ErrInvalidProposal = errors.New("invalid proposal")
 // go beyond what the Go type system captures on its own:
 //
 //   - every Delta.Modifies entry must have a matching Resolution.Inputs
-//     entry with a non-empty ObservedHash, so a proposal's claimed "before"
+//     entry about that resource (ResolutionInput.AboutResource) with a
+//     non-empty ObservedHash, so a proposal's claimed "before"
 //     is provable against what was actually observed, not just asserted;
 //   - every Delta.Destroys entry must have a matching Resolution.Inputs
 //     entry of kind "destroy_target" with a non-empty ObservedHash AND
@@ -51,7 +52,7 @@ func Validate(p *Proposal) error {
 func validateModifiesHaveResolutionInputs(p *Proposal) error {
 	observedHash := make(map[string]string, len(p.Resolution.Inputs))
 	for _, in := range p.Resolution.Inputs {
-		if in.Resource != "" {
+		if in.Resource != "" && in.AboutResource() {
 			observedHash[in.Resource] = in.ObservedHash
 		}
 	}
