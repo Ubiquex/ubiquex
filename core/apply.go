@@ -48,7 +48,7 @@ type Transition struct {
 // unknown_post_timeout/still_unknown resource (ubiquex-knowledge/docs/engine/executor.md).
 type ReconciliationAttempt struct {
 	At      string `json:"at"`
-	Outcome string `json:"outcome"` // applied | failed | inconclusive
+	Outcome string `json:"outcome"` // applied | failed | inconclusive; for a destroy also what core/executor's Outcome constants say
 	Detail  string `json:"detail,omitempty"`
 }
 

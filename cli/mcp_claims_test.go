@@ -24,8 +24,10 @@ import (
 // certain stacks) is a claim under test. Each such claim is listed below
 // with the test that proves it, and this test fails if either goes
 // missing. A new tool, or a new claim in an old one, adds its rows here
-// in the same change. apply's claims about what it verifies have their own
-// table in TestMCPApply_DescriptionClaimsAreTested.
+// in the same change. apply's claims about what it verifies before it
+// starts the provider have their own table in
+// TestMCPApply_DescriptionClaimsAreTested. A test in core/executor may be
+// named too, for what only a scripted provider can show.
 //
 // The --serve flag's usage text says what every tool may reach, so it is
 // listed here too, as "--serve". Its claims and stacks' "only these
@@ -63,6 +65,16 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"apply", "A proposal_hash that is another stack's is refused before any provider is started", "TestMCPApply_AnotherStacksProposalIsRefused"},
 		{"apply", "in the same words as one that does not exist", "TestMCPApply_AnotherStacksProposalIsRefused"},
 		{"apply", "A proposal_hash that is another stack's is refused", "TestMCP_ProposalScope_BothStacksServed"},
+		{"apply", "before applying anything, it reads every resource the change still has to destroy. If one differs from what was approved", "TestMCPApply_ChangedDestroyTargetStopsTheChange"},
+		{"apply", "If one differs from what was approved, or cannot be read, nothing is applied", "TestMCPApply_UnreadableDestroyTargetStopsTheChange"},
+		{"apply", "If one differs from what was approved, or cannot be read, nothing is applied", "TestShipDestroy_ChangedTargetStopsTheChange"},
+		{"apply", "and the apply record names every such resource", "TestMCPApply_ChangedDestroyTargetStopsTheChange"},
+		{"apply", "It reads each one again just before destroying it, and does not destroy it if it differs then", "TestShipDestroy_ChangedAfterTheFirstCheck"},
+		{"apply", "a resource that differs after this change has destroyed or modified something that depends on it", "TestShipDestroy_ADependentsEffectIsExcusedAndRecorded"},
+		{"apply", "at either read, is a resource that differs after this change has destroyed or modified something that depends on it, in this call or an earlier one", "TestShipDestroy_ResumedChange"},
+		{"apply", "A resource whose destroy an earlier call began without learning the result is only looked up", "TestShipDestroy_ResumedChange"},
+		{"apply", "the resource is destroyed, and its record says present_differs_excused", "TestMCPApply_ExcusedDifferenceIsRecorded"},
+		{"apply", "Someone else's change to it in that time cannot be told apart", "TestShipDestroy_ResumedChange"},
 		{"why", "An id or prefix is matched only against this stack's own proposals and pending plans", "TestMCPWhy_AnotherStacksPrefixIsNotAmbiguous"},
 		{"why", "in the same words as one that does not exist", "TestMCPWhy_AnotherStacksProposalIsNotFound"},
 		{"why", "one that is another stack's is refused", "TestMCP_ProposalScope_BothStacksServed"},
@@ -138,6 +150,8 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 	desc["--serve"] = newMCPCmd().Flags().Lookup(serveFlagName).Usage
 	tests := map[string]bool{}
 	files, _ := filepath.Glob("*_test.go")
+	executorFiles, _ := filepath.Glob("../core/executor/*_test.go")
+	files = append(files, executorFiles...)
 	decl := regexp.MustCompile(`(?m)^func (Test\w+)\(t \*testing\.T\)`)
 	for _, f := range files {
 		b, err := os.ReadFile(f)

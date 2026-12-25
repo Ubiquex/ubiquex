@@ -72,6 +72,10 @@
 // a real, deliberate divergence from what was recorded, on top of
 // whichever base state persistence would otherwise report correctly.
 //
+// FAKEPROVIDER_APPLY_TOUCHES ("a=b", UBI-341, with FAKEPROVIDER_STATE_DIR),
+// if set, makes a create or modify of the widget named a also change the
+// tags of the persisted widget named b.
+//
 // FAKEPROVIDER_FAIL_CREATE_TARGET / FAKEPROVIDER_FAIL_CREATE_COUNT (UBI-92,
 // ok-v5/ok-v6 only, paired with FAKEPROVIDER_APPLY_MODE=fail-create-not-found
 // below) name which fake_widget's own "name" attribute should fail its
@@ -823,8 +827,33 @@ func echoAppliedState(msgpackBytes []byte) ([]byte, error) {
 		if err := persistWidgetState(name.AsString(), out); err != nil {
 			return nil, err
 		}
+		if err := touchAnother(name.AsString()); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
+}
+
+// touchAnother is FAKEPROVIDER_APPLY_TOUCHES: applying one widget changes
+// another's persisted state, as attaching a policy changes its role.
+func touchAnother(applied string) error {
+	from, to, ok := strings.Cut(os.Getenv("FAKEPROVIDER_APPLY_TOUCHES"), "=")
+	if !ok || from != applied {
+		return nil
+	}
+	b, found := loadPersistedWidgetState(to)
+	if !found {
+		return fmt.Errorf("fakeprovider: FAKEPROVIDER_APPLY_TOUCHES names %q, which has no persisted state", to)
+	}
+	vals, err := decodeWidgetState(b)
+	if err != nil {
+		return err
+	}
+	vals["tags"] = cty.MapVal(map[string]cty.Value{"touched_by": cty.StringVal(applied)})
+	if b, err = ctymsgpack.Marshal(cty.ObjectVal(vals), fakeWidgetType); err != nil {
+		return err
+	}
+	return persistWidgetState(to, b)
 }
 
 // fakeProviderStateDir returns FAKEPROVIDER_STATE_DIR, empty if unset (see

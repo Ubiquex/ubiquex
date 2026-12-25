@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -147,6 +148,9 @@ func TestShipDestroy_NormalizationNoise_NotRefused(t *testing.T) {
 	ra := sealed.Resources[0]
 	if len(ra.Reconciliation) != 2 || ra.Reconciliation[0].Outcome != "present_matches" || ra.Reconciliation[1].Outcome != "destroyed" {
 		t.Fatalf("reconciliation = %+v, want present_matches then destroyed", ra.Reconciliation)
+	}
+	if d := ra.Reconciliation[0].Detail; !strings.Contains(d, "with the same meaning: tags") {
+		t.Fatalf("detail = %q, want it to name what was excused", d)
 	}
 	if _, exists := fake.resources[addr.String()]; exists {
 		t.Fatal("resource still present after what should have been a clean destroy")
