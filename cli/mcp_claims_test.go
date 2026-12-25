@@ -42,6 +42,20 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"state", "so it cannot say whether live infrastructure still matches. For that, call scan", "TestMCPState_LeavesDriftToScan"},
 		{"why", "It never contacts a provider", "TestMCPWhy_NeverContactsAProvider"},
 		{"why", "writes nothing", "TestMCPWhy_WritesNothing"},
+		{"why", "changes is what the proposal sets out to change, as the ledger recorded it", "TestMCPWhy_ChangesCreateModifyDestroy"},
+		{"why", "changes is what the proposal sets out to change, as the ledger recorded it", "TestMCPWhy_ChangesAreAsRecorded"},
+		{"why", "a record holds that resource's changes only, and other_resources counts the other resources", "TestMCPWhy_AddressHoldsOnlyItsOwnChanges"},
+		{"why", "An approved change may never have happened", "TestMCPWhy_ApprovedOnThePageIsNotApplied"},
+		{"why", "outcome is applied if the last apply of that resource succeeded, not_applied if no apply has recorded it", "TestMCPWhy_UnappliedChangesSaySo"},
+		{"why", "A create that has not been applied is found by its proposal id, not by address", "TestMCPWhy_UnappliedChangesSaySo"},
+		{"why", "changes is empty if the proposal only read the address", "TestMCPWhy_ReadingAResourceIsNotChangingIt"},
+		{"why", "recorded is for an adoption or adopted drift", "TestMCPWhy_ChangesAreAsRecorded"},
+		{"why", "A sensitive value recorded as a fingerprint is returned as that fingerprint", "TestMCPWhy_ChangesAreAsRecorded"},
+		{"why", "One the ledger holds in the clear, such as one recorded before the provider marked its attribute sensitive, is returned as stored", "TestMCPWhy_ChangesAreAsRecorded"},
+		{"why", "attributes_omitted on a change is how many attributes were left out", "TestMCPWhy_OmittedValuesAreCounted"},
+		{"why", "records_omitted lists the ids of an address's older records that were left out", "TestMCPWhy_OmittedRecordsAreNamed"},
+		{"why", "On a broken chain the verdict is failed and there are no records", "TestMCPWhy_BrokenChainIsFailed"},
+		{"history", "and what the proposal changed, with the values before and after", "TestMCPWhy_ChangesCreateModifyDestroy"},
 		{"history", "Returns only the named stack's proposals, and total counts only those", "TestServedHistory_OnlyTheNamedStacksProposals"},
 		{"history", "removed_method marks one that no longer exists", "TestMCPHistory_RemovedMethodsFixture"},
 		{"history", "Reads the stack's ledger only; it never contacts a provider", "TestMCPHistory_NeverContactsAProvider"},
@@ -284,7 +298,7 @@ func TestMCPWhy_NeverContactsAProvider(t *testing.T) {
 	dir, mergeID, _ := writeRemovedMethodLedger(t)
 	h := brokenProviderStack(t, dir, "demo")
 	w := h.why(t, map[string]any{"stack": "demo", "subject": mergeID})
-	if w.Verdict != verdictNotReverifiable || len(w.Records) != 1 {
+	if w.Verdict != verdictNotReverifiable || len(w.Records) != 1 || len(w.Records[0].Changes) == 0 {
 		t.Fatalf("why without a reachable provider: %+v", w)
 	}
 }

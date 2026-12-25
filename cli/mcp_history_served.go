@@ -36,7 +36,7 @@ const historyServedToolDescription = "List what has happened in a served stack: 
 	"Returns at most limit entries. truncated is true when the stack has older proposals than the last one returned; to get them, call again with before set to that entry's id. " +
 	"total is always the stack's whole history, whatever before and limit are. " +
 	"accepted_via is the acceptance method as recorded; removed_method marks one that no longer exists, kept as history. " +
-	"This lists acceptances without re-checking them: pass an id to why to learn whether an approval still holds, and for the full record. " +
+	"This lists acceptances without re-checking them: pass an id to why to learn whether an approval still holds, and what the proposal changed, with the values before and after. " +
 	"Reads the stack's ledger only; it never contacts a provider and writes nothing."
 
 func registerServedHistoryTool(server *mcp.Server, served *servedStacks) {
