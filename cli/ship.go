@@ -101,7 +101,12 @@ redacted ($redacted) value is declined every time -- ubx never ships from a salt
 hash, use "ubx revert-plan" for that resource's manual reconciliation steps instead.
 
 Freshness is re-verified for every modified resource, immediately before its own attempt -- not just
-once at the start -- so reality moving mid-run is refused, never bulldozed. Only drift_revert and
+once at the start -- so reality moving mid-run is refused, never bulldozed. Every resource a change
+still has to destroy is read before anything is applied: if one is not what was approved, or can't be
+read, nothing is applied. Each is read again just before its own destroy, and refused if it differs
+then. The exception is a difference seen after this change ran something that depends on the resource,
+in this run or an earlier one, which may be the cause: the resource is destroyed, and the record says
+present_differs_excused. Only drift_revert and
 change proposals can be shipped; every other kind is record-only (nothing to ship).
 
 Long-running provider calls and read-back reconciliation loops narrate live (ubiquex-knowledge/records/retired/cli-output-spec.md:

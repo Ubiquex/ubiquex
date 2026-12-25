@@ -98,7 +98,8 @@ func TestShip_ReconcileSameBatchEffects_AttachmentMutatesRole(t *testing.T) {
 // otherwise refuse as "signed away" state, since the accepted destroy
 // proposal's own entry.State still carries attachment_count: 1 for
 // role/policy (recorded before the attachment's own destroy in this
-// SAME batch). sameBatchDependentsDestroyed exists precisely so this
+// SAME batch). A difference that appears after the first check, once a
+// dependent has run, is excused (checkDestroyTargets) precisely so this
 // doesn't stall: the whole batch must destroy cleanly, zero refusals.
 func TestShipDestroy_SameBatchDependentDestroyed_NotRefused(t *testing.T) {
 	l := core.Open(t.TempDir())
@@ -195,7 +196,7 @@ func TestShipDestroy_SameBatchDependentDestroyed_NotRefused(t *testing.T) {
 		}
 		for _, r := range ra.Reconciliation {
 			if r.Outcome == "present_drifted" {
-				t.Fatalf("%s: refused as drifted -- sameBatchDependentsDestroyed should have explained the attachment's own destroy-time effect", ra.Address)
+				t.Fatalf("%s: refused as drifted -- it matched at the first check, so the change should have explained the attachment's own destroy-time effect", ra.Address)
 			}
 		}
 	}
@@ -219,7 +220,7 @@ func TestShipDestroy_SameBatchDependentDestroyed_NotRefused(t *testing.T) {
 // real shape, not just the minimal repro, and (2) it doesn't overreach --
 // the two resources with NO relationship to the attachment (repo/queue,
 // standing in for aws_ecr_repository/aws_sqs_queue) have
-// sameBatchDependentsDestroyed=false and must destroy via the ordinary
+// no dependent in the batch and must destroy via the ordinary
 // present-and-matching path, not the same-batch-dependent bypass.
 func TestShipDestroy_FiveResourcePlatformShape_NotRefused(t *testing.T) {
 	l := core.Open(t.TempDir())

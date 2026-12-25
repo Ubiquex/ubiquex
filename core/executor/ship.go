@@ -1071,6 +1071,15 @@ type changeNode struct {
 	destroy   *core.DestroyEntry
 }
 
+// providerOr is the source and version of the provider recorded for n. A
+// proposal from before providers were recorded has none, and uses source.
+func (n *changeNode) providerOr(source string) (string, string) {
+	if n.provider != nil {
+		return n.provider.Source, n.provider.Version
+	}
+	return source, ""
+}
+
 // changeNodesOf decodes p's own delta.creates/.modifies/.destroys into one
 // combined, dependency-ordered walk list -- re-deriving the execution
 // order from each entry's own depends_on field (Address.String() form)
@@ -1563,6 +1572,18 @@ func shipChange(ctx context.Context, l *core.Ledger, pool ApplierPool, providerS
 		}
 	}
 
+	// Before anything is applied: is everything this change destroys still
+	// what was approved (UBI-341)?
+	checks := checkDestroyTargets(ctx, pool, providerSource, p, nodes, attempts, hists)
+	refused, err := refuseAttempt(ctx, rcd, nodes, hists, raByAddr, checks)
+	if err != nil {
+		return nil, err
+	}
+	if refused {
+		applied, failed, stillUnknown := rcd.counts()
+		return sealOutcome(l, rec, startedAt, applied, failed, stillUnknown, false)
+	}
+
 	type completion struct{ key string }
 
 	toProcess := 0
@@ -1620,6 +1641,9 @@ func shipChange(ctx context.Context, l *core.Ledger, pool ApplierPool, providerS
 
 		hist := hists[key]
 		snapshot := rcd.snapshotResults()
+		// Read here rather than in the goroutine: everything n waits for has
+		// finished, so nothing writes to those records any more.
+		ran := dependentsRun(n, attempts, raByAddr)
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -1636,10 +1660,7 @@ func shipChange(ctx context.Context, l *core.Ledger, pool ApplierPool, providerS
 			// mutex-protected end to end (ubiquex-knowledge/docs/engine/executor.md's own UBI-67
 			// session 1 finding) -- safe to call from many concurrent
 			// goroutines without any locking of our own.
-			provSource, provVersion := providerSource, ""
-			if n.provider != nil {
-				provSource, provVersion = n.provider.Source, n.provider.Version
-			}
+			provSource, provVersion := n.providerOr(providerSource)
 			app, providerConfig, err := pool.Get(ctx, provSource, provVersion)
 			if err != nil {
 				if resolveFailedSync(key, fmt.Sprintf("provider unavailable: %v", err)) {
@@ -1653,15 +1674,7 @@ func shipChange(ctx context.Context, l *core.Ledger, pool ApplierPool, providerS
 			case n.create != nil:
 				stepErr = shipCreate(ctx, app, providerConfig, n.create, ra, snapshot, hist, rcd)
 			case n.destroy != nil:
-				// n.dependsOn for a destroy entry is ubiquex-knowledge/docs/engine/resolver.md's own
-				// orphan-protection reverse edge set -- other same-batch
-				// resources this destroy had to wait for. By this point,
-				// the missingDep check above already confirmed every one of
-				// them applied (i.e. was itself destroyed, for a destroy
-				// node) -- so a non-empty DependsOn here means a
-				// referencing resource was destroyed as part of this exact
-				// batch (see shipDestroyNode's own doc comment).
-				stepErr = shipDestroyNode(ctx, app, provSource, providerConfig, p, *n.destroy, ra, hist, rcd, len(n.dependsOn) > 0)
+				stepErr = shipDestroyNode(ctx, app, provSource, providerConfig, p, *n.destroy, ra, hist, rcd, checks[key], ran)
 			default:
 				stepErr = shipModifyNode(ctx, app, provSource, providerConfig, p, *n.modify, ra, snapshot, hist, rcd)
 			}
@@ -1802,10 +1815,7 @@ func reconcileSameBatchEffects(ctx context.Context, l *core.Ledger, pool Applier
 		if len(lookup) == 0 {
 			continue // nothing to re-read this resource by
 		}
-		provSource, provVersion := providerSource, ""
-		if n.provider != nil {
-			provSource, provVersion = n.provider.Source, n.provider.Version
-		}
+		provSource, provVersion := n.providerOr(providerSource)
 		app, providerConfig, err := pool.Get(ctx, provSource, provVersion)
 		if err != nil {
 			continue
@@ -2328,40 +2338,6 @@ func shipModifyNode(ctx context.Context, app Applier, providerSource string, pro
 	return rcd.persist()
 }
 
-// destroyDiffExplainedByNormalization reports whether a destroy target's
-// raw ObservedHash mismatch (entry.State's own recorded hash vs a fresh
-// read's) is fully accounted for by core.FilterNormalizationNoise -- the
-// SAME semantic-equality filter core.RunScan's own drift verdict already
-// applies -- rather than a real change (UBI-63 session 5: a real, live
-// divergence found blocking the founder's own cleanup of a wounded stack:
-// `ubx scan` on a role/policy reported clean seconds before `ubx
-// terminate` on the exact same, untouched resources refused with
-// "destroy target drifted since it was signed away." Root cause: this
-// precheck compared core.ReadAndFingerprint's raw ObservedHash directly
-// -- a pipeline that never applies fix 1's own normalization, which lives
-// entirely inside RunScan -- while `scan`'s own verdict did. Same real
-// resource, same real state, two different comparison rules disagreeing).
-//
-// entry.State (already carried on every DestroyEntry, ubiquex-knowledge/docs/engine/schema.md) is
-// the ONLY place the destroy target's full recorded state is available at
-// this precheck -- resolution.inputs[].observed_hash is hash-only, by
-// design, so a full DiffAttributes needs entry.State specifically, not
-// destroyTargetFor's own return. A DiffAttributes/Schema failure here
-// fails safe -- treated as NOT explained, same terminal refusal as
-// before this existed, never silently waved through.
-func destroyDiffExplainedByNormalization(ctx context.Context, app Applier, entry core.DestroyEntry, observed json.RawMessage) bool {
-	before, after, err := core.DiffAttributes(entry.State, observed)
-	if err != nil {
-		return false
-	}
-	_, resourceSchemas, err := app.Schema(ctx)
-	if err != nil {
-		return false
-	}
-	fb, fa := core.FilterNormalizationNoise(before, after, resourceSchemas[entry.Address.Type])
-	return len(fb) == 0 && len(fa) == 0
-}
-
 // shipDestroyNode ships one delta.destroys entry within a change proposal
 // -- ubiquex-knowledge/docs/engine/executor.md's "Amendment (UBI-30): shipping destroys." Three
 // things distinguish this from shipCreate/shipModifyNode, all reused
@@ -2387,30 +2363,17 @@ func destroyDiffExplainedByNormalization(ctx context.Context, app Applier, entry
 //     hist.lastReconciliationOutcome) confirmed the target was present and
 //     matching. See reconcileDestroyLoop.
 //
-// sameBatchDependentsDestroyed (UBI-63 session 6) is true when this
-// node's own DependsOn (ubiquex-knowledge/docs/engine/resolver.md's orphan-protection reverse
-// edge set) is non-empty -- meaning some OTHER resource in this SAME
-// batch, which referenced this one, was just destroyed immediately
-// before this node's own turn (shipChange's own missingDep check
-// already guarantees every dependency applied by the time this call
-// happens). Destroying that referencing resource can have a real,
-// factual, expected effect on THIS target's own observable state --
-// e.g. an aws_iam_role_policy_attachment's own destroy reverting its
-// role/policy's attachment_count/managed_policy_arns back down -- the
-// destroy-side mirror of reconcileSameBatchEffects' create-side case
-// (a same-batch dependent's apply mutating an earlier resource). The
-// two can't share a mechanism: reconcileSameBatchEffects runs AFTER the
-// whole walk finishes and records a correction asynchronously to the
-// ledger, but a destroy's own freshness precheck blocks SYNCHRONOUSLY,
-// mid-walk, before this resource's own destroy can even attempt --
-// there's no "after the chain settles" moment to defer to, the refusal
-// has to be resolved right here or the whole destroy batch stalls. When
-// true, a hash mismatch is treated as explained regardless of whether
-// FilterNormalizationNoise itself would have caught it -- the batch's
-// own accepted proposal already reviewed destroying the dependent,
-// which makes its real effects on this target expected fallout, not an
-// out-of-band change nobody signed off on.
-func shipDestroyNode(ctx context.Context, app Applier, providerSource string, providerConfig json.RawMessage, p *core.Proposal, entry core.DestroyEntry, ra *core.ResourceApply, hist resourceHistory, rcd *recorder, sameBatchDependentsDestroyed bool) error {
+// first is what checkDestroyTargets found at this target before the attempt
+// applied anything, and ran the resources depending on it that this change
+// has since run against the provider (dependentsRun). Destroying or
+// changing one of those can change this target: destroying a policy
+// attachment lowers its role's attachment count (UBI-63). So a difference
+// is excused here, and recorded as excused, when the first check did not
+// find it and something ran that can explain it. Any other difference is
+// refused (UBI-341). A change somebody else makes between the first check
+// and this read is refused if nothing ran, and otherwise looks the same as
+// the change's own effect.
+func shipDestroyNode(ctx context.Context, app Applier, providerSource string, providerConfig json.RawMessage, p *core.Proposal, entry core.DestroyEntry, ra *core.ResourceApply, hist resourceHistory, rcd *recorder, first destroyCheck, ran []string) error {
 	lookup, expectedHash, haveTarget := destroyTargetFor(p, entry.Address)
 
 	// Reconcile first if the last thing we know about this resource is
@@ -2424,11 +2387,11 @@ func shipDestroyNode(ctx context.Context, app Applier, providerSource string, pr
 	if hist.hasState && needsReconciliation(hist.lastState) {
 		rcd.transition(ctx, ra, core.ResourcePending, "")
 		if !haveTarget {
-			rcd.recordErr(ctx, ra, "no resolution.inputs destroy_target lookup recorded for this resource", core.ErrorTerminal)
+			rcd.recordErr(ctx, ra, errNoDestroyLookup.Error(), core.ErrorTerminal)
 			rcd.tally(core.ResourceFailed)
 			return rcd.persist()
 		}
-		priorPresentMatches := hist.lastReconciliationOutcome == "present_matches"
+		priorPresentMatches := hist.lastReconciliationOutcome == OutcomePresentMatches || hist.lastReconciliationOutcome == OutcomePresentDiffersExcused
 		outcome := reconcileDestroyLoop(ctx, app, entry.Address, lookup, providerSource, providerConfig, priorPresentMatches, hist.lastApplyClaimedSuccess, rcd, ra)
 		rcd.tally(outcome)
 		return rcd.persist()
@@ -2443,45 +2406,57 @@ func shipDestroyNode(ctx context.Context, app Applier, providerSource string, pr
 	}
 
 	if !haveTarget {
-		rcd.recordErr(ctx, ra, "no resolution.inputs destroy_target lookup recorded for this resource", core.ErrorTerminal)
+		rcd.recordErr(ctx, ra, errNoDestroyLookup.Error(), core.ErrorTerminal)
 		rcd.tally(core.ResourceFailed)
 		return rcd.persist()
 	}
 
 	observed, hash, readErr := core.ReadAndFingerprint(ctx, app, entry.Address, providerSource, providerConfig, lookup)
 	at := nowRFC3339()
-	switch {
-	case readErr != nil && errors.Is(readErr, core.ErrResourceUnreadable):
+	record := func(outcome, detail string) {
+		rcd.mutate(ra, func(ra *core.ResourceApply) {
+			ra.Reconciliation = append(ra.Reconciliation, core.ReconciliationAttempt{At: at, Outcome: outcome, Detail: detail})
+		})
+	}
+	if readErr != nil && errors.Is(readErr, core.ErrResourceUnreadable) {
 		// Already absent -- a legitimate, low-friction terminal success,
 		// never a refusal: there is nothing left to lose that the operator
 		// didn't already implicitly ask to lose. Never reaches in_flight,
 		// never calls ApplyResourceChange.
-		rcd.mutate(ra, func(ra *core.ResourceApply) {
-			ra.Reconciliation = append(ra.Reconciliation, core.ReconciliationAttempt{At: at, Outcome: "already_absent"})
-		})
-		rcd.transition(ctx, ra, core.ResourceApplied, "already absent before this attempt")
+		detail, transition := "", "already absent before this attempt"
+		if first.found == firstReadMatches || first.found == firstReadExcused {
+			detail = "it was there when this attempt began, and gone before its own destroy"
+			transition = "gone before its own destroy was attempted"
+		}
+		record(OutcomeAlreadyAbsent, detail)
+		rcd.transition(ctx, ra, core.ResourceApplied, transition)
 		rcd.tally(core.ResourceApplied)
 		return rcd.persist()
-	case readErr != nil:
+	}
+	if readErr != nil {
 		rcd.recordErr(ctx, ra, fmt.Sprintf("freshness recheck: %v", readErr), core.ErrorRetryable)
 		rcd.tally(core.ResourceFailed)
 		return rcd.persist()
-	case hash != expectedHash && !destroyDiffExplainedByNormalization(ctx, app, entry, observed) && !sameBatchDependentsDestroyed:
-		// Present, but drifted from what was signed away -- refused,
-		// exactly like "Stale detected mid-partial-apply," generalized:
-		// destroying state the operator never actually reviewed defeats
-		// the whole reason delta.destroys[].state is carried inline in the
-		// proposal at all.
-		rcd.mutate(ra, func(ra *core.ResourceApply) {
-			ra.Reconciliation = append(ra.Reconciliation, core.ReconciliationAttempt{At: at, Outcome: "present_drifted"})
-		})
-		rcd.recordErr(ctx, ra, "destroy target drifted since it was signed away -- refusing to destroy state that was never reviewed", core.ErrorTerminal)
+	}
+	matches, diff := matchesApproved(ctx, app, entry, expectedHash, observed, hash)
+	switch {
+	case matches && len(diff) > 0:
+		record(OutcomePresentMatches, "the provider writes these differently, with the same meaning: "+nameAttributes(diff))
+	case matches:
+		record(OutcomePresentMatches, "")
+	case first.found == firstReadExcused:
+		record(OutcomePresentDiffersExcused, fmt.Sprintf("differs from what was approved: %s. An earlier attempt ran %s, which can cause this. A change made by someone else since then would look the same",
+			nameAttributes(diff), strings.Join(ran, ", ")))
+	case first.found == firstReadMatches && len(ran) > 0:
+		record(OutcomePresentDiffersExcused, fmt.Sprintf("differs from what was approved: %s. It matched when this attempt began, and this change ran %s, which can cause this. A change made by someone else since then would look the same",
+			nameAttributes(diff), strings.Join(ran, ", ")))
+	default:
+		record(OutcomePresentDrifted, "differs from what was approved: "+nameAttributes(diff))
+		rcd.recordErr(ctx, ra, fmt.Sprintf("not destroyed: it is not what was approved for destruction any more (%s), and that changed after this attempt began. %s",
+			nameAttributes(diff), destroyAgainAdvice), core.ErrorTerminal)
 		rcd.tally(core.ResourceFailed)
 		return rcd.persist()
 	}
-	rcd.mutate(ra, func(ra *core.ResourceApply) {
-		ra.Reconciliation = append(ra.Reconciliation, core.ReconciliationAttempt{At: at, Outcome: "present_matches"})
-	})
 
 	_, resourceSchemas, err := app.Schema(ctx)
 	if err != nil {

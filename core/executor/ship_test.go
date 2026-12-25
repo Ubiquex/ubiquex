@@ -276,7 +276,7 @@ func (f *fakeApplier) ApplyResourceChange(ctx context.Context, resourceSchema an
 		// own create-side cross-effect above -- destroying the
 		// attachment reverts the referenced role/policy's
 		// attachment_count back down, the real fallout
-		// shipDestroyNode's own sameBatchDependentsDestroyed exists to
+		// the first check and dependentsRun exist to
 		// tolerate on whichever of them ships (and gets its own
 		// freshness precheck re-run) AFTER this attachment already did.
 		if typeName == "fake_attachment" {

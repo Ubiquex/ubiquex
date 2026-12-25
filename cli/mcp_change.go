@@ -308,6 +308,12 @@ const applyToolDescription = "Apply a planned change that a human has already ap
 	"the acceptance method is loopback (the approval page) or local (`ubx accept` or `ubx ship`), never a removed or unknown method; " +
 	"for a loopback acceptance, the stored page the human was shown still hashes to the acceptance's rendered_hash; " +
 	"and no resource it changes or destroys was planned with the lookup of a data source that has the same address, which only a plan made by an older ubx can have. " +
+	"After starting the provider and before applying anything, it reads every resource the change still has to destroy. If one differs from what was approved, or cannot be read, nothing is applied, and the apply record names every such resource. " +
+	"It reads each one again just before destroying it, and does not destroy it if it differs then. " +
+	"The one exception, at either read, is a resource that differs after this change has destroyed or modified something that depends on it, in this call or an earlier one: " +
+	"the difference is put down to that, the resource is destroyed, and its record says present_differs_excused. " +
+	"A resource whose destroy an earlier call began without learning the result is only looked up, to find out whether it is gone. " +
+	"Someone else's change to it in that time cannot be told apart, so if you see present_differs_excused, tell the human which attributes it names. " +
 	"A local acceptance carries no record of what was shown, so the apply record's acceptance_tier says \"convenience\" for it, and \"loopback_render_checked\" otherwise. " +
 	"Safe to call again: a change already applied is reported, not applied twice. " +
 	"Returns the acceptance (who approved, how, and the hash of what they were shown) and the apply record."
@@ -407,9 +413,26 @@ func registerApplyTool(server *mcp.Server, served *servedStacks, channel approva
 		out.ApplyRecord = sealed
 		if out.Outcome != "applied" {
 			out.Note = "the change did not fully apply; the apply record says which resources failed and why. Calling apply again retries what did not apply"
+			if drifted := driftedDestroys(sealed); len(drifted) > 0 {
+				out.Note = fmt.Sprintf("the change did not fully apply: %s changed after the destroy was planned, so ubx did not destroy it. "+
+					"Calling apply again does not help while it differs, and neither does planning again until the ledger has recorded what is there now. No tool here does that: a human runs `ubx scan`, then `ubx accept`. "+
+					"The apply record says what differs and what was applied", strings.Join(drifted, ", "))
+			}
 		}
 		return nil, out, nil
 	})
+}
+
+// driftedDestroys lists the resources rec did not destroy because they are
+// not what was approved any more.
+func driftedDestroys(rec *core.ApplyRecord) []string {
+	var out []string
+	for _, ra := range rec.Resources {
+		if n := len(ra.Reconciliation); n > 0 && ra.Reconciliation[n-1].Outcome == executor.OutcomePresentDrifted {
+			out = append(out, ra.Address.String())
+		}
+	}
+	return out
 }
 
 // notApprovedError is apply's refusal for a hash the ledger has not

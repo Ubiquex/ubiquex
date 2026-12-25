@@ -1,0 +1,276 @@
+package executor
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"sync"
+
+	"github.com/ubiquex/ubiquex/core"
+)
+
+// What a read of a destroy target before its destroy found, as recorded in
+// core.ReconciliationAttempt.Outcome.
+const (
+	// OutcomePresentMatches: what is there is what was approved. A
+	// difference only in how the provider writes a value still matches, and
+	// Detail names it.
+	OutcomePresentMatches = "present_matches"
+	// OutcomePresentDrifted: it is not what was approved, and was not
+	// destroyed.
+	OutcomePresentDrifted = "present_drifted"
+	// OutcomePresentDiffersExcused: it is not what was approved, and was
+	// destroyed all the same, because this change had already run something
+	// that depends on it and may have caused the difference. Detail says
+	// what differs and what ran.
+	OutcomePresentDiffersExcused = "present_differs_excused"
+	// OutcomeAlreadyAbsent: it was gone before its destroy was attempted.
+	OutcomeAlreadyAbsent = "already_absent"
+)
+
+// firstRead is what the first check of an attempt found at a destroy
+// target, before the attempt applied anything (UBI-341).
+type firstRead int
+
+const (
+	firstReadNone     firstRead = iota // not read: applied already, or its last attempt is unresolved
+	firstReadMatches                   // what was approved
+	firstReadExcused                   // different, but an earlier attempt ran a dependent that may be why
+	firstReadAbsent                    // not there
+	firstReadDrifted                   // different, and nothing this change did can be why
+	firstReadUnusable                  // could not be read
+)
+
+type destroyCheck struct {
+	found firstRead
+	diff  []string // the attributes that differ
+	err   error    // firstReadUnusable only
+	class core.ErrorClassification
+}
+
+// checkDestroyTargets reads every destroy target this attempt may still
+// destroy, before the attempt applies anything. A difference found here
+// cannot be this attempt's own doing, which one found at the target's own
+// step can be: destroying a policy attachment changes its role.
+//
+// A target already destroyed is not read again. Nor is one whose last
+// attempt is unresolved: its step only finds out what happened to that
+// attempt, and issues no new destroy.
+func checkDestroyTargets(ctx context.Context, pool ApplierPool, providerSource string, p *core.Proposal, nodes []*changeNode, attempts []*core.ApplyRecord, hists map[string]resourceHistory) map[string]destroyCheck {
+	var (
+		mu     sync.Mutex
+		wg     sync.WaitGroup
+		checks = map[string]destroyCheck{}
+		sem    = make(chan struct{}, maxParallelShipNodes)
+	)
+	for _, n := range nodes {
+		key := n.addr.String()
+		hist := hists[key]
+		if n.destroy == nil || hist.hasState && (hist.lastState == core.ResourceApplied || needsReconciliation(hist.lastState)) {
+			continue
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			c := checkDestroyTarget(ctx, pool, providerSource, p, n)
+			if c.found == firstReadDrifted && len(dependentsRun(n, attempts, nil)) > 0 {
+				c.found = firstReadExcused
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			checks[key] = c
+		}()
+	}
+	wg.Wait()
+	return checks
+}
+
+func checkDestroyTarget(ctx context.Context, pool ApplierPool, providerSource string, p *core.Proposal, n *changeNode) destroyCheck {
+	lookup, expected, ok := destroyTargetFor(p, n.addr)
+	if !ok {
+		return destroyCheck{found: firstReadUnusable, err: errNoDestroyLookup, class: core.ErrorTerminal}
+	}
+	source, version := n.providerOr(providerSource)
+	app, providerConfig, err := pool.Get(ctx, source, version)
+	if err != nil {
+		return destroyCheck{found: firstReadUnusable, err: fmt.Errorf("provider unavailable: %w", err), class: core.ErrorRetryable}
+	}
+	observed, hash, err := core.ReadAndFingerprint(ctx, app, n.addr, source, providerConfig, lookup)
+	if errors.Is(err, core.ErrResourceUnreadable) {
+		return destroyCheck{found: firstReadAbsent}
+	}
+	if err != nil {
+		return destroyCheck{found: firstReadUnusable, err: err, class: core.ErrorRetryable}
+	}
+	if matches, diff := matchesApproved(ctx, app, *n.destroy, expected, observed, hash); !matches {
+		return destroyCheck{found: firstReadDrifted, diff: diff}
+	}
+	return destroyCheck{found: firstReadMatches}
+}
+
+var errNoDestroyLookup = errors.New("no resolution.inputs destroy_target lookup recorded for this resource")
+
+// matchesApproved compares what a read returned with the state the approved
+// destroy carries. A difference core.FilterNormalizationNoise explains, the
+// filter `ubx scan` applies too, still matches (UBI-63): a provider may
+// return null for a value one time and {} the next. diff names the
+// attributes that differ, or for a match those that are only written
+// differently. If the two cannot be compared they do not match.
+func matchesApproved(ctx context.Context, app Applier, entry core.DestroyEntry, expectedHash string, observed json.RawMessage, hash string) (matches bool, diff []string) {
+	if hash == expectedHash {
+		return true, nil
+	}
+	before, after, err := core.DiffAttributes(entry.State, observed)
+	if err != nil {
+		return false, nil
+	}
+	_, resourceSchemas, err := app.Schema(ctx)
+	if err != nil {
+		return false, attributePaths(before, after)
+	}
+	realBefore, realAfter := core.FilterNormalizationNoise(before, after, resourceSchemas[entry.Address.Type])
+	if len(realBefore) == 0 && len(realAfter) == 0 {
+		return true, attributePaths(before, after)
+	}
+	return false, attributePaths(realBefore, realAfter)
+}
+
+func attributePaths(before, after map[string]json.RawMessage) []string {
+	seen := map[string]bool{}
+	var paths []string
+	for _, side := range []map[string]json.RawMessage{before, after} {
+		for path := range side {
+			if !seen[path] {
+				seen[path] = true
+				paths = append(paths, path)
+			}
+		}
+	}
+	sort.Strings(paths)
+	return paths
+}
+
+// maxNamedAttributes keeps a message readable when the object at the
+// lookup is a different one altogether.
+const maxNamedAttributes = 10
+
+func nameAttributes(paths []string) string {
+	switch {
+	case len(paths) == 0:
+		return "its state"
+	case len(paths) > maxNamedAttributes:
+		return fmt.Sprintf("%s and %d more", strings.Join(paths[:maxNamedAttributes], ", "), len(paths)-maxNamedAttributes)
+	}
+	return strings.Join(paths, ", ")
+}
+
+// dependentsRun names the resources n waits for that this change has run
+// against the provider, in an earlier attempt or in this one, whose
+// apply records so far are in current. Those can have changed n's own
+// resource. One that was already absent, or whose call a read-back showed
+// never landed, cannot.
+func dependentsRun(n *changeNode, attempts []*core.ApplyRecord, current map[string]*core.ResourceApply) []string {
+	var ran []string
+	for _, dep := range n.dependsOn {
+		landed := false
+		follow := func(ra *core.ResourceApply) {
+			for _, t := range ra.Transitions {
+				switch t.State {
+				case core.ResourceInFlight:
+					landed = true
+				case core.ResourceFailed:
+					landed = false
+				}
+			}
+		}
+		for _, a := range attempts {
+			for _, ra := range a.Resources {
+				if ra.Address.String() == dep {
+					follow(ra)
+				}
+			}
+		}
+		if ra := current[dep]; ra != nil {
+			follow(ra)
+		}
+		if landed {
+			ran = append(ran, dep)
+		}
+	}
+	return ran
+}
+
+// refuseAttempt records an attempt that stopped at the first check, and
+// reports whether it did. Every target that is not what was approved, or
+// could not be read, says so, and every other resource not yet applied
+// says why it was not attempted.
+func refuseAttempt(ctx context.Context, rcd *recorder, nodes []*changeNode, hists map[string]resourceHistory, raByAddr map[string]*core.ResourceApply, checks map[string]destroyCheck) (refused bool, err error) {
+	var drifted, unusable []string
+	for _, n := range nodes {
+		key := n.addr.String()
+		switch c := checks[key]; c.found {
+		case firstReadDrifted:
+			drifted = append(drifted, fmt.Sprintf("%s (%s)", key, nameAttributes(c.diff)))
+		case firstReadUnusable:
+			unusable = append(unusable, key)
+		}
+	}
+	if len(drifted)+len(unusable) == 0 {
+		return false, nil
+	}
+	var why []string
+	if len(drifted) > 0 {
+		why = append(why, "not what was approved for destruction any more: "+strings.Join(drifted, ", "))
+	}
+	if len(unusable) > 0 {
+		why = append(why, "could not be read: "+strings.Join(unusable, ", "))
+	}
+	stopped := "nothing was applied in this attempt. Before applying anything, ubx reads every resource the change still has to destroy. " + capitalize(strings.Join(why, "; "))
+
+	for _, n := range nodes {
+		key := n.addr.String()
+		hist, c, ra := hists[key], checks[key], raByAddr[key]
+		if hist.hasState && hist.lastState == core.ResourceApplied {
+			continue
+		}
+		if hist.hasState && needsReconciliation(hist.lastState) {
+			// Kept unresolved, so the next attempt still finds out what
+			// happened before it tries again.
+			rcd.transition(ctx, ra, core.ResourceStillUnknown, "not looked into: "+stopped)
+			rcd.tally(core.ResourceStillUnknown)
+			continue
+		}
+		rcd.transition(ctx, ra, core.ResourcePending, "")
+		switch c.found {
+		case firstReadDrifted:
+			rcd.mutate(ra, func(ra *core.ResourceApply) {
+				ra.Reconciliation = append(ra.Reconciliation, core.ReconciliationAttempt{
+					At: nowRFC3339(), Outcome: OutcomePresentDrifted, Detail: "differs from what was approved: " + nameAttributes(c.diff)})
+			})
+			rcd.recordErr(ctx, ra, stopped+". "+destroyAgainAdvice, core.ErrorTerminal)
+		case firstReadUnusable:
+			rcd.recordErr(ctx, ra, fmt.Sprintf("%s. Reading %s: %v", stopped, key, c.err), c.class)
+		default:
+			class := core.ErrorRetryable
+			if len(drifted) > 0 {
+				class = core.ErrorTerminal
+			}
+			rcd.recordErr(ctx, ra, "not attempted: "+stopped, class)
+		}
+		rcd.tally(core.ResourceFailed)
+	}
+	return true, rcd.persist()
+}
+
+// destroyAgainAdvice is what to do about a destroy target that drifted. A
+// destroy is planned from the state the ledger recorded, so planning again
+// alone is refused again.
+const destroyAgainAdvice = "ubx does not destroy what nobody reviewed. If it should still go, " +
+	"record what is there now (`ubx scan`, then `ubx accept` on the proposal it writes), and plan and approve the destroy again"
+
+func capitalize(s string) string { return strings.ToUpper(s[:1]) + s[1:] }
