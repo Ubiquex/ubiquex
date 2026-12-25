@@ -93,7 +93,8 @@ change, whether a change it proposed has been approved, and what has happened in
            with every record behind it, each one's acceptance re-checked as ubx verify does
   history  one served stack's proposals, newest first, a page at a time
   scan     one resource, or every resource in the stack, read live and compared with the ledger ->
-           clean/drifted/unmanaged/unreadable. It proposes nothing, and like ubx_scan it writes the
+           clean/drifted/not_found/unmanaged/unreadable. Given a destroyed resource's address, it
+           checks that nothing is there. It proposes nothing, and like ubx_scan it writes the
            ledger's salt if the stack has none
 
 Two tools change a served stack, and neither can approve anything:

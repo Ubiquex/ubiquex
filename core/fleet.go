@@ -17,7 +17,7 @@ type FleetEntry struct {
 	Kind       ProposalKind
 	ProposalID string
 	AcceptedAt string          // "" if the latest touching proposal was somehow never accepted (shouldn't happen via Accept/AcceptFromMerge, kept defensive)
-	Lookup     json.RawMessage // from the latest resolution.inputs entry recorded for Address; nil if none was ever recorded (see ubiquex-knowledge/docs/engine/schema.md's lookup amendment)
+	Lookup     json.RawMessage // the most recently recorded lookup key for Address, the same one LastLookup returns; nil if none was ever recorded
 
 	// Provider is ubiquex-knowledge/docs/engine/schema.md's own "Amendment: the provider field
 	// returns" (UBI-43), read back the same "most recent wins, falling
@@ -83,23 +83,40 @@ func (l *Ledger) Fleet(stack string) ([]FleetEntry, error) {
 	}
 
 	latest := map[string]*Proposal{}
-	latestInput := map[string]ResolutionInput{}
-	latestShippedLookup := map[string]json.RawMessage{}
+	// lookups holds each address's most recently recorded lookup key, by
+	// LastLookup's rule: within one proposal, the key its apply recorded
+	// for a shipped create or modify, or else the first one its inputs
+	// carry, which is the key from before it was applied (UBI-335).
+	lookups := map[string]json.RawMessage{}
 	latestShippedProvider := map[string]*ProviderRef{}
 	tombstoned := map[string]bool{}
 	for _, p := range chain {
+		planned := map[string]bool{}
 		for _, in := range p.Resolution.Inputs {
 			if in.Resource == "" {
 				continue
 			}
 			latest[in.Resource] = p
-			latestInput[in.Resource] = in
+			if len(in.Lookup) > 0 && !planned[in.Resource] {
+				lookups[in.Resource] = in.Lookup
+				planned[in.Resource] = true
+			}
 			if in.Kind != "destroy_target" {
 				tombstoned[in.Resource] = false
 			}
 		}
 		if p.Kind != KindChange {
 			continue
+		}
+		for i := range p.Delta.Modifies {
+			target := p.Delta.Modifies[i].Target
+			lookup, shipped, ferr := l.shippedModifyFold(p.ID, target)
+			if ferr != nil {
+				return nil, fmt.Errorf("fleet: %w", ferr)
+			}
+			if shipped && len(lookup) > 0 {
+				lookups[target.String()] = lookup
+			}
 		}
 		for _, raw := range p.Delta.Creates {
 			if !isChangeCreateNode(raw) {
@@ -118,7 +135,9 @@ func (l *Ledger) Fleet(stack string) ([]FleetEntry, error) {
 			}
 			addrStr := addr.String()
 			latest[addrStr] = p
-			latestShippedLookup[addrStr] = lookup
+			if len(lookup) > 0 {
+				lookups[addrStr] = lookup
+			}
 			latestShippedProvider[addrStr] = createNodeProvider(raw)
 			tombstoned[addrStr] = false
 		}
@@ -151,10 +170,6 @@ func (l *Ledger) Fleet(stack string) ([]FleetEntry, error) {
 		if p.Acceptance != nil {
 			acceptedAt = p.Acceptance.AcceptedAt
 		}
-		lookup := latestInput[addrStr].Lookup
-		if len(lookup) == 0 {
-			lookup = latestShippedLookup[addrStr]
-		}
 		provider := nodeProviderForAddress(p, addr)
 		if provider == nil {
 			provider = latestShippedProvider[addrStr]
@@ -164,7 +179,7 @@ func (l *Ledger) Fleet(stack string) ([]FleetEntry, error) {
 			Kind:       p.Kind,
 			ProposalID: p.ID,
 			AcceptedAt: acceptedAt,
-			Lookup:     lookup,
+			Lookup:     lookups[addrStr],
 			Provider:   provider,
 		})
 	}
