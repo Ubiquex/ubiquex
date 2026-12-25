@@ -364,9 +364,8 @@ func readLedgerHead(t *testing.T, ledgerDir string) string {
 }
 
 // mustExtractPlanHash pulls the "ubx-proposal: <hash>" line `ubx plan`
-// prints as its own last line -- unlike `ubx propose`'s bare trailer-only
-// output, plan's own hash line follows a full receipt, so this scans for
-// the line rather than assuming it's the entire output. UBI-49 polish:
+// prints as its own last line -- it follows a full receipt, so this scans
+// for the line rather than assuming it's the entire output. UBI-49 polish:
 // the line itself only ever shows the short (12-char + "…") form now
 // (ubiquex-knowledge/records/retired/cli-output-spec.md principle 3 -- the full hash is no longer
 // printed anywhere in human-text output at all), so this resolves it

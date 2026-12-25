@@ -206,9 +206,9 @@ type addressAttribute struct {
 
 // buildAddressListing fetches, at most once per distinct (source,
 // version) pair actually recorded across entries, that provider's real
-// schema (provider.ParseSource/Acquire/Launch/.Schema -- loadDiagramProviders'
-// own pattern, cli/propose.go), then lists each entry's own resource
-// type's referenceable attributes from it. Deliberately NOT providerPool
+// schema (provider.ParseSource/Acquire/Launch/.Schema), then lists each
+// entry's own resource type's referenceable attributes from it.
+// Deliberately NOT providerPool
 // (cli/providerpool.go): providerPool.Get refuses to launch any version
 // other than whatever [thirdparty_providers] currently pins, by design ("re-resolve
 // against the current config") -- exactly wrong here, since the whole

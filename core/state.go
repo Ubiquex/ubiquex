@@ -606,7 +606,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 			// later act). Gating it here would silently break that.
 			//
 			// Only a kind:change modify (core/resolver's own OpModify,
-			// `ubx plan`/`ubx resolve`/`ubx propose`'s own forward-looking
+			// `ubx plan`/`ubx resolve`'s own forward-looking
 			// "make this happen" proposals -- the founder's own exact
 			// UBI-89 repro shape) is gated: a modify only counts as
 			// "current truth" once it actually, successfully shipped

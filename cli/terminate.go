@@ -61,13 +61,10 @@ destroyed resource's own last-known state, per the full-state-at-review requirem
 saves the resolved-but-unaccepted proposal to .ubx/plans/<hash>.json, exactly like "ubx plan".
 
 This command never touches a ledger -- nothing here is accepted or shipped. Run "ubx ship
-<hash>" to accept (local tier, --confirm-destroys required) and ship in one step.
-
-"ubx destroy" is not an alias for this command -- it teaches toward "ubx terminate" instead,
-by design (ubiquex-knowledge/records/retired/cli-output-spec.md principle 6).`,
+<hash>" to accept (local tier, --confirm-destroys required) and ship in one step.`,
 		Args: cobra.MinimumNArgs(1),
 		// terminate has no "finding" concept, the same audit outcome as
-		// plan/propose/resolve (UBI-20 exit-code contract): it either
+		// plan/resolve (UBI-20 exit-code contract): it either
 		// resolves or it doesn't. 0 or 2 only -- exactly like "ubx plan",
 		// since nothing here is accepted, applied, or itself a finding.
 		SilenceUsage:  true,
@@ -178,28 +175,4 @@ func terminateSummary(addrs []string) string {
 		return fmt.Sprintf("terminate %s", addrs[0])
 	}
 	return fmt.Sprintf("terminate %d resources", len(addrs))
-}
-
-// newDestroyCmd is deliberately NOT an alias for "ubx terminate" (the
-// founder's own "decide at build" note on UBI-49's finding #7): every
-// other consent-relevant surface in this project is explicit rather than
-// aliased/implicit (double-consent, typed confirmations, the plan/ship
-// split itself), and ubiquex-knowledge/records/retired/cli-output-spec.md principle 6 (teaching
-// errors) is explicitly in this session's own scope -- a silent alias
-// would hide the rename from a terraform-trained user typing muscle
-// memory instead of teaching them the real verb. "ubx destroy" exists
-// purely so that muscle memory finds *something*, and that something
-// teaches.
-func newDestroyCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:           "destroy <address>...",
-		Short:         "Not a real command -- teaches toward \"ubx terminate\"",
-		Args:          cobra.ArbitraryArgs,
-		SilenceUsage:  true,
-		SilenceErrors: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return &ExitCodeError{Code: 2, Err: fmt.Errorf("destroy: there is no \"ubx destroy\" -- use \"ubx terminate\" (same destroys[] machinery underneath, ledger-derived, no authoring document needed)")}
-		},
-	}
-	return cmd
 }

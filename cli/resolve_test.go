@@ -92,7 +92,7 @@ func TestResolveAccept_SimpleCreate(t *testing.T) {
 
 // TestResolve_UnknownType confirms `ubx resolve` surfaces
 // resolver.ErrUnknownType as a plain error (exit 2 -- resolve has no
-// "finding" concept, same audit outcome as propose/init).
+// "finding" concept, same audit outcome as plan/init).
 func TestResolve_UnknownType(t *testing.T) {
 	ledgerDir := t.TempDir()
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}

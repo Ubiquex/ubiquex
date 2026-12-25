@@ -44,8 +44,8 @@ func requireDeno(t *testing.T) {
 // (the committed fixture is pretty-printed for reviewability, never
 // assumed to already be in canonical form itself).
 //
-// This is the SAME real, concrete values a real, live `ubx propose
-// --from-doc payments.md` run produced (UBI-33/34 session 4's own live
+// This is the SAME real, concrete values a real, live run of the old
+// markdown medium on payments.md produced (UBI-33/34 session 4's own live
 // finale, ubiquex-knowledge/records/retired/sdk.md's own "Live finale" section has the full real
 // transcript) -- this test's own passing is the ongoing, automated half
 // of that one-time convergence proof: if a future change to the runtime,

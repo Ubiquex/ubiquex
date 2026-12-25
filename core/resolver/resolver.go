@@ -324,8 +324,8 @@ type Override struct {
 // (a diagram edge names no attribute, so it can't be expressed as a
 // $ref/$cross the way every other dependency source is). Purely
 // additive and optional; every other producer of an intent file (a
-// hand-written JSON file, `ubx propose --from-doc`'s own draft, `ubx
-// resolve --from-code`'s own evaluated document) leaves it empty and is
+// hand-written JSON file, `ubx resolve --from-code`'s own evaluated
+// document) leaves it empty and is
 // completely unaffected -- see unionDependsOn (refs.go) for how it
 // merges into the identical dependency graph $ref/$cross scanning
 // already builds, not a second one.

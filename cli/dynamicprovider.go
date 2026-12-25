@@ -769,7 +769,7 @@ func dynamicProviderNamespaces(ctx context.Context, binPath, name string, params
 // defaultDynamicProviderRepo convention (no --dynamic-provider-bin flag
 // threaded through every real command this touches, `ubx sdk gen`'s own
 // only current caller) -- extending that flag to ubx resolve/ubx ship/
-// ubx propose/etc. is real, separate, not-yet-done work.
+// etc. is real, separate, not-yet-done work.
 func newDynamicProviderLaunchFunc(salt []byte, dynamic map[string]map[string]any) launchFunc {
 	return func(ctx context.Context, key, _ string) (executor.Applier, io.Closer, error) {
 		params, ok := dynamic[key]

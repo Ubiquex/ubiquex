@@ -14,14 +14,31 @@ func TestExitCode_VersionNeverNonZero(t *testing.T) {
 	requireExitCode(t, err, 0, out)
 }
 
-// TestExitCode_ProposeInvalidInput_ExitsTwo: propose has no "finding"
-// concept either -- a malformed input is a plain error, exit 2.
-func TestExitCode_ProposeInvalidInput_ExitsTwo(t *testing.T) {
+// draftProposalJSON is a resolved draft: no id and no acceptance yet.
+const draftProposalJSON = `{
+	"schema_version": 1,
+	"stack": "payments",
+	"parent": "",
+	"kind": "change",
+	"intent": {"summary": "postgres for payments", "sources": [{"kind": "dialogue", "ref": "d-1"}]},
+	"delta": {"creates": [{"stack": "payments", "type": "aws_db_instance", "name": "payments-db"}]},
+	"resolution": {"resolved_at": "2026-07-11T00:00:00Z"},
+	"cost_delta": {"monthly_usd": 59},
+	"blast_radius": {"creates": 1, "modifies": 0, "destroys": 0},
+	"status": "draft"
+}`
+
+// TestExitCode_Accept_InvalidInput_ExitsTwo: a file that is not a proposal
+// at all is a plain error, not a finding -- exit 2.
+func TestExitCode_Accept_InvalidInput_ExitsTwo(t *testing.T) {
 	proposalPath := filepath.Join(t.TempDir(), "not-json.json")
 	writeFile(t, proposalPath, "not valid json")
 
-	_, err := runUbx(t, nil, "propose", proposalPath)
+	_, err := runUbx(t, nil, "accept", proposalPath, "--ledger-dir", t.TempDir())
 	requireExitCode(t, err, 2, "")
+	if !strings.Contains(err.Error(), "parse proposal") {
+		t.Fatalf("expected a parse error, got: %v", err)
+	}
 }
 
 // TestExitCode_Init_ConflictingFlags_ExitsTwo: same story for init.
