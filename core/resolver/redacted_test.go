@@ -52,7 +52,7 @@ func TestResolve_CreateWithRedactedValue_Refused(t *testing.T) {
 			seedRedactedDB(t, l, "payments")
 			intent := intentFile("payments", ri("aws_db_instance", "replica", OpCreate, c.config))
 
-			_, err := Resolve(l, singleProvider(newFakeSchema()), intent, nil)
+			_, err := Resolve(l, singleProvider(newFakeSchema()), intent, nil, WithLedgerScope(allowAll{}))
 			if !errors.Is(err, ErrRedactedValue) {
 				t.Fatalf("err = %v, want ErrRedactedValue", err)
 			}

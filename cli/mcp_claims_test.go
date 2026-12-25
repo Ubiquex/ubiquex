@@ -122,6 +122,7 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"stacks", "A stack is served only from a ledger that holds that stack and no other", "TestMCPStartup_SharedLedgerIsRefusedBeforeTheHandshake"},
 		{"stacks", "If a stack's ledger comes to hold another stack's proposals, every call that opens it is refused", "TestMCP_EveryToolRefusesASharedLedger"},
 		{"stacks", "and so is a $cross or pin that reads it", "TestMCP_NeighbourWithASharedLedgerIsRefused"},
+		{"plan", "A plan changes the named stack only", "TestMCPApproval_ChangeOutsideTheStackIsRefused"},
 		{"plan", "a destroy or override naming another stack's address is refused, whether or not that stack is served", "TestMCPPlan_DestroyInAnotherStackIsRefused"},
 		{"plan", "a destroy or override naming another stack's address is refused", "TestMCPPlan_OverrideThatCannotApplyIsRefused"},
 		{"stacks", "only to refuse a destroy that would orphan something there", "TestMCPPlan_KnownDependentsExceptionOnlyRefusesAnOrphaningDestroy"},

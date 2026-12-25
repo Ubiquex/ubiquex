@@ -230,7 +230,7 @@ func TestShip_NoSuchHash_Errors(t *testing.T) {
 // TestPlanShip_CrossStackPin_StaleBlocksShip is the plan/ship-fusion twin of
 // TestResolveAccept_CrossStackPin_StaleBlocksAccept: a cross-stack pin
 // resolved by `ubx plan` must still block inline acceptance if the neighbor
-// ledger advances before `ubx ship` runs -- resolver.VerifyPins is called
+// ledger advances before `ubx ship` runs -- verifyPins is called
 // unconditionally from acceptPlanInline exactly like it is from accept.go.
 func TestPlanShip_CrossStackPin_StaleBlocksShip(t *testing.T) {
 	stackDir := t.TempDir()

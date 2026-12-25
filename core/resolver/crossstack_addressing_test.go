@@ -60,7 +60,7 @@ func TestResolve_CrossStack_ByStackName_ResolvesAgainstOwnBase(t *testing.T) {
 		ri("aws_db_instance", "db", OpCreate, `{"vpc_id":{"$cross":{"stack":"networking","to":"networking.aws_vpc.main.id"}}}`),
 	)
 
-	p, err := Resolve(l, singleProvider(schema), intent, nil)
+	p, err := Resolve(l, singleProvider(schema), intent, nil, WithLedgerScope(allowAll{}))
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
@@ -111,7 +111,7 @@ func TestResolve_CrossStack_ByStackName_ExternalOverride(t *testing.T) {
 		ri("aws_db_instance", "db", OpCreate, `{"vpc_id":{"$cross":{"stack":"external-team","to":"external-team.aws_vpc.main.id"}}}`),
 	)
 
-	p, err := Resolve(l, singleProvider(schema), intent, nil)
+	p, err := Resolve(l, singleProvider(schema), intent, nil, WithLedgerScope(allowAll{}))
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
@@ -163,7 +163,7 @@ func TestResolve_CrossStack_BothLedgerDirAndStack_Refused(t *testing.T) {
 	}
 }
 
-// TestVerifyPins_RemoteNeighbor_CatchesStaleness proves VerifyPins works
+// TestVerifyPins_RemoteNeighbor_CatchesStaleness proves VerifyPinsWithin works
 // identically for a remote-store-recorded pin, not just git-local: a
 // neighbor that advances after resolve time is caught via core.OpenRef,
 // exactly like ubiquex-knowledge/records/resolver-adversarial.md row 5 already proves for
@@ -184,21 +184,21 @@ func TestVerifyPins_RemoteNeighbor_CatchesStaleness(t *testing.T) {
 	intent := intentFile("payments",
 		ri("aws_db_instance", "db", OpCreate, `{"vpc_id":{"$cross":{"stack":"networking","to":"networking.aws_vpc.main.id"}}}`),
 	)
-	p, err := Resolve(l, singleProvider(schema), intent, nil)
+	p, err := Resolve(l, singleProvider(schema), intent, nil, WithLedgerScope(allowAll{}))
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
 
-	if err := VerifyPins(p); err != nil {
-		t.Fatalf("VerifyPins (before neighbor advances): %v", err)
+	if err := VerifyPinsWithin(p, allowAll{}); err != nil {
+		t.Fatalf("VerifyPinsWithin (before neighbor advances): %v", err)
 	}
 
 	// The neighbor ledger genuinely advances -- someone else accepted a
 	// change against it after this proposal was resolved.
 	seedLedger(t, neighbor, core.Address{Stack: "networking", Type: "aws_vpc", Name: "second"}, `{"id":"vpc-456"}`)
 
-	err = VerifyPins(p)
+	err = VerifyPinsWithin(p, allowAll{})
 	if !errors.Is(err, ErrCrossStackPinStale) {
-		t.Fatalf("VerifyPins (after neighbor advances) = %v, want ErrCrossStackPinStale", err)
+		t.Fatalf("VerifyPinsWithin (after neighbor advances) = %v, want ErrCrossStackPinStale", err)
 	}
 }

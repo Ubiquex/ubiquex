@@ -510,7 +510,7 @@ func TestResolve_CrossStack_NeighborLedgerNeverInitialized_Rejected(t *testing.T
 		ri("aws_db_instance", "db", OpCreate, `{"vpc_id":{"$cross":{"ledger_dir":"`+neighborDir+`","to":"networking.aws_vpc.main.id"}}}`),
 	)
 
-	_, err := Resolve(l, singleProvider(schema), intent, nil)
+	_, err := Resolve(l, singleProvider(schema), intent, nil, WithLedgerScope(allowAll{}))
 	if !errors.Is(err, ErrNeighborLedgerMissing) {
 		t.Fatalf("err = %v, want ErrNeighborLedgerMissing", err)
 	}
@@ -528,7 +528,7 @@ func TestResolve_CrossStack_AddressNeverRecordedInRealNeighborLedger_Rejected(t 
 		ri("aws_db_instance", "db", OpCreate, `{"vpc_id":{"$cross":{"ledger_dir":"`+neighborDir+`","to":"networking.aws_vpc.main.id"}}}`),
 	)
 
-	_, err := Resolve(l, singleProvider(schema), intent, nil)
+	_, err := Resolve(l, singleProvider(schema), intent, nil, WithLedgerScope(allowAll{}))
 	if !errors.Is(err, ErrCrossStackAddressNotFound) {
 		t.Fatalf("err = %v, want ErrCrossStackAddressNotFound", err)
 	}
@@ -550,7 +550,7 @@ func TestResolve_CrossStack_Concrete_RecordsPinnedHead(t *testing.T) {
 		ri("aws_db_instance", "db", OpCreate, `{"vpc_id":{"$cross":{"ledger_dir":"`+neighborDir+`","to":"networking.aws_vpc.main.id"}}}`),
 	)
 
-	p, err := Resolve(l, singleProvider(schema), intent, nil)
+	p, err := Resolve(l, singleProvider(schema), intent, nil, WithLedgerScope(allowAll{}))
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
@@ -577,14 +577,14 @@ func TestResolve_CrossStack_Concrete_RecordsPinnedHead(t *testing.T) {
 		t.Fatalf("ledger_dir = %q, want %q", pin.LedgerDir, neighborDir)
 	}
 
-	// row 5: neighbor advances between resolve and accept -- VerifyPins
+	// row 5: neighbor advances between resolve and accept -- VerifyPinsWithin
 	// must detect it.
-	if err := VerifyPins(p); err != nil {
-		t.Fatalf("VerifyPins before the neighbor advances: %v", err)
+	if err := VerifyPinsWithin(p, allowAll{}); err != nil {
+		t.Fatalf("VerifyPinsWithin before the neighbor advances: %v", err)
 	}
 	seedLedger(t, neighbor, core.Address{Stack: "networking", Type: "aws_vpc", Name: "second"}, `{"id":"vpc-456"}`)
-	if err := VerifyPins(p); !errors.Is(err, ErrCrossStackPinStale) {
-		t.Fatalf("VerifyPins after the neighbor advances: err = %v, want ErrCrossStackPinStale", err)
+	if err := VerifyPinsWithin(p, allowAll{}); !errors.Is(err, ErrCrossStackPinStale) {
+		t.Fatalf("VerifyPinsWithin after the neighbor advances: err = %v, want ErrCrossStackPinStale", err)
 	}
 }
 
@@ -610,7 +610,7 @@ func TestResolve_CrossStack_ResolutionInputRecordsReferencingResource(t *testing
 		ri("aws_vpc", "unrelated", OpCreate, `{}`),
 	)
 
-	p, err := Resolve(l, singleProvider(schema), intent, nil)
+	p, err := Resolve(l, singleProvider(schema), intent, nil, WithLedgerScope(allowAll{}))
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}

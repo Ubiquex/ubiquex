@@ -321,7 +321,7 @@ the result is saved as a hash-addressed plan file under .ubx/plans/, ready for
 				Destroys:      destroys,
 			}
 
-			p, err := resolver.Resolve(ledger, providers, intent, knownDependentsFor(cfg, knownDependents))
+			p, err := resolver.Resolve(ledger, providers, intent, knownDependentsFor(cfg, knownDependents), resolver.WithLedgerScope(allowAllLedgers{ledger}))
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("restore: %w", err)}
 			}

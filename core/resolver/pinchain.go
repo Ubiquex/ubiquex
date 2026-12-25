@@ -39,7 +39,7 @@ type PinHop struct {
 // informational multi-hop trace (stack A pins B, which itself pins C).
 //
 // Deliberately NEVER used to decide whether p itself may ship --
-// VerifyPins' own blocking staleness check stays exactly as it already
+// VerifyPinsWithin's own blocking staleness check stays exactly as it already
 // was, per-pair only: checked directly before this was built (not
 // assumed) that the actual current code only ever reads p's own
 // resolution.inputs, never a neighbor's, and that no design doc anywhere
@@ -59,7 +59,11 @@ type PinHop struct {
 // its own right (ubiquex-knowledge/records/retired/sdk.md's own row 5 "never a silent best-effort"
 // posture still holds: the cycle itself is worth surfacing, just not by
 // crashing the walk).
-func WalkPinChain(ctx context.Context, p *core.Proposal) ([]PinHop, error) {
+//
+// scope decides which ledgers may be opened, as for VerifyPinsWithin, at
+// every hop. A pin it refuses ends the walk with its error, and that
+// ledger is not opened.
+func WalkPinChain(ctx context.Context, p *core.Proposal, scope LedgerScope) ([]PinHop, error) {
 	var hops []PinHop
 	seen := map[string]bool{}
 	var walk func(pp *core.Proposal) error
@@ -74,7 +78,11 @@ func WalkPinChain(ctx context.Context, p *core.Proposal) ([]PinHop, error) {
 			}
 			seen[key] = true
 
-			neighbor, closeNeighbor, err := core.OpenRef(ctx, in.LedgerDir)
+			stack, err := allowPin(scope, in)
+			if err != nil {
+				return fmt.Errorf("walk pin chain for %s: %w", in.Resource, err)
+			}
+			neighbor, closeNeighbor, err := scope.OpenNeighbour(ctx, stack, in.LedgerDir, false)
 			if err != nil {
 				return fmt.Errorf("walk pin chain for %s: %w", in.Resource, err)
 			}

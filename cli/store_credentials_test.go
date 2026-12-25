@@ -368,7 +368,8 @@ func TestRecordedPin_KeepsWorking(t *testing.T) {
 		if err != nil || !strings.Contains(out, "pin chain (1 hop)") || strings.Contains(out, "STALE") {
 			t.Errorf("ubx why on a pin on %s: %v\n%s", address, err, out)
 		}
-		if !slices.Contains(*opened, address) {
+		// Through the address in payments' config, whichever was recorded.
+		if !slices.Equal(*opened, []string{billingOpened}) {
 			t.Errorf("opened %v", *opened)
 		}
 

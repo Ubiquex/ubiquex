@@ -115,7 +115,7 @@ by design (ubiquex-knowledge/records/retired/cli-output-spec.md principle 6).`,
 				Destroys:      args,
 			}
 
-			p, err := resolver.Resolve(ledger, providers, &intent, knownDependentsFor(cfg, knownDependents))
+			p, err := resolver.Resolve(ledger, providers, &intent, knownDependentsFor(cfg, knownDependents), resolver.WithLedgerScope(allowAllLedgers{ledger}))
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("terminate: %w", err)}
 			}

@@ -14,7 +14,7 @@ import (
 )
 
 // UBI-57 Part 2: real semantics question answered first, with evidence,
-// before any of this was written -- VerifyPins' own real code (read
+// before any of this was written -- VerifyPinsWithin' own real code (read
 // directly, core/resolver/resolver.go) only ever walks p's OWN
 // resolution.inputs, never opening a neighbor's proposal to check ITS
 // pins; no design doc anywhere in this codebase claims staleness should
@@ -24,7 +24,7 @@ import (
 // design AGREE on today's actual, per-pair-only behavior. Founder
 // confirmed directly, in-conversation, given that finding: build
 // WalkPinChain purely for VISIBILITY (ubx why/ubx addresses render the
-// full chain), never change VerifyPins' own blocking semantics. These
+// full chain), never change VerifyPinsWithin' own blocking semantics. These
 // tests prove BOTH halves of that decision at once: the chain is walked
 // correctly (multiple hops, per-hop staleness), AND an indirect
 // ancestor's own staleness never blocks the proposal that only directly
@@ -122,7 +122,7 @@ func threeStackFixture(t *testing.T) (pA *core.Proposal, security, networking *c
 	paymentsIntent := intentFile("payments",
 		ri("aws_db_instance", "db", OpCreate, `{"vpc_id":{"$cross":{"stack":"networking","to":"networking.aws_db_instance.db.id"}}}`),
 	)
-	pA, err = Resolve(payments, singleProvider(schema), paymentsIntent, nil)
+	pA, err = Resolve(payments, singleProvider(schema), paymentsIntent, nil, WithLedgerScope(allowAll{}))
 	if err != nil {
 		t.Fatalf("resolve payments: %v", err)
 	}
@@ -135,7 +135,7 @@ func threeStackFixture(t *testing.T) (pA *core.Proposal, security, networking *c
 func TestWalkPinChain_TwoHops_BothFresh(t *testing.T) {
 	pA, _, _ := threeStackFixture(t)
 
-	hops, err := WalkPinChain(context.Background(), pA)
+	hops, err := WalkPinChain(context.Background(), pA, allowAll{})
 	if err != nil {
 		t.Fatalf("WalkPinChain: %v", err)
 	}
@@ -156,7 +156,7 @@ func TestWalkPinChain_TwoHops_BothFresh(t *testing.T) {
 // KEY test: security (C) advances after networking (B) was seeded
 // against it, but payments (A) only ever pinned networking directly --
 // the second hop (networking->security) must show Stale: true, the
-// first hop (payments->networking) must NOT, and VerifyPins(pA) -- the
+// first hop (payments->networking) must NOT, and VerifyPinsWithin(pA) -- the
 // real, unmodified BLOCKING check -- must still return nil. This is the
 // actual "does C changing make A stale too" question, proven directly
 // rather than asserted.
@@ -168,7 +168,7 @@ func TestWalkPinChain_IndirectAncestorStale_NeverBlocksVerifyPins(t *testing.T) 
 	// itself is completely untouched.
 	seedLedger(t, security, core.Address{Stack: "security", Type: "aws_iam_role", Name: "second"}, `{"id":"role-def"}`)
 
-	hops, err := WalkPinChain(context.Background(), pA)
+	hops, err := WalkPinChain(context.Background(), pA, allowAll{})
 	if err != nil {
 		t.Fatalf("WalkPinChain: %v", err)
 	}
@@ -185,14 +185,14 @@ func TestWalkPinChain_IndirectAncestorStale_NeverBlocksVerifyPins(t *testing.T) 
 	// The actual semantics finding, proven directly: an indirect
 	// ancestor's own staleness never blocks the proposal that only
 	// directly pinned its immediate neighbor.
-	if err := VerifyPins(pA); err != nil {
-		t.Fatalf("VerifyPins(pA) = %v, want nil -- payments only directly pinned networking, which itself never moved; security's own staleness must never cascade into blocking payments", err)
+	if err := VerifyPinsWithin(pA, allowAll{}); err != nil {
+		t.Fatalf("VerifyPinsWithin(pA, allowAll{}) = %v, want nil -- payments only directly pinned networking, which itself never moved; security's own staleness must never cascade into blocking payments", err)
 	}
 }
 
 // TestWalkPinChain_DirectNeighborStale_StillCaughtByVerifyPins confirms
 // the OTHER half is unaffected too: when the DIRECT neighbor itself
-// moves (not an indirect ancestor), VerifyPins still catches it exactly
+// moves (not an indirect ancestor), VerifyPinsWithin still catches it exactly
 // as it always did -- WalkPinChain's own existence changes nothing about
 // that.
 func TestWalkPinChain_DirectNeighborStale_StillCaughtByVerifyPins(t *testing.T) {
@@ -204,8 +204,8 @@ func TestWalkPinChain_DirectNeighborStale_StillCaughtByVerifyPins(t *testing.T) 
 	// multi-hop tests for a complete before/after picture in one file.
 	seedLedger(t, networking, core.Address{Stack: "networking", Type: "aws_db_instance", Name: "second"}, `{"id":"db-456"}`)
 
-	if err := VerifyPins(pA); err == nil {
-		t.Fatal("VerifyPins(pA) = nil, want ErrCrossStackPinStale -- networking (the DIRECT neighbor) genuinely advanced")
+	if err := VerifyPinsWithin(pA, allowAll{}); err == nil {
+		t.Fatal("VerifyPinsWithin(pA, allowAll{}) = nil, want ErrCrossStackPinStale -- networking (the DIRECT neighbor) genuinely advanced")
 	}
 }
 
@@ -216,12 +216,12 @@ func TestWalkPinChain_NoCrossStackPins_EmptyChain(t *testing.T) {
 	l := core.Open(t.TempDir())
 	schema := newFakeSchema()
 	intent := intentFile("payments", ri("aws_db_instance", "db", OpCreate, `{"vpc_id":"vpc-123"}`))
-	p, err := Resolve(l, singleProvider(schema), intent, nil)
+	p, err := Resolve(l, singleProvider(schema), intent, nil, WithLedgerScope(allowAll{}))
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
 
-	hops, err := WalkPinChain(context.Background(), p)
+	hops, err := WalkPinChain(context.Background(), p, allowAll{})
 	if err != nil {
 		t.Fatalf("WalkPinChain: %v", err)
 	}
@@ -231,7 +231,7 @@ func TestWalkPinChain_NoCrossStackPins_EmptyChain(t *testing.T) {
 }
 
 // TestWalkPinChain_SingleHop_MatchesDirectPin confirms the one-hop case
-// (no further nesting) is exactly VerifyPins' own existing single-pin
+// (no further nesting) is exactly VerifyPinsWithin' own existing single-pin
 // view, just returned as a walkable chain of length 1.
 func TestWalkPinChain_SingleHop_MatchesDirectPin(t *testing.T) {
 	shared := memblob.OpenBucket(nil)
@@ -249,12 +249,12 @@ func TestWalkPinChain_SingleHop_MatchesDirectPin(t *testing.T) {
 	intent := intentFile("payments",
 		ri("aws_db_instance", "db", OpCreate, `{"vpc_id":{"$cross":{"stack":"networking","to":"networking.aws_vpc.main.id"}}}`),
 	)
-	p, err := Resolve(l, singleProvider(schema), intent, nil)
+	p, err := Resolve(l, singleProvider(schema), intent, nil, WithLedgerScope(allowAll{}))
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
 
-	hops, err := WalkPinChain(context.Background(), p)
+	hops, err := WalkPinChain(context.Background(), p, allowAll{})
 	if err != nil {
 		t.Fatalf("WalkPinChain: %v", err)
 	}
