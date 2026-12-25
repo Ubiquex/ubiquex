@@ -175,8 +175,7 @@ func (l *Loopback) token(stack, hash, renderedHash string) string {
 func (l *Loopback) show(w http.ResponseWriter, r *http.Request, stack, hash, notice string) {
 	pend, err := l.lookup(r.Context(), stack, hash)
 	if errors.Is(err, ErrNotPending) {
-		l.fail(w, http.StatusNotFound, "No such plan",
-			"Stack "+stack+" has no plan "+hash+" waiting for approval. It may have been superseded by a newer plan, or never existed. Ask the agent to plan the change again.")
+		l.noSuchPlan(w, stack, hash)
 		return
 	}
 	if err != nil {
@@ -242,7 +241,7 @@ func (l *Loopback) approve(w http.ResponseWriter, r *http.Request, stack, hash s
 
 	pend, err := l.lookup(r.Context(), stack, hash)
 	if errors.Is(err, ErrNotPending) {
-		l.fail(w, http.StatusNotFound, "No such plan", "Stack "+stack+" has no plan "+hash+" waiting for approval any more.")
+		l.noSuchPlan(w, stack, hash)
 		return
 	}
 	if err != nil {
@@ -302,6 +301,14 @@ func (l *Loopback) page(w http.ResponseWriter, status int, d pageData) {
 	_ = pageTemplate.Execute(w, d)
 }
 
+// noSuchPlan is the one answer for a hash that is not waiting here, whatever
+// the reason.
+func (l *Loopback) noSuchPlan(w http.ResponseWriter, stack, hash string) {
+	l.fail(w, http.StatusNotFound, "No such plan",
+		"Stack "+stack+" has no plan "+hash+" waiting for approval on this page. The page offers only plans that this running server made. "+
+			"A waiting plan is lost when the server stops, so a restart causes this too, and so does a change to the stack since the plan was made. Ask the agent to plan the change again.")
+}
+
 func (l *Loopback) fail(w http.ResponseWriter, status int, title, message string) {
 	l.page(w, status, pageData{Title: title, Message: message})
 }
@@ -353,6 +360,7 @@ var pageTemplate = template.Must(template.New("approve").Parse(`<!doctype html>
     {{if .Destroys}}<label><input type="checkbox" name="confirm_destroys" value="yes" required> This change destroys {{.Destroys}} resource(s), and I mean that.</label>{{end}}
     <button type="submit">Approve this change</button>
   </form>
+  <p class="muted">This plan waits here only while the server that made it is running. If that stops before you approve, ask the agent to plan the change again.</p>
   <p class="muted">Proposal <code>{{.Hash}}</code><br>Rendered hash <code>{{.RenderedHash}}</code></p>
 {{end}}
 </main></body>

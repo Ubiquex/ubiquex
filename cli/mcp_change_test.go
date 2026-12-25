@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"html"
 	"io"
 	"net/http"
@@ -23,8 +24,24 @@ import (
 type changeHarness struct {
 	root    string
 	addr    string
+	served  *servedStacks
 	page    *approval.Loopback
 	session *mcp.ClientSession
+}
+
+// pending puts p where the plan tool puts a plan it made: in the server's
+// memory, and in a file. The page takes nothing else, so this is how a test
+// shows it a plan that the plan tool would not make (ADR 0012).
+func (h *changeHarness) pending(t *testing.T, p *core.Proposal) string {
+	t.Helper()
+	st := h.served.byName[p.Stack]
+	hash := savePlan(t, st.Root, p)
+	data, err := os.ReadFile(planFilePath(st.Root, hash))
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.plans.keep(hash, p, data)
+	return hash
 }
 
 func newChangeHarness(t *testing.T) *changeHarness {
@@ -68,7 +85,7 @@ func newChangeHarnessForRoots(t *testing.T, roots ...string) *changeHarness {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { session.Close() })
-	return &changeHarness{root: roots[0], page: page, session: session}
+	return &changeHarness{root: roots[0], served: served, page: page, session: session}
 }
 
 func (h *changeHarness) plan(t *testing.T, intent map[string]any) planJSON {
@@ -318,8 +335,9 @@ func TestMCPChange_DestroyNeedsConfirmation(t *testing.T) {
 	}
 }
 
-// TestMCPChange_StaleAndTamperedPlans: a plan the stack has moved past, or a
-// plan file edited after it was made, is never offered for approval.
+// TestMCPChange_StaleAndTamperedPlans: a plan the stack has moved past, or
+// one that does not hash to what it is kept under, is never offered for
+// approval.
 func TestMCPChange_StaleAndTamperedPlans(t *testing.T) {
 	h := newChangeHarness(t)
 	first := h.plan(t, createWidgetB)
@@ -346,18 +364,27 @@ func TestMCPChange_StaleAndTamperedPlans(t *testing.T) {
 		"intent":    map[string]any{"summary": "add widget d"},
 		"resources": []any{map[string]any{"type": "fake_widget", "name": "d", "op": "create", "config": map[string]any{"name": "widget-d"}}},
 	})
-	path := planFilePath(h.root, third.ProposalHash)
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, bytes.Replace(raw, []byte("widget-d"), []byte("widget-x"), 1), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	h.corrupt(t, third.ProposalHash, "widget-d", "widget-x")
 	status, body = getPage(t, third.ApprovalURL)
 	if status != http.StatusConflict || !strings.Contains(body, "edited or corrupted") {
 		t.Fatalf("tampered plan page: status %d\n%s", status, body)
 	}
+}
+
+// corrupt changes a payments plan in the server's memory, which nothing in
+// ubx does.
+func (h *changeHarness) corrupt(t *testing.T, hash, from, to string) {
+	t.Helper()
+	plans := &h.served.byName["payments"].plans
+	p, ok, err := plans.get(hash)
+	if err != nil || !ok {
+		t.Fatalf("plan %s: %v, %v", hash, ok, err)
+	}
+	raw, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plans.keep(hash, p, bytes.Replace(raw, []byte(from), []byte(to), 1))
 }
 
 func TestMCPChange_ApplyRefusesUnknownHash(t *testing.T) {

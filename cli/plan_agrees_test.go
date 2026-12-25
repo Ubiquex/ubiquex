@@ -62,7 +62,8 @@ func recordedWidget(t *testing.T, root, name string) recordedAt {
 	return r
 }
 
-// planFor is an honest plan of verb for mine, as ubx makes it.
+// planFor is an honest plan of verb for mine, or that creates new, as ubx
+// makes it.
 func (g *applyGate) planFor(t *testing.T, verb string) *core.Proposal {
 	t.Helper()
 	var hash string
@@ -72,6 +73,11 @@ func (g *applyGate) planFor(t *testing.T, verb string) *core.Proposal {
 			"intent": map[string]any{"summary": "rename mine"},
 			"resources": []any{map[string]any{"type": "fake_widget", "name": "mine", "op": "modify",
 				"config": map[string]any{"name": "renamed", "tags": map[string]any{"token": "hunter2"}}}},
+		}).ProposalHash
+	case "create":
+		hash = g.plan(t, map[string]any{
+			"intent":    map[string]any{"summary": "a new widget"},
+			"resources": []any{map[string]any{"type": "fake_widget", "name": "new", "op": "create", "config": map[string]any{"name": "new"}}},
 		}).ProposalHash
 	case "destroy":
 		hash = g.plan(t, destroyIntent("payments.fake_widget.mine")).ProposalHash
@@ -110,49 +116,71 @@ type edited struct {
 	verb, name string
 	edit       func(p *core.Proposal, other recordedAt)
 	says       []string
+	target     string // payments.fake_widget.mine if empty
 }
 
 func setLookup(p *core.Proposal, o recordedAt) { p.Resolution.Inputs[0].Lookup = o.lookup }
 func setHash(p *core.Proposal, o recordedAt)   { p.Resolution.Inputs[0].ObservedHash = o.hash }
 
-// editedPlans is every way to edit what a plan says is there now.
+// editedPlans is every way to edit what a plan says is there now, or to
+// create over it.
 var editedPlans = []edited{
-	{"modify", "lookup", setLookup, []string{"its lookup differs"}},
-	{"modify", "hash", setHash, []string{"its observed_hash differs"}},
-	{"modify", "before", func(p *core.Proposal, o recordedAt) { p.Delta.Modifies[0].Before["name"] = o.attrs["name"] }, []string{"its before values differ at name"}},
-	{"modify", "no before", func(p *core.Proposal, _ recordedAt) { p.Delta.Modifies[0].Before = nil }, []string{"its before values differ at name"}},
+	{"modify", "lookup", setLookup, []string{"its lookup differs"}, ""},
+	{"modify", "hash", setHash, []string{"its observed_hash differs"}, ""},
+	{"modify", "before", func(p *core.Proposal, o recordedAt) { p.Delta.Modifies[0].Before["name"] = o.attrs["name"] }, []string{"its before values differ at name"}, ""},
+	{"modify", "no before", func(p *core.Proposal, _ recordedAt) { p.Delta.Modifies[0].Before = nil }, []string{"its before values differ at name"}, ""},
 	{"modify", "all of them", func(p *core.Proposal, o recordedAt) {
 		setLookup(p, o)
 		setHash(p, o)
 		p.Delta.Modifies[0].Before["name"] = o.attrs["name"]
-	}, []string{"its lookup differs", "its observed_hash differs", "its before values differ at name"}},
-	{"modify", "a second input first", secondInput(true), []string{"its lookup differs", "its observed_hash differs"}},
-	{"modify", "a second input last", secondInput(false), []string{"its lookup differs", "its observed_hash differs"}},
+	}, []string{"its lookup differs", "its observed_hash differs", "its before values differ at name"}, ""},
+	{"modify", "a second input first", secondInput(true), []string{"its lookup differs", "its observed_hash differs"}, ""},
+	{"modify", "a second input last", secondInput(false), []string{"its lookup differs", "its observed_hash differs"}, ""},
 	{"modify", "not live", func(p *core.Proposal, _ recordedAt) {
 		p.Delta.Modifies[0].Target.Name = "nothing"
 		p.Resolution.Inputs[0].Resource = "payments.fake_widget.nothing"
-	}, []string{"the ledger holds no live resource there"}},
+	}, []string{"the ledger holds no live resource there"}, "payments.fake_widget.nothing"},
 
-	{"destroy", "lookup", setLookup, []string{"its lookup differs"}},
-	{"destroy", "hash", setHash, []string{"its observed_hash differs"}},
-	{"destroy", "state", func(p *core.Proposal, o recordedAt) { p.Delta.Destroys[0].State = o.state }, []string{"its state differs at name, tags.token"}},
+	{"destroy", "lookup", setLookup, []string{"its lookup differs"}, ""},
+	{"destroy", "hash", setHash, []string{"its observed_hash differs"}, ""},
+	{"destroy", "state", func(p *core.Proposal, o recordedAt) { p.Delta.Destroys[0].State = o.state }, []string{"its state differs at name, tags.token"}, ""},
 	{"destroy", "all of them", func(p *core.Proposal, o recordedAt) {
 		setLookup(p, o)
 		setHash(p, o)
 		p.Delta.Destroys[0].State = o.state
-	}, []string{"its lookup differs", "its observed_hash differs", "its state differs at name, tags.token"}},
-	{"destroy", "a second input first", secondInput(true), []string{"its lookup differs", "its observed_hash differs"}},
-	{"destroy", "a second input last", secondInput(false), []string{"its lookup differs", "its observed_hash differs"}},
+	}, []string{"its lookup differs", "its observed_hash differs", "its state differs at name, tags.token"}, ""},
+	{"destroy", "a second input first", secondInput(true), []string{"its lookup differs", "its observed_hash differs"}, ""},
+	{"destroy", "a second input last", secondInput(false), []string{"its lookup differs", "its observed_hash differs"}, ""},
 	{"destroy", "not live", func(p *core.Proposal, _ recordedAt) {
 		p.Delta.Destroys[0].Address.Name = "nothing"
 		p.Resolution.Inputs[0].Resource = "payments.fake_widget.nothing"
-	}, []string{"the ledger holds no live resource there"}},
+	}, []string{"the ledger holds no live resource there"}, "payments.fake_widget.nothing"},
 
-	{"revert", "lookup", setLookup, []string{"its lookup differs"}},
+	{"revert", "lookup", setLookup, []string{"its lookup differs"}, ""},
 	{"revert", "after", func(p *core.Proposal, o recordedAt) {
 		p.Delta.Modifies[0].After["tags.token"] = json.RawMessage(`"hunter3"`)
-	}, []string{"its after values differ at tags.token"}},
-	{"revert", "a second input first", secondInput(true), []string{"its lookup differs", "its observed_hash differs"}},
+	}, []string{"its after values differ at tags.token"}, ""},
+	{"revert", "a second input first", secondInput(true), []string{"its lookup differs", "its observed_hash differs"}, ""},
+
+	// No verb makes these (UBI-346).
+	{"create", "at a live address", func(p *core.Proposal, _ recordedAt) { editCreate(p, "name", "mine") },
+		[]string{"it creates the resource, and the ledger already holds a live one there"}, ""},
+	{"create", "carrying state", func(p *core.Proposal, o recordedAt) { editCreate(p, "state", o.state) },
+		[]string{"it creates the resource and states what it is, which only an adoption does"}, "payments.fake_widget.new"},
+}
+
+// editCreate sets key in p's first create.
+func editCreate(p *core.Proposal, key string, value any) {
+	var node map[string]any
+	if err := json.Unmarshal(p.Delta.Creates[0], &node); err != nil {
+		panic(err)
+	}
+	node[key] = value
+	raw, err := json.Marshal(node)
+	if err != nil {
+		panic(err)
+	}
+	p.Delta.Creates[0] = raw
 }
 
 // eachEdited runs f on every edited plan, saved as a pending one.
@@ -163,8 +191,8 @@ func eachEdited(t *testing.T, f func(t *testing.T, g *applyGate, p *core.Proposa
 			p := g.planFor(t, c.verb)
 			c.edit(p, recordedWidget(t, g.root, "other"))
 			target := "payments.fake_widget.mine"
-			if c.name == "not live" {
-				target = "payments.fake_widget.nothing"
+			if c.target != "" {
+				target = c.target
 			}
 			again := "Plan the change again"
 			if c.verb == "revert" {
@@ -199,7 +227,7 @@ func saysAll(t *testing.T, what, got string, wants []string) {
 // and `ubx accept` all refuse it, and nothing reaches the ledger.
 func TestPlanThatDisagrees_IsNotOfferedOrAccepted(t *testing.T) {
 	eachEdited(t, func(t *testing.T, g *applyGate, p *core.Proposal, says []string) {
-		hash, head := savePlan(t, g.root, p), ledgerHead(t, g.root)
+		hash, head := g.pending(t, p), ledgerHead(t, g.root)
 
 		status, body := getPage(t, g.page.URL()+"/approve/payments/"+hash)
 		if status == http.StatusOK || strings.Contains(body, "rendered_hash") {
@@ -247,7 +275,7 @@ func TestMCPApply_RefusesAPlanThatDisagreesWithTheLedger(t *testing.T) {
 
 // TestMCPApply_AppliesAPlanThatAgrees: the same plans, not edited.
 func TestMCPApply_AppliesAPlanThatAgrees(t *testing.T) {
-	for _, verb := range []string{"modify", "destroy", "revert"} {
+	for _, verb := range []string{"create", "modify", "destroy", "revert"} {
 		t.Run(verb, func(t *testing.T) {
 			g := twoWidgets(t)
 			p := g.planFor(t, verb)
@@ -255,7 +283,7 @@ func TestMCPApply_AppliesAPlanThatAgrees(t *testing.T) {
 				// What a scan read is not the ledger's to check.
 				p.Delta.Modifies[0].Before["tags.token"] = json.RawMessage(`"something else"`)
 			}
-			hash := savePlan(t, g.root, p)
+			hash := g.pending(t, p)
 			pageURL := g.page.URL() + "/approve/payments/" + hash
 			_, body := getPage(t, pageURL)
 			rh, token, _ := formOf(t, body)
@@ -481,7 +509,7 @@ func TestPlan_ProviderSourceIsTheLedgers(t *testing.T) {
 	h := newChangeHarnessForRoots(t, dir)
 	refused := func(what string, p *core.Proposal, says string) {
 		t.Helper()
-		hash := savePlan(t, dir, p)
+		hash := h.pending(t, p)
 		if status, body := getPage(t, h.page.URL()+"/approve/payments/"+hash); status == http.StatusOK || !strings.Contains(body, says) {
 			t.Errorf("%s: the page: status %d\n%s", what, status, body)
 		}

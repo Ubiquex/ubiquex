@@ -410,9 +410,8 @@ func TestPendingPlan_WithCredentialsIsRefused(t *testing.T) {
 	draft := stackChange("payments", head, "reader")
 	draft.Resolution.Inputs = append(draft.Resolution.Inputs, core.ResolutionInput{Kind: "cross_stack_pin", Resource: "billing.fake_widget.main",
 		From: "payments.fake_widget.reader", ObservedHash: "sha256:01", PinnedHead: pinned, LedgerDir: billingOpened})
-	hash := savePlan(t, root, draft)
-
 	h := newChangeHarnessForRoots(t, root, roots["billing"])
+	hash := h.pending(t, draft)
 	_, body := getPage(t, h.page.URL()+"/approve/payments/"+hash)
 	if !strings.Contains(body, "Plan the change again") || strings.Contains(body, "rendered_hash") {
 		t.Errorf("the approval page: %s", body)

@@ -218,7 +218,7 @@ func collide(t *testing.T, a, b func(name string) *core.Proposal) (pa, pb *core.
 
 // TestMCPWhy_AnotherStacksPrefixIsNotAmbiguous: a prefix payments' and
 // billing's proposals share means payments' one, whichever of the two is
-// in the ledger and whichever is a plan file. Two of payments' own are
+// in the ledger and whichever is a plan. Two of payments' own are
 // still ambiguous. With billing in the ledger MCP refuses the call, so
 // every case asks resolveServedRef directly, and why as well where the
 // ledger is payments' alone.
@@ -235,10 +235,6 @@ func TestMCPWhy_AnotherStacksPrefixIsNotAmbiguous(t *testing.T) {
 			root, _ := servedFixtureStack(t)
 			head := ledgerHead(t, root)
 			h := newChangeHarnessFor(t, root, "")
-			served, err := loadServedStacks([]string{root}, &strings.Builder{})
-			if err != nil {
-				t.Fatal(err)
-			}
 			entry, plan, prefix := collide(t,
 				func(name string) *core.Proposal { return stackChange(c.ledger, head, name) },
 				func(name string) *core.Proposal { return stackChange(c.plan, head, name) })
@@ -247,8 +243,11 @@ func TestMCPWhy_AnotherStacksPrefixIsNotAmbiguous(t *testing.T) {
 				t.Fatal(err)
 			}
 			planHash := savePlan(t, root, plan)
+			if c.plan == "payments" {
+				h.pending(t, plan)
+			}
 
-			got, _, err := resolveServedRef(core.Open(root), served.byName["payments"], prefix)
+			got, _, err := resolveServedRef(core.Open(root), h.served.byName["payments"], prefix)
 			if c.ambiguous {
 				if err == nil || !strings.Contains(err.Error(), "ambiguous") || !strings.Contains(err.Error(), accepted.ID) || !strings.Contains(err.Error(), planHash) {
 					t.Fatalf("two of payments' own proposals share %s: %v", prefix, err)

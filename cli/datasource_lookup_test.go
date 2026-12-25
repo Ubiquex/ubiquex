@@ -41,7 +41,7 @@ func misdirectedPlan(t *testing.T, g *applyGate) (planJSON, *core.Proposal, stri
 		t.Fatalf("plan gave %s the lookup %+v, want its own", g.addr, p.Resolution.Inputs)
 	}
 	p.Resolution.Inputs[0].Lookup = json.RawMessage(`{"name":"theirs"}`)
-	return good, &p, savePlan(t, g.root, &p)
+	return good, &p, g.pending(t, &p)
 }
 
 var misdirectedWants = []string{"a data source's lookup", "payments.fake_widget.mcp-fixture", "Plan the change again"}

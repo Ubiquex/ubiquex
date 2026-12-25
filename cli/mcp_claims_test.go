@@ -35,8 +35,17 @@ import (
 // 0010).
 func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 	claims := []struct{ tool, phrase, test string }{
-		{"plan", "saves the result as a pending plan in the stack's .ubx/plans/ directory", "TestMCPPlan_WritesOnlyPlanFiles"},
-		{"plan", "deletes this stack's other plan files that the ledger has moved past", "TestMCPPlan_WritesOnlyPlanFiles"},
+		{"plan", "keeps the result in this server's memory as a pending plan", "TestMCPApproval_RestartLosesWaitingPlans"},
+		{"plan", "writes a copy to the stack's .ubx/plans/ directory", "TestMCPPlan_WritesOnlyPlanFiles"},
+		{"plan", "for people and for `ubx ship`", "TestMCPApproval_PlanTheCLIMadeIsNotOffered"},
+		{"plan", "drops this stack's other pending plans and plan files that the ledger has moved past", "TestMCPPlan_WritesOnlyPlanFiles"},
+		{"plan", "drops this stack's other pending plans and plan files that the ledger has moved past", "TestMCPPlan_DropsPlansTheLedgerHasMovedPast"},
+		{"plan", "The approval page offers only plans this tool made in this running server", "TestMCPApproval_HandWrittenPlanFilesAreNotOffered"},
+		{"plan", "The approval page offers only plans this tool made in this running server", "TestMCPApproval_PlanTheCLIMadeIsNotOffered"},
+		{"plan", "never reads the plan files: changing or adding one there changes nothing on the page", "TestMCPApproval_ChangedPlanFileHasNoEffect"},
+		{"plan", "never reads the plan files: changing or adding one there changes nothing on the page", "TestMCPApproval_HandWrittenPlanFilesAreNotOffered"},
+		{"plan", "A waiting plan is lost when this server stops, and then has to be planned again", "TestMCPApproval_RestartLosesWaitingPlans"},
+		{"plan", "A plan that was approved is in the ledger and is not lost", "TestMCPApproval_RestartLosesWaitingPlans"},
 		{"plan", "No infrastructure is changed, nothing is added to the ledger, and no acceptance is created", "TestMCPPlan_WritesOnlyPlanFiles"},
 		{"plan", "You cannot approve it, and no tool can", "TestMCP_ListTools"},
 		{"plan", "You cannot approve it, and no tool can", "TestMCPChange_PageRefusesForgedApprovals"},
@@ -66,6 +75,9 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"apply", "in the same words as one that does not exist", "TestMCPApply_AnotherStacksProposalIsRefused"},
 		{"apply", "A proposal_hash that is another stack's is refused", "TestMCP_ProposalScope_BothStacksServed"},
 		{"apply", "Before starting the provider", "TestMCPApply_RefusesAPlanThatDisagreesWithTheLedger"},
+		{"apply", "nothing it creates is at an address the ledger held as live when the change was planned", "TestMCPApply_RefusesAPlanThatDisagreesWithTheLedger"},
+		{"apply", "no create states what the resource is, which only an adoption does", "TestMCPApply_RefusesAPlanThatDisagreesWithTheLedger"},
+		{"apply", "no create states what the resource is, which only an adoption does", "TestVerifyPlan_Creates"},
 		{"apply", "what the change says is there now agrees with the ledger as it was when the change was planned", "TestMCPApply_RefusesAPlanThatDisagreesWithTheLedger"},
 		{"apply", "the lookup that finds it, its observed_hash, the before values of a modify or the state of a destroy", "TestVerifyPlan_ValuesAreTheRecordedOnes"},
 		{"apply", "its provider source, unless the ledger recorded no provider or the stack no longer declares that one", "TestPlan_ProviderSourceIsTheLedgers"},
@@ -85,6 +97,8 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"apply", "Someone else's change to it in that time cannot be told apart", "TestShipDestroy_ResumedChange"},
 		{"why", "An id or prefix is matched only against this stack's own proposals and pending plans", "TestMCPWhy_AnotherStacksPrefixIsNotAmbiguous"},
 		{"why", "in the same words as one that does not exist", "TestMCPWhy_AnotherStacksProposalIsNotFound"},
+		{"why", "A pending plan is one this running server's plan tool made", "TestMCPApproval_HandWrittenPlanFilesAreNotOffered"},
+		{"why", "It is lost when the server stops, and a plan file made any other way is not found here", "TestMCPApproval_RestartLosesWaitingPlans"},
 		{"why", "one that is another stack's is refused", "TestMCP_ProposalScope_BothStacksServed"},
 		{"scan", "It creates no proposal, never ships or accepts anything, and adds nothing to the ledger", "TestMCPScan_WalksTheStack"},
 		{"scan", "It creates no proposal", "TestMCPScan_SchemaIsReadOnly"},
@@ -282,7 +296,7 @@ func TestMCPPlan_WritesOnlyPlanFiles(t *testing.T) {
 	if _, err := ledger.Read(p.ProposalHash); err == nil {
 		t.Fatal("plan put its proposal in the ledger")
 	}
-	for _, want := range []string{"saved as a file in the stack's .ubx/plans/", fmt.Sprintf("%d older plan file(s)", len(stalePaths)), "deleted",
+	for _, want := range []string{"A copy was saved as a file in the stack's .ubx/plans/", fmt.Sprintf("%d older plan file(s)", len(stalePaths)), "deleted",
 		"No infrastructure has been changed and nothing has been approved", p.ApprovalURL} {
 		if !strings.Contains(p.Next, want) {
 			t.Errorf("next does not say %q:\n%s", want, p.Next)

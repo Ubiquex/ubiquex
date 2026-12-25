@@ -234,3 +234,72 @@ func TestLastLookup_IgnoresWhatADishonestPlanSays(t *testing.T) {
 		}
 	}
 }
+
+// TestVerifyPlan_Creates: a change creates only where the ledger holds
+// nothing live, and does not state what it creates (UBI-346).
+func TestVerifyPlan_Creates(t *testing.T) {
+	l := Open(t.TempDir())
+	live, gone := Address{Stack: "payments", Type: "fake_widget", Name: "live"}, Address{Stack: "payments", Type: "fake_widget", Name: "gone"}
+	adoptForTest(t, l, live, json.RawMessage(`{"id":"1"}`))
+	adoptForTest(t, l, gone, json.RawMessage(`{"id":"2"}`))
+	destroy := acceptForTest(t, l, planOn(t, l, KindChange, gone, true, nil))
+	create := func(kind ProposalKind, node string) *Proposal {
+		p := inputForTest(t, l, kind, "2026-12-25T00:00:00Z", Delta{Creates: []json.RawMessage{json.RawMessage(node)}})
+		if kind == KindChange {
+			p.BlastRadius.Creates = 1
+		}
+		return p
+	}
+	const isLive, states = "the ledger already holds a live one there", "states what it is"
+	notYet := create(KindChange, `{"stack":"payments","type":"fake_widget","name":"gone","config":{}}`)
+	if err := l.VerifyPlan(notYet, nil); err == nil || !strings.Contains(err.Error(), isLive) {
+		t.Errorf("a destroy that was only approved: %v", err)
+	}
+	applyWithLookupForTest(t, l, destroy.ID, gone, "")
+
+	for _, c := range []struct {
+		node string
+		says []string
+	}{
+		{`{"stack":"payments","type":"fake_widget","name":"new","config":{}}`, nil},
+		{`{"stack":"payments","type":"fake_widget","name":"gone","config":{}}`, nil},
+		{`{"stack":"payments","type":"fake_widget","name":"new","config":{"state":"on"}}`, nil},
+		{`{"stack":"payments","type":"fake_widget","name":"live","config":{}}`, []string{isLive}},
+		{`{"stack":"payments","type":"fake_widget","name":"new","config":{},"Name":"live"}`, []string{isLive}},
+		{`{"stack":"payments","type":"fake_widget","name":"new","config":{},"state":{"id":"9"}}`, []string{states}},
+		{`{"stack":"payments","type":"fake_widget","name":"new","state":{"id":"9"}}`, []string{states}},
+		{`{"stack":"payments","type":"fake_widget","name":"new","config":{},"state":null}`, []string{states}},
+		{`{"stack":"payments","type":"fake_widget","name":"new","config":{},"State":{"id":"9"}}`, []string{states}},
+		{`{"stack":"payments","type":"fake_widget","name":"live","config":{},"state":{"id":"9"}}`, []string{isLive, states}},
+	} {
+		err := l.VerifyPlan(create(KindChange, c.node), nil)
+		if len(c.says) == 0 && err != nil || len(c.says) > 0 && !errors.Is(err, ErrDisagreesWithLedger) {
+			t.Errorf("%s: %v", c.node, err)
+		}
+		for _, say := range c.says {
+			if err != nil && !strings.Contains(err.Error(), say) {
+				t.Errorf("%s: %v, want %q", c.node, err, say)
+			}
+		}
+	}
+	// An adoption is what states a resource.
+	if err := l.VerifyPlan(create(KindAdoption, `{"stack":"payments","type":"fake_widget","name":"new","state":{"id":"9"}}`), nil); err != nil {
+		t.Errorf("an adoption: %v", err)
+	}
+
+	// Its own create, once applied, is not held against a change.
+	p := acceptForTest(t, l, create(KindChange, `{"stack":"payments","type":"fake_widget","name":"new","config":{}}`))
+	applyWithLookupForTest(t, l, p.ID, Address{Stack: "payments", Type: "fake_widget", Name: "new"}, `{"id":"3"}`)
+	if err := l.VerifyPlan(p, nil); err != nil {
+		t.Errorf("a change applied already: %v", err)
+	}
+	// Nor is one from before this check that created over a live resource.
+	over := acceptForTest(t, l, create(KindChange, `{"stack":"payments","type":"fake_widget","name":"live","config":{}}`))
+	if err := l.VerifyPlan(over, nil); err == nil {
+		t.Error("approved and not applied: accepted")
+	}
+	applyWithLookupForTest(t, l, over.ID, live, `{"id":"4"}`)
+	if err := l.VerifyPlan(over, nil); err != nil {
+		t.Errorf("applied already: %v", err)
+	}
+}

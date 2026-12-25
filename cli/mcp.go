@@ -98,11 +98,16 @@ the ubx CLI still works on a shared ledger.
 Every tool sees only the served stacks. None takes a path; a $cross in plan may read only a served
 stack, from that stack's own ledger, and is refused, before anything is resolved, when it names any
 other; and the approval page and why refuse a plan whose cross-stack pin names an unserved stack or
-ledger, without opening it. A plan destroys only the named stack's own resources, and one filed by
-hand that destroys another's cannot be approved. A proposal id resolves only among the named stack's
-proposals and plans; any other id is refused as one that does not exist.
+ledger, without opening it. A plan destroys only the named stack's own resources. A proposal id
+resolves only among the named stack's proposals and pending plans; any other id is refused as one
+that does not exist.
 The one exception is known_dependents in a served stack's own .ubx/config: a destroy reads
 those ledgers, wherever they are, only to refuse a destroy that would orphan a dependant.
+
+The approval page offers only plans that the plan tool of the same running server made. The server
+keeps them in memory, so a waiting plan is lost when it stops and has to be planned again; an approved
+one is in the ledger. plan also writes each to .ubx/plans/, for people and for ubx ship, but the page
+never reads that directory: a plan made by the CLI is accepted with ubx accept or ubx ship.
 
 Boundary by omission: ubx accept/revert-plan are NOT exposed here, deliberately, and no tool
 approves a proposal. Accepting a proposal is a recorded human decision -- never something an

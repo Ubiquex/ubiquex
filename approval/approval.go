@@ -49,8 +49,8 @@ type Handle struct {
 //
 // Exactly one of Draft and Accepted is set. Draft is a resolved proposal
 // that is not in the ledger yet, already checked to hash to the handle it
-// was looked up under. Accepted is the ledger's own entry, when the
-// proposal was approved already.
+// was looked up under. The channel may write to it. Accepted is the ledger's
+// own entry, when the proposal was approved already.
 type Pending struct {
 	Ledger   *core.Ledger
 	Close    func() error

@@ -238,21 +238,22 @@ func TestMCPPlan_CrossByStackName(t *testing.T) {
 	}
 }
 
-// TestMCP_PinReadsAStackOnlyFromItsOwnLedger: a plan file pinning billing
+// TestMCP_PinReadsAStackOnlyFromItsOwnLedger: a plan pinning billing
 // through payments' own ledger cannot be approved, and why says so, served
 // or not. The same pin on billing's own ledger can be once it is served.
 func TestMCP_PinReadsAStackOnlyFromItsOwnLedger(t *testing.T) {
 	payments, _ := servedFixtureStack(t)
 	billing := billingStack(t)
+	unserved := newChangeHarnessForRoots(t, payments)
+	both := newChangeHarnessForRoots(t, payments, billing)
 	pinnedTo := func(root string) string {
 		draft := stackChange("payments", ledgerHead(t, payments), "reader")
 		draft.Resolution.Inputs = []core.ResolutionInput{{Kind: "cross_stack_pin", Resource: "billing.fake_widget.invoice", From: "payments.fake_widget.reader",
 			ObservedHash: "sha256:01", PinnedHead: ledgerHead(t, root), LedgerDir: root}}
-		return savePlan(t, payments, draft)
+		unserved.pending(t, draft)
+		return both.pending(t, draft)
 	}
 	wrong, right := pinnedTo(payments), pinnedTo(billing)
-	unserved := newChangeHarnessForRoots(t, payments)
-	both := newChangeHarnessForRoots(t, payments, billing)
 
 	for _, c := range []struct {
 		h          *changeHarness

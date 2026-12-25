@@ -134,8 +134,7 @@ func TestMCPPlan_CrossToAServedStackIsPlanned(t *testing.T) {
 
 // foreignPinPlan files a plan in payments whose resolution carries a
 // cross_stack_pin on billing's real ledger at its real head: the shape
-// the $cross bypass used to leave behind, or anyone can write into
-// .ubx/plans/ by hand. Unscoped, it passes the pin check.
+// the $cross bypass used to leave behind. Unscoped, it passes the pin check.
 func foreignPinPlan(t *testing.T, h *changeHarness, billing string) string {
 	t.Helper()
 	planned := h.plan(t, createWidgetB)
@@ -154,18 +153,7 @@ func foreignPinPlan(t *testing.T, h *changeHarness, billing string) string {
 	if err := resolver.VerifyPinsWithin(draft, allowAllLedgers{core.Open(h.root)}); err != nil {
 		t.Fatalf("precondition: unscoped, this pin should verify: %v", err)
 	}
-	hash, err := core.Hash(draft)
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, err := json.MarshalIndent(draft, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := writePlanFile(h.root, hash, data); err != nil {
-		t.Fatal(err)
-	}
-	return hash
+	return h.pending(t, draft)
 }
 
 func TestMCPApproval_PlanWithAForeignPinIsRefused(t *testing.T) {
@@ -173,11 +161,7 @@ func TestMCPApproval_PlanWithAForeignPinIsRefused(t *testing.T) {
 	h := newChangeHarness(t)
 	hash := foreignPinPlan(t, h, billing)
 
-	served, err := loadServedStacks([]string{h.root}, &strings.Builder{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = pendingLookup(served)(context.Background(), "payments", hash)
+	_, err := pendingLookup(h.served)(context.Background(), "payments", hash)
 	if !errors.Is(err, resolver.ErrCrossOutsideScope) {
 		t.Fatalf("the approval page's lookup accepted a plan with a pin outside the served set: %v", err)
 	}

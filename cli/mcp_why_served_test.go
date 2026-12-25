@@ -200,7 +200,7 @@ func TestMCPWhy_BrokenChainIsFailed(t *testing.T) {
 }
 
 // TestMCPWhy_UnapprovedPlans: a plan the ledger has moved past, or one
-// edited after it was made, can never be approved, and is not pending.
+// that is not what it was when it was made, can never be approved, and is not pending.
 func TestMCPWhy_UnapprovedPlans(t *testing.T) {
 	h := newChangeHarness(t)
 	first := h.plan(t, createWidgetB)
@@ -218,11 +218,7 @@ func TestMCPWhy_UnapprovedPlans(t *testing.T) {
 		"intent":    map[string]any{"summary": "add widget d"},
 		"resources": []any{map[string]any{"type": "fake_widget", "name": "d", "op": "create", "config": map[string]any{"name": "widget-d"}}},
 	})
-	path := planFilePath(h.root, third.ProposalHash)
-	raw, _ := os.ReadFile(path)
-	if err := os.WriteFile(path, bytes.Replace(raw, []byte("widget-d"), []byte("widget-x"), 1), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	h.corrupt(t, third.ProposalHash, "widget-d", "widget-x")
 	w = h.why(t, map[string]any{"subject": third.ProposalHash})
 	if w.Verdict != verdictUnapproved || !strings.Contains(w.VerdictWhy, "edited or corrupted") {
 		t.Fatalf("why on a tampered plan: %+v", w)

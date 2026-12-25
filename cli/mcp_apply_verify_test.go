@@ -305,6 +305,8 @@ func TestMCPApply_DescriptionClaimsAreTested(t *testing.T) {
 		{"Before starting the provider", "TestMCPApply_RefusesRewrittenConfig"},
 		{"every proposal the change builds on, this one included, still hashes to its own id", "TestMCPApply_RefusesAlteredAncestor"},
 		{"every resource it creates, modifies or destroys is in the named stack", "TestMCPApply_ChangeOutsideTheStackIsRefused"},
+		{"nothing it creates is at an address the ledger held as live when the change was planned", "TestMCPApply_RefusesAPlanThatDisagreesWithTheLedger"},
+		{"no create states what the resource is, which only an adoption does", "TestMCPApply_RefusesAPlanThatDisagreesWithTheLedger"},
 		{"never a removed or unknown method", "TestMCPApply_RefusesFabricatedPRMerge"},
 		{"never a removed or unknown method", "TestMCPApply_RefusesUnknownMethod"},
 		{"the stored page the human was shown still hashes to the acceptance's rendered_hash", "TestMCPApply_RefusesOverwrittenStoredRender"},

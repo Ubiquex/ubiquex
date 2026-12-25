@@ -416,13 +416,13 @@ func verbOf(name string) string {
 }
 
 // TestMCPApproval_ChangeOutsideTheStackIsRefused: on a ledger that is
-// payments' alone, a plan file that creates, modifies or destroys billing's
+// payments' alone, a plan that creates, modifies or destroys billing's
 // resource is not offered for approval, and why says it cannot be
 // (UBI-333, UBI-331).
 func TestMCPApproval_ChangeOutsideTheStackIsRefused(t *testing.T) {
 	h := newChangeHarness(t)
 	for name, p := range outsidePayments(t, h.root, h.addr, "billing.fake_widget.invoice") {
-		hash := savePlan(t, h.root, p)
+		hash := h.pending(t, p)
 		want := verbOf(name) + ` billing.fake_widget.invoice, which is not in stack "payments"`
 		status, body := getPage(t, h.page.URL()+"/approve/payments/"+hash)
 		if status == http.StatusOK || strings.Contains(body, "rendered_hash") || !strings.Contains(body, html.EscapeString(want)) {
@@ -435,7 +435,10 @@ func TestMCPApproval_ChangeOutsideTheStackIsRefused(t *testing.T) {
 	// The same changes to payments' own resources are offered.
 	adopt(t, h.root, paymentsAddr("fake_widget", "second"), `{"name":"second"}`, `{"name":"second"}`)
 	for name, p := range outsidePayments(t, h.root, h.addr, "payments.fake_widget.second") {
-		if status, body := getPage(t, h.page.URL()+"/approve/payments/"+savePlan(t, h.root, p)); status != http.StatusOK || !strings.Contains(body, "rendered_hash") {
+		if name == "creates" {
+			p = outsidePayments(t, h.root, h.addr, "payments.fake_widget.free")[name]
+		}
+		if status, body := getPage(t, h.page.URL()+"/approve/payments/"+h.pending(t, p)); status != http.StatusOK || !strings.Contains(body, "rendered_hash") {
 			t.Errorf("%s, payments' own: status %d\n%s", name, status, body)
 		}
 	}
@@ -454,7 +457,7 @@ func TestMCPApproval_ChangeOutsideTheStackOpensNoOtherLedger(t *testing.T) {
 	p.Stack = "payments"
 	p.Resolution.Inputs = []core.ResolutionInput{{Kind: "cross_stack_pin", Resource: "billing.fake_widget.main", ObservedHash: "sha256:01", PinnedHead: nobodysID, LedgerDir: remoteStoreName + "/billing/"}}
 	*opened = nil
-	_, body := getPage(t, h.page.URL()+"/approve/payments/"+savePlan(t, roots["payments"], p))
+	_, body := getPage(t, h.page.URL()+"/approve/payments/"+h.pending(t, p))
 	if !strings.Contains(body, "creates billing.fake_widget.invoice") || len(*opened) != 0 {
 		t.Errorf("opened %v:\n%s", *opened, body)
 	}
