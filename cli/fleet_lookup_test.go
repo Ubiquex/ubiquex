@@ -13,7 +13,7 @@ import (
 // that reads live state by the fleet's lookup used to read it by the old
 // key and report the rename back as drift (UBI-335): `ubx status --drift`,
 // the fleet scan, which also saved a proposal to record it, the walk
-// `ubx render --from-drift` uses, and ubx_status.
+// `ubx render --from-drift` uses, and the scan tool's walk.
 func TestFleetWalks_AfterARenameThereIsNoDrift(t *testing.T) {
 	noCloudCredentials(t)
 	root, _ := servedFixtureStack(t)
@@ -45,9 +45,7 @@ func TestFleetWalks_AfterARenameThereIsNoDrift(t *testing.T) {
 		t.Errorf("render's drift walk over %d: %v, %+v", len(fleet), err, drifted)
 	}
 
-	var status statusJSON
-	callToolJSON(t, connectMCPTestClientServing(t, root), "ubx_status", map[string]any{"stack": "payments", "drift": true}, &status)
-	if status.Summary.Total != 2 || status.Summary.Drifted != 0 || status.Summary.Unreadable != 0 {
-		t.Errorf("ubx_status: %+v", status)
+	if out, text := scanCall(t, connectMCPTestClientServing(t, root), nil); out.Summary != (scanServedSummary{Total: 2, Clean: 2}) {
+		t.Errorf("scan: %s", text)
 	}
 }

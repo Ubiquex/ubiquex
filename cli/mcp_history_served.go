@@ -13,15 +13,12 @@ import (
 // ubiquex-knowledge/plans/cli-to-mcp-migration.md §5). What has happened
 // in one served stack, newest first, in pages.
 //
-// It differs from ubx_history in three ways. It returns only the named
-// stack's proposals: one git-local ledger can hold several stacks', and
-// the others in it are not served
+// It differs from `ubx history --json` in three ways. It returns only the
+// named stack's proposals: one git-local ledger can hold several stacks',
+// and the others in it are not served
 // (ubiquex-knowledge/decisions/0010-the-served-set-is-the-only-scope.md,
-// 2026-12-20 amendment). It pages back with before. And it marks an
+// 2026-12-20 amendment). It returns a page at a time. And it marks an
 // acceptance whose method no longer exists.
-//
-// ubx_history stays alongside it for now: removing it is a later step of
-// the migration, not this one.
 
 type historyServedInput struct {
 	Stack  string `json:"stack" jsonschema:"a stack name, as the stacks tool lists it"`
@@ -72,7 +69,7 @@ func registerServedHistoryTool(server *mcp.Server, served *servedStacks) {
 }
 
 // servedHistory is one page of stack's history out of chain (oldest
-// first, every stack the ledger holds). The entries are ubx_history's;
+// first, every stack the ledger holds). The entries are `ubx history --json`'s;
 // Total and Truncated are about this stack alone, and Truncated is about
 // what is older than this page, so on the last page it is false however
 // many newer proposals before skipped.
@@ -106,4 +103,29 @@ func servedHistory(chain []*core.Proposal, stack, before string, limit int) (*hi
 		out.Entries[i].RemovedMethod = core.RemovedAcceptanceMethod(out.Entries[i].AcceptedVia) != ""
 	}
 	return &out, nil
+}
+
+// historyToolLimit applies history's default and ceiling.
+//
+// A real default rather than "everything": a long-lived ledger's whole
+// chain dumped into a model's context is an unbounded cost, and the
+// answer to "what has happened here" is almost always in the recent
+// end. A ceiling as well as a default, because a caller asking for
+// 100000 is not making an informed choice about context budget, and the
+// payload's own total/truncated fields mean a capped answer still says
+// how much history it did not return. Zero or negative means unset, not
+// unlimited: unlimited is not on the menu here at all.
+func historyToolLimit(requested int) int {
+	const (
+		defaultLimit = 50
+		maxLimit     = 500
+	)
+	switch {
+	case requested <= 0:
+		return defaultLimit
+	case requested > maxLimit:
+		return maxLimit
+	default:
+		return requested
+	}
 }

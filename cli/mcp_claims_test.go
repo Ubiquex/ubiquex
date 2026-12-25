@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -74,12 +75,6 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"scan", "come from the stack's own .ubx/config, exactly as for schema, plan and apply", "TestMCP_ProviderComesFromTheStackConfig"},
 		{"scan", "A sensitive attribute's value is returned only as a salted fingerprint, in the diff as well", "TestMCPScan_SensitiveValuesAreFingerprints"},
 		{"scan", "none adopts an unmanaged resource, and none records or reverts drift", "TestMCP_ListTools"},
-		{"ubx_scan", "it never ships or accepts anything and never adds a proposal to the ledger", "TestMCP_Scan_New"},
-		{"ubx_scan", "It does write one thing to the stack: the ledger's salt, created on first use", "TestMCP_Scan_WritesOnlyTheSalt"},
-		{"ubx_scan", "no call can name a binary to run or supply provider configuration", "TestMCP_ProviderIsNeverNamedByTheCall"},
-		{"ubx_scan", "come from the stack's own .ubx/config, exactly as for schema, plan and apply", "TestMCP_ProviderComesFromTheStackConfig"},
-		{"ubx_status", "no call can name a binary to run or supply provider configuration", "TestMCP_ProviderIsNeverNamedByTheCall"},
-		{"ubx_status", "come from the stack's own .ubx/config, exactly as for schema, plan and apply", "TestMCP_StatusDriftComesFromTheStackConfig"},
 		{"stacks", "These are the only stacks any tool here accepts", "TestMCP_UnservedStackIsRefusedByEveryTool"},
 		{"stacks", "since no tool takes a path", "TestMCP_LedgerDirIsNeverHonoured"},
 		{"stacks", "each stack also lists the addresses that are gone and the proposal that destroyed each, which why explains", "TestMCPStacks_IncludeDestroyed"},
@@ -319,31 +314,6 @@ func TestMCPWhy_WritesNothing(t *testing.T) {
 	}
 }
 
-// TestMCP_Scan_WritesOnlyTheSalt: on a stack with no salt yet, ubx_scan
-// creates it, and that is the only change to the stack root.
-func TestMCP_Scan_WritesOnlyTheSalt(t *testing.T) {
-	t.Setenv("FAKEPROVIDER_MODE", "ok-v6")
-	ledgerDir := withFakeProvider(t, ubxRoot(t))
-	session := connectMCPTestClientServing(t, ledgerDir)
-
-	before := snapshot(t, ledgerDir)
-	if _, ok := before[filepath.Join(".ubx", "salt")]; ok {
-		t.Fatal("precondition: the fixture already has a salt")
-	}
-	res := callTool(t, session, "ubx_scan", map[string]any{
-		"stack": "payments", "type": "fake_widget", "name": "salt-fixture",
-		"lookup": `{"name":"salt-fixture","tags":{"env":"prod"}}`,
-	})
-	if res.IsError {
-		t.Fatalf("ubx_scan: %s", toolTextContent(t, res))
-	}
-	got := changed(before, snapshot(t, ledgerDir))
-	want := []string{".gitignore", filepath.Join(".ubx", "salt")}
-	if strings.Join(got, ",") != strings.Join(want, ",") {
-		t.Fatalf("ubx_scan changed %v, want only the salt and its .gitignore line: %v", got, want)
-	}
-}
-
 // TestMCP_ServedToolsAgreeWhetherAnythingIsServed: `ubx mcp` never starts
 // with nothing served (TestMCPStartup_*), so no client can reach this
 // state. A server built with an empty set anyway still has every tool say
@@ -351,18 +321,14 @@ func TestMCP_Scan_WritesOnlyTheSalt(t *testing.T) {
 // nothing while the others refuse.
 func TestMCP_ServedToolsAgreeWhetherAnythingIsServed(t *testing.T) {
 	calls := map[string]map[string]any{
-		"ubx_why":     {"query": "payments.fake_widget.a"},
-		"ubx_status":  {"stack": "payments"},
-		"ubx_history": {"stack": "payments"},
-		"ubx_scan":    {"stack": "payments", "type": "fake_widget", "name": "a", "lookup": `{"name":"a"}`},
-		"stacks":      {},
-		"state":       {"stack": "payments"},
-		"schema":      {"stack": "payments"},
-		"why":         {"stack": "payments", "subject": "payments.fake_widget.a"},
-		"history":     {"stack": "payments"},
-		"scan":        {"stack": "payments"},
-		"plan":        {"stack": "payments", "intent": map[string]any{}},
-		"apply":       {"stack": "payments", "proposal_hash": strings.Repeat("a", 64)},
+		"stacks":  {},
+		"state":   {"stack": "payments"},
+		"schema":  {"stack": "payments"},
+		"why":     {"stack": "payments", "subject": "payments.fake_widget.a"},
+		"history": {"stack": "payments"},
+		"scan":    {"stack": "payments"},
+		"plan":    {"stack": "payments", "intent": map[string]any{}},
+		"apply":   {"stack": "payments", "proposal_hash": strings.Repeat("a", 64)},
 	}
 
 	unserved := connectMCPTestClient(t)
@@ -400,24 +366,15 @@ const billingEntry = `{
 }`
 
 // TestStackProposalCount_CountsOnlyTheStack: on a ledger holding two
-// stacks, the count behind state's and ubx_status's proposals_total is the
-// named stack's. MCP refuses such a ledger (ADR 0011), so the filter is
-// tested directly; on one it does serve, the two tools agree.
+// stacks, the count behind state's proposals_total is the named stack's.
+// MCP refuses such a ledger (ADR 0011), so the filter is tested directly.
 func TestStackProposalCount_CountsOnlyTheStack(t *testing.T) {
 	root, _ := servedFixtureStack(t)
 	h := newChangeHarnessFor(t, root, "")
 	var st stateJSON
 	callToolJSON(t, h.session, "state", map[string]any{"stack": "payments"}, &st)
-	res := callTool(t, h.session, "ubx_status", map[string]any{"stack": "payments"})
-	if res.IsError {
-		t.Fatalf("ubx_status payments: %s", toolTextContent(t, res))
-	}
-	if got := res.StructuredContent.(map[string]any)["summary"].(map[string]any)["proposals_total"].(float64); got != 1 || st.Summary.ProposalsTotal != 1 {
-		t.Errorf("proposals_total: ubx_status %v, state %d, want 1", got, st.Summary.ProposalsTotal)
-	}
-	msg := callToolError(t, h.session, "ubx_status", map[string]any{"stack": ""})
-	if !strings.Contains(msg, "Served stacks: payments") {
-		t.Errorf("ubx_status with no stack: want a refusal naming the served stacks, got %s", msg)
+	if st.Summary.ProposalsTotal != 1 {
+		t.Errorf("proposals_total: state %d, want 1", st.Summary.ProposalsTotal)
 	}
 
 	writeHandWrittenEntry(t, root, strings.Replace(billingEntry, "PARENT", ledgerHead(t, root), 1), "2026-08-01T09:06:00Z", "invoice")
@@ -431,12 +388,13 @@ func TestStackProposalCount_CountsOnlyTheStack(t *testing.T) {
 }
 
 // UBI-328, ADR 0010's 2026-12-20 amendment: an agent never names an
-// executable. scan, ubx_scan and ubx_status take no provider_path, source,
-// provider_version or provider_config; the fields are gone from their
-// input schemas, so a call that still sends one is rejected by the schema
-// before any handler runs. provider_path here names a script that would
-// leave a marker if anything ever ran it, and the stack is left exactly
-// as it was: not even the salt is written.
+// executable. No tool takes a provider_path, source, provider_version or
+// provider_config; the fields are in none of the input schemas, so a call
+// that sends one is rejected by the schema before any handler runs. scan is
+// called with each of them, since the scan tool before it did take them.
+// provider_path here names a script that would leave a marker if anything
+// ever ran it, and the stack is left exactly as it was: not even the salt
+// is written.
 func TestMCP_ProviderIsNeverNamedByTheCall(t *testing.T) {
 	root := withFakeProvider(t, ubxRoot(t))
 	marker := filepath.Join(t.TempDir(), "launched")
@@ -453,24 +411,17 @@ func TestMCP_ProviderIsNeverNamedByTheCall(t *testing.T) {
 		"provider_version": "5.0.0",
 		"provider_config":  `{"region":"us-east-1"}`,
 	}
-	base := map[string]map[string]any{
-		"scan": {
-			"stack": "payments", "type": "fake_widget", "name": "never-launched",
-			"lookup": `{"name":"never-launched"}`,
-		},
-		"ubx_scan": {
-			"stack": "payments", "type": "fake_widget", "name": "never-launched",
-			"lookup": `{"name":"never-launched"}`,
-		},
-		"ubx_status": {"stack": "payments", "drift": true},
+	forms := []map[string]any{
+		{"stack": "payments"},
+		{"stack": "payments", "type": "fake_widget", "name": "never-launched", "lookup": `{"name":"never-launched"}`},
 	}
-	for tool, args := range base {
+	for _, args := range forms {
 		for field, value := range fields {
 			call := map[string]any{field: value}
 			for k, v := range args {
 				call[k] = v
 			}
-			res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: tool, Arguments: call})
+			res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "scan", Arguments: call})
 			var refusal string
 			switch {
 			case err != nil:
@@ -478,10 +429,10 @@ func TestMCP_ProviderIsNeverNamedByTheCall(t *testing.T) {
 			case res.IsError:
 				refusal = toolTextContent(t, res)
 			default:
-				t.Fatalf("%s with %s succeeded; the schema must reject it: %s", tool, field, toolTextContent(t, res))
+				t.Fatalf("scan with %s succeeded; the schema must reject it: %s", field, toolTextContent(t, res))
 			}
 			if !strings.Contains(refusal, "unexpected additional properties") || !strings.Contains(refusal, field) {
-				t.Errorf("%s with %s: want the schema's rejection naming the field, got %s", tool, field, refusal)
+				t.Errorf("scan with %s: want the schema's rejection naming the field, got %s", field, refusal)
 			}
 		}
 	}
@@ -493,15 +444,12 @@ func TestMCP_ProviderIsNeverNamedByTheCall(t *testing.T) {
 		t.Errorf("a rejected call changed the stack: %v", changed(before, after))
 	}
 
-	// And none of the schemas offers the fields at all.
+	// And no tool's schema offers the fields at all.
 	res, err := session.ListTools(context.Background(), &mcp.ListToolsParams{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, tool := range res.Tools {
-		if _, ok := base[tool.Name]; !ok {
-			continue
-		}
 		b, err := json.Marshal(tool.InputSchema)
 		if err != nil {
 			t.Fatal(err)
@@ -521,31 +469,21 @@ func TestMCP_ProviderIsNeverNamedByTheCall(t *testing.T) {
 }
 
 // The provider comes from the stack's .ubx/config, including its
-// [providers] table, which ubx_scan and ubx_status ignored before UBI-328
-// and which schema, plan and apply already honoured. This stack declares
-// only [providers.fake]; the dynamic launch is pointed at fakeprovider.
+// [providers] table, as it does for schema, plan and apply. This stack
+// declares only [providers.fake]; the dynamic launch is pointed at
+// fakeprovider. scan reads through it both what the call describes and what
+// the ledger holds.
 func TestMCP_ProviderComesFromTheStackConfig(t *testing.T) {
 	withFakeDynamicLaunch(t)
-	t.Setenv("FAKEPROVIDER_MODE", "ok-v6")
-	root := ubxRoot(t)
-	if err := os.WriteFile(filepath.Join(root, ".ubx", "config.hcl"),
-		[]byte("stack = \"payments\"\n\nproviders = {\n  fake = {\n    source = \"ubiquex/fake\"\n  }\n}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	root, _ := servedFixtureStack(t)
+	writeConfig(t, root, "stack = \"payments\"\n\n[providers.fake]\nsource = \"ubiquex/fake\"\n")
 	session := connectMCPTestClientServing(t, root)
 
-	res := callTool(t, session, "ubx_scan", map[string]any{
-		"stack": "payments", "type": "fake_widget", "name": "from-config",
-		"lookup": `{"name":"from-config"}`,
-	})
-	if res.IsError {
-		t.Fatalf("ubx_scan on a [providers]-only stack: %s", toolTextContent(t, res))
-	}
-	if payload := res.StructuredContent.(map[string]any); payload["outcome"] != "new" {
-		t.Fatalf("want outcome=new read through [providers.fake], got %v", payload)
-	}
 	if out, text := scanCall(t, session, map[string]any{"type": "fake_widget", "name": "from-config", "lookup": `{"name":"from-config"}`}); out.Summary.Unmanaged != 1 {
 		t.Fatalf("scan on a [providers]-only stack: %s", text)
+	}
+	if out, text := scanCall(t, session, nil); out.Summary != (scanServedSummary{Total: 1, Clean: 1}) {
+		t.Fatalf("want the one resource read clean through [providers.fake], got %s", text)
 	}
 }
 
@@ -553,44 +491,56 @@ func TestMCP_ProviderComesFromTheStackConfig(t *testing.T) {
 // cannot make up the difference. The refusal says where the provider is
 // configured, and nothing is written, not even the salt.
 func TestMCP_StackWithNoProviderIsRefused(t *testing.T) {
-	root := ubxRoot(t)
+	root, addr, _ := buildFixtureLedger(t)
+	writeConfig(t, root, "stack = \"payments\"\n")
+	if err := os.Remove(filepath.Join(root, ".ubx", "salt")); err != nil {
+		t.Fatal(err)
+	}
 	session := connectMCPTestClientServing(t, root)
 	before := snapshot(t, root)
 
-	for _, tool := range []string{"scan", "ubx_scan"} {
-		text := callToolError(t, session, tool, map[string]any{
-			"stack": "payments", "type": "fake_widget", "name": "no-provider",
-			"lookup": `{"name":"no-provider"}`,
-		})
+	for _, args := range []map[string]any{
+		{"stack": "payments"},
+		{"stack": "payments", "address": addr},
+		{"stack": "payments", "type": "fake_widget", "name": "no-provider", "lookup": `{"name":"no-provider"}`},
+	} {
+		text := callToolError(t, session, "scan", args)
 		if !strings.Contains(text, "configures no provider") || !strings.Contains(text, ".ubx/config") {
-			t.Fatalf("%s: want a refusal naming the missing provider configuration, got %q", tool, text)
+			t.Fatalf("scan %v: want a refusal naming the missing provider configuration, got %q", args, text)
 		}
 	}
-	if after := snapshot(t, root); fmt.Sprint(after) != fmt.Sprint(before) {
-		t.Errorf("a refused scan changed the stack: %v", changed(before, after))
+	if got := changed(before, snapshot(t, root)); len(got) != 0 {
+		t.Errorf("a refused scan changed the stack: %v", got)
 	}
 }
 
-// ubx_status's drift read takes the same route: a [providers]-only stack
-// is read through the pool, not refused for want of a per-call provider.
-func TestMCP_StatusDriftComesFromTheStackConfig(t *testing.T) {
-	withFakeDynamicLaunch(t)
-	t.Setenv("FAKEPROVIDER_MODE", "ok-v6")
-	ledgerDir, _, _ := buildFixtureLedger(t)
-	writeConfig(t, ledgerDir, "stack = \"payments\"\n\n[providers.fake]\nsource = \"ubiquex/fake\"\n")
-	session := connectMCPTestClientServing(t, ledgerDir)
-
-	res := callTool(t, session, "ubx_status", map[string]any{"stack": "payments", "drift": true})
-	if res.IsError {
-		t.Fatalf("ubx_status drift on a [providers]-only stack: %s", toolTextContent(t, res))
-	}
-	var out struct {
-		Summary struct{ Total, Drifted, Unreadable int } `json:"summary"`
-	}
-	if err := json.Unmarshal([]byte(toolTextContent(t, res)), &out); err != nil {
-		t.Fatal(err)
-	}
-	if out.Summary.Total != 1 || out.Summary.Drifted != 0 || out.Summary.Unreadable != 0 {
-		t.Fatalf("want the one resource read clean through [providers.fake], got %s", toolTextContent(t, res))
+// A call that names no stack is refused with the names it could have used.
+// Left out altogether, the schema refuses it: stack is required.
+func TestMCP_CallWithNoStackNamesTheServedOnes(t *testing.T) {
+	root, addr := servedFixtureStack(t)
+	h := newChangeHarnessFor(t, root, "")
+	for tool, args := range map[string]map[string]any{
+		"state":   {},
+		"schema":  {},
+		"why":     {"subject": addr},
+		"history": {},
+		"scan":    {},
+		"plan":    {"intent": createWidgetB},
+		"apply":   {"proposal_hash": nobodysID},
+	} {
+		res, err := h.session.CallTool(context.Background(), &mcp.CallToolParams{Name: tool, Arguments: args})
+		if err == nil {
+			err = errors.New(toolTextContent(t, res))
+			if !res.IsError {
+				t.Errorf("%s without a stack succeeded: %v", tool, err)
+			}
+		}
+		if !strings.Contains(err.Error(), "stack") {
+			t.Errorf("%s without a stack: %v", tool, err)
+		}
+		args["stack"] = ""
+		if msg := callToolError(t, h.session, tool, args); !strings.Contains(msg, "stack is required. Served stacks: payments") {
+			t.Errorf("%s with an empty stack: %s", tool, msg)
+		}
 	}
 }

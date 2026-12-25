@@ -2,26 +2,14 @@ package cli
 
 import (
 	"context"
-	"time"
 
 	"github.com/ubiquex/ubiquex/core"
 )
 
-// statusJSONOptions is computeStatusJSON's input -- mirrors `ubx
-// status`'s own flags exactly (UBI-25, ubiquex-knowledge/records/retired/architecture.md -- MCP
-// server), except the provider flags: with drift, the provider comes
-// from the served stack's config, never from the call (stackReaders,
-// UBI-328).
-type statusJSONOptions struct {
-	Drift   bool
-	Timeout time.Duration
-}
-
 // stackProposalCount is how many proposals in chain belong to stack, or
 // all of them when stack is empty. One git-local ledger can hold more than
 // one stack's proposals, and a count for a named stack that included the
-// others is the number state and ubx_status tell an agent to rely on
-// (UBI-322).
+// others is the number state tells an agent to rely on (UBI-322).
 func stackProposalCount(chain []*core.Proposal, stack string) int {
 	if stack == "" {
 		return len(chain)
@@ -35,21 +23,11 @@ func stackProposalCount(chain []*core.Proposal, stack string) int {
 	return n
 }
 
-// computeStatusJSON is the `ubx_status` MCP tool's own "walk the fleet,
-// build the payload" logic. It produces the exact same *statusJSON shape
-// `ubx status --json` does, but is no longer literally shared code with
-// it -- `cli/status.go`'s own RunE grew its own [ledger]-aware open
-// (openLedgerForStack, UBI-32) independently, and this function is the
-// one place left that still needed the identical fix; a stale version of
-// this comment claimed the two were still one shared implementation,
-// which stopped being true the moment that happened and was never
-// corrected until now. err is non-nil only for a genuine failure (ledger
-// unreadable, provider acquisition/launch failed); a per-resource read
-// failure during --drift is recorded as that resource's own "unreadable"
-// status in the payload, never a function-level error -- the walk always
-// completes, matching `ubx status`'s own "never abort the report"
-// behavior.
-func computeStatusJSON(ctx context.Context, st *servedStack, opts statusJSONOptions) (*statusJSON, error) {
+// computeStatusJSON is what the state tool reports about a whole stack:
+// its fold, in the shape `ubx status --json` gives without --drift. It
+// reads the ledger only. Comparing with live state is scan's job, so
+// drift_checked is always false here and no resource has a status.
+func computeStatusJSON(ctx context.Context, st *servedStack) (*statusJSON, error) {
 	ledger, closeLedger, err := st.openLedgerToFold(ctx)
 	if err != nil {
 		return nil, err
@@ -66,112 +44,20 @@ func computeStatusJSON(ctx context.Context, st *servedStack, opts statusJSONOpti
 	if err != nil {
 		return nil, err
 	}
-	proposalsTotal := stackProposalCount(chain, st.Name)
 
-	if !opts.Drift {
-		resources := make([]statusResourceJSON, 0, len(fleet))
-		for _, e := range fleet {
-			resources = append(resources, statusResourceJSON{
-				Address:    addressToJSON(e.Address),
-				Kind:       string(e.Kind),
-				ProposalID: e.ProposalID,
-				AcceptedAt: e.AcceptedAt,
-			})
-		}
-		return &statusJSON{
-			Format:       jsonFormatVersion,
-			DriftChecked: false,
-			Resources:    resources,
-			Summary:      statusSummaryJSON{Total: len(fleet), ProposalsTotal: proposalsTotal},
-		}, nil
-	}
-
-	timeout := opts.Timeout
-	if timeout == 0 {
-		timeout = 60 * time.Second
-	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-
-	if err := requireStackProvider(st.Cfg); err != nil {
-		return nil, err
-	}
-	salt, err := ledger.Salt()
-	if err != nil {
-		return nil, err
-	}
-	readers, err := newStackReaders(st.Cfg, salt)
-	if err != nil {
-		return nil, err
-	}
-	defer readers.Close()
-
-	var driftedCount, unreadableCount int
 	resources := make([]statusResourceJSON, 0, len(fleet))
 	for _, e := range fleet {
-		entry := statusResourceJSON{
+		resources = append(resources, statusResourceJSON{
 			Address:    addressToJSON(e.Address),
 			Kind:       string(e.Kind),
 			ProposalID: e.ProposalID,
 			AcceptedAt: e.AcceptedAt,
-		}
-
-		if len(e.Lookup) == 0 {
-			unreadableCount++
-			entry.Status = "unreadable"
-			entry.Reason = "no lookup key recorded for this resource (authored before the resolution.inputs lookup amendment, or never had one)"
-			resources = append(resources, entry)
-			continue
-		}
-
-		prov, err := readers.forResource(ctx, e.Address, e.Provider)
-		if err != nil {
-			unreadableCount++
-			entry.Status = "unreadable"
-			entry.Reason = err.Error()
-			resources = append(resources, entry)
-			continue
-		}
-		res, err := core.RunScan(ctx, prov.Reader, ledger, core.ScanRequest{
-			Address:        e.Address,
-			ProviderConfig: prov.Config,
-			CurrentState:   e.Lookup,
-			ProviderSource: prov.Source,
 		})
-		if err != nil {
-			unreadableCount++
-			entry.Status = "unreadable"
-			entry.Reason = err.Error()
-			resources = append(resources, entry)
-			continue
-		}
-
-		switch res.Outcome {
-		case core.ScanUnchanged:
-			entry.Status = "clean"
-		case core.ScanDrifted:
-			driftedCount++
-			entry.Status = "drifted"
-		default:
-			// ScanNew: see status.go's own identical comment -- a
-			// malformed/hand-authored proposal, not something a
-			// well-formed scan-generated ledger ever produces.
-			unreadableCount++
-			entry.Status = "unreadable"
-			entry.Reason = "ledger has no reconstructable prior state for this address"
-		}
-		resources = append(resources, entry)
 	}
-
 	return &statusJSON{
 		Format:       jsonFormatVersion,
-		DriftChecked: true,
+		DriftChecked: false,
 		Resources:    resources,
-		Summary: statusSummaryJSON{
-			Total:          len(fleet),
-			Drifted:        driftedCount,
-			Unreadable:     unreadableCount,
-			ProposalsTotal: proposalsTotal,
-		},
+		Summary:      statusSummaryJSON{Total: len(fleet), ProposalsTotal: stackProposalCount(chain, st.Name)},
 	}, nil
 }

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
+	"sort"
 	"strings"
 	"testing"
 
@@ -54,7 +56,7 @@ func connectServingFixture(t *testing.T, root string) *mcp.ClientSession {
 }
 
 // connectMCPTestClient wires an in-memory (never a real stdio
-// subprocess) client to a fresh ubx MCP server -- the same three tools
+// subprocess) client to a fresh ubx MCP server -- the same tools
 // `ubx mcp` registers, connected the way mcp.NewInMemoryTransports's own
 // doc comment prescribes: server connects first, then client.
 func connectMCPTestClient(t *testing.T) *mcp.ClientSession {
@@ -137,27 +139,32 @@ func buildFixtureLedgerAt(t *testing.T, dir string) (ledgerDir string, addr, pro
 	return ledgerDir, "payments.fake_widget.mcp-fixture", mustExtractID(t, acceptOut)
 }
 
+// TestMCP_ListTools: the server offers exactly these eight tools (ADR
+// 0005), the same ones when started with --serve and without it.
 func TestMCP_ListTools(t *testing.T) {
-	session := connectMCPTestClient(t)
+	want := []string{"apply", "history", "plan", "scan", "schema", "stacks", "state", "why"}
+	root, _ := servedFixtureStack(t)
+	for mode, session := range servedModes(t, root) {
+		t.Run(mode, func(t *testing.T) { checkToolList(t, session, want) })
+	}
+}
+
+func checkToolList(t *testing.T, session *mcp.ClientSession, want []string) {
+	t.Helper()
 	res, err := session.ListTools(context.Background(), &mcp.ListToolsParams{})
 	if err != nil {
 		t.Fatalf("ListTools: %v", err)
 	}
-	want := map[string]bool{
-		"ubx_why": true, "ubx_status": true, "ubx_scan": true, "ubx_history": true,
-		"stacks": true, "state": true, "schema": true, "plan": true, "apply": true,
-		"why": true, "history": true, "scan": true,
-	}
-	if len(res.Tools) != len(want) {
-		t.Fatalf("got %d tools, want %d", len(res.Tools), len(want))
-	}
+	var got []string
 	for _, tool := range res.Tools {
-		if !want[tool.Name] {
-			t.Errorf("unexpected tool %q", tool.Name)
-		}
+		got = append(got, tool.Name)
 		if tool.Description == "" {
 			t.Errorf("tool %q has no description", tool.Name)
 		}
+	}
+	sort.Strings(got)
+	if !slices.Equal(got, want) {
+		t.Fatalf("the server offers %v, want exactly %v", got, want)
 	}
 	// Boundary by omission (ubiquex-knowledge/records/retired/architecture.md -- MCP server): confirm
 	// none of the mutating verbs are exposed, not just that the expected
@@ -165,199 +172,36 @@ func TestMCP_ListTools(t *testing.T) {
 	// treatment as accept/ship/writeback -- irreversible, externally
 	// consumed, omitted from registration entirely, never gated.
 	for _, forbidden := range []string{"ubx_accept", "ubx_ship", "ubx_writeback", "ubx_revert_plan", "ubx_revert-plan", "push_blueprint", "accept", "approve", "ship"} {
-		if want[forbidden] {
+		if slices.Contains(want, forbidden) {
 			t.Errorf("test setup bug: %q listed as wanted", forbidden)
 		}
-		for _, tool := range res.Tools {
-			if tool.Name == forbidden {
-				t.Errorf("forbidden mutating tool %q is exposed", forbidden)
-			}
-		}
-	}
-	// The five blueprint tools went with blueprints (ADR 0008, UBI-320).
-	// Registration takes no mode, so this one list is every mode's.
-	for _, removed := range []string{"draft_ubxfile", "validate_ubxfile", "build_blueprint", "list_blueprints", "describe_blueprint"} {
-		for _, tool := range res.Tools {
-			if tool.Name == removed {
-				t.Errorf("removed blueprint tool %q is still registered", removed)
-			}
+		if slices.Contains(got, forbidden) {
+			t.Errorf("forbidden mutating tool %q is exposed", forbidden)
 		}
 	}
 }
 
-func TestMCP_Why_ResourceAddress(t *testing.T) {
-	ledgerDir, addr, _ := buildFixtureLedger(t)
-	session := connectServingFixture(t, ledgerDir)
-
-	res := callTool(t, session, "ubx_why", map[string]any{"query": addr})
-	if res.IsError {
-		t.Fatalf("expected success, got error: %s", toolTextContent(t, res))
+// TestMCP_NothingNamesARemovedTool: the first MCP tools had names starting
+// ubx_, and the last of those are gone (UBI-311). Nothing a model or a
+// person reads about this server sends them to one.
+func TestMCP_NothingNamesARemovedTool(t *testing.T) {
+	cmd := newMCPCmd()
+	says := map[string]string{"ubx mcp --help": cmd.Short + cmd.Long + cmd.Flags().FlagUsages()}
+	res, err := connectMCPTestClient(t).ListTools(context.Background(), &mcp.ListToolsParams{})
+	if err != nil {
+		t.Fatal(err)
 	}
-	payload, ok := res.StructuredContent.(map[string]any)
-	if !ok {
-		t.Fatalf("expected a JSON object, got %T", res.StructuredContent)
+	for _, tool := range res.Tools {
+		b, err := json.Marshal(tool)
+		if err != nil {
+			t.Fatal(err)
+		}
+		says[tool.Name] = string(b)
 	}
-	chain, ok := payload["chain"].([]any)
-	if !ok || len(chain) != 1 {
-		t.Fatalf("expected a 1-entry chain, got: %v", payload)
-	}
-}
-
-func TestMCP_Why_ProposalID(t *testing.T) {
-	ledgerDir, _, proposalID := buildFixtureLedger(t)
-	session := connectServingFixture(t, ledgerDir)
-
-	res := callTool(t, session, "ubx_why", map[string]any{"query": proposalID, "stack": "payments"})
-	if res.IsError {
-		t.Fatalf("expected success, got error: %s", toolTextContent(t, res))
-	}
-	payload, ok := res.StructuredContent.(map[string]any)
-	if !ok {
-		t.Fatalf("expected a JSON object, got %T", res.StructuredContent)
-	}
-	proposal, ok := payload["proposal"].(map[string]any)
-	if !ok || proposal["id"] != proposalID {
-		t.Fatalf("expected proposal.id = %q, got: %v", proposalID, payload)
-	}
-}
-
-// TestMCP_Why_UnknownAddress is the adversarial "unknown address" case
-// (UBI-25's own test list): ubx_why must surface this as an MCP tool
-// error, not a silent empty/zero result.
-func TestMCP_Why_UnknownAddress(t *testing.T) {
-	ledgerDir, _, _ := buildFixtureLedger(t)
-	session := connectServingFixture(t, ledgerDir)
-
-	res := callTool(t, session, "ubx_why", map[string]any{"query": "payments.fake_widget.does-not-exist"})
-	if !res.IsError {
-		t.Fatal("expected an error result for an unknown address")
-	}
-	if text := toolTextContent(t, res); text == "" {
-		t.Fatal("expected a non-empty error message")
-	}
-}
-
-// TestMCP_Why_UnservedStack is what the old "no ledger" case became once
-// no tool takes a path: an address in a stack the server does not serve
-// must surface as a refusal naming the served stacks, not as the "no
-// proposals found" answer a served ledger gives for a proposal it simply
-// does not hold. That second answer would read as "the stack exists and
-// tracks nothing".
-func TestMCP_Why_UnservedStack(t *testing.T) {
-	ledgerDir, _, _ := buildFixtureLedger(t)
-	session := connectServingFixture(t, ledgerDir)
-	res := callTool(t, session, "ubx_why", map[string]any{"query": "billing.fake_widget.anything"})
-	if !res.IsError {
-		t.Fatal("expected an error result for a stack this server does not serve")
-	}
-	text := toolTextContent(t, res)
-	if !strings.Contains(text, `stack "billing" is not served here`) || !strings.Contains(text, "Served stacks: payments") {
-		t.Fatalf("expected a refusal naming the served stacks, got: %s", text)
-	}
-	if strings.Contains(text, "no proposals found") {
-		t.Fatalf("an unserved stack answered as though its ledger opened fine and simply held nothing: %s", text)
-	}
-}
-
-func TestMCP_Status_LedgerOnly(t *testing.T) {
-	ledgerDir, _, _ := buildFixtureLedger(t)
-	session := connectServingFixture(t, ledgerDir)
-
-	res := callTool(t, session, "ubx_status", map[string]any{"stack": "payments"})
-	if res.IsError {
-		t.Fatalf("expected success, got error: %s", toolTextContent(t, res))
-	}
-	payload, ok := res.StructuredContent.(map[string]any)
-	if !ok {
-		t.Fatalf("expected a JSON object, got %T", res.StructuredContent)
-	}
-	if payload["drift_checked"] != false {
-		t.Errorf("expected drift_checked=false for a ledger-only status call, got: %v", payload["drift_checked"])
-	}
-	resources, ok := payload["resources"].([]any)
-	if !ok || len(resources) != 1 {
-		t.Fatalf("expected exactly one resource, got: %v", payload["resources"])
-	}
-}
-
-// TestMCP_Status_DriftWithoutProvider is the "drift without provider"
-// adversarial case: drift:true with no provider identity at all must
-// surface ubx's own teaching-error message as a tool error, never
-// silently fall back to ledger-only behavior.
-func TestMCP_Status_DriftWithoutProvider(t *testing.T) {
-	ledgerDir, _, _ := buildFixtureLedger(t)
-	session := connectServingFixture(t, ledgerDir)
-
-	res := callTool(t, session, "ubx_status", map[string]any{"stack": "payments", "drift": true})
-	if !res.IsError {
-		t.Fatal("expected an error result when drift is requested on a stack that configures no provider")
-	}
-	if text := toolTextContent(t, res); !strings.Contains(text, "configures no provider") || !strings.Contains(text, ".ubx/config") {
-		t.Fatalf("the refusal should say the stack configures no provider and where to set one, got %q", text)
-	}
-}
-
-func TestMCP_Status_Drift_Clean(t *testing.T) {
-	ledgerDir, _, _ := buildFixtureLedger(t)
-	session := connectMCPTestClientServing(t, withFakeProvider(t, ledgerDir))
-
-	res := callTool(t, session, "ubx_status", map[string]any{
-		"stack": "payments",
-		"drift": true,
-	})
-	if res.IsError {
-		t.Fatalf("expected success, got error: %s", toolTextContent(t, res))
-	}
-	payload := res.StructuredContent.(map[string]any)
-	if payload["drift_checked"] != true {
-		t.Fatalf("expected drift_checked=true, got: %v", payload)
-	}
-	summary := payload["summary"].(map[string]any)
-	if summary["drifted"] != float64(0) {
-		t.Fatalf("expected 0 drifted (fixture wasn't mutated), got: %v", summary)
-	}
-}
-
-func TestMCP_Scan_New(t *testing.T) {
-	t.Setenv("FAKEPROVIDER_MODE", "ok-v6")
-	session := connectMCPTestClientServing(t, withFakeProvider(t, ubxRoot(t)))
-
-	res := callTool(t, session, "ubx_scan", map[string]any{
-		"stack":  "payments",
-		"type":   "fake_widget",
-		"name":   "scan-tool-fixture",
-		"lookup": `{"name":"scan-tool-fixture","tags":{"env":"prod"}}`,
-	})
-	if res.IsError {
-		t.Fatalf("expected success, got error: %s", toolTextContent(t, res))
-	}
-	payload := res.StructuredContent.(map[string]any)
-	if payload["outcome"] != "new" {
-		t.Fatalf("expected outcome=new, got: %v", payload)
-	}
-	proposals, ok := payload["proposals"].([]any)
-	if !ok || len(proposals) != 1 {
-		t.Fatalf("expected exactly one generated proposal, got: %v", payload["proposals"])
-	}
-	// ubx_scan must never accept anything -- confirm nothing was
-	// appended to the ledger by re-checking via ubx_status.
-	statusRes := callTool(t, session, "ubx_status", map[string]any{"stack": "payments"})
-	statusPayload := statusRes.StructuredContent.(map[string]any)
-	if resources, _ := statusPayload["resources"].([]any); len(resources) != 0 {
-		t.Fatalf("ubx_scan must never accept a proposal, but the ledger now has: %v", resources)
-	}
-}
-
-func TestMCP_Scan_MissingRequiredFields(t *testing.T) {
-	// A served stack on purpose: without one this passes on the
-	// served-stack refusal instead of on the missing type/name it names.
-	session := connectMCPTestClientServing(t, ubxRoot(t))
-	res := callTool(t, session, "ubx_scan", map[string]any{"stack": "payments"})
-	if !res.IsError {
-		t.Fatal("expected an error result when type/name are missing")
-	}
-	if text := toolTextContent(t, res); !strings.Contains(text, "type") || !strings.Contains(text, "name") {
-		t.Fatalf("expected the error to name the missing fields, got: %s", text)
+	for where, text := range says {
+		if at := strings.Index(text, "ubx_"); at >= 0 {
+			t.Errorf("%s names a removed tool: %.60s", where, text[at:])
+		}
 	}
 }
 
@@ -380,15 +224,23 @@ func TestMCP_ToolDescriptions_MentionWhatTheyAnswer(t *testing.T) {
 	}
 }
 
+// TestMCP_OutputIsValidJSON: every read tool's text content is a JSON
+// object that says which format it is.
 func TestMCP_OutputIsValidJSON(t *testing.T) {
-	ledgerDir, addr, _ := buildFixtureLedger(t)
-	session := connectServingFixture(t, ledgerDir)
-	res := callTool(t, session, "ubx_why", map[string]any{"query": addr})
-	var decoded map[string]any
-	if err := json.Unmarshal([]byte(toolTextContent(t, res)), &decoded); err != nil {
-		t.Fatalf("tool text content is not valid JSON: %v", err)
-	}
-	if decoded["format"] != float64(1) {
-		t.Fatalf("expected format=1 (UBI-20's contract), got: %v", decoded["format"])
+	root, addr := servedFixtureStack(t)
+	session := connectMCPTestClientServing(t, root)
+	for tool, args := range map[string]map[string]any{
+		"stacks":  {},
+		"state":   {"stack": "payments"},
+		"schema":  {"stack": "payments"},
+		"why":     {"stack": "payments", "subject": addr},
+		"history": {"stack": "payments"},
+		"scan":    {"stack": "payments"},
+	} {
+		var decoded map[string]any
+		callToolJSON(t, session, tool, args, &decoded)
+		if decoded["format"] != float64(1) {
+			t.Errorf("%s: expected format=1 (UBI-20's contract), got: %v", tool, decoded["format"])
+		}
 	}
 }

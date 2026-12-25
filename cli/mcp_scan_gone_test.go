@@ -106,8 +106,7 @@ func mirrorWidgets(t *testing.T) (launches func() string) {
 
 // TestMCPScan_ReadsThroughThePinnedVersion: the stack made its resources
 // with acme/widgets 1.0.0 and now pins 2.0.0, in a table or in [provider].
-// scan reads them through 2.0.0 and says so. ubx_status, through the same
-// table, still refuses the other version, as apply does.
+// scan reads them through 2.0.0 and says so.
 func TestMCPScan_ReadsThroughThePinnedVersion(t *testing.T) {
 	for name, config := range map[string]string{
 		"table":  "[thirdparty_providers]\n\"acme/widgets\" = \"VERSION\"\n",
@@ -159,12 +158,6 @@ func TestMCPScan_ReadsThroughThePinnedVersion(t *testing.T) {
 			r, text = scan(old)
 			if used := launches(); r.Status != scanUnmanaged || used != "2.0.0" || r.RecordedVersion != "1.0.0" || r.ReadVersion != "2.0.0" {
 				t.Errorf("destroyed, after the bump, read by %q: %s", used, text)
-			}
-			if name == "table" {
-				res := callTool(t, connectMCPTestClientServing(t, root), "ubx_status", map[string]any{"stack": "payments", "drift": true})
-				if text := toolTextContent(t, res); !strings.Contains(text, "is pinned to 2.0.0") || launches() != "" {
-					t.Errorf("ubx_status: %s", text)
-				}
 			}
 
 			// Nobody touched the resource: 2.0.0 reports it differently.

@@ -11,19 +11,19 @@ import (
 	"github.com/ubiquex/ubiquex/provider"
 )
 
-// stackReaders is how scan, ubx_scan, and ubx_status with drift, reach a
-// provider: from the served stack's own .ubx/config and nothing else.
+// stackReaders is how scan reaches a provider: from the served stack's
+// own .ubx/config and nothing else.
 //
 // An agent never names an executable
 // (ubiquex-knowledge/decisions/0010-the-served-set-is-the-only-scope.md,
-// 2026-12-20 amendment). The two older tools used to take provider_path,
-// source, provider_version and provider_config per call, so the model
-// chose which binary ran on the operator's machine and what configuration
-// it got. Now the choice is the stack's, made the way apply makes it
-// (newShipPool): a [thirdparty_providers] or [providers] table goes
-// through a provider pool, with the resource's recorded provider or the
-// one inferred for its type; otherwise the single [provider] entry and
-// [provider_config]. The CLI's `ubx scan` and `ubx status` keep their
+// 2026-12-20 amendment). The first tools that read live state took
+// provider_path, source, provider_version and provider_config per call,
+// so the model chose which binary ran on the operator's machine and what
+// configuration it got. Now the choice is the stack's, made the way apply
+// makes it (newShipPool): a [thirdparty_providers] or [providers] table
+// goes through a provider pool, with the resource's recorded provider or
+// the one inferred for its type; otherwise the single [provider] entry
+// and [provider_config]. The CLI's `ubx scan` and `ubx status` keep their
 // flags: a person typing a path is not the model choosing one.
 type stackReaders struct {
 	cfg  *Config
@@ -32,19 +32,17 @@ type stackReaders struct {
 	pool     *providerPool
 	declared []resolver.DeclaredProvider
 
-	single         core.StateReader
-	singleSource   string
-	singleChecksum string
-	singleConfig   json.RawMessage
-	singleClose    func() error
+	single       core.StateReader
+	singleSource string
+	singleConfig json.RawMessage
+	singleClose  func() error
 }
 
 // stackProvider is the provider one resource is read through.
 type stackProvider struct {
-	Reader   core.StateReader
-	Config   json.RawMessage
-	Source   string
-	Checksum string
+	Reader core.StateReader
+	Config json.RawMessage
+	Source string
 }
 
 // errStackHasNoProvider is the refusal for a stack whose config names no
@@ -101,7 +99,7 @@ func (r *stackReaders) forResource(ctx context.Context, addr core.Address, recor
 			default:
 				source, version = r.cfg.Provider.Source, r.cfg.Provider.Version
 			}
-			bin, checksum, err := resolveProviderBinary(ctx, path, source, version)
+			bin, _, err := resolveProviderBinary(ctx, path, source, version)
 			if err != nil {
 				return nil, err
 			}
@@ -110,9 +108,9 @@ func (r *stackReaders) forResource(ctx context.Context, addr core.Address, recor
 				return nil, err
 			}
 			r.single = newStateReader(client.Provider, r.salt, source)
-			r.singleSource, r.singleChecksum, r.singleClose = source, checksum, client.Close
+			r.singleSource, r.singleClose = source, client.Close
 		}
-		return &stackProvider{Reader: r.single, Config: r.singleConfig, Source: r.singleSource, Checksum: r.singleChecksum}, nil
+		return &stackProvider{Reader: r.single, Config: r.singleConfig, Source: r.singleSource}, nil
 	}
 
 	source, version := "", ""
@@ -143,8 +141,6 @@ func (r *stackReaders) forResource(ctx context.Context, addr core.Address, recor
 	if len(config) == 0 {
 		config = json.RawMessage("{}")
 	}
-	// No checksum: nothing was acquired by path or flag here, matching
-	// `ubx scan`'s own pool branch.
 	return &stackProvider{Reader: reader, Config: config, Source: source}, nil
 }
 

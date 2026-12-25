@@ -52,15 +52,6 @@ func TestMCP_UnservedStackIsRefusedByEveryTool(t *testing.T) {
 		tool string
 		args map[string]any
 	}{
-		{"ubx_why", map[string]any{"query": "billing.fake_widget.mcp-fixture"}},
-		{"ubx_why", map[string]any{"query": strings.Repeat("a", 64), "stack": "billing"}},
-		{"ubx_status", map[string]any{"stack": "billing"}},
-		{"ubx_status", map[string]any{"stack": "billing", "drift": true}},
-		{"ubx_history", map[string]any{"stack": "billing"}},
-		{"ubx_scan", map[string]any{
-			"stack": "billing", "type": "fake_widget", "name": "mcp-fixture",
-			"lookup": `{"name":"mcp-fixture"}`,
-		}},
 		{"state", map[string]any{"stack": "billing"}},
 		{"schema", map[string]any{"stack": "billing"}},
 		{"why", map[string]any{"stack": "billing", "subject": "billing.fake_widget.mcp-fixture"}},
@@ -92,16 +83,14 @@ func TestMCP_LedgerDirIsNeverHonoured(t *testing.T) {
 		tool string
 		args map[string]any
 	}{
-		{"ubx_why", map[string]any{"query": "billing.fake_widget.mcp-fixture", "ledger_dir": other}},
-		{"ubx_status", map[string]any{"stack": "payments", "ledger_dir": other}},
-		{"ubx_history", map[string]any{"stack": "payments", "ledger_dir": other}},
+		{"stacks", map[string]any{"ledger_dir": other}},
+		{"state", map[string]any{"stack": "payments", "ledger_dir": other}},
+		{"schema", map[string]any{"stack": "payments", "ledger_dir": other}},
+		{"why", map[string]any{"stack": "payments", "subject": "billing.fake_widget.mcp-fixture", "ledger_dir": other}},
 		{"history", map[string]any{"stack": "payments", "ledger_dir": other}},
 		{"scan", map[string]any{"stack": "payments", "ledger_dir": other}},
-		{"ubx_scan", map[string]any{
-			"stack": "payments", "type": "fake_widget", "name": "mcp-fixture",
-			"lookup":     `{"name":"mcp-fixture"}`,
-			"ledger_dir": other,
-		}},
+		{"plan", map[string]any{"stack": "payments", "intent": createWidgetB, "ledger_dir": other}},
+		{"apply", map[string]any{"stack": "payments", "proposal_hash": strings.Repeat("a", 64), "ledger_dir": other}},
 	}
 	for mode, session := range servedModes(t, served) {
 		for _, c := range calls {

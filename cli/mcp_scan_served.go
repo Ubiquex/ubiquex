@@ -18,9 +18,6 @@ import (
 // served stack's resources, or one the ledger does not know, with live
 // infrastructure, and reports. It proposes nothing and has no parameter
 // that writes: what to do about drift is an open decision (plan Q-5).
-//
-// ubx_scan and ubx_status stay alongside it for now: removing them is a
-// later step of the migration, not this one.
 
 // Per-resource scan statuses.
 const (
@@ -31,8 +28,7 @@ const (
 	scanUnreadable = "unreadable"
 )
 
-// scanTimeLimit bounds one scan call, as it does ubx_status's drift walk.
-// Tests shorten it.
+// scanTimeLimit bounds one scan call. Tests shorten it.
 var scanTimeLimit = 60 * time.Second
 
 type scanServedInput struct {
@@ -80,6 +76,11 @@ type scanServedSummary struct {
 	Unmanaged  int `json:"unmanaged"`
 	Unreadable int `json:"unreadable"`
 }
+
+// providerFromStackClaim is what scan says about where the provider comes
+// from. It is a claim under test (TestMCP_DescriptionClaimsAreTested).
+const providerFromStackClaim = "The provider it launches, and that provider's configuration, come from the stack's own .ubx/config, " +
+	"exactly as for schema, plan and apply; no call can name a binary to run or supply provider configuration."
 
 const scanToolDescription = "Compare a served stack with live infrastructure. With stack alone it reads every live resource the stack's ledger holds; with address, that one. " +
 	"Each comes back clean (live state matches the ledger); drifted, with diff (before is what the ledger holds, after is live) and attribution " +

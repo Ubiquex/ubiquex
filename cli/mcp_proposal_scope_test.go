@@ -162,40 +162,28 @@ func TestMCPWhy_AnotherStacksProposalIsNotFound(t *testing.T) {
 	ids := billingIn(t, root)
 	h := newChangeHarnessFor(t, root, "")
 
-	refusal := func(tool, id string, args map[string]any) string {
-		args["stack"] = "payments"
-		return strings.ReplaceAll(callToolError(t, h.session, tool, args), id, "<id>")
+	refusal := func(subject string) string {
+		return strings.ReplaceAll(callToolError(t, h.session, "why", map[string]any{"stack": "payments", "subject": subject}), subject, "<id>")
 	}
 	// Full ids and prefixes.
 	for _, n := range []int{64, 12, 8} {
-		want := refusal("why", nobodysID[:n], map[string]any{"subject": nobodysID[:n]})
+		want := refusal(nobodysID[:n])
 		if strings.Contains(want, "billing") {
 			t.Errorf("the refusal names the other stack: %s", want)
 		}
 		for what, id := range ids {
-			if got := refusal("why", id[:n], map[string]any{"subject": id[:n]}); got != want {
+			if got := refusal(id[:n]); got != want {
 				t.Errorf("why on billing's %s (%d characters) is refused differently from an unknown id:\n%s\n%s", what, n, got, want)
 			}
 		}
 	}
 
-	// ubx_why had the same gap, for the full ids it takes.
-	want := refusal("ubx_why", nobodysID, map[string]any{"query": nobodysID})
-	for what, id := range ids {
-		if got := refusal("ubx_why", id, map[string]any{"query": id}); got != want {
-			t.Errorf("ubx_why on billing's %s is refused differently from an unknown id:\n%s\n%s", what, got, want)
-		}
-	}
-
-	// payments' own ids still resolve in both, in the same ledger.
+	// payments' own ids still resolve, in the same ledger.
 	own := approveOnLoopback(t, root, "payments", "own")
 	for _, subject := range []string{own, own[:12]} {
 		if w := h.why(t, map[string]any{"subject": subject}); w.Verdict != verdictApproved || w.Subject.Proposal != own {
 			t.Errorf("why %s on payments' own proposal: %+v", subject, w)
 		}
-	}
-	if res := callTool(t, h.session, "ubx_why", map[string]any{"stack": "payments", "query": own}); res.IsError {
-		t.Errorf("ubx_why on payments' own proposal: %s", toolTextContent(t, res))
 	}
 }
 
@@ -355,7 +343,7 @@ func TestMCP_ProposalScope_BothStacksServed(t *testing.T) {
 	other := map[string]string{"payments": "billing", "billing": "payments"}
 	for stack := range roots {
 		foreign := ids[other[stack]]
-		for tool, field := range map[string]string{"apply": "proposal_hash", "why": "subject", "ubx_why": "query"} {
+		for tool, field := range map[string]string{"apply": "proposal_hash", "why": "subject"} {
 			got := strings.ReplaceAll(callToolError(t, h.session, tool, map[string]any{"stack": stack, field: foreign}), foreign, "<id>")
 			want := strings.ReplaceAll(callToolError(t, h.session, tool, map[string]any{"stack": stack, field: nobodysID}), nobodysID, "<id>")
 			if got != want {

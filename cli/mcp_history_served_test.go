@@ -220,30 +220,22 @@ func TestMCPHistory_BeforeHasToBeAnID(t *testing.T) {
 	}
 }
 
-// TestMCPHistory_EntriesAreUbxHistorys: on a ledger with one stack the
-// answer is ubx_history's, field for field.
-func TestMCPHistory_EntriesAreUbxHistorys(t *testing.T) {
-	ledgerDir, addr := createThenDestroy(t)
+// TestMCPHistory_EntriesAreTheCLIs: on a ledger with one stack the answer
+// is that of `ubx history --json`, field for field.
+func TestMCPHistory_EntriesAreTheCLIs(t *testing.T) {
+	ledgerDir, _ := createThenDestroy(t)
 	h := serveLedger(t, ledgerDir, "payments")
-	for _, args := range []map[string]any{{"stack": "payments"}, {"stack": "payments", "limit": 1}} {
-		served := callTool(t, h.session, "history", args)
-		older := callTool(t, h.session, "ubx_history", args)
-		if served.IsError || older.IsError || !reflect.DeepEqual(served.StructuredContent, older.StructuredContent) {
-			t.Fatalf("%v:\nhistory     %s\nubx_history %s", args, toolTextContent(t, served), toolTextContent(t, older))
-		}
+	out, err := runUbx(t, nil, "history", "--ledger-dir", ledgerDir, "--json")
+	if err != nil {
+		t.Fatalf("ubx history --json: %v\n%s", err, out)
 	}
-
-	// The resource is gone from state, and its proposals are still here,
-	// each with an id why takes.
-	var st stateJSON
-	callToolJSON(t, h.session, "state", map[string]any{"stack": "payments"}, &st)
-	out := h.history(t, map[string]any{})
-	if len(st.Resources) != 0 || len(out.Entries) < 2 || out.Entries[0].Terminates != 1 {
-		t.Fatalf("after a destroy: state %+v, history %+v", st.Resources, out.Entries)
+	var cli any
+	if err := json.Unmarshal([]byte(out), &cli); err != nil {
+		t.Fatalf("ubx history --json: %v\n%s", err, out)
 	}
-	w := h.why(t, map[string]any{"subject": out.Entries[0].ID})
-	if len(w.Records) != 1 || w.Records[0].Proposal != out.Entries[0].ID {
-		t.Fatalf("why on history's newest id (%s): %+v", addr, w)
+	served := callTool(t, h.session, "history", map[string]any{"stack": "payments"})
+	if served.IsError || !reflect.DeepEqual(served.StructuredContent, cli) {
+		t.Fatalf("history            %s\nubx history --json %s", toolTextContent(t, served), out)
 	}
 }
 
@@ -268,10 +260,7 @@ func TestMCPHistory_RemovedMethodsFixture(t *testing.T) {
 			t.Errorf("entry %d = %+v, want %+v marked removed_method", i, e, want)
 		}
 	}
-	// The older tool's and the CLI's payloads are not changed.
-	if text := toolTextContent(t, callTool(t, h.session, "ubx_history", map[string]any{"stack": "demo"})); strings.Contains(text, "removed_method") {
-		t.Errorf("ubx_history's payload changed: %s", text)
-	}
+	// The CLI's payload is not changed.
 	if cliOut, err := runUbx(t, nil, "history", "--ledger-dir", dir, "--json"); err != nil || strings.Contains(cliOut, "removed_method") {
 		t.Errorf("ubx history --json's payload changed: %v\n%s", err, cliOut)
 	}
