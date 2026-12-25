@@ -20,6 +20,8 @@ import (
 	// that cost for every install -- see STATE.md's own UBI-56 entry for
 	// the real numbers behind this split.
 	_ "gocloud.dev/blob/s3blob"
+
+	"github.com/ubiquex/ubiquex/core"
 )
 
 // Open opens the blob bucket storeURI names and returns a Store backed by
@@ -36,13 +38,23 @@ import (
 // before the bucket is ever opened, so `ubx`'s own config keeps the
 // nicer, doc-matching syntax without every cloud's own driver needing to
 // understand it.
+//
+// No error from here, or from the Store later, has storeURI's credentials
+// in it (hideCredentials).
 func Open(ctx context.Context, storeURI string) (*Store, func() error, error) {
+	hide, err := hideCredentials(storeURI)
+	if err != nil {
+		return nil, nil, fmt.Errorf("ledgerstore: %w", err)
+	}
 	bucket, err := openBucket(ctx, storeURI)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, hide(err)
 	}
-	return New(bucket), bucket.Close, nil
+	return &Store{bucket: &safeBucket{bucket, hide}}, func() error { return hide(bucket.Close()) }, nil
 }
+
+// errParse does not quote the address, as url.Parse's own error does.
+var errParse = errors.New("ledgerstore: the store URI does not parse")
 
 func openBucket(ctx context.Context, storeURI string) (*blob.Bucket, error) {
 	transformed, err := transformStoreURI(storeURI)
@@ -94,15 +106,17 @@ func cloudblobHint(storeURI string, err error) error {
 func transformStoreURI(storeURI string) (string, error) {
 	u, err := url.Parse(storeURI)
 	if err != nil {
-		return "", fmt.Errorf("ledgerstore: parse store URI: %w", err)
+		return "", errParse
 	}
 	prefix := strings.TrimPrefix(u.Path, "/")
 
 	opened := *u
 	opened.Path = ""
 	opened.RawPath = ""
+	// Encoded again even if there is no prefix to add, so that a driver's
+	// error has a credential only in the encodings hideCredentials knows.
+	q := opened.Query()
 	if prefix != "" {
-		q := opened.Query()
 		if existing := q.Get("prefix"); existing != "" {
 			// A caller-supplied ?prefix= combines under the path-style
 			// one, path-style outermost -- so WithStack's own appended
@@ -111,8 +125,8 @@ func transformStoreURI(storeURI string) (string, error) {
 			prefix = joinPrefix(prefix, existing)
 		}
 		q.Set("prefix", ensureTrailingSlash(prefix))
-		opened.RawQuery = q.Encode()
 	}
+	opened.RawQuery = q.Encode()
 	return opened.String(), nil
 }
 
@@ -129,7 +143,7 @@ func CanonicalAddress(storeURI string) (string, error) {
 	}
 	u, err := url.Parse(transformed)
 	if err != nil {
-		return "", fmt.Errorf("ledgerstore: parse store URI: %w", err)
+		return "", errParse
 	}
 	u.Scheme = strings.ToLower(u.Scheme)
 	u.Host = strings.ToLower(u.Host)
@@ -137,85 +151,16 @@ func CanonicalAddress(storeURI string) (string, error) {
 	return u.String(), nil
 }
 
-// WithStack appends stack as a further path segment onto baseStoreURI,
-// matching ubiquex-knowledge/records/retired/architecture.md's own addressing rule (`<base store>/
-// <stack>/`, derived, never separately configured). baseStoreURI is
-// whatever a stack's own `.ubx/config` `[ledger]` `store` key names.
+// WithStack is core.WithStack: the address of stack's ledger under a base
+// store.
 func WithStack(baseStoreURI, stack string) (string, error) {
-	u, err := url.Parse(baseStoreURI)
-	if err != nil {
-		return "", fmt.Errorf("ledgerstore: parse store URI: %w", err)
-	}
-	u.Path = "/" + joinPrefix(strings.TrimPrefix(u.Path, "/"), stack)
-	return u.String(), nil
+	return core.WithStack(baseStoreURI, stack)
 }
 
-// keptParams are the query parameters WithoutCredentials keeps: what the
-// s3, gs and azblob drivers and blob.OpenBucket read to find a bucket and
-// talk to it, none of which holds a secret. gs's private_key_path is left
-// out. It points at a key, which only signs URLs, and no ledger does that.
-var keptParams = map[string]bool{
-	"prefix": true, "key": true,
-	// s3
-	"region": true, "endpoint": true, "hostname_immutable": true, "use_path_style": true, "s3ForcePathStyle": true,
-	"disable_https": true, "accelerate": true, "dualstack": true, "fips": true, "rate_limiter_capacity": true,
-	"request_checksum_calculation": true, "response_checksum_validation": true, "ssetype": true, "kmskeyid": true,
-	"profile": true, "role": true, "anonymous": true, "awssdk": true,
-	// gs
-	"access_id": true, "universe_domain": true,
-	// azblob
-	"domain": true, "protocol": true, "cdn": true, "localemu": true, "storage_account": true,
-}
-
-// WithoutCredentials is storeURI without anything that could be a
-// credential, for showing to someone who may not have them (UBI-336). It
-// names the same ledger, and opens it too: the drivers take credentials
-// from the environment and ignore a user and password in the address.
-//
-// The one exception is an s3 endpoint with a user and password in it,
-// used with anonymous=true. The client does send those, so the address
-// without them is refused by whatever asks for them.
-//
-// A query parameter not in keptParams is dropped, whatever it is. No
-// driver opens an address that has one it does not know, so that loses
-// nothing that works today.
+// WithoutCredentials is core.WithoutCredentials: storeURI without anything
+// that could be a credential.
 func WithoutCredentials(storeURI string) (string, error) {
-	u, err := url.Parse(storeURI)
-	if err != nil {
-		return "", errors.New("ledgerstore: the store URI does not parse")
-	}
-	u.User, u.Fragment, u.RawFragment = nil, "", ""
-	q := u.Query()
-	for name, values := range q {
-		if !keptParams[name] {
-			delete(q, name)
-			continue
-		}
-		if name != "endpoint" {
-			continue
-		}
-		for i, v := range values {
-			if v == "" {
-				continue
-			}
-			// Without a scheme, "host:9000" would parse as a scheme.
-			bare := !strings.Contains(v, "://")
-			if bare {
-				v = "//" + v
-			}
-			endpoint, err := url.Parse(v)
-			if err != nil || endpoint.Host == "" {
-				return "", errors.New("ledgerstore: the store URI's endpoint is not a URL with a host")
-			}
-			endpoint.User, endpoint.RawQuery, endpoint.Fragment, endpoint.RawFragment = nil, "", "", ""
-			values[i] = endpoint.String()
-			if bare {
-				values[i] = strings.TrimPrefix(values[i], "//")
-			}
-		}
-	}
-	u.RawQuery = q.Encode()
-	return u.String(), nil
+	return core.WithoutCredentials(storeURI)
 }
 
 func joinPrefix(a, b string) string {

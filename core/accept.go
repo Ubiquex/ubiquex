@@ -114,6 +114,9 @@ func validateAndHash(p *Proposal) (string, error) {
 	if err := Validate(p); err != nil {
 		return "", err
 	}
+	if err := p.CheckNoCredentials(); err != nil {
+		return "", err
+	}
 	return Hash(p)
 }
 

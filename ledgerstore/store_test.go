@@ -522,7 +522,7 @@ func TestStore_RenderedRoundTripAndCreateOnly(t *testing.T) {
 	if !bytes.Equal(stored, shown) {
 		t.Fatal("blob store returned different bytes from those shown")
 	}
-	if ok, err := s.bucket.Exists(ctx, "rendered/"+h+".render"); err != nil || !ok {
-		t.Fatalf("render not at rendered/%s.render (exists=%v, err=%v)", h, ok, err)
+	if _, err := s.bucket.ReadAll(ctx, "rendered/"+h+".render"); err != nil {
+		t.Fatalf("render not at rendered/%s.render: %v", h, err)
 	}
 }

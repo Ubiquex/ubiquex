@@ -81,7 +81,8 @@ func pendingLookup(served *servedStacks) approval.Lookup {
 // (UBI-333), but one written by hand, or before that, can be filed here. A
 // pin naming a ledger outside the served set is refused without that
 // ledger being opened (ADR 0010). A plan that apply would refuse because it
-// carries a data source's lookup is refused here too (UBI-339).
+// carries a data source's lookup is refused here too (UBI-339), and so is
+// one that would put credentials in the ledger (UBI-340).
 func checkPendingPlan(ledger *core.Ledger, draft *core.Proposal, st *servedStack, hash string) error {
 	if draft.Stack != st.Name {
 		return fmt.Errorf("plan %s is for stack %q, not %q", hash, draft.Stack, st.Name)
@@ -97,6 +98,9 @@ func checkPendingPlan(ledger *core.Ledger, draft *core.Proposal, st *servedStack
 		if d.Address.Stack != st.Name {
 			return fmt.Errorf("plan %s destroys %s, which is not one of stack %s's resources, so it cannot be approved. A plan destroys only its own stack's resources. Ask the agent to plan the change again", hash, d.Address, st.Name)
 		}
+	}
+	if err := draft.CheckNoCredentials(); err != nil {
+		return fmt.Errorf("plan %s: %w", hash, err)
 	}
 	if err := resolver.VerifyPinsWithin(draft, st.set.ledgerScope()); err != nil {
 		return err

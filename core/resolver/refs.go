@@ -577,7 +577,7 @@ func resolveRef(inner map[string]interface{}, batch map[string]*batchEntry, dest
 // FoldState (ubiquex-knowledge/docs/engine/resolver.md's own "Cross-stack refs" section),
 // recording pinned_head as a new resolution.inputs entry (ubiquex-knowledge/docs/engine/schema.md's
 // amendment). l is the CURRENT stack's own ledger -- consulted only for
-// its own BaseStore()/ExternalStack() addressing metadata (set via
+// its own StackAddress (from the addressing metadata set via
 // core.OpenStoreForStack), never read or written to otherwise. from is
 // the referencing resource's own address string, stamped onto the
 // returned ResolutionInput's own From field (UBI-47 session 4) -- see
@@ -590,15 +590,15 @@ func resolveCross(inner map[string]interface{}, from string, l *core.Ledger, sco
 	if err := c.inScope(scope); err != nil {
 		return nil, nil, err
 	}
-	to, addr, attrPath, ref := c.to, c.addr, c.attrPath, c.ref
+	to, addr, attrPath := c.to, c.addr, c.attrPath
 
-	neighbor, closeNeighbor, err := openNeighbour(context.Background(), scope, addr.Stack, ref, true)
+	neighbor, closeNeighbor, err := openNeighbour(context.Background(), scope, addr.Stack, c.ref, true)
 	if err != nil {
 		return nil, nil, fmt.Errorf("resolve cross-stack ref %s: %w", to, err)
 	}
 	defer closeNeighbor()
 	if !neighbor.Exists() {
-		return nil, nil, fmt.Errorf("%w: %s", ErrNeighborLedgerMissing, ref)
+		return nil, nil, fmt.Errorf("%w: %s", ErrNeighborLedgerMissing, c.name)
 	}
 	head, err := neighbor.Head()
 	if err != nil {
@@ -609,7 +609,7 @@ func resolveCross(inner map[string]interface{}, from string, l *core.Ledger, sco
 		return nil, nil, fmt.Errorf("resolve cross-stack ref %s: %w", to, err)
 	}
 	if !found {
-		return nil, nil, fmt.Errorf("%w: %s not recorded in neighbor ledger %s", ErrCrossStackAddressNotFound, addr, ref)
+		return nil, nil, fmt.Errorf("%w: %s not recorded in neighbor ledger %s", ErrCrossStackAddressNotFound, addr, c.name)
 	}
 	observedHash, err := core.ObservedHash(state)
 	if err != nil {
@@ -638,18 +638,21 @@ func resolveCross(inner map[string]interface{}, from string, l *core.Ledger, sco
 		From:         from,
 		ObservedHash: observedHash,
 		PinnedHead:   head,
-		LedgerDir:    ref,
+		LedgerDir:    c.name,
 	}}, nil
 }
 
 // crossTarget is one $cross marker, parsed: what it reads (addr and
-// attrPath), and the address of the ledger it reads it from (ref).
+// attrPath), and the address of the ledger it reads it from: ref to open
+// it, and name to record or show. They differ if the address has
+// credentials (UBI-340).
 type crossTarget struct {
 	to       string
 	stack    string // the "stack" form's name; empty for "ledger_dir"
 	addr     core.Address
 	attrPath string
 	ref      string
+	name     string
 }
 
 // parseCross validates a $cross marker's inner object and derives the
@@ -677,26 +680,16 @@ func parseCross(inner map[string]interface{}, l *core.Ledger) (*crossTarget, err
 
 	ref := ledgerDir
 	if stackName != "" {
-		base := l.BaseStore()
-		if override, ok := l.ExternalStack(stackName); ok {
-			base = override
+		if ref, err = l.StackAddress(stackName); err != nil {
+			return nil, fmt.Errorf("$cross \"stack\": %q: %w", stackName, err)
 		}
-		if base == "" {
+		if ref == "" {
 			return nil, fmt.Errorf("%w: $cross \"stack\": %q has no base store to resolve against -- this stack's own [ledger] store is git-local (use \"ledger_dir\" directly instead), and no [ledger.external] entry names %q", ErrRefNotFound, stackName, stackName)
 		}
-		ref = deriveStackAddress(base, stackName)
 	}
-	return &crossTarget{to: to, stack: stackName, addr: addr, attrPath: attrPath, ref: ref}, nil
-}
-
-// deriveStackAddress joins base and stack into <base>/<stack>/
-// (ubiquex-knowledge/records/retired/architecture.md's own addressing rule) -- pure string
-// manipulation, deliberately not reusing ledgerstore.WithStack's own
-// URL-aware join: core/resolver stays free of anything ledgerstore-
-// shaped, the same discipline core itself holds to, and this join never
-// needs to be URL-aware in the first place -- the query-param
-// translation only matters once core.OpenRef's own registered opener
-// actually opens the resulting string, not before.
-func deriveStackAddress(base, stack string) string {
-	return strings.TrimSuffix(base, "/") + "/" + stack + "/"
+	name, err := core.RecordedLedgerAddress(ref)
+	if err != nil {
+		return nil, fmt.Errorf("$cross to %s: %w", to, err)
+	}
+	return &crossTarget{to: to, stack: stackName, addr: addr, attrPath: attrPath, ref: ref, name: name}, nil
 }

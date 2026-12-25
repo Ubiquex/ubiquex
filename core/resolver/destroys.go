@@ -349,25 +349,31 @@ func crossStackOrphanCheck(addr core.Address, knownDependents []string) (core.Re
 			Status:   "not_performed",
 		}, nil
 	}
+	var checked []string // as recorded: without credentials (UBI-340)
 	for _, dir := range knownDependents {
+		name, err := core.RecordedLedgerAddress(dir)
+		if err != nil {
+			return core.ResolutionInput{}, fmt.Errorf("resolve destroy %s: known_dependents: %w", addr, err)
+		}
+		checked = append(checked, name)
 		neighbor, closeNeighbor, err := core.OpenRef(context.Background(), dir)
 		if err != nil {
-			return core.ResolutionInput{}, fmt.Errorf("resolve destroy %s: known_dependents %s: %w", addr, dir, err)
+			return core.ResolutionInput{}, fmt.Errorf("resolve destroy %s: known_dependents %s: %w", addr, name, err)
 		}
 		if !neighbor.Exists() {
 			closeNeighbor()
-			return core.ResolutionInput{}, fmt.Errorf("%w: %s", ErrDependentLedgerMissing, dir)
+			return core.ResolutionInput{}, fmt.Errorf("%w: %s", ErrDependentLedgerMissing, name)
 		}
 		chain, err := neighbor.Chain()
 		closeNeighbor()
 		if err != nil {
-			return core.ResolutionInput{}, fmt.Errorf("resolve destroy %s: known_dependents %s: %w", addr, dir, err)
+			return core.ResolutionInput{}, fmt.Errorf("resolve destroy %s: known_dependents %s: %w", addr, name, err)
 		}
 		for _, p := range chain {
 			for _, in := range p.Resolution.Inputs {
 				if in.Kind == "cross_stack_pin" && in.Resource == target {
 					return core.ResolutionInput{}, fmt.Errorf("%w: %s is pinned by a cross-stack reference in %s",
-						ErrDestroyOrphaned, addr, dir)
+						ErrDestroyOrphaned, addr, name)
 				}
 			}
 		}
@@ -376,6 +382,6 @@ func crossStackOrphanCheck(addr core.Address, knownDependents []string) (core.Re
 		Kind:              "cross_stack_orphan_check",
 		Resource:          target,
 		Status:            "checked_clear",
-		CheckedLedgerDirs: append([]string(nil), knownDependents...),
+		CheckedLedgerDirs: checked,
 	}, nil
 }

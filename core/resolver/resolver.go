@@ -752,7 +752,7 @@ func verifyPins(ctx context.Context, p *core.Proposal, scope LedgerScope) error 
 		}
 		if head != in.PinnedHead {
 			return fmt.Errorf("%w: %s (ledger %s) pinned at %s, now %s",
-				ErrCrossStackPinStale, in.Resource, in.LedgerDir, in.PinnedHead, head)
+				ErrCrossStackPinStale, in.Resource, core.LedgerName(in.LedgerDir), in.PinnedHead, head)
 		}
 	}
 	return nil

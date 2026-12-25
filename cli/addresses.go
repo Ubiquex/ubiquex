@@ -109,8 +109,8 @@ func newAddressesCmd() *cobra.Command {
 // can't reach at all (it ignores its own stack argument entirely for a
 // git-local store, see its own doc comment): resolved here via the exact
 // same base-store/[ledger.external] mechanism core/resolver/refs.go's own
-// resolveCross uses for $cross's "stack" form (deriveStackAddress's own
-// plain <base>/<stack>/ join, then core.OpenRef) -- so the command
+// resolveCross uses for $cross's "stack" form (core.StackAddress, then
+// core.OpenRef) -- so the command
 // answers "what can I reference in that neighbor" from anywhere in the
 // workspace, never requiring a cd into the neighbor's own directory. A
 // git-local workspace with no matching [ledger.external] entry has no
@@ -133,7 +133,10 @@ func resolveAddressesLedger(ctx context.Context, ledgerDir, stack string, cfg *C
 	if !ok {
 		return nil, nil, "", knownStacksError(stack, cfg)
 	}
-	ref := strings.TrimSuffix(base, "/") + "/" + stack + "/"
+	ref, err := core.StackAddress(base, stack)
+	if err != nil {
+		return nil, nil, "", &ExitCodeError{Code: 2, Err: fmt.Errorf("addresses: [ledger.external] entry %q: %w", stack, err)}
+	}
 	neighbor, closeFn, err := core.OpenRef(ctx, ref)
 	if err != nil {
 		return nil, nil, "", &ExitCodeError{Code: 2, Err: fmt.Errorf("addresses: open stack %q via [ledger.external]: %w", stack, err)}
