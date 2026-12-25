@@ -188,6 +188,9 @@ func resolveDestroys(
 		if perr != nil {
 			return nil, nil, perr
 		}
+		if err := keepsProvider(l, providers, addr, prov); err != nil {
+			return nil, nil, err
+		}
 		// A destroy has no intent to copy provenance from -- it is built
 		// from an address and the ledger alone -- so it is recovered by the
 		// same fold that produced state just above, reading the same walk

@@ -309,7 +309,14 @@ func TestMCPApply_DescriptionClaimsAreTested(t *testing.T) {
 		{"never a removed or unknown method", "TestMCPApply_RefusesUnknownMethod"},
 		{"the stored page the human was shown still hashes to the acceptance's rendered_hash", "TestMCPApply_RefusesOverwrittenStoredRender"},
 		{"the stored page the human was shown still hashes to the acceptance's rendered_hash", "TestMCPApply_RefusesRewrittenRenderedHash"},
-		{"no resource it changes or destroys was planned with the lookup of a data source that has the same address", "TestMCPApply_RefusesADataSourcesLookup"},
+		{"what the change says is there now agrees with the ledger as it was when the change was planned", "TestMCPApply_RefusesAPlanThatDisagreesWithTheLedger"},
+		{"the lookup that finds it, its observed_hash, the before values of a modify or the state of a destroy", "TestMCPApply_RefusesAPlanThatDisagreesWithTheLedger"},
+		{"the lookup that finds it", "TestMCPApply_RefusesADataSourcesLookup"},
+		{"as it was when the change was planned", "TestMCPApply_ResumesWhatWentThrough"},
+		{"and its provider source, unless the ledger recorded no provider or the stack no longer declares that one", "TestPlan_ProviderSourceIsTheLedgers"},
+		{"The ledger has to hold the resource as live", "TestMCPApply_RefusesAPlanThatDisagreesWithTheLedger"},
+		{"the refusal names the resource and what differs, but no values: call plan again", "TestMCPApply_RefusesAPlanThatDisagreesWithTheLedger"},
+		{"it is the lookup and the values it puts back; its before values are what a scan read, and are not checked", "TestMCPApply_AppliesAPlanThatAgrees"},
 		{`acceptance_tier says "convenience"`, "TestMCPApply_LocalStillApplies_RecordsConvenienceTier"},
 		{`"loopback_render_checked" otherwise`, "TestMCPApply_LoopbackStillApplies"},
 		{"a change already applied is reported, not applied twice", "TestMCPChange_PlanRefuseApproveApply"},
@@ -330,7 +337,7 @@ func TestMCPApply_DescriptionClaimsAreTested(t *testing.T) {
 		t.Fatal("apply is not listed")
 	}
 	var sources strings.Builder
-	for _, f := range []string{"mcp_apply_verify_test.go", "mcp_change_test.go", "mcp_one_stack_test.go", "datasource_lookup_test.go"} {
+	for _, f := range []string{"mcp_apply_verify_test.go", "mcp_change_test.go", "mcp_one_stack_test.go", "datasource_lookup_test.go", "plan_agrees_test.go"} {
 		b, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)

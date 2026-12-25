@@ -62,10 +62,10 @@ func TestNoApplyVocabulary_AcrossRenderedOutput(t *testing.T) {
 	run("accept", adoptPath, "--ledger-dir", ledgerDir)
 
 	revertPath := filepath.Join(ledgerDir, "revert.json")
-	driftOut, err := runUbx(t, env, "scan",
+	driftOut, err := runUbx(t, append(env, "FAKEPROVIDER_EXTRA_TAG=env=staging"), "scan",
 		"--provider", fakeProviderBinary,
 		"--stack", "payments", "--type", "fake_widget", "--name", "vocab-check-revert",
-		"--lookup", `{"name":"vocab-check-revert","tags":{"env":"staging"}}`,
+		"--lookup", `{"name":"vocab-check-revert","tags":{"env":"prod"}}`,
 		"--ledger-dir", ledgerDir,
 		"--out", revertPath,
 		"--no-attribution", "--propose", "revert",

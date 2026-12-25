@@ -334,6 +334,21 @@ type foldResult struct {
 	// restating the declaration (a drift record; see restatesDeclaration).
 	SourcesFrom *Proposal
 	Found       bool
+	// ProviderSource is the provider source of the last applied create or
+	// modify that names one, "" if there is none: a resource that was only
+	// adopted, or last changed before proposals recorded it.
+	ProviderSource string
+}
+
+// ProviderSource is the provider source the ledger recorded for the live
+// resource at addr, "" if it recorded none.
+func (l *Ledger) ProviderSource(addr Address) (string, error) {
+	chain, err := l.Chain()
+	if err != nil {
+		return "", fmt.Errorf("provider source: %w", err)
+	}
+	r, err := l.foldStateOverChain(chain, addr)
+	return r.ProviderSource, err
 }
 
 // LastContributor is the proposal that last set what this address holds.
@@ -519,6 +534,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 		sources     []IntentSource
 		sourcesFrom *Proposal
 		last        *Proposal
+		provider    string
 		found       bool
 	)
 	for _, p := range chain {
@@ -535,6 +551,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 			}
 			if st, ok := node["state"].(map[string]interface{}); ok {
 				current = st
+				provider = ""
 				sources = createNodeSources(raw)
 				sourcesFrom = p
 				last = p
@@ -552,6 +569,10 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 						return foldResult{}, fmt.Errorf("fold state: %s: bad provider_result: %w", addr, err)
 					}
 					current = seed
+					provider = ""
+					if ref := createNodeProvider(raw); ref != nil {
+						provider = ref.Source
+					}
 					sources = createNodeSources(raw)
 					sourcesFrom = p
 					last = p
@@ -610,6 +631,9 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 				}
 				dotSet(current, path, v)
 			}
+			if p.Kind == KindChange && mod.Provider != nil && mod.Provider.Source != "" {
+				provider = mod.Provider.Source
+			}
 			// Provenance follows the declaration, not the state change: a
 			// drift record moves state without saying anything about what
 			// declares the resource, so it passes through. See
@@ -632,6 +656,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 			}
 			if shipped {
 				current = nil
+				provider = ""
 				sources = nil
 				sourcesFrom = nil
 				last = nil
@@ -650,7 +675,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 	if err != nil {
 		return foldResult{}, fmt.Errorf("fold state: %w", err)
 	}
-	return foldResult{State: b, Sources: sources, LastContributor: last, SourcesFrom: sourcesFrom, Found: true}, nil
+	return foldResult{State: b, Sources: sources, LastContributor: last, SourcesFrom: sourcesFrom, Found: true, ProviderSource: provider}, nil
 }
 
 // dotSet applies a dot-notation path update onto a generic decoded-JSON

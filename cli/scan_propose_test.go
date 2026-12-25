@@ -52,11 +52,11 @@ func adoptThenDrift(t *testing.T, extraArgs ...string) (ledgerDir, scanOut strin
 		"--stack", "payments",
 		"--type", "fake_widget",
 		"--name", "widget-propose",
-		"--lookup", `{"name":"widget-propose","tags":{"env":"staging"}}`,
+		"--lookup", `{"name":"widget-propose","tags":{"env":"prod"}}`,
 		"--ledger-dir", ledgerDir,
 		"--no-attribution",
 	}, extraArgs...)
-	scanOut, err = runUbx(t, env, args...)
+	scanOut, err = runUbx(t, append(env, "FAKEPROVIDER_EXTRA_TAG=env=staging"), args...)
 	requireExitCode(t, err, 1, scanOut)
 	return ledgerDir, scanOut
 }
@@ -188,12 +188,12 @@ func TestScan_ProposeBoth_WithOutFlag_Errors(t *testing.T) {
 		t.Fatalf("ubx accept (adopt): %v", err)
 	}
 
-	_, err := runUbx(t, env, "scan",
+	_, err := runUbx(t, append(env, "FAKEPROVIDER_EXTRA_TAG=env=staging"), "scan",
 		"--provider", fakeProviderBinary,
 		"--stack", "payments",
 		"--type", "fake_widget",
 		"--name", "widget-both-out",
-		"--lookup", `{"name":"widget-both-out","tags":{"env":"staging"}}`,
+		"--lookup", `{"name":"widget-both-out","tags":{"env":"prod"}}`,
 		"--ledger-dir", ledgerDir,
 		"--no-attribution",
 		"--propose", "both",
@@ -256,9 +256,9 @@ func adoptThenDriftExpectErr(t *testing.T, extraArgs ...string) (scanOut string,
 		"--stack", "payments",
 		"--type", "fake_widget",
 		"--name", "widget-propose-err",
-		"--lookup", `{"name":"widget-propose-err","tags":{"env":"staging"}}`,
+		"--lookup", `{"name":"widget-propose-err","tags":{"env":"prod"}}`,
 		"--ledger-dir", ledgerDir,
 		"--no-attribution",
 	}, extraArgs...)
-	return runUbx(t, env, args...)
+	return runUbx(t, append(env, "FAKEPROVIDER_EXTRA_TAG=env=staging"), args...)
 }

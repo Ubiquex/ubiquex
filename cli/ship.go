@@ -155,6 +155,12 @@ consistency shows its own work instead of sitting silent.`,
 				hashArg = resolved
 			}
 
+			// The provider this ship would use, for VerifyPlan. By value, as in
+			// preflightProviderRoute.
+			declaredPath, declaredSource, declaredVersion := providerPath, source, providerVersion
+			applyProviderDefaults(cmd, &declaredPath, &declaredSource, &declaredVersion, cfg)
+			declares := declaresProvider(cfg, declaredPath, declaredSource)
+
 			p, err := resolveAcceptedProposal(ledger, hashArg)
 			if err != nil {
 				// UBI-63 session 5: an ambiguous short hash is a real,
@@ -212,7 +218,7 @@ consistency shows its own work instead of sitting silent.`,
 				if gerr := executor.ValidateChangeGraph(draft); gerr != nil {
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: %w", gerr)}
 				}
-				accepted, cerr := confirmAndAccept(cmd, ledger, st, draft, yes)
+				accepted, cerr := confirmAndAccept(cmd, ledger, st, draft, declares, yes)
 				if errors.Is(cerr, errShipDeclined) {
 					return nil
 				}
@@ -256,7 +262,7 @@ consistency shows its own work instead of sitting silent.`,
 			if _, _, err := ledger.ReadForExecution(p.ID); err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: nothing was applied: %w", err)}
 			}
-			if err := ledger.VerifyLookups(p); err != nil {
+			if err := ledger.VerifyPlan(p, declares); err != nil {
 				return &ExitCodeError{Code: acceptErrorCode(err), Err: fmt.Errorf("ship: nothing was applied: %w", err)}
 			}
 
@@ -457,7 +463,7 @@ func renderShipConfirmSummary(out io.Writer, st *styler, p *core.Proposal, age s
 		st.Red(fmt.Sprintf("-%d terminate(s)", p.BlastRadius.Destroys)))
 }
 
-func confirmAndAccept(cmd *cobra.Command, ledger *core.Ledger, st *styler, draft *core.Proposal, yes bool) (*core.Proposal, error) {
+func confirmAndAccept(cmd *cobra.Command, ledger *core.Ledger, st *styler, draft *core.Proposal, declares func(source string) bool, yes bool) (*core.Proposal, error) {
 	out := cmd.OutOrStdout()
 
 	// The staleness check runs BEFORE anything is rendered (UBI-263).
@@ -477,7 +483,7 @@ func confirmAndAccept(cmd *cobra.Command, ledger *core.Ledger, st *styler, draft
 		return nil, staleplanError(ledger, draft)
 	}
 	// Nobody is asked to sign what Ship would then refuse (UBI-339).
-	if err := ledger.VerifyLookups(draft); err != nil {
+	if err := ledger.VerifyPlan(draft, declares); err != nil {
 		return nil, err
 	}
 

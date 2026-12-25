@@ -41,6 +41,11 @@ func noCloudCredentials(t *testing.T) {
 // adopt records addr in root's ledger with state, read by lookup.
 func adopt(t *testing.T, root string, addr core.Address, state, lookup string) {
 	t.Helper()
+	adoptIn(t, core.Open(root), addr, state, lookup)
+}
+
+func adoptIn(t *testing.T, l *core.Ledger, addr core.Address, state, lookup string) {
+	t.Helper()
 	var generic any
 	if err := json.Unmarshal([]byte(state), &generic); err != nil {
 		t.Fatal(err)
@@ -53,12 +58,16 @@ func adopt(t *testing.T, root string, addr core.Address, state, lookup string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := stackChange(addr.Stack, ledgerHead(t, root), addr.Name)
+	head, err := l.Head()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := stackChange(addr.Stack, head, addr.Name)
 	p.Kind = core.KindAdoption
 	p.BlastRadius = core.BlastRadius{}
 	p.Delta.Creates = []json.RawMessage{node}
 	p.Resolution.Inputs = []core.ResolutionInput{{Kind: "live_state", Resource: addr.String(), ObservedHash: hash, Lookup: json.RawMessage(lookup)}}
-	if _, err := core.Accept(core.Open(root), p); err != nil {
+	if _, err := core.Accept(l, p); err != nil {
 		t.Fatal(err)
 	}
 }

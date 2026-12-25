@@ -32,12 +32,12 @@ func TestWhy_ShippedDriftRevert_ShowsApplyHistory(t *testing.T) {
 		t.Fatalf("ubx accept (adopt): %v", err)
 	}
 
-	if _, err := runUbx(t, env, "scan",
+	if _, err := runUbx(t, append(env, "FAKEPROVIDER_EXTRA_TAG=env=canary"), "scan",
 		"--provider", fakeProviderBinary,
 		"--stack", "payments",
 		"--type", "fake_widget",
 		"--name", "widget-why-ship",
-		"--lookup", `{"name":"widget-why-ship","tags":{"env":"canary"}}`,
+		"--lookup", `{"name":"widget-why-ship","tags":{"env":"prod"}}`,
 		"--ledger-dir", ledgerDir,
 		"--out", filepath.Join(ledgerDir, "revert.json"),
 		"--no-attribution",
@@ -95,12 +95,12 @@ func TestWhy_JSON_IncludesApplies(t *testing.T) {
 	if _, err := runUbx(t, env, "accept", filepath.Join(ledgerDir, "adopt.json"), "--ledger-dir", ledgerDir); err != nil {
 		t.Fatalf("ubx accept (adopt): %v", err)
 	}
-	if _, err := runUbx(t, env, "scan",
+	if _, err := runUbx(t, append(env, "FAKEPROVIDER_EXTRA_TAG=env=canary"), "scan",
 		"--provider", fakeProviderBinary,
 		"--stack", "payments",
 		"--type", "fake_widget",
 		"--name", "widget-why-ship-json",
-		"--lookup", `{"name":"widget-why-ship-json","tags":{"env":"canary"}}`,
+		"--lookup", `{"name":"widget-why-ship-json","tags":{"env":"prod"}}`,
 		"--ledger-dir", ledgerDir,
 		"--out", filepath.Join(ledgerDir, "revert.json"),
 		"--no-attribution",

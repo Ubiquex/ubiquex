@@ -47,18 +47,19 @@ func TestFleet_LookupIsLastLookup(t *testing.T) {
 	applyWithLookupForTest(t, l, modify("renamed", false, false).ID, addr("renamed"), `{"id":"renamed"}`)
 	want["renamed"] = `{"id":"renamed"}`
 
-	// One that has not shipped, and one that failed, after one that did:
-	// the later proposal's input is what is recorded last.
+	// One that has not shipped, and one that failed, after one that did. A
+	// change copies the lookup it was planned with, so one that differs is
+	// not the resource's (UBI-345).
 	for _, name := range []string{"unshipped", "failed"} {
 		shipChangeCreateForTest(t, l, addr(name), created, true, true)
 		modify(name, name == "failed", false)
-		want[name] = planned(name)
+		want[name] = `{"id":"created"}`
 	}
 
 	// Applied, with no lookup in its record (before UBI-238).
 	shipChangeCreateForTest(t, l, addr("older"), created, true, true)
 	modify("older", true, true)
-	want["older"] = planned("older")
+	want["older"] = `{"id":"created"}`
 
 	// Destroyed and created again: not the key of the one destroyed.
 	adoptForTest(t, l, addr("back"), created)
@@ -83,7 +84,7 @@ func TestFleet_LookupIsLastLookup(t *testing.T) {
 	if _, err := Accept(l, mention); err != nil {
 		t.Fatal(err)
 	}
-	want["mentioned"], want["adopted"] = planned("mentioned"), `{"id":"first"}`
+	want["mentioned"] = planned("mentioned")
 
 	compact := func(raw json.RawMessage) string {
 		var v any

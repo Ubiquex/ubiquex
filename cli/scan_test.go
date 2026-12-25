@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -10,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/ubiquex/ubiquex/core"
 )
 
 // fakeProviderBinary is built once by TestMain and used by every scan/accept
@@ -59,6 +62,71 @@ func TestMain(m *testing.M) {
 	userHomeDir = func() (string, error) { return noHomeDir, nil }
 
 	os.Exit(m.Run())
+}
+
+// onItsLedger is proposal, a hand-written one, made true: every resource it
+// modifies or destroys is adopted into the ledger at dir with the values it
+// says are recorded there, and its parent, hashes and lookups agree.
+func onItsLedger(t *testing.T, dir, proposal string) string {
+	t.Helper()
+	return onLedger(t, core.Open(dir), proposal)
+}
+
+func onLedger(t *testing.T, l *core.Ledger, proposal string) string {
+	t.Helper()
+	var p core.Proposal
+	if err := json.Unmarshal([]byte(proposal), &p); err != nil {
+		t.Fatal(err)
+	}
+	held := map[string]string{}
+	for _, m := range p.Delta.Modifies {
+		recorded := m.Before
+		if p.Kind == core.KindDriftRevert {
+			recorded = m.After
+		}
+		state := map[string]any{}
+		for path, v := range recorded {
+			at, keys := state, strings.Split(path, ".")
+			for _, k := range keys[:len(keys)-1] {
+				if at[k] == nil {
+					at[k] = map[string]any{}
+				}
+				at = at[k].(map[string]any)
+			}
+			at[keys[len(keys)-1]] = v
+		}
+		b, err := json.Marshal(state)
+		if err != nil {
+			t.Fatal(err)
+		}
+		held[m.Target.String()] = string(b)
+	}
+	for _, d := range p.Delta.Destroys {
+		held[d.Address.String()] = string(d.State)
+	}
+	for i := range p.Resolution.Inputs {
+		in := &p.Resolution.Inputs[i]
+		state, ok := held[in.Resource]
+		if !ok {
+			continue
+		}
+		addr, _ := core.ParseAddress(in.Resource)
+		in.Lookup = json.RawMessage(`{"id":"` + addr.Name + `"}`)
+		adoptIn(t, l, addr, state, string(in.Lookup))
+		var err error
+		if in.ObservedHash, err = core.ObservedHash(json.RawMessage(state)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var err error
+	if p.Parent, err = l.Head(); err != nil {
+		t.Fatal(err)
+	}
+	b, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }
 
 func runUbx(t *testing.T, env []string, args ...string) (stdout string, err error) {

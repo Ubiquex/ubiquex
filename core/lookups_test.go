@@ -50,7 +50,7 @@ func TestOnlyInputsAboutTheResourceCount(t *testing.T) {
 			l := Open(t.TempDir())
 			addr := Address{Stack: "payments", Type: "fake_widget", Name: "logs"}
 			adopted := adoptForTest(t, l, addr, json.RawMessage(`{"id":"mine"}`))
-			other := acceptForTest(t, l, inputForTest(t, l, KindChange, later, Delta{},
+			other := acceptForTest(t, l, inputForTest(t, l, KindDriftAdopt, later, Delta{},
 				ResolutionInput{Kind: kind, Resource: addr.String(), ObservedHash: "other", Lookup: json.RawMessage(`{"id":"other"}`)}))
 
 			latest, hash, lookup, n := adopted.ID, adopted.Resolution.Inputs[0].ObservedHash, string(adopted.Resolution.Inputs[0].Lookup), 1
@@ -105,7 +105,7 @@ func TestOnlyInputsAboutTheResourceCount(t *testing.T) {
 // TestLastLookup_PassesOverPlansThatCopiedADataSource: a ledger written
 // before UBI-339 holds proposals whose lookup for the resource is the data
 // source's. LastLookup and Fleet still give the resource's own, and
-// VerifyLookups tells those proposals from the ones that are right.
+// VerifyPlan tells those proposals from the ones that are right.
 func TestLastLookup_PassesOverPlansThatCopiedADataSource(t *testing.T) {
 	l := Open(t.TempDir())
 	addr := Address{Stack: "payments", Type: "fake_widget", Name: "logs"}
@@ -113,7 +113,34 @@ func TestLastLookup_PassesOverPlansThatCopiedADataSource(t *testing.T) {
 	input := func(kind, lookup string) ResolutionInput {
 		return ResolutionInput{Kind: kind, Resource: addr.String(), ObservedHash: "x", Lookup: json.RawMessage(lookup)}
 	}
-	modify := Delta{Modifies: []Modification{{Target: addr, After: map[string]json.RawMessage{"note": json.RawMessage(`"n"`)}}}}
+	// change is a proposal of kind that finds the resource with lookup.
+	// Everything else it says is what the ledger holds.
+	change := func(kind ProposalKind, lookup string, more ...ResolutionInput) *Proposal {
+		t.Helper()
+		in := input("live_state", lookup)
+		state, found, err := l.FoldState(addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var attrs map[string]json.RawMessage
+		if found {
+			if in.ObservedHash, err = ObservedHash(state); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal(state, &attrs); err != nil {
+				t.Fatal(err)
+			}
+		}
+		recorded, other := map[string]json.RawMessage{}, map[string]json.RawMessage{"note": json.RawMessage(`"n"`)}
+		if note, ok := attrs["note"]; ok {
+			recorded["note"] = note
+		}
+		m := Modification{Target: addr, Before: recorded, After: other}
+		if kind == KindDriftRevert {
+			m.Before, m.After = other, recorded
+		}
+		return inputForTest(t, l, kind, at, Delta{Modifies: []Modification{m}}, append([]ResolutionInput{in}, more...)...)
+	}
 	read := func(lookup string) {
 		acceptForTest(t, l, inputForTest(t, l, KindChange, at, Delta{}, input("data_source", lookup)))
 	}
@@ -135,8 +162,8 @@ func TestLastLookup_PassesOverPlansThatCopiedADataSource(t *testing.T) {
 	}
 	verify := func(what string, p *Proposal, refused bool) {
 		t.Helper()
-		if err := l.VerifyLookups(p); errors.Is(err, ErrMisdirectedLookup) != refused || (err != nil && !refused) {
-			t.Errorf("%s: VerifyLookups %v, want refused %v", what, err, refused)
+		if err := l.VerifyPlan(p, nil); errors.Is(err, ErrDisagreesWithLedger) != refused || (err != nil && !refused) {
+			t.Errorf("%s: VerifyPlan %v, want refused %v", what, err, refused)
 		}
 	}
 
@@ -145,7 +172,7 @@ func TestLastLookup_PassesOverPlansThatCopiedADataSource(t *testing.T) {
 
 	// A resource whose create recorded no lookup: the plan's can only have
 	// come from the data source.
-	noLookup := inputForTest(t, l, KindChange, at, modify, input("live_state", `{"region":"eu","id":"theirs"}`))
+	noLookup := change(KindChange, `{"region":"eu","id":"theirs"}`)
 	verify("nothing recorded for the resource", noLookup, true)
 
 	own := `{"id":"` + addr.String() + `"}`
@@ -157,36 +184,37 @@ func TestLastLookup_PassesOverPlansThatCopiedADataSource(t *testing.T) {
 	// The three kinds that carry a lookup for a resource they change, with
 	// the data source's attributes in another order.
 	for _, kind := range []ProposalKind{KindChange, KindDriftAdopt, KindDriftRevert} {
-		wrong := inputForTest(t, l, kind, at, modify, input("live_state", `{"region":"eu","id":"theirs"}`))
+		wrong := change(kind, `{"region":"eu","id":"theirs"}`)
 		verify(string(kind)+" draft", wrong, kind != KindDriftAdopt)
 		wrong = acceptForTest(t, l, wrong)
 		verify(string(kind)+" accepted", wrong, kind != KindDriftAdopt)
 		want("after a wrong "+string(kind), own)
-		verify("a right "+string(kind), inputForTest(t, l, kind, at, modify, input("live_state", own)), false)
+		verify("a right "+string(kind), change(kind, own), false)
 	}
 
 	// A lookup no data source used is taken as it is: a scan can be told
 	// how to find the resource.
-	acceptForTest(t, l, inputForTest(t, l, KindDriftAdopt, at, modify, input("live_state", `{"id":"moved"}`)))
+	acceptForTest(t, l, change(KindDriftAdopt, `{"id":"moved"}`))
 	want("scanned with another lookup", `{"id":"moved"}`)
 
 	// The resource's old lookup, read by a data source since, is not its
 	// lookup any more.
 	read(own)
 	want("a data source with the old lookup", `{"id":"moved"}`)
-	verify("the old lookup", inputForTest(t, l, KindChange, at, modify, input("live_state", own)), true)
+	verify("the old lookup", change(KindChange, own), true)
 
 	// The resource itself, read as a data source.
 	read(`{"id":"moved"}`)
-	verify("the same object", inputForTest(t, l, KindChange, at, modify, input("live_state", `{"id":"moved"}`)), false)
+	verify("the same object", change(KindChange, `{"id":"moved"}`), false)
 
 	// What came after a proposal's parent does not count against it.
-	early := inputForTest(t, l, KindChange, at, modify, input("live_state", `{"id":"later"}`))
+	early := change(KindChange, `{"id":"moved"}`)
+	acceptForTest(t, l, change(KindDriftAdopt, `{"id":"again"}`))
 	read(`{"id":"later"}`)
-	verify("a data source read after it was planned", early, false)
+	verify("a plan the ledger has moved on from", early, false)
 
 	// The data source is in the proposal itself.
-	both := inputForTest(t, l, KindChange, at, modify, input("live_state", `{"id":"here"}`), input("data_source", `{"id":"here"}`))
+	both := change(KindChange, `{"id":"here"}`, input("data_source", `{"id":"here"}`))
 	verify("the proposal's own data source", both, true)
 
 	// Adopting what a data source reads records that lookup.
@@ -196,7 +224,7 @@ func TestLastLookup_PassesOverPlansThatCopiedADataSource(t *testing.T) {
 
 	// And so does an apply, whatever a data source used.
 	read(`{"id":"created"}`)
-	p := acceptForTest(t, l, inputForTest(t, l, KindChange, at, modify, input("live_state", `{"id":"later"}`)))
+	p := acceptForTest(t, l, change(KindChange, `{"id":"later"}`))
 	applyWithLookupForTest(t, l, p.ID, addr, `{"id":"created"}`)
 	want("applied", `{"id":"created"}`)
 }

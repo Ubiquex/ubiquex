@@ -76,15 +76,17 @@ func pendingLookup(served *servedStacks) approval.Lookup {
 // to approve it: it is the stack's, it hashes to the name it is filed
 // under, its cross-stack pins are still fresh, and its delta forms a
 // dependency graph. The same checks, in the same order, as `ubx ship`'s
-// own resolveAndValidatePlan and ValidateChangeGraph, with two more. A
+// own resolveAndValidatePlan and ValidateChangeGraph, with three more. A
 // create, modify or destroy of another stack's address is refused: plan
 // makes no such plan (UBI-333), but one written by hand, or before that,
 // can be filed here (UBI-331). That comes before any other ledger is
-// opened. A
-// pin naming a ledger outside the served set is refused without that
-// ledger being opened (ADR 0010). A plan that apply would refuse because it
-// carries a data source's lookup is refused here too (UBI-339), and so is
-// one that would put credentials in the ledger (UBI-340).
+// opened. A pin naming a ledger outside the served set is refused without
+// that ledger being opened (ADR 0010). So is a plan that would put
+// credentials in the ledger (UBI-340).
+//
+// A plan that says something about a resource it changes or destroys, as
+// it is now, that the ledger does not is refused wherever a plan can be
+// accepted (UBI-345).
 func checkPendingPlan(ledger *core.Ledger, draft *core.Proposal, st *servedStack, hash string) error {
 	if draft.Stack != st.Name {
 		return fmt.Errorf("plan %s is for stack %q, not %q", hash, draft.Stack, st.Name)
@@ -105,8 +107,8 @@ func checkPendingPlan(ledger *core.Ledger, draft *core.Proposal, st *servedStack
 	if err := resolver.VerifyPinsWithin(draft, st.set.ledgerScope()); err != nil {
 		return err
 	}
-	if err := ledger.VerifyLookups(draft); err != nil {
-		return err
+	if err := ledger.VerifyPlan(draft, st.declares()); err != nil {
+		return fmt.Errorf("plan %s cannot be approved: %w", hash, err)
 	}
 	return executor.ValidateChangeGraph(draft)
 }
@@ -312,7 +314,11 @@ const applyToolDescription = "Apply a planned change that a human has already ap
 	"every proposal the change builds on, this one included, still hashes to its own id, so none was edited after it was written; " +
 	"the acceptance method is loopback (the approval page) or local (`ubx accept` or `ubx ship`), never a removed or unknown method; " +
 	"for a loopback acceptance, the stored page the human was shown still hashes to the acceptance's rendered_hash; " +
-	"and no resource it changes or destroys was planned with the lookup of a data source that has the same address, which only a plan made by an older ubx can have. " +
+	"and what the change says is there now agrees with the ledger as it was when the change was planned. " +
+	"For each resource it modifies or destroys, that is the lookup that finds it, its observed_hash, the before values of a modify or the state of a destroy, and its provider source, " +
+	"unless the ledger recorded no provider or the stack no longer declares that one. " +
+	"The ledger has to hold the resource as live. If any of it disagrees, the refusal names the resource and what differs, but no values: call plan again. " +
+	"For a drift_revert, a change that puts back what the ledger recorded, it is the lookup and the values it puts back; its before values are what a scan read, and are not checked. " +
 	"After starting the provider and before applying anything, it reads every resource the change still has to destroy. If one differs from what was approved, or cannot be read, nothing is applied, and the apply record names every such resource. " +
 	"It reads each one again just before destroying it, and does not destroy it if it differs then. " +
 	"The one exception, at either read, is a resource that differs after this change has destroyed or modified something that depends on it, in this call or an earlier one: " +
@@ -382,7 +388,7 @@ func registerApplyTool(server *mcp.Server, served *servedStacks, channel approva
 			return nil, nil, fmt.Errorf("not applied: %w", err)
 		}
 		// Ship checks this again too. Here it is before a provider starts.
-		if err := ledger.VerifyLookups(p); err != nil {
+		if err := ledger.VerifyPlan(p, st.declares()); err != nil {
 			return nil, nil, fmt.Errorf("not applied: proposal %s: %w", p.ID, err)
 		}
 

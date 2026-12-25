@@ -31,17 +31,17 @@ func TestMCPScan_DestroyedResource(t *testing.T) {
 	}}
 	root, session := serveLive(t, l)
 	for _, name := range []string{"gone", "there", "denied", "back"} {
-		addr, lookup := paymentsAddr("fake_widget", name), `{"id":"`+name+`"}`
-		adopt(t, root, addr, `{"id":"`+name+`"}`, `{"id":"before-`+name+`"}`)
+		addr, lookup := paymentsAddr("fake_widget", name), `{"id":"before-`+name+`"}`
+		adopt(t, root, addr, `{"id":"`+name+`"}`, lookup)
 		shipDestroyWith(t, core.Open(root), addr, json.RawMessage(`{"id":"`+name+`"}`), &core.ProviderRef{Source: "two"}, json.RawMessage(lookup))
 	}
 	createdBy(t, root, "back", "two", "")
 	before := snapshot(t, root)
 
 	for _, c := range []struct{ name, status, reason, read string }{
-		{"gone", scanNotFound, "the resource no longer exists, or that lookup no longer finds it", `two fake_widget {"id":"gone"}`},
-		{"there", scanUnmanaged, "", `two fake_widget {"id":"there"}`},
-		{"denied", scanUnreadable, "access denied", `two fake_widget {"id":"denied"}`},
+		{"gone", scanNotFound, "the resource no longer exists, or that lookup no longer finds it", `two fake_widget {"id":"before-gone"}`},
+		{"there", scanUnmanaged, "", `two fake_widget {"id":"before-there"}`},
+		{"denied", scanUnreadable, "access denied", `two fake_widget {"id":"before-denied"}`},
 	} {
 		l.take()
 		out, text := scanCall(t, session, map[string]any{"address": "payments.fake_widget." + c.name})

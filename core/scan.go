@@ -37,6 +37,13 @@ var (
 	// nonsensical empty-delta modification if a caller ever hands in a
 	// ScanResult computed some other way.
 	ErrNormalizationNoiseOnly = errors.New("generate proposal: drift is fully explained by normalization noise, nothing real to propose")
+
+	// ErrRevertLookup means a revert was asked for with a lookup the ledger
+	// does not have for the resource. Reverting writes the recorded state
+	// to whatever the lookup finds, so that has to be the recorded resource
+	// (Ledger.VerifyPlan).
+	ErrRevertLookup = errors.New("a revert finds the resource with the lookup the ledger recorded for it, and this scan used another. " +
+		"Scan without --lookup to revert. If the resource is now found by the new lookup, scan with --propose adopt and accept that first, which records it")
 )
 
 // StateReader is core's own, minimal view of "something that can fetch a
@@ -642,6 +649,14 @@ func GenerateRevertProposal(l *Ledger, stack string, res *ScanResult) (*Proposal
 	if !found {
 		return nil, fmt.Errorf("generate revert proposal: %w: %s has a prior observed_hash but no reconstructable state",
 			ErrCorruptLedgerEntry, res.Address)
+	}
+
+	recorded, _, err := l.LastLookup(res.Address)
+	if err != nil {
+		return nil, fmt.Errorf("generate revert proposal: %w", err)
+	}
+	if !SameLookup(res.Lookup, recorded) {
+		return nil, fmt.Errorf("generate revert proposal: %w: %s", ErrRevertLookup, res.Address)
 	}
 
 	before, after, err := DiffAttributes(res.Observed, prevState)

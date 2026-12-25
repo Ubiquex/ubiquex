@@ -335,6 +335,12 @@ func (st *servedStack) providerSelection() (path, source, version string) {
 	return "", "", ""
 }
 
+// declares is st's part of core.Ledger.VerifyPlan.
+func (st *servedStack) declares() func(source string) bool {
+	path, source, _ := st.providerSelection()
+	return declaresProvider(st.Cfg, path, source)
+}
+
 // providerSchemas fetches every declared provider's schema once per
 // server process and keeps it: a provider's schema does not change while
 // the server runs, and launching a provider per call is the slowest

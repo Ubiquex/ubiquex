@@ -3,10 +3,7 @@ package core
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"reflect"
-	"strings"
 )
 
 // inputKindDataSource is the ResolutionInput.Kind of a data source read.
@@ -66,15 +63,20 @@ func (p *Proposal) pinsResource(addr Address) bool {
 
 // SameLookup reports whether two recorded lookups are the same JSON,
 // whatever order their attributes are in. Numbers are compared as written.
-func SameLookup(a, b json.RawMessage) bool {
-	decode := func(raw json.RawMessage) (v any, err error) {
-		d := json.NewDecoder(bytes.NewReader(raw))
-		d.UseNumber()
-		return v, d.Decode(&v)
-	}
-	x, errX := decode(a)
-	y, errY := decode(b)
+func SameLookup(a, b json.RawMessage) bool { return sameJSON(a, b) }
+
+func sameJSON(a, b json.RawMessage) bool {
+	x, errX := decodeAsWritten(a)
+	y, errY := decodeAsWritten(b)
 	return errX == nil && errY == nil && reflect.DeepEqual(x, y)
+}
+
+// decodeAsWritten decodes raw without making a float64 of its numbers.
+func decodeAsWritten(raw json.RawMessage) (v any, err error) {
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.UseNumber()
+	err = d.Decode(&v)
+	return v, err
 }
 
 // lookupTrail follows one address along the chain, oldest proposal first:
@@ -110,15 +112,27 @@ func (t *lookupTrail) read(in ResolutionInput) {
 	}
 }
 
-// planned takes the lookup in, p's input about the resource, carries. One
-// that p copied from a data source is left out, so a ledger that holds
-// such a proposal still gives the resource's own. An adoption copies
-// nothing: its lookup is how someone identified the resource, and that may
-// well be the object a data source read before.
+// planned takes the lookup in, p's input about the resource, carries. An
+// adoption and a drift_adopt say how someone found the resource, so theirs
+// is new. One that p copied from a data source is left out all the same,
+// unless p is an adoption: that may well be of the object a data source
+// read before.
+//
+// A change or a drift_revert has nothing new to say. It copies the lookup
+// the ledger had, and one that differs is a plan edited by hand
+// (VerifyPlan), which a ledger from before UBI-345 can hold. So a ledger
+// that holds such a proposal still gives the resource's own.
 func (t *lookupTrail) planned(p *Proposal, in ResolutionInput) {
-	if len(in.Lookup) > 0 && (p.Kind == KindAdoption || !t.misdirected(in.Lookup)) {
-		t.lookup = in.Lookup
+	switch {
+	case len(in.Lookup) == 0:
+		return
+	case p.Kind == KindAdoption:
+	case t.misdirected(in.Lookup):
+		return
+	case p.Kind != KindDriftAdopt && len(t.lookup) > 0:
+		return
 	}
+	t.lookup = in.Lookup
 }
 
 // applied takes the lookup an apply recorded, if it recorded one.
@@ -174,94 +188,4 @@ func (l *Ledger) lookupTrailOver(chain []*Proposal, addr Address) (lookupTrail, 
 		}
 	}
 	return t, nil
-}
-
-// ErrMisdirectedLookup means a proposal would find a resource it changes
-// or destroys with the lookup of a data source at the same address.
-var ErrMisdirectedLookup = errors.New("planned with a data source's lookup")
-
-// VerifyLookups refuses a change or a drift_revert that would find one of
-// its targets with a data source's lookup, and so act on whatever the data
-// source reads instead of the resource (ErrMisdirectedLookup). Only a
-// proposal made before UBI-339 can carry one. A target p has already
-// applied is passed over: nothing more will be done to it.
-//
-// p is judged by the ledger up to its parent, which is what it was planned
-// on, so this works for a draft and for an accepted proposal alike.
-func (l *Ledger) VerifyLookups(p *Proposal) error {
-	if p.Kind != KindChange && p.Kind != KindDriftRevert {
-		return nil
-	}
-	if len(p.Delta.Modifies)+len(p.Delta.Destroys) == 0 {
-		return nil
-	}
-	chain, err := l.Chain()
-	if err != nil {
-		return fmt.Errorf("verify lookups: %w", err)
-	}
-	if p.Parent == "" {
-		chain = nil
-	}
-	for i := range chain {
-		if chain[i].ID == p.Parent {
-			chain = chain[:i+1]
-			break
-		}
-	}
-
-	var wrong []string
-	check := func(addr Address, applied func(string, Address) (bool, error)) error {
-		in, ok := p.ResourceInput(addr)
-		if !ok {
-			return nil
-		}
-		trail, err := l.lookupTrailOver(chain, addr)
-		if err != nil {
-			return fmt.Errorf("verify lookups: %w", err)
-		}
-		for _, own := range p.Resolution.Inputs {
-			if own.Resource == addr.String() {
-				trail.read(own)
-			}
-		}
-		if !trail.misdirected(in.Lookup) {
-			return nil
-		}
-		if p.ID != "" {
-			done, err := applied(p.ID, addr)
-			if err != nil {
-				return fmt.Errorf("verify lookups: %w", err)
-			}
-			if done {
-				return nil
-			}
-		}
-		wrong = append(wrong, addr.String())
-		return nil
-	}
-	for i := range p.Delta.Modifies {
-		if err := check(p.Delta.Modifies[i].Target, func(id string, addr Address) (bool, error) {
-			_, done, err := l.shippedModifyFold(id, addr)
-			return done, err
-		}); err != nil {
-			return err
-		}
-	}
-	for i := range p.Delta.Destroys {
-		if err := check(p.Delta.Destroys[i].Address, func(id string, addr Address) (bool, error) {
-			_, done, err := l.shippedDestroyFold(id, addr)
-			return done, err
-		}); err != nil {
-			return err
-		}
-	}
-	if len(wrong) == 0 {
-		return nil
-	}
-	again := "Plan the change again"
-	if p.Kind == KindDriftRevert {
-		again = "Run ubx scan on the resource again, without --lookup"
-	}
-	return fmt.Errorf("%w: %s. A data source has the same address, and this proposal would act on what the data source reads instead of the resource. %s: a new proposal uses the resource's own lookup",
-		ErrMisdirectedLookup, strings.Join(wrong, ", "), again)
 }

@@ -39,12 +39,12 @@ func TestWhy_ChainWithMixedKinds_DistinguishableAtAGlance(t *testing.T) {
 	adoptID := mustExtractID(t, acceptOut)
 
 	// drift_adopt
-	if _, err := runUbx(t, env, "scan",
+	if _, err := runUbx(t, append(env, "FAKEPROVIDER_EXTRA_TAG=env=staging"), "scan",
 		"--provider", fakeProviderBinary,
 		"--stack", "payments",
 		"--type", "fake_widget",
 		"--name", "widget-why-mixed",
-		"--lookup", `{"name":"widget-why-mixed","tags":{"env":"staging"}}`,
+		"--lookup", `{"name":"widget-why-mixed","tags":{"env":"prod"}}`,
 		"--ledger-dir", ledgerDir,
 		"--out", filepath.Join(ledgerDir, "drift.json"),
 		"--no-attribution",
@@ -58,12 +58,12 @@ func TestWhy_ChainWithMixedKinds_DistinguishableAtAGlance(t *testing.T) {
 	driftAdoptID := mustExtractID(t, acceptOut2)
 
 	// drift again, this time generating (and accepting) a drift_revert.
-	if _, err := runUbx(t, env, "scan",
+	if _, err := runUbx(t, append(env, "FAKEPROVIDER_EXTRA_TAG=env=canary"), "scan",
 		"--provider", fakeProviderBinary,
 		"--stack", "payments",
 		"--type", "fake_widget",
 		"--name", "widget-why-mixed",
-		"--lookup", `{"name":"widget-why-mixed","tags":{"env":"canary"}}`,
+		"--lookup", `{"name":"widget-why-mixed","tags":{"env":"prod"}}`,
 		"--ledger-dir", ledgerDir,
 		"--out", filepath.Join(ledgerDir, "revert.json"),
 		"--no-attribution",
