@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -119,9 +120,8 @@ func TestMCPStacks_IncludeDestroyed(t *testing.T) {
 
 // crossFromTools does what an agent does with the $cross example in stacks'
 // description: it fills the placeholders in from what stacks and state
-// return for the neighbour, and nothing else. edit is applied to the
-// example first.
-func crossFromTools(t *testing.T, session *mcp.ClientSession, neighbour string, edit func(string) string) (intent map[string]any, address string, value string) {
+// return for the neighbour, and nothing else.
+func crossFromTools(t *testing.T, session *mcp.ClientSession, neighbour string) (intent map[string]any, address string, value string) {
 	t.Helper()
 	description := toolDescription(t, session, "stacks")
 	examples := regexp.MustCompile(`\{"\$cross": \{[^{}]*\}\}`).FindAllString(description, -1)
@@ -131,10 +131,10 @@ func crossFromTools(t *testing.T, session *mcp.ClientSession, neighbour string, 
 
 	var listed stacksJSON
 	callToolJSON(t, session, "stacks", map[string]any{}, &listed)
-	var root string
+	var ledger string
 	for _, s := range listed.Stacks {
 		if s.Name == neighbour {
-			root, address = s.Root, s.Resources[0]
+			ledger, address = s.Ledger, s.Resources[0]
 		}
 	}
 	var held stateJSON
@@ -149,7 +149,7 @@ func crossFromTools(t *testing.T, session *mcp.ClientSession, neighbour string, 
 		t.Fatalf("%s has no name: %s", address, held.State)
 	}
 
-	filled := strings.NewReplacer("<stack>.<type>.<name>", address, "<attribute>", attribute, "<root>", root, "<stack>", neighbour).Replace(edit(examples[0]))
+	filled := strings.NewReplacer("<stack>.<type>.<name>", address, "<attribute>", attribute, "<ledger>", ledger).Replace(examples[0])
 	var marker map[string]any
 	if err := json.Unmarshal([]byte(filled), &marker); err != nil || strings.Contains(filled, "<") {
 		t.Fatalf("the example filled in is %s: %v", filled, err)
@@ -160,8 +160,6 @@ func crossFromTools(t *testing.T, session *mcp.ClientSession, neighbour string, 
 			"config": map[string]any{"name": marker}}},
 	}, address, value
 }
-
-func unedited(s string) string { return s }
 
 // requireCrossPlanned reads the plan back: it carries the neighbour's value
 // and a pin on the neighbour's resource.
@@ -182,36 +180,171 @@ func requireCrossPlanned(t *testing.T, root string, out planJSON, address, value
 	}
 }
 
-// TestMCPStacks_CrossExamplePlans: payments and billing have their own
-// roots and ledgers. The $cross example in stacks' description, filled in
-// from what the tools return, plans a change in payments that reads
-// billing's resource.
+// TestMCPStacks_CrossExamplePlans: the $cross example in stacks'
+// description, filled in from what the tools return, plans a change that
+// reads the neighbour's resource, whether each of the two stacks keeps its
+// ledger in its root or in a remote store. The plan can then be approved,
+// which opens the pin.
 func TestMCPStacks_CrossExamplePlans(t *testing.T) {
-	root, _ := servedFixtureStack(t)
-	h := newChangeHarnessForRoots(t, root, billingStack(t))
-	intent, address, value := crossFromTools(t, h.session, "billing", unedited)
-	requireCrossPlanned(t, root, h.plan(t, intent), address, value)
+	local, _ := servedFixtureStack(t)
+	remote, _ := remoteStacks(t, "payments", "billing")
+	payments := map[string]string{"git-local": local, "remote": remote["payments"]}
+	billing := map[string]string{"git-local": billingStack(t), "remote": remote["billing"]}
+	for planner, root := range payments {
+		for target, neighbour := range billing {
+			t.Run(planner+" reads "+target, func(t *testing.T) {
+				h := newChangeHarnessForRoots(t, root, neighbour)
+				intent, address, value := crossFromTools(t, h.session, "billing")
+				p := h.plan(t, intent)
+				requireCrossPlanned(t, root, p, address, value)
+				h.approve(t, p.ApprovalURL)
+			})
+		}
+	}
 }
 
-// TestMCPStacks_CrossExamplePlansWithARemoteStore: a stack in a remote
-// store has no ledger at its root. The refusal is the one the description
-// describes, and what the description says to write instead is planned.
-func TestMCPStacks_CrossExamplePlansWithARemoteStore(t *testing.T) {
+// TestMCPStacks_LedgerHasNoCredentials: the store address in billing's
+// config has a user and password, an endpoint with one, and a parameter
+// nothing knows. None of it comes back, and the address that does is the
+// one a $cross needs, from the plan to its approval.
+func TestMCPStacks_LedgerHasNoCredentials(t *testing.T) {
 	roots, _ := remoteStacks(t, "payments", "billing")
+	store := "mem://AKIAEXAMPLE:hunter2@acme-ledger/prod?region=eu-west-1&endpoint=" + url.QueryEscape("https://minio:hunter2@store.internal:9000") + "&session_token=hunter2"
+	writeConfig(t, roots["billing"], "stack = \"billing\"\n\n[ledger]\nstore = \""+store+"\"\n\n[provider]\npath = \""+fakeProviderBinary+"\"\n")
 	h := newChangeHarnessForRoots(t, roots["payments"], roots["billing"])
-	intent, _, _ := crossFromTools(t, h.session, "billing", unedited)
-	if msg := callToolError(t, h.session, "plan", map[string]any{"stack": "payments", "intent": intent}); !strings.Contains(msg, "not stack billing's ledger") {
-		t.Errorf("the root of a remote stack: %s", msg)
+
+	text := toolTextContent(t, callTool(t, h.session, "stacks", map[string]any{}))
+	var listed stacksJSON
+	if err := json.Unmarshal([]byte(text), &listed); err != nil {
+		t.Fatalf("%v\n%s", err, text)
+	}
+	if got, want := listed.Stacks[0].Ledger, "mem://acme-ledger/prod/billing/?endpoint="+url.QueryEscape("https://store.internal:9000")+"&region=eu-west-1"; got != want {
+		t.Errorf("billing's ledger is\n %s, want\n %s", got, want)
+	}
+	if strings.Contains(text, "hunter2") || strings.Contains(text, "AKIAEXAMPLE") {
+		t.Errorf("stacks returns credentials: %s", text)
 	}
 
-	const instead = `"stack": "<stack>"`
-	if d := toolDescription(t, h.session, "stacks"); !strings.Contains(d, "write "+instead+" in place of ledger_dir") {
-		t.Fatalf("stacks' description does not give the other form:\n%s", d)
+	intent, address, value := crossFromTools(t, h.session, "billing")
+	p := h.plan(t, intent)
+	requireCrossPlanned(t, roots["payments"], p, address, value)
+	draft, err := readPlanFile(roots["payments"], p.ProposalHash)
+	if err != nil {
+		t.Fatal(err)
 	}
-	intent, address, value := crossFromTools(t, h.session, "billing", func(s string) string {
-		return strings.Replace(s, `"ledger_dir": "<root>"`, instead, 1)
-	})
-	requireCrossPlanned(t, roots["payments"], h.plan(t, intent), address, value)
+	if b, _ := json.Marshal(draft); strings.Contains(string(b), "hunter2") {
+		t.Errorf("the plan holds credentials: %s", b)
+	}
+	h.approve(t, p.ApprovalURL)
+
+	// A ledger that is not billing's is refused with the address that is.
+	msg := callToolError(t, h.session, "plan", map[string]any{"stack": "payments", "intent": crossIntent(roots["billing"])})
+	if !strings.Contains(msg, "ledger_dir "+listed.Stacks[0].Ledger) || strings.Contains(msg, "hunter2") {
+		t.Errorf("the refusal: %s", msg)
+	}
+}
+
+// TestMCP_ListsWhatStateFinds: whatever happened to a resource, stacks,
+// state, scan, `ubx addresses` and `ubx status` list the same addresses,
+// and state on each returns its state (UBI-336).
+func TestMCP_ListsWhatStateFinds(t *testing.T) {
+	l := &liveProviders{types: map[string][]string{"one": {"fake_widget"}}, live: func(_ context.Context, lookup string) (string, error) { return `{"id":"x"}`, nil }}
+	root, session := serveLive(t, l)
+	widget := func(name string) core.Address { return paymentsAddr("fake_widget", name) }
+	adopted := func(name string) { adopt(t, root, widget(name), `{"id":"`+name+`"}`, `{"id":"`+name+`"}`) }
+	destroy := func(name string) {
+		shipDestroyWith(t, core.Open(root), widget(name), json.RawMessage(`{"id":"`+name+`"}`), &core.ProviderRef{Source: "one"}, json.RawMessage(`{"id":"`+name+`"}`))
+	}
+	change := map[string]json.RawMessage{"note": json.RawMessage(`"new"`)}
+	readsDataSource := func(name string) string {
+		p := stackChange("payments", ledgerHead(t, root), "reader-of-"+name)
+		p.Resolution.Inputs = []core.ResolutionInput{{Kind: "data_source", Resource: "payments.fake_ami." + name, ObservedHash: "sha256:01", Lookup: json.RawMessage(`{"id":"ami"}`)}}
+		if _, err := core.Accept(core.Open(root), p); err != nil {
+			t.Fatal(err)
+		}
+		return ledgerHead(t, root)
+	}
+
+	createdBy(t, root, "created", "one", "")
+	adopted("adopted")
+	adopted("b")
+	recordApply(t, root, appendDelta(t, root, core.KindChange, core.Delta{Modifies: []core.Modification{{Target: widget("b"), After: change}}}),
+		"applied", map[string]core.ResourceState{"b": core.ResourceApplied})
+	adopted("drifted")
+	appendDelta(t, root, core.KindDriftAdopt, core.Delta{Modifies: []core.Modification{{Target: widget("drifted"), After: change}}})
+	adopted("destroyed")
+	destroy("destroyed")
+	createdBy(t, root, "recreated", "one", "")
+	destroy("recreated")
+	createdBy(t, root, "recreated", "one", "")
+	readsDataSource("unapplied")
+	appendDelta(t, root, core.KindChange, core.Delta{Creates: []json.RawMessage{widgetNode("never", `{"name":"never"}`)}})
+	// Named again by an input after it was destroyed.
+	p := stackChange("payments", ledgerHead(t, root), "unrelated")
+	p.Resolution.Inputs = []core.ResolutionInput{{Kind: "cross_stack_orphan_check", Resource: "payments.fake_widget.destroyed"}}
+	if _, err := core.Accept(core.Open(root), p); err != nil {
+		t.Fatal(err)
+	}
+
+	want := "adopted b created drifted recreated"
+	names := func(addresses []string) string {
+		for i, a := range addresses {
+			addresses[i] = strings.TrimPrefix(a, "payments.fake_widget.")
+		}
+		return strings.Join(addresses, " ")
+	}
+	var listed stacksJSON
+	callToolJSON(t, session, "stacks", map[string]any{"include_destroyed": true}, &listed)
+	if d := listed.Stacks[0].Destroyed; len(d) != 1 || d[0].Address != "payments.fake_widget.destroyed" {
+		t.Errorf("destroyed: %+v", d)
+	}
+	for _, address := range listed.Stacks[0].Resources {
+		var held stateJSON
+		callToolJSON(t, session, "state", map[string]any{"stack": "payments", "address": address}, &held)
+		if len(held.State) == 0 || string(held.State) == "null" {
+			t.Errorf("state on %s returns no state", address)
+		}
+	}
+
+	fromStatus := func(s statusJSON) (out []string) {
+		for _, r := range s.Resources {
+			out = append(out, r.Address.Stack+"."+r.Address.Type+"."+r.Address.Name)
+		}
+		return out
+	}
+	var whole stateJSON
+	callToolJSON(t, session, "state", map[string]any{"stack": "payments"}, &whole)
+	scanned, _ := scanCall(t, session, nil)
+	var fromScan []string
+	for _, r := range scanned.Resources {
+		fromScan = append(fromScan, r.Address)
+	}
+	cli := func(into any, args ...string) {
+		t.Helper()
+		out, err := runUbx(t, nil, append(args, "--ledger-dir", root, "--json")...)
+		if err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, out)
+		}
+		if err := json.Unmarshal([]byte(out), into); err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, out)
+		}
+	}
+	var status statusJSON
+	cli(&status, "status")
+	var inventory addressesJSON
+	cli(&inventory, "addresses")
+	var fromAddresses []string
+	for _, e := range inventory.Entries {
+		fromAddresses = append(fromAddresses, e.Address.Stack+"."+e.Address.Type+"."+e.Address.Name)
+	}
+	for what, got := range map[string][]string{
+		"stacks": listed.Stacks[0].Resources, "state": fromStatus(whole.statusJSON), "scan": fromScan,
+		"ubx status": fromStatus(status), "ubx addresses": fromAddresses,
+	} {
+		if g := names(got); g != want {
+			t.Errorf("%s lists %q, want %q", what, g, want)
+		}
+	}
 }
 
 // TestMCPState_LeavesDriftToScan: the resource has drifted. state reports

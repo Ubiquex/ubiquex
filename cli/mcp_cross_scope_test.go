@@ -319,6 +319,23 @@ func TestServedStack_OwnsLedger(t *testing.T) {
 	}
 }
 
+// The address in the config has credentials. It and the one stacks returns
+// are both the stack's ledger; one with other credentials is not.
+func TestServedStack_OwnsLedgerWithoutItsCredentials(t *testing.T) {
+	st := &servedStack{Name: "orders", Cfg: &Config{Ledger: LedgerConfig{Store: "s3://key:secret@acme-ledger/prod?region=eu-west-1"}}}
+	for ref, want := range map[string]bool{
+		"s3://key:secret@acme-ledger/prod/orders/?region=eu-west-1": true,
+		"s3://acme-ledger/prod/orders/?region=eu-west-1":            true,
+		"s3://key:other@acme-ledger/prod/orders/?region=eu-west-1":  false,
+		"s3://acme-ledger/prod/orders/":                             false,
+		"s3://acme-ledger/prod/orders/?region=eu-west-1&x=1":        false,
+	} {
+		if got := st.ownsLedger(ref); got != want {
+			t.Errorf("ownsLedger(%q) = %v", ref, got)
+		}
+	}
+}
+
 // The exception ADR 0010 states rather than assumes: known_dependents in
 // the served stack's own .ubx/config is opened even when it is not
 // served, and only to refuse a destroy that would orphan a dependant.

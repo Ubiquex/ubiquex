@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -157,6 +158,13 @@ func TestStatus_Drift_SomeDrifted_ExitOne(t *testing.T) {
 	}
 }
 
+// adoptedNode is what an adoption of address records in its delta: without
+// it the ledger holds no resource there.
+func adoptedNode(address string) json.RawMessage {
+	addr, _ := core.ParseAddress(address)
+	return json.RawMessage(`{"stack":"` + addr.Stack + `","type":"` + addr.Type + `","name":"` + addr.Name + `","state":{"id":"x"}}`)
+}
+
 func TestStatus_Drift_MissingLookup_Unreadable_ExitTwo(t *testing.T) {
 	ledgerDir := t.TempDir()
 	ledger := core.Open(ledgerDir)
@@ -168,6 +176,7 @@ func TestStatus_Drift_MissingLookup_Unreadable_ExitTwo(t *testing.T) {
 		Stack:         "payments",
 		Kind:          core.KindAdoption,
 		Intent:        core.Intent{Summary: "x"},
+		Delta:         core.Delta{Creates: []json.RawMessage{adoptedNode("payments.fake_widget.widget-no-lookup")}},
 		Resolution: core.Resolution{
 			ResolvedAt: "2026-07-16T00:00:00Z",
 			Inputs: []core.ResolutionInput{
@@ -217,6 +226,7 @@ func TestStatus_Drift_ProviderFailureMidFleet_ContinuesWalk(t *testing.T) {
 		Parent:        mustHead(t, ledger),
 		Kind:          core.KindAdoption,
 		Intent:        core.Intent{Summary: "x"},
+		Delta:         core.Delta{Creates: []json.RawMessage{adoptedNode(unknownAddr.String())}},
 		Resolution: core.Resolution{
 			ResolvedAt: "2026-07-16T00:00:00Z",
 			Inputs: []core.ResolutionInput{
@@ -276,6 +286,7 @@ func TestStatus_Drift_CleanHiddenByDefault_UnreadableStillShown(t *testing.T) {
 		Parent:        mustHead(t, ledger),
 		Kind:          core.KindAdoption,
 		Intent:        core.Intent{Summary: "x"},
+		Delta:         core.Delta{Creates: []json.RawMessage{adoptedNode(unknownAddr.String())}},
 		Resolution: core.Resolution{
 			ResolvedAt: "2026-07-16T00:00:00Z",
 			Inputs: []core.ResolutionInput{
@@ -331,6 +342,7 @@ func TestStatus_MixedDriftedAndUnreadable_SummaryCorrectness(t *testing.T) {
 		Parent:        mustHead(t, ledger),
 		Kind:          core.KindAdoption,
 		Intent:        core.Intent{Summary: "x"},
+		Delta:         core.Delta{Creates: []json.RawMessage{adoptedNode("payments.fake_widget.widget-mix-nolookup")}},
 		Resolution: core.Resolution{
 			ResolvedAt: "2026-07-16T00:00:00Z",
 			Inputs: []core.ResolutionInput{
@@ -492,6 +504,7 @@ func TestStatus_TTY_UnreadableNoLookupLine_AddressBrightMetadataDim(t *testing.T
 		Stack:         "payments",
 		Kind:          core.KindAdoption,
 		Intent:        core.Intent{Summary: "x"},
+		Delta:         core.Delta{Creates: []json.RawMessage{adoptedNode("payments.fake_widget.widget-dim-nolookup")}},
 		Resolution: core.Resolution{
 			ResolvedAt: "2026-07-16T00:00:00Z",
 			Inputs: []core.ResolutionInput{

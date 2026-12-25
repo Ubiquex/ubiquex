@@ -193,7 +193,7 @@ func TestMCPWhy_UnappliedChangesSaySo(t *testing.T) {
 		args := map[string]any{"stack": "payments", "subject": "payments.fake_widget.c"}
 		if c == "applied" {
 			wantChanges(t, what+", the create by address", h.why(t, args).Records[0], `create payments.fake_widget.c applied name:->"c"`)
-		} else if msg := callToolError(t, h.session, "why", args); !strings.Contains(msg, "payments.fake_widget.c") {
+		} else if msg := callToolError(t, h.session, "why", args); !strings.Contains(msg, "payments.fake_widget.c has not been created") || !strings.Contains(msg, "Proposal "+id+" creates it, and that create has not taken effect: its outcome is "+c+".") {
 			t.Errorf("%s: why on a create that was not applied: %s", what, msg)
 		}
 	}
@@ -205,6 +205,77 @@ func TestMCPWhy_UnappliedChangesSaySo(t *testing.T) {
 	check("a second attempt that never finished", "in_progress", "applied", "in_flight", changeNotApplied)
 	recordApply(t, root, id, "applied", map[string]core.ResourceState{"b": core.ResourceApplied, "c": core.ResourceApplied})
 	check("a third that finished the rest", "applied", "applied", "applied", "applied")
+}
+
+// TestMCPWhy_CreateThatNeverHappened: why on an address refuses, and
+// names the newest proposal that creates it, with what became of it
+// (UBI-336). The wording for an address no proposal names stays.
+func TestMCPWhy_CreateThatNeverHappened(t *testing.T) {
+	root := t.TempDir()
+	creates := func(name string) string {
+		return appendDelta(t, root, core.KindChange, core.Delta{Creates: []json.RawMessage{widgetNode(name, `{"name":"`+name+`"}`)}})
+	}
+	h := serveLedger(t, root, "payments")
+	ask := func(name string) string {
+		t.Helper()
+		return callToolError(t, h.session, "why", map[string]any{"stack": "payments", "subject": "payments.fake_widget." + name})
+	}
+	const unknown = "no proposal in stack payments touches payments.fake_widget.%s. The stacks tool lists the addresses it holds"
+
+	first := creates("a")
+	want := func(what, msg string, parts ...string) {
+		t.Helper()
+		for _, p := range append(parts, "no verdict") {
+			if !strings.Contains(msg, p) {
+				t.Errorf("%s: want %q in: %s", what, p, msg)
+			}
+		}
+		if strings.Contains(msg, "touches") {
+			t.Errorf("%s: says nothing touches it: %s", what, msg)
+		}
+	}
+	want("approved only", ask("a"), "Proposal "+first+" creates it", "outcome is not_applied")
+	recordApply(t, root, first, "failed", map[string]core.ResourceState{"a": core.ResourceFailed})
+	want("failed", ask("a"), "Proposal "+first+" creates it", "outcome is failed")
+
+	second := creates("a")
+	msg := ask("a")
+	want("a second one", msg, "2 proposals create it", "The newest is "+second, "outcome is not_applied")
+	if strings.Contains(msg, first) {
+		t.Errorf("names the older one too: %s", msg)
+	}
+	recordApply(t, root, second, "", map[string]core.ResourceState{"a": core.ResourceInFlight})
+	want("a second one, interrupted", ask("a"), "The newest is "+second, "outcome is in_flight")
+	if w := h.why(t, map[string]any{"subject": second}); len(w.Records) != 1 {
+		t.Errorf("why on the id it gave: %+v", w)
+	}
+
+	if msg := ask("nothing"); !strings.Contains(msg, fmt.Sprintf(unknown, "nothing")) {
+		t.Errorf("an address no proposal names: %s", msg)
+	}
+
+	recordApply(t, root, second, "applied", map[string]core.ResourceState{"a": core.ResourceApplied})
+	if w := h.why(t, map[string]any{"subject": "payments.fake_widget.a"}); len(w.Records) != 1 || w.Records[0].Proposal != second {
+		t.Errorf("once applied: %+v", w.Records)
+	}
+}
+
+// TestNeverCreated_OnlyTheNamedStacksProposals: MCP refuses a ledger that
+// holds two stacks (ADR 0011), so the filter is tested directly. A
+// proposal of another stack that creates the address is not mentioned.
+func TestNeverCreated_OnlyTheNamedStacksProposals(t *testing.T) {
+	root := t.TempDir()
+	p := stackChange("billing", "", "x")
+	p.Delta.Creates = []json.RawMessage{widgetNode("a", `{"name":"a"}`)}
+	if _, err := core.Accept(core.Open(root), p); err != nil {
+		t.Fatal(err)
+	}
+	for stack, want := range map[string]bool{"payments": false, "billing": true} {
+		err := neverCreated(core.Open(root), &servedStack{Name: stack}, paymentsAddr("fake_widget", "a"))
+		if (err != nil) != want {
+			t.Errorf("as %s: %v", stack, err)
+		}
+	}
 }
 
 // TestMCPWhy_ApprovedOnThePageIsNotApplied is the same through the gate: a

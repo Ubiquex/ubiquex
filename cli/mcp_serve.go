@@ -168,8 +168,8 @@ func (s servedScope) Allow(stack, ref string) error {
 			return nil
 		}
 		own := "its own ledger"
-		if !st.remoteStore() {
-			own = "its own ledger, ledger_dir " + st.Root
+		if address, err := st.ledgerAddress(); err == nil {
+			own = "its own ledger, ledger_dir " + address
 		}
 		return fmt.Errorf("that is not stack %s's ledger. Served stacks: %s. A served stack is read only from %s", stack, names, own)
 	}
@@ -192,9 +192,25 @@ func (s *servedStacks) servesRoot(dir string) bool {
 	return false
 }
 
+// ledgerAddress is the address of st's ledger as an agent gets it and as
+// a $cross takes it for ledger_dir: the root of a git-local stack, or the
+// stack's own address in its remote store, without any credentials
+// (UBI-336).
+func (st *servedStack) ledgerAddress() (string, error) {
+	if !st.remoteStore() {
+		return st.Root, nil
+	}
+	addr, err := ledgerstore.WithoutCredentials(st.Cfg.Ledger.Store)
+	if err != nil {
+		return "", err
+	}
+	return ledgerstore.WithStack(addr, st.Name)
+}
+
 // ownsLedger reports whether ref, a ledger address as core.OpenRef takes
 // it, is st's own ledger: for a git-local stack the same files, for a
-// remote one the same store and prefix, once opened.
+// remote one the same store and prefix, once opened, with or without the
+// credentials st's config has in the address (ledgerAddress).
 func (st *servedStack) ownsLedger(ref string) bool {
 	if strings.Contains(ref, "://") {
 		if !st.remoteStore() {
@@ -205,6 +221,13 @@ func (st *servedStack) ownsLedger(ref string) bool {
 			return false
 		}
 		addr, err := ledgerstore.WithStack(st.Cfg.Ledger.Store, st.Name)
+		if err != nil {
+			return false
+		}
+		if got, err := ledgerstore.CanonicalAddress(addr); err == nil && got == want {
+			return true
+		}
+		addr, err = st.ledgerAddress()
 		if err != nil {
 			return false
 		}
@@ -345,6 +368,7 @@ type stacksJSON struct {
 type stackEntryJSON struct {
 	Name      string   `json:"name"`
 	Root      string   `json:"root"`
+	Ledger    string   `json:"ledger"` // what a $cross takes as ledger_dir (ledgerAddress)
 	Head      string   `json:"head"`
 	Resources []string `json:"resources"`
 	// Destroyed is present, even when empty, exactly when the call asked
@@ -360,14 +384,15 @@ type destroyedJSON struct {
 // crossExample is the one place an agent is told how to write a $cross.
 // TestMCPStacks_CrossExamplePlans fills it in from what the tools return
 // and plans it, so it cannot drift from what core/resolver/refs.go takes.
-const crossExample = `{"$cross": {"ledger_dir": "<root>", "to": "<stack>.<type>.<name>.<attribute>"}}`
+const crossExample = `{"$cross": {"ledger_dir": "<ledger>", "to": "<stack>.<type>.<name>.<attribute>"}}`
 
 const stacksToolDescription = "List the stacks this server serves, with each one's current ledger head and the address of every live resource " +
-	"(<stack>.<type>.<name>). These are the only stacks any tool here accepts; refer to a stack by the name given here, since no tool takes a path. " +
+	"(<stack>.<type>.<name>): one an applied change created or an adoption recorded, and that has not been destroyed since. A data source is not listed. " +
+	"These are the only stacks any tool here accepts; refer to a stack by the name given here, since no tool takes a path. " +
 	"With include_destroyed, each stack also lists the addresses that are gone and the proposal that destroyed each, which why explains; a destroy that has not been applied does not count. " +
 	"To use a value from another served stack in a plan, write this in place of the value in a resource's config: " + crossExample + ". " +
-	"<root> is that stack's root as given here, the rest of \"to\" is one of its live addresses, and state on that address shows its attributes. " +
-	"If the root is refused as not that stack's ledger, its ledger is in a remote store: write \"stack\": \"<stack>\" in place of ledger_dir, which looks for it in the planned stack's own store. " +
+	"<ledger> is that stack's ledger as given here, the rest of \"to\" is one of its live addresses, and state on that address shows its attributes. " +
+	"ledger is the stack's root, or its address in a remote store, and either is read the same way from any stack here. It never contains credentials: any in the configured address are left out. " +
 	"A $cross in a plan may read only these stacks, each from its own ledger, and a pending plan whose cross-stack pin names any other stack or ledger cannot be approved. " +
 	"The one exception: a destroy also reads the ledgers this stack's own .ubx/config lists as known_dependents, only to refuse a destroy that would orphan something there. " +
 	"A stack is served only from a ledger that holds that stack and no other. If a stack's ledger comes to hold another stack's proposals, every call that opens it is refused, " +
@@ -401,9 +426,13 @@ func registerStacksTool(server *mcp.Server, served *servedStacks) {
 }
 
 // stackEntry folds st's ledger as of the head it reports, so the head and
-// both lists describe one moment. AddressesAt finds live addresses by the
-// rules Fleet does, and is what `ubx addresses` lists.
+// both lists describe one moment. AddressesAt lists what Fleet does, which
+// is what state and scan list, and FoldState finds each one (UBI-336).
 func stackEntry(ledger *core.Ledger, st *servedStack, includeDestroyed bool) (*stackEntryJSON, error) {
+	address, err := st.ledgerAddress()
+	if err != nil {
+		return nil, err
+	}
 	head, err := ledger.Head()
 	if err != nil {
 		return nil, err
@@ -412,7 +441,7 @@ func stackEntry(ledger *core.Ledger, st *servedStack, includeDestroyed bool) (*s
 	if err != nil {
 		return nil, err
 	}
-	entry := &stackEntryJSON{Name: st.Name, Root: st.Root, Head: head, Resources: []string{}}
+	entry := &stackEntryJSON{Name: st.Name, Root: st.Root, Ledger: address, Head: head, Resources: []string{}}
 	if includeDestroyed {
 		entry.Destroyed = []destroyedJSON{}
 	}
