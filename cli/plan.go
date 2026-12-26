@@ -214,7 +214,7 @@ record the approval on its own and "ubx ship <hash>" later.`,
 			}
 			defer closeLedger()
 
-			p, err := resolver.Resolve(ledger, providers, &intent, knownDependentsFor(cfg, knownDependents), append(inferOpIfGenerated(generated), resolver.WithLedgerScope(allowAllLedgers{ledger}))...)
+			p, err := resolver.Resolve(ledger, providers, &intent, knownDependentsFor(cfg, knownDependents), append(inferOpIfGenerated(generated), resolver.WithLedgerScope(allowAllLedgers{ledger}), resolveSecrets(cfg))...)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: %w", err)}
 			}

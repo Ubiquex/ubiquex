@@ -358,6 +358,14 @@ type Modification struct {
 	DependsOn []string                   `json:"depends_on,omitempty"`
 	Provider  *ProviderRef               `json:"provider,omitempty"`
 
+	// BeforeSecrets is what the ledger recorded as the origin of the
+	// sensitive attributes this changes, for the ones that were set from a
+	// declared secret: Before has their fingerprints, and this their
+	// references, by path as SecretReferences returns them (UBI-351). It is
+	// there for whoever approves the change, and VerifyPlan checks it.
+	// Additive and omitempty, like Sources below.
+	BeforeSecrets map[string]json.RawMessage `json:"before_secrets,omitempty"`
+
 	// Sources is what produced this change, the same shape a create
 	// records (UBI-281). Until this existed, provenance lived only on
 	// creates, so a resource created by a blueprint at v1 and modified

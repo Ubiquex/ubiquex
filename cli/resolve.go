@@ -159,7 +159,7 @@ hash, run "ubx plan --full-hashes" instead: it resolves the same input and print
 			}
 			defer closeLedger()
 
-			p, err := resolver.Resolve(ledger, providers, &intent, knownDependentsFor(cfg, knownDependents), append(inferOpIfGenerated(generated), resolver.WithLedgerScope(allowAllLedgers{ledger}))...)
+			p, err := resolver.Resolve(ledger, providers, &intent, knownDependentsFor(cfg, knownDependents), append(inferOpIfGenerated(generated), resolver.WithLedgerScope(allowAllLedgers{ledger}), resolveSecrets(cfg))...)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("resolve: %w", err)}
 			}
@@ -335,7 +335,9 @@ type stackSchema struct {
 //
 // Order is the declared keys sorted, so two calls over one config always
 // agree.
-func loadStackSchemas(ctx context.Context, cfg *Config, providerPath, source, providerVersion string) ([]stackSchema, error) {
+func loadStackSchemas(ctx context.Context, cfg *Config, providerPath, source, providerVersion string) (loaded []stackSchema, err error) {
+	// A provider that does not start can say what is in its environment.
+	defer func() { err = newApplySecrets(cfg).clean(err) }()
 	resolved := resolveProviderPrecedence(cfg)
 	if len(resolved) > 0 {
 		keys := make([]string, 0, len(resolved))

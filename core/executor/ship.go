@@ -93,7 +93,13 @@ type Applier interface {
 	// provider for anything (UBI-350). It is called before in_flight is
 	// recorded, so that a mistake ubx can find by itself is never recorded
 	// as a call whose result is unknown.
-	CheckApply(ctx context.Context, resourceSchema any, typeName string, priorState, plannedState json.RawMessage) error
+	//
+	// plannedState can hold references to declared secrets, which an
+	// Applier replaces by their values on the way to the provider and
+	// nowhere else (UBI-351). secrets is what this request sets from them,
+	// for the apply record. It holds no value. Neither may an error, or a
+	// result ApplyResourceChange returns.
+	CheckApply(ctx context.Context, resourceSchema any, typeName string, priorState, plannedState json.RawMessage) (secrets map[string]core.SecretUse, err error)
 }
 
 // ApplierPool supplies an Applier for a given provider (source, version)
@@ -488,6 +494,9 @@ func parseDebugDelay(envVar string) time.Duration {
 // (core.UnknownCreates), because running it again would make a second
 // resource if the first create went through, and nothing can look that up.
 // CreateAgain says that a person has.
+//
+// It reads the declared secrets that the change needs, once, before anything
+// is applied or recorded, and applies nothing if one is missing (ReadSecrets).
 func Ship(ctx context.Context, l *core.Ledger, pool ApplierPool, providerSource string, p *core.Proposal, opts ...ShipOption) (*core.ApplyRecord, error) {
 	switch p.Kind {
 	case core.KindDriftRevert, core.KindChange:
@@ -513,6 +522,9 @@ func Ship(ctx context.Context, l *core.Ledger, pool ApplierPool, providerSource 
 	if err := o.checkUnknownCreates(l, p); err != nil {
 		return nil, fmt.Errorf("ship: nothing was applied: %w", err)
 	}
+	if err := o.checkSecrets(l, p); err != nil {
+		return nil, fmt.Errorf("ship: nothing was applied: %w", err)
+	}
 	switch p.Kind {
 	case core.KindDriftRevert:
 		app, providerConfig, err := pool.Get(ctx, providerSource, "")
@@ -536,6 +548,42 @@ type ShipOption func(*shipOptions)
 
 type shipOptions struct {
 	createAgain []core.Address
+	readSecrets func(names []string) error
+}
+
+// ReadSecrets gives Ship the function that reads the declared secrets with
+// these names for the pool's Appliers, which put the values into what they
+// send. Ship calls it at most once, with every name that the resources it
+// has yet to apply refer to, and holds no value itself. If it returns an
+// error, nothing is applied. Without this option a change that refers to a
+// secret is refused.
+func ReadSecrets(read func(names []string) error) ShipOption {
+	return func(o *shipOptions) { o.readSecrets = read }
+}
+
+func (o *shipOptions) checkSecrets(l *core.Ledger, p *core.Proposal) error {
+	attempts, err := l.ApplyAttempts(p.ID)
+	if err != nil {
+		return err
+	}
+	needed, err := core.SecretsOf(p, func(addr core.Address) bool {
+		return allAddressesApplied(attempts, []core.Address{addr})
+	})
+	if err != nil {
+		return err
+	}
+	var names []string
+	for _, of := range needed {
+		names = append(names, of...)
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	if o.readSecrets == nil {
+		return errors.New("the change needs a declared secret, and nothing here can read one")
+	}
+	slices.Sort(names)
+	return o.readSecrets(slices.Compact(names))
 }
 
 // CreateAgain lets Ship create resources whose earlier create has an unknown
@@ -678,7 +726,7 @@ func shipDriftRevert(ctx context.Context, l *core.Ledger, app Applier, providerS
 				}
 				continue
 			}
-			outcome := reconcileLoop(ctx, app, m.Target, lookup, m, providerSource, providerConfig, rcd, ra, true)
+			outcome := reconcileLoop(ctx, app, m.Target, lookup, m, nil, providerSource, providerConfig, rcd, ra, true)
 			rcd.tally(outcome)
 			if err := rcd.persist(); err != nil {
 				return nil, err
@@ -720,7 +768,7 @@ func shipDriftRevert(ctx context.Context, l *core.Ledger, app Applier, providerS
 			continue
 		}
 
-		observed, _, err := core.ReadAndFingerprint(ctx, app, m.Target, providerSource, providerConfig, lookup)
+		observed, _, err := core.ReadAndFingerprint(ctx, app, rcd.l, m.Target, providerSource, providerConfig, lookup)
 		if err != nil {
 			rcd.recordErr(ctx, ra, fmt.Sprintf("read prior state: %v", err), core.ErrorRetryable)
 			rcd.tally(core.ResourceFailed)
@@ -748,7 +796,7 @@ func shipDriftRevert(ctx context.Context, l *core.Ledger, app Applier, providerS
 			continue
 		}
 
-		if err := app.CheckApply(ctx, resourceSchemas[m.Target.Type], m.Target.Type, observed, planned); err != nil {
+		if _, err := app.CheckApply(ctx, resourceSchemas[m.Target.Type], m.Target.Type, observed, planned); err != nil {
 			if err := rcd.neverSent(ctx, ra, hist, err); err != nil {
 				return nil, err
 			}
@@ -800,7 +848,7 @@ func shipDriftRevert(ctx context.Context, l *core.Ledger, app Applier, providerS
 		if err := rcd.persist(); err != nil {
 			return nil, err
 		}
-		outcome := reconcileLoop(ctx, app, m.Target, lookup, m, providerSource, providerConfig, rcd, ra, false)
+		outcome := reconcileLoop(ctx, app, m.Target, lookup, m, nil, providerSource, providerConfig, rcd, ra, false)
 		rcd.tally(outcome)
 		if err := rcd.persist(); err != nil {
 			return nil, err
@@ -852,14 +900,20 @@ func sealOutcome(l *core.Ledger, rec *core.ApplyRecord, startedAt string, resour
 // there now is neither the old value nor the new one, reading it again in yet
 // another attempt will hardly settle it, and the change would never finish.
 // It ends as failed, with OutcomeNeither, for a person to look at (UBI-353).
-func reconcileLoop(ctx context.Context, app Applier, addr core.Address, lookup json.RawMessage, mod core.Modification, providerSource string, providerConfig json.RawMessage, rcd *recorder, ra *core.ResourceApply, later bool) core.ResourceState {
+//
+// secrets is what the change sent from declared secrets. mod has their
+// references, and a read has fingerprints, so it is the fingerprints of what
+// was sent that are compared (core.AsSent). A provider that gives no value
+// back for such an attribute can't confirm that part. If nothing else
+// changed, a later attempt ends as failed too, with OutcomeNotShown.
+func reconcileLoop(ctx context.Context, app Applier, addr core.Address, lookup json.RawMessage, mod core.Modification, secrets map[string]core.SecretUse, providerSource string, providerConfig json.RawMessage, rcd *recorder, ra *core.ResourceApply, later bool) core.ResourceState {
 	for attempt := 0; attempt < maxReconcileAttempts; attempt++ {
 		emitProgress(ctx, ProgressEvent{
 			Address: addr.String(), Kind: "reconcile_attempt",
 			Attempt: attempt + 1, Total: maxReconcileAttempts,
 			Detail: "verifying via read-back",
 		})
-		observed, _, err := core.ReadAndFingerprint(ctx, app, addr, providerSource, providerConfig, lookup)
+		observed, _, err := core.ReadAndFingerprint(ctx, app, rcd.l, addr, providerSource, providerConfig, lookup)
 		at := nowRFC3339()
 		if err != nil {
 			rcd.mutate(ra, func(ra *core.ResourceApply) {
@@ -869,7 +923,11 @@ func reconcileLoop(ctx context.Context, app Applier, addr core.Address, lookup j
 			continue
 		}
 
-		verdict, err := reconciliationVerdict(observed, mod)
+		mod, unseen, err := core.AsSent(mod, secrets, observed)
+		var verdict string
+		if err == nil {
+			verdict, err = reconciliationVerdict(observed, mod)
+		}
 		if err != nil {
 			rcd.mutate(ra, func(ra *core.ResourceApply) {
 				ra.Reconciliation = append(ra.Reconciliation, core.ReconciliationAttempt{At: at, Outcome: "inconclusive", Detail: err.Error()})
@@ -878,7 +936,12 @@ func reconcileLoop(ctx context.Context, app Applier, addr core.Address, lookup j
 			continue
 		}
 		detail := ""
-		if verdict == "inconclusive" && later && attempt == maxReconcileAttempts-1 {
+		if len(unseen) > 0 {
+			detail = "the provider gives no value back for " + nameAttributes(unseen) + ", so this does not say whether that was changed"
+		}
+		if last := verdict == "inconclusive" && later && attempt == maxReconcileAttempts-1; last && len(mod.Before)+len(mod.After) == 0 {
+			verdict = OutcomeNotShown
+		} else if last {
 			verdict, detail = OutcomeNeither, "neither what it was nor what this change asked for: "+nameAttributes(notAsAsked(observed, mod))
 		}
 		rcd.mutate(ra, func(ra *core.ResourceApply) {
@@ -890,6 +953,11 @@ func reconcileLoop(ctx context.Context, app Applier, addr core.Address, lookup j
 			rcd.recordErr(ctx, ra, "an earlier attempt asked for this change and never learned the result. The resource is now "+detail+
 				". Somebody has to look at it: record what is there now (`ubx scan`, then `ubx accept` on the proposal it writes), and plan the change again if it is still wanted", core.ErrorTerminal)
 			rcd.transition(ctx, ra, core.ResourceFailed, "it is neither as it was nor as asked for")
+			return core.ResourceFailed
+		case OutcomeNotShown:
+			rcd.recordErr(ctx, ra, "an earlier attempt asked for this change and never learned the result, and "+detail+
+				". Apply the change again: that sends it once more", core.ErrorRetryable)
+			rcd.transition(ctx, ra, core.ResourceFailed, "nobody can tell whether it was changed")
 			return core.ResourceFailed
 		case "applied":
 			rcd.transition(ctx, ra, core.ResourceApplied, "confirmed by reconciliation")
@@ -1042,6 +1110,10 @@ type resourceHistory struct {
 	attemptsInFlight   int             // number of historical attempts that actually issued an ApplyResourceChange call for this address
 	lastProviderResult json.RawMessage // most recent non-empty ProviderResult ever recorded for this address, across all attempts (UBI-27: a killed-and-restarted ship recovers a dependency's real output from here, not just from what the current invocation itself computed)
 
+	// lastSecrets is what the last call for this address that set anything
+	// from a declared secret sent.
+	lastSecrets map[string]core.SecretUse
+
 	// lastReconciliationOutcome is the most recent Reconciliation[].Outcome
 	// ever recorded for this address, across all attempts (UBI-30,
 	// ubiquex-knowledge/docs/engine/executor.md's "shipping destroys" amendment). Only a
@@ -1088,6 +1160,9 @@ func foldResourceHistory(attempts []*core.ApplyRecord, addr core.Address) resour
 			}
 			if len(ra.ProviderResult) > 0 {
 				h.lastProviderResult = ra.ProviderResult
+			}
+			if len(ra.Secrets) > 0 {
+				h.lastSecrets = ra.Secrets
 			}
 			for _, rec := range ra.Reconciliation {
 				h.lastReconciliationOutcome = rec.Outcome // last one wins -- attempts and each one's own Reconciliation slice are both walked in chronological order
@@ -1712,7 +1787,7 @@ func shipChange(ctx context.Context, l *core.Ledger, pool ApplierPool, providerS
 
 	// Before anything is applied: is everything this change destroys still
 	// what was approved (UBI-341)?
-	checks := checkDestroyTargets(ctx, pool, providerSource, p, nodes, attempts, hists)
+	checks := checkDestroyTargets(ctx, l, pool, providerSource, p, nodes, attempts, hists)
 	refused, err := refuseAttempt(ctx, rcd, nodes, hists, raByAddr, checks)
 	if err != nil {
 		return nil, err
@@ -2202,9 +2277,11 @@ func shipCreate(ctx context.Context, app Applier, providerConfig json.RawMessage
 		return rcd.stopped(ctx, ra, hist, fmt.Sprintf("configure provider: %v", err), core.ErrorRetryable)
 	}
 
-	if err := app.CheckApply(ctx, resourceSchemas[cn.Type], cn.Type, json.RawMessage("null"), planned); err != nil {
+	secrets, err := app.CheckApply(ctx, resourceSchemas[cn.Type], cn.Type, json.RawMessage("null"), planned)
+	if err != nil {
 		return rcd.neverSent(ctx, ra, hist, err)
 	}
+	rcd.mutate(ra, func(ra *core.ResourceApply) { ra.Secrets = secrets })
 
 	// THE invariant (ubiquex-knowledge/docs/engine/executor.md): in_flight is durably persisted
 	// before the risky ApplyResourceChange call, never after.
@@ -2348,7 +2425,7 @@ func shipModifyNode(ctx context.Context, app Applier, providerSource string, pro
 		if err != nil {
 			return rcd.stopped(ctx, ra, hist, fmt.Sprintf("resolve dependency output: %v", err), core.ErrorTerminal)
 		}
-		outcome := reconcileLoop(ctx, app, m.Target, lookup, substitutedMod, providerSource, providerConfig, rcd, ra, true)
+		outcome := reconcileLoop(ctx, app, m.Target, lookup, substitutedMod, hist.lastSecrets, providerSource, providerConfig, rcd, ra, true)
 		rcd.tally(outcome)
 		return rcd.persist()
 	}
@@ -2373,7 +2450,7 @@ func shipModifyNode(ctx context.Context, app Applier, providerSource string, pro
 		return rcd.stopped(ctx, ra, hist, "no resolution.inputs lookup key recorded for this resource", core.ErrorTerminal)
 	}
 
-	observed, _, err := core.ReadAndFingerprint(ctx, app, m.Target, providerSource, providerConfig, lookup)
+	observed, _, err := core.ReadAndFingerprint(ctx, app, rcd.l, m.Target, providerSource, providerConfig, lookup)
 	if err != nil {
 		return rcd.stopped(ctx, ra, hist, fmt.Sprintf("read prior state: %v", err), core.ErrorRetryable)
 	}
@@ -2392,9 +2469,11 @@ func shipModifyNode(ctx context.Context, app Applier, providerSource string, pro
 		return rcd.stopped(ctx, ra, hist, fmt.Sprintf("fetch schema: %v", err), core.ErrorRetryable)
 	}
 
-	if err := app.CheckApply(ctx, resourceSchemas[m.Target.Type], m.Target.Type, observed, planned); err != nil {
+	secrets, err := app.CheckApply(ctx, resourceSchemas[m.Target.Type], m.Target.Type, observed, planned)
+	if err != nil {
 		return rcd.neverSent(ctx, ra, hist, err)
 	}
+	rcd.mutate(ra, func(ra *core.ResourceApply) { ra.Secrets = secrets })
 
 	rcd.transition(ctx, ra, core.ResourceInFlight, "")
 	if err := rcd.persist(); err != nil {
@@ -2458,7 +2537,7 @@ func shipModifyNode(ctx context.Context, app Applier, providerSource string, pro
 	if err := rcd.persist(); err != nil {
 		return err
 	}
-	outcome := reconcileLoop(ctx, app, m.Target, lookup, substitutedMod, providerSource, providerConfig, rcd, ra, false)
+	outcome := reconcileLoop(ctx, app, m.Target, lookup, substitutedMod, secrets, providerSource, providerConfig, rcd, ra, false)
 	rcd.tally(outcome)
 	return rcd.persist()
 }
@@ -2524,7 +2603,7 @@ func shipDestroyNode(ctx context.Context, app Applier, providerSource string, pr
 		return rcd.stopped(ctx, ra, hist, errNoDestroyLookup.Error(), core.ErrorTerminal)
 	}
 
-	observed, hash, readErr := core.ReadAndFingerprint(ctx, app, entry.Address, providerSource, providerConfig, lookup)
+	observed, hash, readErr := core.ReadAndFingerprint(ctx, app, rcd.l, entry.Address, providerSource, providerConfig, lookup)
 	at := nowRFC3339()
 	record := func(outcome, detail string) {
 		rcd.mutate(ra, func(ra *core.ResourceApply) {
@@ -2757,7 +2836,7 @@ func reconcileDestroyLoop(ctx context.Context, app Applier, addr core.Address, l
 			Attempt: attempt + 1, Total: len(eventualConsistencyBackoffSchedule),
 			Detail: detail,
 		})
-		_, _, err := core.ReadAndFingerprint(ctx, app, addr, providerSource, providerConfig, lookup)
+		_, _, err := core.ReadAndFingerprint(ctx, app, rcd.l, addr, providerSource, providerConfig, lookup)
 		at := nowRFC3339()
 		switch {
 		case err != nil && errors.Is(err, core.ErrResourceUnreadable):

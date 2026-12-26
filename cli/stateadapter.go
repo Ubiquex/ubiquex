@@ -35,6 +35,10 @@ type stateReaderAdapter struct {
 	// for taking them out of its errors (provider.Secrets). Every error it
 	// returns passes through here on its way into an apply record or a
 	// tool's answer.
+	//
+	// It also has the declared secrets of an apply (ADR 0013). Every adapter
+	// of one apply has the same one, so that no provider's error can hold a
+	// value another one was sent.
 	secrets *provider.Secrets
 
 	// identity is resource type -> the attribute names that identify one
@@ -63,7 +67,7 @@ func (a stateReaderAdapter) Configure(ctx context.Context, providerSchema any, c
 	if !ok {
 		return fmt.Errorf("stateReaderAdapter: unexpected provider schema type %T", providerSchema)
 	}
-	a.secrets.Learn(a.source, "", ps.Block, config)
+	a.secrets.Learn(a.source, "", ps.Block, a.salt, config)
 	return a.secrets.Clean(a.p.Configure(ctx, ps, config))
 }
 
@@ -72,7 +76,7 @@ func (a stateReaderAdapter) ReadResource(ctx context.Context, resourceSchema any
 	if !ok {
 		return nil, fmt.Errorf("stateReaderAdapter: unexpected resource schema type %T", resourceSchema)
 	}
-	a.secrets.Learn(a.source, typeName, rs.Block, currentState)
+	a.learn(typeName, rs, currentState)
 	observed, err := a.p.ReadResource(ctx, rs, typeName, currentState)
 	if err != nil {
 		return nil, a.secrets.Clean(err)
@@ -80,7 +84,8 @@ func (a stateReaderAdapter) ReadResource(ctx context.Context, resourceSchema any
 	if len(observed) == 0 {
 		return observed, nil
 	}
-	a.secrets.Learn(a.source, typeName, rs.Block, observed)
+	a.learn(typeName, rs, observed)
+	a.secrets.Read(typeName, a.salt, observed)
 	return provider.Redact(a.source, typeName, rs.Block, a.salt, observed)
 }
 
@@ -112,9 +117,11 @@ func (a stateReaderAdapter) ApplyResourceChange(ctx context.Context, resourceSch
 	// separate "desired config" distinct from the value being restored to.
 	// plannedPrivate is threaded through unmodified -- required for a
 	// destroy (UBI-30), always nil for every other kind.
-	a.secrets.Learn(a.source, typeName, rs.Block, priorState)
-	a.secrets.Learn(a.source, typeName, rs.Block, plannedState)
-	result, err := a.p.ApplyResourceChange(ctx, rs, typeName, priorState, plannedState, plannedState, plannedPrivate)
+	prior, planned, _, err := a.toSend(typeName, rs, priorState, plannedState)
+	if err != nil {
+		return nil, nil, &executor.NotSentError{Err: err}
+	}
+	result, err := a.p.ApplyResourceChange(ctx, rs, typeName, prior, planned, planned, plannedPrivate)
 	if err != nil {
 		err = a.secrets.Clean(err)
 		return nil, nil, applyError(err)
@@ -122,10 +129,13 @@ func (a stateReaderAdapter) ApplyResourceChange(ctx context.Context, resourceSch
 	if len(result) == 0 {
 		return result, nil, nil
 	}
-	a.secrets.Learn(a.source, typeName, rs.Block, result)
+	a.learn(typeName, rs, result)
 	redacted, err := provider.Redact(a.source, typeName, rs.Block, a.salt, result)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, a.secrets.Clean(err)
+	}
+	if redacted, err = a.secrets.Hide(a.salt, redacted, plannedState); err != nil {
+		return nil, nil, a.secrets.Clean(err)
 	}
 	// UBI-63 session 2: this is the one place a concrete schema is
 	// actually in scope for a fresh create's own ApplyResourceChange
@@ -177,14 +187,47 @@ func (a stateReaderAdapter) ApplyResourceChange(ctx context.Context, resourceSch
 
 // CheckApply satisfies executor.Applier (UBI-350): what ApplyResourceChange
 // above does before it asks the provider, with the same errors.
-func (a stateReaderAdapter) CheckApply(ctx context.Context, resourceSchema any, typeName string, priorState, plannedState json.RawMessage) error {
+func (a stateReaderAdapter) CheckApply(ctx context.Context, resourceSchema any, typeName string, priorState, plannedState json.RawMessage) (map[string]core.SecretUse, error) {
 	rs, ok := resourceSchema.(*provider.Schema)
 	if !ok {
-		return &executor.NotSentError{Err: fmt.Errorf("stateReaderAdapter: unexpected resource schema type %T", resourceSchema)}
+		return nil, &executor.NotSentError{Err: fmt.Errorf("stateReaderAdapter: unexpected resource schema type %T", resourceSchema)}
 	}
-	a.secrets.Learn(a.source, typeName, rs.Block, priorState)
-	a.secrets.Learn(a.source, typeName, rs.Block, plannedState)
-	return applyError(a.secrets.Clean(provider.CheckApply(ctx, rs, priorState, plannedState, plannedState)))
+	prior, planned, used, err := a.toSend(typeName, rs, priorState, plannedState)
+	if err != nil {
+		return nil, &executor.NotSentError{Err: err}
+	}
+	if err := provider.CheckApply(ctx, rs, prior, planned, planned); err != nil {
+		return nil, applyError(a.secrets.Clean(err))
+	}
+	var uses map[string]core.SecretUse
+	for path, u := range used {
+		if uses == nil {
+			uses = make(map[string]core.SecretUse, len(used))
+		}
+		uses[path] = core.SecretUse{Reference: u.Reference, SHA256: u.SHA256}
+	}
+	return uses, nil
+}
+
+func (a stateReaderAdapter) learn(typeName string, rs *provider.Schema, state json.RawMessage) {
+	a.secrets.Learn(a.source, typeName, rs.Block, a.salt, state)
+}
+
+// toSend is a request's two states as they go to the provider. In the
+// planned one each reference to a declared secret becomes its value (uses
+// says where). In both, the fingerprint of a value this provider was sent or
+// gave back becomes that value: core holds only the redacted form of what it
+// has just read, and the prior state has to be the real one.
+func (a stateReaderAdapter) toSend(typeName string, rs *provider.Schema, prior, planned json.RawMessage) (outPrior, outPlanned json.RawMessage, uses map[string]provider.SecretUse, err error) {
+	outPlanned, uses, err = a.secrets.Fill(rs.Block, a.salt, planned)
+	if err != nil {
+		return nil, nil, nil, a.secrets.Clean(err)
+	}
+	a.learn(typeName, rs, prior)
+	a.learn(typeName, rs, outPlanned)
+	outPrior = a.secrets.Restore(a.source, typeName, rs.Block, a.salt, prior)
+	outPlanned = a.secrets.Restore(a.source, typeName, rs.Block, a.salt, outPlanned)
+	return outPrior, outPlanned, uses, nil
 }
 
 // applyError says of an apply error what core/executor needs to know: that
@@ -213,9 +256,11 @@ func (a stateReaderAdapter) PlanResourceChange(ctx context.Context, resourceSche
 	if !ok {
 		return nil, nil, fmt.Errorf("stateReaderAdapter: unexpected resource schema type %T", resourceSchema)
 	}
-	a.secrets.Learn(a.source, typeName, rs.Block, priorState)
-	a.secrets.Learn(a.source, typeName, rs.Block, proposedNewState)
-	plannedState, plannedPrivate, err := a.p.PlanResourceChange(ctx, rs, typeName, priorState, proposedNewState)
+	prior, proposed, _, err := a.toSend(typeName, rs, priorState, proposedNewState)
+	if err != nil {
+		return nil, nil, err
+	}
+	plannedState, plannedPrivate, err := a.p.PlanResourceChange(ctx, rs, typeName, prior, proposed)
 	if err != nil {
 		err = a.secrets.Clean(err)
 		var diag *provider.DiagnosticError
@@ -241,6 +286,16 @@ func newStateReader(p provider.Provider, salt []byte, source string) core.StateR
 // ship.go's own call site never needs to know the concrete adapter type.
 func newApplier(p provider.Provider, salt []byte, source string) executor.Applier {
 	return stateReaderAdapter{p: p, salt: salt, source: source, secrets: &provider.Secrets{}}
+}
+
+// withSecrets is app with the secrets of the apply it is for. Only an
+// adapter of this package has any.
+func withSecrets(app executor.Applier, secrets *provider.Secrets) executor.Applier {
+	if a, ok := app.(stateReaderAdapter); ok && secrets != nil {
+		a.secrets = secrets
+		return a
+	}
+	return app
 }
 
 // newApplierWithIdentity is newApplier for a provider that publishes its

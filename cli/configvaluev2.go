@@ -61,6 +61,9 @@ func formatValueV2(indent string, v interface{}) string {
 	if from, ok := computedFromV2(v); ok {
 		return "$ref:" + from
 	}
+	if name, ok := core.SecretName(v); ok {
+		return "$secret:" + name
+	}
 	switch t := v.(type) {
 	case string:
 		// A JSON-embedded value (ubiquex-knowledge/docs/engine/schema.md's UBI-63 amendment): an

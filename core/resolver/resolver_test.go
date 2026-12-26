@@ -659,10 +659,10 @@ func TestResolve_SecretInNonSensitiveField_Rejected(t *testing.T) {
 	l := core.Open(t.TempDir())
 	schema := newFakeSchema()
 	intent := intentFile("payments",
-		ri("aws_db_instance", "db", OpCreate, `{"instance_class":{"$secret":{"backend":"aws_secrets_manager","path":"x"}}}`),
+		ri("aws_db_instance", "db", OpCreate, `{"instance_class":{"$secret":{"name":"db_password"}}}`),
 	)
 
-	_, err := Resolve(l, singleProvider(schema), intent, nil)
+	_, err := Resolve(l, singleProvider(schema), intent, nil, WithSecrets([]string{"db_password"}))
 	if !errors.Is(err, ErrSecretNotSensitive) {
 		t.Fatalf("err = %v, want ErrSecretNotSensitive", err)
 	}
@@ -672,10 +672,10 @@ func TestResolve_SecretInSensitiveField_Accepted(t *testing.T) {
 	l := core.Open(t.TempDir())
 	schema := newFakeSchema()
 	intent := intentFile("payments",
-		ri("aws_db_instance", "db", OpCreate, `{"master_password":{"$secret":{"backend":"aws_secrets_manager","path":"payments/db-password"}}}`),
+		ri("aws_db_instance", "db", OpCreate, `{"master_password":{"$secret":{"name":"db_password"}}}`),
 	)
 
-	p, err := Resolve(l, singleProvider(schema), intent, nil)
+	p, err := Resolve(l, singleProvider(schema), intent, nil, WithSecrets([]string{"db_password"}))
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
@@ -683,7 +683,7 @@ func TestResolve_SecretInSensitiveField_Accepted(t *testing.T) {
 	json.Unmarshal(p.Delta.Creates[0], &node)
 	cfg := node["config"].(map[string]interface{})
 	secret, ok := cfg["master_password"].(map[string]interface{})["$secret"].(map[string]interface{})
-	if !ok || secret["path"] != "payments/db-password" {
+	if !ok || secret["name"] != "db_password" {
 		t.Fatalf("master_password = %v, want the $secret marker preserved", cfg["master_password"])
 	}
 }

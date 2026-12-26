@@ -341,6 +341,8 @@ type foldResult struct {
 	// modify that names one, "" if there is none: a resource that was only
 	// adopted, or last changed before proposals recorded it.
 	ProviderSource string
+	// Secrets is what SecretReferences returns.
+	Secrets map[string]json.RawMessage
 }
 
 // ProviderSource is the provider source the ledger recorded for the live
@@ -540,6 +542,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 		createdBy   *Proposal
 		provider    string
 		found       bool
+		secrets     map[string]json.RawMessage
 	)
 	for _, p := range chain {
 		for _, raw := range p.Delta.Creates {
@@ -555,6 +558,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 			}
 			if st, ok := node["state"].(map[string]interface{}); ok {
 				current = st
+				secrets = nil
 				provider = ""
 				sources = createNodeSources(raw)
 				sourcesFrom = p
@@ -574,6 +578,14 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 						return foldResult{}, fmt.Errorf("fold state: %s: bad provider_result: %w", addr, err)
 					}
 					current = seed
+					uses, _, uerr := l.secretUsesOf(p.ID, addr)
+					if uerr != nil {
+						return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, uerr)
+					}
+					secrets = nil
+					for from, at := range placeUses(current, uses) {
+						secrets = withSecret(secrets, at, uses[from].Reference)
+					}
 					provider = ""
 					if ref := createNodeProvider(raw); ref != nil {
 						provider = ref.Source
@@ -630,12 +642,19 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 					continue
 				}
 			}
+			was := make(map[string]interface{}, len(secrets))
+			for path := range secrets {
+				was[path], _ = valueAt(current, path)
+			}
 			for path, raw := range mod.After {
 				var v interface{}
 				if err := json.Unmarshal(raw, &v); err != nil {
 					return foldResult{}, fmt.Errorf("fold state: %s: bad after[%q]: %w", addr, path, err)
 				}
 				dotSet(current, path, v)
+			}
+			if err := l.foldSecrets(p, &mod, current, was, &secrets); err != nil {
+				return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, err)
 			}
 			if p.Kind == KindChange && mod.Provider != nil && mod.Provider.Source != "" {
 				provider = mod.Provider.Source
@@ -662,6 +681,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 			}
 			if shipped {
 				current = nil
+				secrets = nil
 				provider = ""
 				sources = nil
 				sourcesFrom = nil
@@ -682,7 +702,56 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 	if err != nil {
 		return foldResult{}, fmt.Errorf("fold state: %w", err)
 	}
-	return foldResult{State: b, Sources: sources, LastContributor: last, CreatedBy: createdBy, SourcesFrom: sourcesFrom, Found: true, ProviderSource: provider}, nil
+	return foldResult{State: b, Sources: sources, LastContributor: last, CreatedBy: createdBy, SourcesFrom: sourcesFrom, Found: true, ProviderSource: provider, Secrets: secrets}, nil
+}
+
+func withSecret(secrets map[string]json.RawMessage, path string, ref json.RawMessage) map[string]json.RawMessage {
+	if secrets == nil {
+		secrets = map[string]json.RawMessage{}
+	}
+	secrets[path] = ref
+	return secrets
+}
+
+// foldSecrets is the part of folding mod, of p, that is about declared
+// secrets. After has their references, and current gets what the provider
+// answered with in their place: a fingerprint, or null. A reference that
+// was recorded before goes if mod changed the value it stood for, was[path],
+// or removed the attribute.
+func (l *Ledger) foldSecrets(p *Proposal, mod *Modification, current, was map[string]interface{}, secrets *map[string]json.RawMessage) error {
+	for path, value := range was {
+		now, _ := valueAt(current, path)
+		if removes(mod.Before, mod.After, path) || !reflect.DeepEqual(now, value) {
+			delete(*secrets, path)
+		}
+	}
+	if p.Kind != KindChange {
+		return nil
+	}
+	uses, raw, err := l.secretUsesOf(p.ID, mod.Target)
+	if err != nil || len(uses) == 0 {
+		return err
+	}
+	var result interface{}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &result); err != nil {
+			return fmt.Errorf("bad provider_result: %w", err)
+		}
+	}
+	at := placeUses(result, uses)
+	for path, use := range uses {
+		var value interface{} = redactedAs(use.SHA256)
+		if answered, ok := at[path]; ok && result != nil {
+			got, _ := valueAt(result, answered)
+			if m, isObject := got.(map[string]interface{}); got == nil || isObject && isRedactedMarker(m) {
+				value = got
+			}
+		}
+		if setValueAt(current, path, value) {
+			*secrets = withSecret(*secrets, path, use.Reference)
+		}
+	}
+	return nil
 }
 
 // dotSet applies a dot-notation path update onto a generic decoded-JSON
@@ -789,6 +858,11 @@ func DiffAttributes(beforeState, afterState json.RawMessage) (before, after map[
 	return before, after, nil
 }
 
+func isAtomic(v map[string]interface{}) bool {
+	_, isSecret := v[SecretMarkerKey]
+	return isSecret || isRedactedMarker(v)
+}
+
 func diffObjects(prefix string, b, a map[string]interface{}, beforeOut, afterOut map[string]json.RawMessage) error {
 	keys := make(map[string]struct{}, len(b)+len(a))
 	for k := range b {
@@ -813,7 +887,8 @@ func diffObjects(prefix string, b, a map[string]interface{}, beforeOut, afterOut
 		// (attr.$redacted.sha256: <hash1> -> <hash2>) instead of the
 		// whole-attribute-level change a redacted value changing
 		// actually is.
-		if bok && aok && bIsObj && aIsObj && !isRedactedMarker(bObj) && !isRedactedMarker(aObj) {
+		// A reference to a declared secret is atomic for the same reason.
+		if bok && aok && bIsObj && aIsObj && !isAtomic(bObj) && !isAtomic(aObj) {
 			if err := diffObjects(path, bObj, aObj, beforeOut, afterOut); err != nil {
 				return err
 			}

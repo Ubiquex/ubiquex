@@ -174,6 +174,10 @@ func attributeAt(block provider.Block, path string) (provider.Attribute, bool) {
 	}
 	for _, nb := range block.NestedBlocks {
 		if nb.TypeName == name {
+			if nb.Nesting == provider.NestingMap {
+				// The block's own key, which the schema doesn't describe.
+				_, rest, hasRest = strings.Cut(rest, ".")
+			}
 			if !hasRest {
 				return provider.Attribute{}, false
 			}

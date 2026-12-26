@@ -24,7 +24,7 @@ import (
 // hold bytes they made: VerifyLoopbackAcceptance re-renders a recorded
 // approval by the rules its own bytes name, so an approval does not stop
 // checking out because the page was improved after it.
-const RendererVersion = rendererV3
+const RendererVersion = rendererV4
 
 const (
 	rendererV1 = "ubx-render proposal/v1"
@@ -35,10 +35,18 @@ const (
 	// rendererV3 says under a create that an earlier create of the address
 	// may have gone through, and which proposal it was (UBI-353).
 	rendererV3 = "ubx-render proposal/v3"
+	// rendererV4 names the declared secrets a change sets something from,
+	// and says what approving a name means. Under a modify it says which
+	// one an attribute was set from before (UBI-351).
+	rendererV4 = "ubx-render proposal/v4"
 )
 
 func knownRenderer(version string) bool {
-	return version == rendererV1 || version == rendererV2 || version == rendererV3
+	switch version {
+	case rendererV1, rendererV2, rendererV3, rendererV4:
+		return true
+	}
+	return false
 }
 
 // RenderProposal renders a proposal for a human deciding whether to accept
@@ -132,6 +140,14 @@ func renderProposalOnce(p *Proposal, hash, version string) ([]byte, error) {
 	}
 	r.line(fmt.Sprintf("This change creates %d, modifies %d and destroys %d resource(s).",
 		len(creates), len(modifies), len(destroys)))
+	namesSecrets := version != rendererV1 && version != rendererV2 && version != rendererV3
+	if namesSecrets {
+		if names := secretsSet(creates, modifies); len(names) > 0 {
+			r.blank()
+			r.line("It sets something from " + strings.Join(names, ", ") + ", which the stack's config declares as secrets.")
+			r.line(namesNotValues)
+		}
+	}
 
 	if len(creates) > 0 {
 		var earlier map[string][]string
@@ -150,7 +166,7 @@ func renderProposalOnce(p *Proposal, hash, version string) ([]byte, error) {
 		r.line(fmt.Sprintf("== MODIFY (%d) ==", len(modifies)))
 		for _, el := range modifies {
 			r.blank()
-			renderModify(&r, el)
+			renderModify(&r, el, namesSecrets)
 		}
 	}
 	if len(destroys) > 0 {
@@ -230,7 +246,30 @@ func renderCreate(r *renderBuf, el interface{}, earlier map[string][]string) {
 	r.indented(flattenObject(obj))
 }
 
-func renderModify(r *renderBuf, el interface{}) {
+// namesNotValues is what an approver reads if a change refers to a declared
+// secret (ADR 0013).
+const namesNotValues = "You approve the names, not the values. Each value is read when the change is applied, from the environment ubx runs in, " +
+	"so whoever controls that environment decides what is sent."
+
+// secretsSet is the names of the declared secrets in what creates and
+// modifies set, quoted and sorted.
+func secretsSet(creates, modifies []interface{}) []string {
+	seen := map[string]bool{}
+	for side, els := range map[string][]interface{}{"config": creates, "after": modifies} {
+		for _, el := range els {
+			obj, _ := el.(map[string]interface{})
+			collectSecretNames(obj[side], seen)
+		}
+	}
+	names := make([]string, 0, len(seen))
+	for name := range seen {
+		names = append(names, renderValue(name))
+	}
+	sort.Strings(names)
+	return names
+}
+
+func renderModify(r *renderBuf, el interface{}, namesSecrets bool) {
 	obj, ok := el.(map[string]interface{})
 	if !ok {
 		r.line("~ modify (an element that is not an object)")
@@ -264,10 +303,36 @@ func renderModify(r *renderBuf, el interface{}) {
 		for _, k := range names {
 			r.line("    " + renderAttrPath(k))
 			r.line("      before  " + renderSide(before, k))
+			if namesSecrets {
+				renderBeforeSecrets(r, obj, k)
+			}
 			r.line("      after   " + renderSide(after, k))
 		}
 	}
 	r.indented(flattenObject(obj))
+}
+
+// renderBeforeSecrets says which declared secrets the attribute at k, or
+// what is in it, was set from before, and takes them out of obj.
+func renderBeforeSecrets(r *renderBuf, obj map[string]interface{}, k string) {
+	secrets, ok := obj["before_secrets"].(map[string]interface{})
+	if !ok {
+		return
+	}
+	for _, path := range sortedKeys(secrets) {
+		switch {
+		case path == k:
+			r.line("              set from " + renderValue(secrets[path]))
+		case strings.HasPrefix(path, k+"."), strings.HasPrefix(k, path+"."):
+			r.line("              " + renderAttrPath(path) + " set from " + renderValue(secrets[path]))
+		default:
+			continue
+		}
+		delete(secrets, path)
+	}
+	if len(secrets) == 0 {
+		delete(obj, "before_secrets")
+	}
 }
 
 // uncheckedDestroy is what an approver reads under a destroy whose

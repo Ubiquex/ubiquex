@@ -133,6 +133,9 @@ type planJSON struct {
 	// UnappliedChanges is the approved changes to an address this plan
 	// changes too, which no apply has completed.
 	UnappliedChanges []core.UnappliedChange `json:"unapplied_changes,omitempty"`
+	// SecretsNotSet is the declared secrets this plan needs that have no
+	// value in this server's environment now.
+	SecretsNotSet []string `json:"secrets_not_set,omitempty"`
 	// DroppedPlans is the waiting plans that made room for this one.
 	DroppedPlans []string `json:"dropped_plans,omitempty"`
 	Next         string   `json:"next"`
@@ -151,6 +154,10 @@ var planToolDescription = "Propose a change to a served stack. Resolves the inte
 	fmt.Sprintf("At most %d plans of a stack wait at once: one more drops the oldest from the approval page, and dropped_plans and next name it. ", maxWaitingPlans) +
 	"If a change that was approved and not applied yet creates, modifies or destroys a resource this plan touches too, unapplied_changes and next name that proposal and what it does. The plan is made all the same, and once one of the two is applied the other is refused. " +
 	"If an earlier create of an address this plan creates may have gone through, next and the approval page say so and name that proposal, because the human has to look for the resource before approving. " +
+	"A sensitive attribute is set by naming a secret that the stack's .ubx/config declares: {\"$secret\": {\"name\": \"...\"}}. The schema tool lists the names, and you cannot add one. " +
+	"A value written into a sensitive attribute is refused, at any depth and also inside a JSON string, and the refusal names the attribute and does not repeat the value. So is a name the stack does not declare. " +
+	"This tool does not return or keep a secret's value, only its name. If one has no value in this server's environment, secrets_not_set and next say so: apply would refuse the plan. " +
+	"If an attribute keeps its secret's name and only the value behind the name has changed, the plan cannot see that and has no change for it. " +
 	"A plan changes the named stack only: a destroy or override naming another stack's address is refused, whether or not that stack is served. " +
 	"No infrastructure is changed, nothing is added to the ledger, and no acceptance is created: a human has to open approval_url " +
 	"in a browser on the machine running this server and approve it there. You cannot approve it, and no tool can. " +
@@ -158,7 +165,7 @@ var planToolDescription = "Propose a change to a served stack. Resolves the inte
 
 // planNext is the next string plan returns: what happened, then what the
 // agent asks the human to do.
-func planNext(stack, approvalURL string, pruned int, dropped []string, unapplied []core.UnappliedChange, inputs []core.ResolutionInput) string {
+func planNext(stack, approvalURL string, pruned int, dropped []string, unapplied []core.UnappliedChange, inputs []core.ResolutionInput, notSet []string) string {
 	removed := ""
 	if pruned > 0 {
 		removed = fmt.Sprintf(" and %d older plan file(s) for this stack that the ledger had moved past were deleted", pruned)
@@ -167,8 +174,13 @@ func planNext(stack, approvalURL string, pruned int, dropped []string, unapplied
 	if len(dropped) > 0 {
 		noRoom = fmt.Sprintf("No more than %d plans of a stack wait at once, so the oldest was dropped and can no longer be approved: %s. ", maxWaitingPlans, strings.Join(dropped, ", "))
 	}
+	secrets := ""
+	if len(notSet) > 0 {
+		secrets = fmt.Sprintf("Tell the human before they approve: this server has no value for %s, because the environment variable the stack's .ubx/config names for it is not set, or is empty. "+
+			"Apply refuses the plan until this server has been restarted with it, and a restart loses a plan that is still waiting. ", nameSecrets(notSet))
+	}
 	return "The plan is waiting for approval in this server, and is lost if the server stops before then. A copy was saved as a file in the stack's .ubx/plans/" + removed +
-		". " + noRoom + unappliedNext(unapplied) + earlierCreatesNext(inputs) + "No infrastructure has been changed and nothing has been approved. Ask the human to open " + approvalURL + " in a browser on the machine running ubx, " +
+		". " + noRoom + secrets + unappliedNext(unapplied) + earlierCreatesNext(inputs) + "No infrastructure has been changed and nothing has been approved. Ask the human to open " + approvalURL + " in a browser on the machine running ubx, " +
 		"read the change, and approve it there if it is right. You cannot approve it yourself. When they say they have, " +
 		"call apply with stack " + stack + " and this proposal_hash."
 }
@@ -222,7 +234,8 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 			providers = append(providers, resolver.DeclaredProvider{Source: l.Source, Version: l.Version, Schema: newSchemaInspector(l.Schemas)})
 		}
 
-		p, err := resolver.Resolve(ledger, providers, intent, knownDependentsFor(st.Cfg, nil), resolver.WithLedgerScope(st.set.ledgerScope()))
+		p, err := resolver.Resolve(ledger, providers, intent, knownDependentsFor(st.Cfg, nil), resolver.WithLedgerScope(st.set.ledgerScope()),
+			resolveSecrets(st.Cfg), resolver.RefuseTypedSecrets())
 		if errors.Is(err, resolver.ErrDestroyOutsideStack) {
 			return nil, nil, fmt.Errorf("plan: %w. Served stacks: %s. To destroy a served stack's resource, call plan with that stack", err, strings.Join(served.names(), ", "))
 		}
@@ -257,6 +270,11 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 		if err != nil {
 			return nil, nil, fmt.Errorf("plan: %w", err)
 		}
+		names, err := secretsIn(p)
+		if err != nil {
+			return nil, nil, fmt.Errorf("plan: %w", err)
+		}
+		notSet := secretsWithoutValue(st.Cfg, names)
 		render, err := core.RenderProposal(p)
 		if err != nil {
 			return nil, nil, fmt.Errorf("plan: %w", err)
@@ -272,8 +290,9 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 			ApprovalURL:      handle.URL,
 			BlastRadius:      p.BlastRadius,
 			UnappliedChanges: unapplied,
+			SecretsNotSet:    notSet,
 			DroppedPlans:     dropped,
-			Next:             planNext(st.Name, handle.URL, pruned, dropped, unapplied, p.Resolution.Inputs),
+			Next:             planNext(st.Name, handle.URL, pruned, dropped, unapplied, p.Resolution.Inputs, notSet),
 			Render:           string(render),
 		}, nil
 	})
@@ -379,6 +398,8 @@ const applyToolDescription = "Apply a planned change that a human has already ap
 	"A resource whose destroy an earlier call began without learning the result is only looked up, to find out whether it is gone. " +
 	"Someone else's change to it in that time cannot be told apart, so if you see present_differs_excused, tell the human which attributes it names. " +
 	"A local acceptance carries no record of what was shown, so the apply record's acceptance_tier says \"convenience\" for it, and \"loopback_render_checked\" otherwise. " +
+	"The value of each declared secret the change still needs is read once, before anything is applied or recorded. If one is not declared, not set or empty, nothing is applied and the refusal names the secret. " +
+	"A value goes to the provider and nowhere else: this answer, the ledger and the apply record have its name and a fingerprint, also where the provider's own error or result repeats it, as it is or quoted, URL-encoded or in base64. " +
 	"One apply of a stack runs at a time, `ubx ship` included: a second one is refused at once, and changes nothing. That does not hold for a stack whose ledger is in a remote store, nor between two copies of the repository. " +
 	"Safe to call again: a change already applied is reported, not applied twice, and a change with a create whose result is unknown is refused before the provider is started, because the resource may exist and nothing can look it up. " +
 	"The refusal names the resource and says what the human has to find out and what to do then. note names it too, when a call leaves one behind. " +
@@ -479,13 +500,14 @@ func registerApplyTool(server *mcp.Server, served *servedStacks, channel approva
 			}
 		}
 		path, source, version := st.providerSelection()
-		pool, closePool, err := newShipPool(ctx, st.Cfg, salt, path, source, version, providerConfig)
+		secrets := newApplySecrets(st.Cfg)
+		pool, closePool, err := newShipPool(ctx, st.Cfg, secrets, salt, path, source, version, providerConfig)
 		if err != nil {
 			return nil, nil, fmt.Errorf("apply: %w", err)
 		}
 		defer closePool()
 
-		sealed, err := executor.Ship(ctx, ledger, pool, source, p)
+		sealed, err := executor.Ship(ctx, ledger, pool, source, p, secrets.option())
 		if errors.Is(err, executor.ErrAlreadyApplied) {
 			attempts, aerr := ledger.ApplyAttempts(p.ID)
 			if aerr != nil {

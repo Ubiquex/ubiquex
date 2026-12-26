@@ -201,7 +201,10 @@ func walkCascade(startDir string, warnOut io.Writer) (cascadeWalk, error) {
 		if file := pickConfigFile(dir); file != "" {
 			tree, err := parseGenericFile(file)
 			if err != nil {
-				return cascadeWalk{}, fmt.Errorf("parse %s: %w", file, err)
+				return cascadeWalk{}, fmt.Errorf("parse %s: %w", file, withoutFileContents(file, err))
+			}
+			if err := checkSecretsTable(tree); err != nil {
+				return cascadeWalk{}, fmt.Errorf("%s: %w", file, err)
 			}
 			warnUnknownKeys(tree, file, warnOut)
 			layers = append(layers, cascadeLayer{file: file, tree: tree})
@@ -375,7 +378,7 @@ var knownTopLevelKeys = map[string]bool{
 	"providers": true, "thirdparty_providers": true, "provider_configs": true,
 	"dynamic_providers": true, "dynamic_provider_groups": true,
 	"k8s_audit": true, "ledger": true, "root": true,
-	"intent": true, "known_dependents": true,
+	"intent": true, "known_dependents": true, "secrets": true,
 }
 
 // retiredTopLevelKeys are config keys an older ubx read and this one does

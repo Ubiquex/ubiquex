@@ -315,13 +315,13 @@ func TestSDKGen_GeneratesGoBindingsFromRealSchema_ViaMirror(t *testing.T) {
 
 	mustContainSDK(t, generated, "package widget")
 	mustContainSDK(t, generated, "type WidgetConfig struct {")
-	mustContainSDK(t, generated, "Name any")
-	mustContainSDK(t, generated, "Tags any")
+	mustContainSDK(t, generated, "Name     any")
+	mustContainSDK(t, generated, "Tags     any")
 	mustContainSDK(t, generated, `var Widget = ubx.ResourceBinding{`)
 	// WireType carries the REAL, full wire type -- never shortened.
 	mustContainSDK(t, generated, `WireType: "fake_widget",`)
-	mustContainSDK(t, generated, `"Name": ubx.FieldSpec{WireName: "name"},`)
-	mustContainSDK(t, generated, `"Tags": ubx.FieldSpec{WireName: "tags"},`)
+	mustContainSDK(t, generated, `"Name":     ubx.FieldSpec{WireName: "name"},`)
+	mustContainSDK(t, generated, `"Tags":     ubx.FieldSpec{WireName: "tags"},`)
 	mustNotContainSDK(t, generated, "FakeWidget")
 
 	// id is computed-only -- must never appear in the Config struct.

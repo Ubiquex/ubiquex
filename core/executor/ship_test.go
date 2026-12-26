@@ -196,8 +196,8 @@ func (f *fakeApplier) PlanResourceChange(ctx context.Context, resourceSchema any
 
 // CheckApply satisfies executor.Applier (UBI-350). unsendable, if set, is
 // what is wrong with every request.
-func (f *fakeApplier) CheckApply(ctx context.Context, resourceSchema any, typeName string, priorState, plannedState json.RawMessage) error {
-	return f.unsendable
+func (f *fakeApplier) CheckApply(ctx context.Context, resourceSchema any, typeName string, priorState, plannedState json.RawMessage) (map[string]core.SecretUse, error) {
+	return nil, f.unsendable
 }
 
 func (f *fakeApplier) ApplyResourceChange(ctx context.Context, resourceSchema any, typeName string, priorState, plannedState json.RawMessage, plannedPrivate []byte) (json.RawMessage, json.RawMessage, error) {

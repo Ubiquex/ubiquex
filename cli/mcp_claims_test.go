@@ -189,6 +189,21 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"stacks", "A stack is served only from a ledger that holds that stack and no other", "TestMCPStartup_SharedLedgerIsRefusedBeforeTheHandshake"},
 		{"stacks", "If a stack's ledger comes to hold another stack's proposals, every call that opens it is refused", "TestMCP_EveryToolRefusesASharedLedger"},
 		{"stacks", "and so is a $cross or pin that reads it", "TestMCP_NeighbourWithASharedLedgerIsRefused"},
+		{"plan", "A sensitive attribute is set by naming a secret that the stack's .ubx/config declares", "TestResolve_SecretReferences"},
+		{"plan", "The schema tool lists the names, and you cannot add one", "TestMCPSchema_SaysHowToSetASecret"},
+		{"plan", "A value written into a sensitive attribute is refused, at any depth and also inside a JSON string, and the refusal names the attribute and does not repeat the value", "TestMCPPlan_RefusesTypedSecrets"},
+		{"plan", "A value written into a sensitive attribute is refused, at any depth and also inside a JSON string", "TestResolve_RefusesTypedSecrets"},
+		{"plan", "So is a name the stack does not declare", "TestMCPPlan_RefusesTypedSecrets"},
+		{"plan", "This tool does not return or keep a secret's value, only its name", "TestSecrets_ValueGoesOnlyToTheProvider"},
+		{"plan", "secrets_not_set and next say so: apply would refuse the plan", "TestMCPApply_MissingSecretAppliesNothing"},
+		{"plan", "only the value behind the name has changed, the plan cannot see that and has no change for it", "TestSecrets_LaterChanges"},
+		{"schema", "A sensitive attribute is never given its value in a plan. Write exactly", "TestMCPSchema_SaysHowToSetASecret"},
+		{"schema", "with a name from secrets, which lists what this stack's .ubx/config declares", "TestMCPSchema_SaysHowToSetASecret"},
+		{"schema", "Where a value comes from is not shown here", "TestMCPSchema_SaysHowToSetASecret"},
+		{"apply", "The value of each declared secret the change still needs is read once, before anything is applied or recorded", "TestSecrets_ValueIsReadAtApply"},
+		{"apply", "If one is not declared, not set or empty, nothing is applied and the refusal names the secret", "TestMCPApply_MissingSecretAppliesNothing"},
+		{"apply", "If one is not declared, not set or empty, nothing is applied", "TestApplySecrets_Read"},
+		{"apply", "A value goes to the provider and nowhere else: this answer, the ledger and the apply record have its name and a fingerprint, also where the provider's own error or result repeats it, as it is or quoted, URL-encoded or in base64", "TestSecrets_ValueGoesOnlyToTheProvider"},
 		{"plan", "A plan changes the named stack only", "TestMCPApproval_ChangeOutsideTheStackIsRefused"},
 		{"plan", "a destroy or override naming another stack's address is refused, whether or not that stack is served", "TestMCPPlan_DestroyInAnotherStackIsRefused"},
 		{"plan", "a destroy or override naming another stack's address is refused", "TestMCPPlan_OverrideThatCannotApplyIsRefused"},
@@ -224,6 +239,8 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 	files = append(files, executorFiles...)
 	coreFiles, _ := filepath.Glob("../core/*_test.go")
 	files = append(files, coreFiles...)
+	resolverFiles, _ := filepath.Glob("../core/resolver/*_test.go")
+	files = append(files, resolverFiles...)
 	decl := regexp.MustCompile(`(?m)^func (Test\w+)\(t \*testing\.T\)`)
 	for _, f := range files {
 		b, err := os.ReadFile(f)

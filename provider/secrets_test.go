@@ -26,7 +26,7 @@ func TestSecrets_Clean(t *testing.T) {
 		t.Fatal(err)
 	}
 	var s Secrets
-	s.Learn("", "t", secretsBlock, state)
+	s.Learn("", "t", secretsBlock, nil, state)
 	quoted, _ := json.Marshal(password)
 	for what, form := range map[string]string{
 		"raw": password, "JSON": string(quoted), "%q": fmt.Sprintf("%q", password), "%+q": fmt.Sprintf("%+q", password),
@@ -49,7 +49,7 @@ func TestSecrets_Clean(t *testing.T) {
 
 func TestSecrets_CleanKeepsWhatTheErrorIs(t *testing.T) {
 	var s Secrets
-	s.Learn("", "t", secretsBlock, json.RawMessage(`{"password":"swordfish"}`))
+	s.Learn("", "t", secretsBlock, nil, json.RawMessage(`{"password":"swordfish"}`))
 	err := s.Clean(fmt.Errorf("apply: %w", &DiagnosticError{Messages: []string{"swordfish is too short"}}))
 	var diag *DiagnosticError
 	if !errors.As(err, &diag) || strings.Contains(err.Error(), "swordfish") {
@@ -59,18 +59,18 @@ func TestSecrets_CleanKeepsWhatTheErrorIs(t *testing.T) {
 
 func TestSecrets_ShortAndPartValues(t *testing.T) {
 	var s Secrets
-	s.Learn("", "t", secretsBlock, json.RawMessage(`{"password":"ab","pin":7}`))
+	s.Learn("", "t", secretsBlock, nil, json.RawMessage(`{"password":"ab","pin":7}`))
 	if got := s.Clean(errors.New("table ab, 'ab', code 7, 17 tables")).Error(); got != "table (sensitive value), '(sensitive value)', code (sensitive value), 17 tables" {
 		t.Error(got)
 	}
 	var k Secrets
-	k.Learn("", "t", secretsBlock, json.RawMessage(`{"password":"-----BEGIN KEY-----\nline-one\nline-two\n","keys":{"json":"{\"secret_id\":\"inner-secret\"}"}}`))
+	k.Learn("", "t", secretsBlock, nil, json.RawMessage(`{"password":"-----BEGIN KEY-----\nline-one\nline-two\n","keys":{"json":"{\"secret_id\":\"inner-secret\"}"}}`))
 	if got := k.Clean(errors.New("line 2: line-one is bad; inner-secret was refused")).Error(); got != "line 2: (sensitive value) is bad; (sensitive value) was refused" {
 		t.Error(got)
 	}
 	// A value that holds another goes whole.
 	var w Secrets
-	w.Learn("", "t", secretsBlock, json.RawMessage(`{"password":"abcd","keys":{"long":"abcd-efgh"}}`))
+	w.Learn("", "t", secretsBlock, nil, json.RawMessage(`{"password":"abcd","keys":{"long":"abcd-efgh"}}`))
 	if got := w.Clean(errors.New("got abcd-efgh")).Error(); got != "got (sensitive value)" {
 		t.Error(got)
 	}
@@ -80,9 +80,9 @@ func TestSecrets_ShortAndPartValues(t *testing.T) {
 // and an attribute not marked sensitive are left where they stand.
 func TestSecrets_WhatIsNotASecret(t *testing.T) {
 	var s Secrets
-	s.Learn("", "t", secretsBlock, json.RawMessage(`{"name":"orders","password":{"$redacted":{"sha256":"abcdef0123"}},"keys":{"a":"","b":true}}`))
-	s.Learn("", "t", secretsBlock, json.RawMessage(`null`))
-	s.Learn("", "t", secretsBlock, nil)
+	s.Learn("", "t", secretsBlock, nil, json.RawMessage(`{"name":"orders","password":{"$redacted":{"sha256":"abcdef0123"}},"keys":{"a":"","b":true}}`))
+	s.Learn("", "t", secretsBlock, nil, json.RawMessage(`null`))
+	s.Learn("", "t", secretsBlock, nil, nil)
 	msg := "orders: abcdef0123 is true"
 	if got := s.Clean(errors.New(msg)).Error(); got != msg {
 		t.Error(got)
@@ -92,7 +92,7 @@ func TestSecrets_WhatIsNotASecret(t *testing.T) {
 func TestSecrets_Overrides(t *testing.T) {
 	withOverrides(t, []SensitiveOverride{{Source: "x/y", Type: "t", Path: "name"}})
 	var s Secrets
-	s.Learn("x/y", "t", secretsBlock, json.RawMessage(`{"name":"overridden"}`))
+	s.Learn("x/y", "t", secretsBlock, nil, json.RawMessage(`{"name":"overridden"}`))
 	if got := s.Clean(errors.New("bad: overridden")).Error(); got != "bad: "+SecretMark {
 		t.Error(got)
 	}

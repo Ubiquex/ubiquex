@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -130,79 +131,65 @@ func isRedactedMarker(v interface{}) bool {
 
 // redactBlock redacts m in place, per block's own Attributes/NestedBlocks.
 func redactBlock(block Block, salt []byte, m map[string]interface{}) error {
-	for _, a := range block.Attributes {
-		if !a.Sensitive {
-			continue
-		}
-		v, ok := m[a.Name]
-		if !ok || v == nil {
-			continue
-		}
-		redacted, err := redactValue(salt, v)
+	return eachSensitive(block, m, "", func(holder map[string]interface{}, name, path string) error {
+		redacted, err := redactValue(salt, holder[name])
 		if err != nil {
-			return fmt.Errorf("%s: %w", a.Name, err)
+			return fmt.Errorf("%s: %w", path, err)
 		}
-		m[a.Name] = redacted
-	}
+		holder[name] = redacted
+		return nil
+	})
+}
 
-	for _, nb := range block.NestedBlocks {
-		v, ok := m[nb.TypeName]
-		if !ok || v == nil {
+// eachSensitive calls visit for every attribute in m, an object shaped by
+// block, that block flags Sensitive and that has a value: holder[name] is
+// the value, and path is its dot-path from the outermost object, with a list
+// element's index or a map block's key as a segment.
+//
+// A nested block is shaped per its Nesting -- Single/Group is a bare object,
+// List/Set is an array of objects, Map is an object keyed by string each
+// holding a nested object (matching ctyvalue.go's blockObjectType, the same
+// shapes real config encode/decode already uses).
+func eachSensitive(block Block, m map[string]interface{}, prefix string, visit func(holder map[string]interface{}, name, path string) error) error {
+	for _, a := range block.Attributes {
+		if !a.Sensitive || m[a.Name] == nil {
 			continue
 		}
-		if err := redactNested(nb, salt, v); err != nil {
-			return fmt.Errorf("%s: %w", nb.TypeName, err)
+		if err := visit(m, a.Name, prefix+a.Name); err != nil {
+			return err
+		}
+	}
+	for _, nb := range block.NestedBlocks {
+		inner := func(v interface{}, path string) error {
+			obj, ok := v.(map[string]interface{})
+			if !ok {
+				return nil
+			}
+			return eachSensitive(nb.Block, obj, path+".", visit)
+		}
+		path := prefix + nb.TypeName
+		switch v := m[nb.TypeName]; nb.Nesting {
+		case NestingSingle, NestingGroup:
+			if err := inner(v, path); err != nil {
+				return err
+			}
+		case NestingList, NestingSet:
+			arr, _ := v.([]interface{})
+			for i, item := range arr {
+				if err := inner(item, path+"."+strconv.Itoa(i)); err != nil {
+					return err
+				}
+			}
+		case NestingMap:
+			objMap, _ := v.(map[string]interface{})
+			for k, item := range objMap {
+				if err := inner(item, path+"."+k); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	return nil
-}
-
-// redactNested applies nb's own Block recursively over v, shaped per
-// nb.Nesting -- Single/Group is a bare object, List/Set is an array of
-// objects, Map is an object keyed by string each holding a nested object
-// (matching ctyvalue.go's blockObjectType, the same shapes real config
-// encode/decode already uses).
-func redactNested(nb NestedBlock, salt []byte, v interface{}) error {
-	switch nb.Nesting {
-	case NestingSingle, NestingGroup:
-		obj, ok := v.(map[string]interface{})
-		if !ok {
-			return nil
-		}
-		return redactBlock(nb.Block, salt, obj)
-	case NestingList, NestingSet:
-		arr, ok := v.([]interface{})
-		if !ok {
-			return nil
-		}
-		for _, item := range arr {
-			obj, ok := item.(map[string]interface{})
-			if !ok {
-				continue
-			}
-			if err := redactBlock(nb.Block, salt, obj); err != nil {
-				return err
-			}
-		}
-		return nil
-	case NestingMap:
-		objMap, ok := v.(map[string]interface{})
-		if !ok {
-			return nil
-		}
-		for _, item := range objMap {
-			obj, ok := item.(map[string]interface{})
-			if !ok {
-				continue
-			}
-			if err := redactBlock(nb.Block, salt, obj); err != nil {
-				return err
-			}
-		}
-		return nil
-	default:
-		return nil
-	}
 }
 
 // redactValue builds the {"$redacted": {"sha256": "<hex>"}} marker for v.

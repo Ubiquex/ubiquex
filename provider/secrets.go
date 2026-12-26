@@ -26,16 +26,21 @@ import (
 type Secrets struct {
 	mu    sync.Mutex
 	forms map[string]bool
+
+	declared map[string]string // by name, see Declare
+	byPrint  map[string]any    // by fingerprint, see Restore
+	read     map[place]any     // see Read
 }
 
 // SecretMark stands in an error where a sensitive value was.
 const SecretMark = "(sensitive value)"
 
 // Learn remembers the sensitive values in state, a JSON object shaped by
-// block. What counts as sensitive is what Redact redacts. A state that is
-// not such an object holds none that could be sent.
-func (s *Secrets) Learn(source, typeName string, block Block, state json.RawMessage) {
-	redacted, err := Redact(source, typeName, block, nil, state)
+// block, and the fingerprints that salt gives them. What counts as sensitive
+// is what Redact redacts. A state that is not such an object holds none that
+// could be sent.
+func (s *Secrets) Learn(source, typeName string, block Block, salt []byte, state json.RawMessage) {
+	redacted, err := Redact(source, typeName, block, salt, state)
 	if err != nil {
 		return
 	}
@@ -43,13 +48,24 @@ func (s *Secrets) Learn(source, typeName string, block Block, state json.RawMess
 	if decodeNumbers(state, &plain) != nil || decodeNumbers(redacted, &after) != nil {
 		return
 	}
-	var values []string
-	hiddenLeaves(plain, after, &values)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	hidden(plain, after, func(value any, sha string) {
+		if s.byPrint == nil {
+			s.byPrint = map[string]any{}
+		}
+		s.byPrint[sha] = value
+		s.learn(value)
+	})
+}
+
+// learn remembers what is in value. s.mu is held.
+func (s *Secrets) learn(value any) {
 	if s.forms == nil {
 		s.forms = map[string]bool{}
 	}
+	var values []string
+	leaves(value, &values)
 	for _, v := range values {
 		for _, f := range encodedForms(v) {
 			s.forms[f] = true
@@ -131,12 +147,12 @@ func decodeNumbers(raw json.RawMessage, out *any) error {
 	return dec.Decode(out)
 }
 
-// hiddenLeaves collects the leaves of plain that lie where after holds a
+// hidden calls found for each part of plain that lies where after holds a
 // fingerprint and plain does not hold one already.
-func hiddenLeaves(plain, after any, out *[]string) {
+func hidden(plain, after any, found func(value any, sha string)) {
 	if isRedactedMarker(after) {
 		if !isRedactedMarker(plain) {
-			leaves(plain, out)
+			found(plain, markerSHA(after))
 		}
 		return
 	}
@@ -144,13 +160,13 @@ func hiddenLeaves(plain, after any, out *[]string) {
 	case map[string]any:
 		if a, ok := after.(map[string]any); ok {
 			for k, v := range p {
-				hiddenLeaves(v, a[k], out)
+				hidden(v, a[k], found)
 			}
 		}
 	case []any:
 		if a, ok := after.([]any); ok && len(a) == len(p) {
 			for i, v := range p {
-				hiddenLeaves(v, a[i], out)
+				hidden(v, a[i], found)
 			}
 		}
 	}

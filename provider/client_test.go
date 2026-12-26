@@ -64,8 +64,8 @@ func TestLaunch_HappyPath_V6(t *testing.T) {
 	if !ok {
 		t.Fatalf("resource schema %q missing from response: %+v", "fake_widget", schemas.Resources)
 	}
-	if len(widget.Block.Attributes) != 3 {
-		t.Fatalf("got %d attributes, want 3", len(widget.Block.Attributes))
+	if len(widget.Block.Attributes) != 4 {
+		t.Fatalf("got %d attributes, want 4", len(widget.Block.Attributes))
 	}
 
 	state, err := client.Provider.ReadResource(ctx, widget, "fake_widget", json.RawMessage(`{"name":"a-widget"}`))
@@ -97,8 +97,8 @@ func TestLaunch_HappyPath_V5(t *testing.T) {
 	if !ok {
 		t.Fatalf("resource schema %q missing from response: %+v", "fake_widget", schemas.Resources)
 	}
-	if len(widget.Block.Attributes) != 3 {
-		t.Fatalf("got %d attributes, want 3", len(widget.Block.Attributes))
+	if len(widget.Block.Attributes) != 4 {
+		t.Fatalf("got %d attributes, want 4", len(widget.Block.Attributes))
 	}
 
 	state, err := client.Provider.ReadResource(ctx, widget, "fake_widget", json.RawMessage(`{"name":"a-widget"}`))
