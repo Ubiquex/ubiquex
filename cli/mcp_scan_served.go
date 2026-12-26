@@ -44,6 +44,9 @@ type scanServedJSON struct {
 	Stack     string               `json:"stack"`
 	Resources []scanServedResource `json:"resources"`
 	Summary   scanServedSummary    `json:"summary"`
+
+	// RecordedInClear is about the whole stack, whatever was scanned.
+	RecordedInClear []clearJSON `json:"recorded_in_clear,omitempty"`
 }
 
 type scanServedResource struct {
@@ -104,7 +107,9 @@ const scanToolDescription = "Compare a served stack with live infrastructure. Wi
 	"If that one carries managed_as, the stack already manages it, at the addresses listed there: it has live resources of the same type, recorded with exactly this lookup. " +
 	"Without managed_as, this stack may still manage it under a lookup with other attributes, and another stack may manage it. " +
 	"This makes real network reads. It creates no proposal, never ships or accepts anything, and adds nothing to the ledger. " +
-	"It does write one thing to the stack: the ledger's salt, created on first use if the stack has none (on a git store, .ubx/salt and a .gitignore line). " +
+	"It can write two things beside the ledger: the ledger's salt, created on first use if the stack has none (on a git store, .ubx/salt and a .gitignore line), " +
+	"and, if the ledger's files hold the value of a sensitive attribute in the clear, a list of the names of such attributes (.ubx/sensitive.json), by which every tool hides it from then on. " +
+	"recorded_in_clear lists those values, by address, attribute and the first proposal that has it, without the value: tell the person that each has to be rotated, if it was not since. " +
 	"A resource the ledger knows, live or destroyed, is read with the lookup, and through the provider source, that the ledger recorded for it; a call that gives a lookup for one is refused. " +
 	"If the stack's .ubx/config no longer declares that source, the resource is unreadable, except that a [provider] given by path has no source to compare and reads every resource. If it pins another version of it, the pinned version does the reading and the resource carries " +
 	"recorded_version and read_version; a difference it shows can then come from the version, with nobody having changed anything. " +
@@ -284,6 +289,9 @@ func computeServedScan(ctx context.Context, st *servedStack, in scanServedInput)
 	for _, f := range attribute {
 		f()
 	}
+	if out.RecordedInClear, err = recordedInClear(ledger); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
@@ -420,7 +428,7 @@ func (r *stackReaders) driftDiff(prov *stackProvider, res *core.ScanResult) ([]s
 	if !ok {
 		return nil, fmt.Errorf("unexpected resource schema type %T", res.ResourceSchema)
 	}
-	recorded, err := redactRecorded(prov.Source, res.Address.Type, schema.Block, r.salt, res.PreviousState)
+	recorded, err := provider.Redact(prov.Source, res.Address.Type, schema.Block, r.salt, res.PreviousState)
 	if err != nil {
 		return nil, err
 	}
@@ -434,47 +442,4 @@ func (r *stackReaders) driftDiff(prov *stackProvider, res *core.ScanResult) ([]s
 		diff = append(diff, scanServedChange{Path: path, Before: before[path], After: after[path]})
 	}
 	return diff, nil
-}
-
-// redactRecorded is provider.Redact for state the ledger already holds,
-// where a value may be a fingerprint already. Redact would fingerprint the
-// fingerprint, so those are put back.
-func redactRecorded(source, typeName string, block provider.Block, salt []byte, state json.RawMessage) (json.RawMessage, error) {
-	redacted, err := provider.Redact(source, typeName, block, salt, state)
-	if err != nil {
-		return nil, err
-	}
-	var was, now any
-	if err := json.Unmarshal(state, &was); err != nil {
-		return nil, err
-	}
-	if err := json.Unmarshal(redacted, &now); err != nil {
-		return nil, err
-	}
-	return json.Marshal(keepFingerprints(was, now))
-}
-
-// keepFingerprints returns now with every value that was a fingerprint in
-// was restored.
-func keepFingerprints(was, now any) any {
-	switch w := was.(type) {
-	case map[string]any:
-		if marker, ok := w[core.RedactedMarkerKey].(map[string]any); ok && len(w) == 1 && marker != nil {
-			return w
-		}
-		if n, ok := now.(map[string]any); ok {
-			for k, v := range w {
-				if _, ok := n[k]; ok {
-					n[k] = keepFingerprints(v, n[k])
-				}
-			}
-		}
-	case []any:
-		if n, ok := now.([]any); ok && len(n) == len(w) {
-			for i, v := range w {
-				n[i] = keepFingerprints(v, n[i])
-			}
-		}
-	}
-	return now
 }

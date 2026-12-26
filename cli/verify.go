@@ -73,6 +73,8 @@ func newVerifyCmd() *cobra.Command {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("verify: %w", err)}
 			}
 
+			warnRecordedInClear(cmd.ErrOrStderr(), ledger)
+
 			out := cmd.OutOrStdout()
 			worst := 0
 			if !result.ChainIntact {

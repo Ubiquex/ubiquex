@@ -57,12 +57,12 @@ func TestResolve_SecretReferences(t *testing.T) {
 	}{
 		{"an attribute", `{"master_password":` + ref + `}`, nil, nil},
 		{"in a map", `{"master_password":{"a":` + ref + `}}`, nil, nil},
-		{"in a list", `{"master_password":["x",` + ref + `]}`, nil, nil},
+		{"in a list", `{"master_password":[` + ref + `,` + ref + `]}`, nil, nil},
 		{"in a block", `{"login":{"password":` + ref + `}}`, nil, nil},
 		{"in a list of blocks", `{"users":[{"name":"a"},{"password":` + ref + `}]}`, nil, nil},
 		{"not sensitive", `{"instance_class":` + ref + `}`, ErrSecretNotSensitive, []string{"instance_class"}},
 		{"not sensitive, in a block", `{"users":[{"name":` + ref + `}]}`, ErrSecretNotSensitive, []string{"users.name"}},
-		{"in a JSON string", `{"master_password":"{\"a\":{\"$secret\":{\"name\":\"db_password\"}}}"}`, ErrSecretEmbeddedInString, []string{"master_password"}},
+		{"in a JSON string", `{"master_password":"{\"a\":{\"$secret\":{\"name\":\"db_password\"}}}"}`, ErrTypedSecret, []string{"master_password"}},
 		{"undeclared", `{"users":[{},{"password":{"$secret":{"name":"` + typedValue + `"}}}]}`, ErrSecretUndeclared, []string{"users.1.password", "db_password, token"}},
 		{"the old shape", `{"master_password":{"$secret":{"backend":"x","path":"` + typedValue + `"}}}`, ErrSecretShape, []string{"master_password", `{"$secret": {"name": "db_password"}}`}},
 		{"a value", `{"master_password":{"$secret":"` + typedValue + `"}}`, ErrSecretShape, []string{"master_password"}},
@@ -70,7 +70,7 @@ func TestResolve_SecretReferences(t *testing.T) {
 		{"a value beside the marker", `{"master_password":{"$secret":{"name":"db_password"},"v":"` + typedValue + `"}}`, ErrSecretShape, nil},
 		{"a number", `{"master_password":{"$secret":{"name":7}}}`, ErrSecretShape, nil},
 		{"no name", `{"master_password":{"$secret":{"name":""}}}`, ErrSecretShape, nil},
-		{"a string like a marker", `{"master_password":"$secret:` + typedValue + `"}`, ErrMarkerStringLiteral, []string{"master_password"}},
+		{"a string like a marker", `{"master_password":"$secret:` + typedValue + `"}`, ErrTypedSecret, []string{"master_password"}},
 	} {
 		_, err := resolveDB(t, c.config, declared)
 		if !errors.Is(err, c.want) || c.want == nil && err != nil {
@@ -95,7 +95,7 @@ func TestResolve_SecretReferences(t *testing.T) {
 // attribute is refused, wherever in it, and the refusal says where and does
 // not repeat it.
 func TestResolve_RefusesTypedSecrets(t *testing.T) {
-	opts := []ResolveOption{WithSecrets([]string{"db_password"}), RefuseTypedSecrets()}
+	opts := []ResolveOption{WithSecrets([]string{"db_password"})}
 	for _, c := range []struct{ name, config, at string }{
 		{"a string", `{"master_password":"` + typedValue + `"}`, "master_password"},
 		{"a number", `{"master_password":7302915}`, "master_password"},
@@ -139,9 +139,9 @@ func TestResolve_RefusesTypedSecrets(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "master_password") || !strings.Contains(err.Error(), "login.token") {
 		t.Errorf("two: %v", err)
 	}
-	// Without the option, as the CLI resolves, it is taken.
-	if _, err := resolveDB(t, `{"master_password":"`+typedValue+`"}`); err != nil {
-		t.Errorf("not asked to refuse: %v", err)
+	// No caller has to ask for it.
+	if _, err := resolveDB(t, `{"master_password":"`+typedValue+`"}`); !errors.Is(err, ErrTypedSecret) {
+		t.Errorf("with no option: %v", err)
 	}
 }
 

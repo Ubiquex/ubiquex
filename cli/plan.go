@@ -219,6 +219,8 @@ record the approval on its own and "ubx ship <hash>" later.`,
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: %w", err)}
 			}
 
+			warnRecordedInClear(cmd.ErrOrStderr(), ledger)
+
 			hash, err := core.Hash(p)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: %w", err)}

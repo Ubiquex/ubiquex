@@ -164,6 +164,9 @@ the result is saved as a hash-addressed plan file under .ubx/plans/, ready for
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("restore: %w", err)}
 			}
 
+			if err := resolver.LearnSensitive(ledger, providers); err != nil {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("restore: %w", err)}
+			}
 			targetEntries, err := ledger.AddressesAt(targetHead, restoreStack, false)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("restore: %w", err)}

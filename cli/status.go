@@ -277,6 +277,7 @@ one chain per stack, so there is no "every stack" to enumerate there -- --stack 
 				}
 			}
 
+			warnRecordedInClear(cmd.ErrOrStderr(), ledger)
 			if jsonOut {
 				payload := statusJSON{
 					Format:       jsonFormatVersion,

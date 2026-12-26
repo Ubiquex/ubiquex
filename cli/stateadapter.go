@@ -209,6 +209,15 @@ func (a stateReaderAdapter) CheckApply(ctx context.Context, resourceSchema any, 
 	return uses, nil
 }
 
+// SensitivePlaces satisfies core.SensitivePlacer.
+func (a stateReaderAdapter) SensitivePlaces(resourceSchema any, typeName string) ([]string, bool) {
+	rs, ok := resourceSchema.(*provider.Schema)
+	if !ok || rs == nil {
+		return nil, false
+	}
+	return provider.SensitivityOf(a.source, typeName, rs.Block).Places(), true
+}
+
 func (a stateReaderAdapter) learn(typeName string, rs *provider.Schema, state json.RawMessage) {
 	a.secrets.Learn(a.source, typeName, rs.Block, a.salt, state)
 }
@@ -219,7 +228,7 @@ func (a stateReaderAdapter) learn(typeName string, rs *provider.Schema, state js
 // gave back becomes that value: core holds only the redacted form of what it
 // has just read, and the prior state has to be the real one.
 func (a stateReaderAdapter) toSend(typeName string, rs *provider.Schema, prior, planned json.RawMessage) (outPrior, outPlanned json.RawMessage, uses map[string]provider.SecretUse, err error) {
-	outPlanned, uses, err = a.secrets.Fill(rs.Block, a.salt, planned)
+	outPlanned, uses, err = a.secrets.Fill(a.source, typeName, rs.Block, a.salt, planned)
 	if err != nil {
 		return nil, nil, nil, a.secrets.Clean(err)
 	}

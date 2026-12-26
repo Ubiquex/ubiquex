@@ -545,7 +545,10 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 		secrets     map[string]json.RawMessage
 	)
 	for _, p := range chain {
-		for _, raw := range p.Delta.Creates {
+		// The changes are folded as the files have them, and the result is
+		// masked: a fingerprint of a whole map can't take a change to one key.
+		delta := &p.InFiles().Delta
+		for _, raw := range delta.Creates {
 			var node map[string]interface{}
 			if err := json.Unmarshal(raw, &node); err != nil {
 				continue // not shaped like a resource node -- not our concern here
@@ -600,7 +603,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 				// found as it was -- exactly like "not yet adopted."
 			}
 		}
-		for _, mod := range p.Delta.Modifies {
+		for _, mod := range delta.Modifies {
 			if mod.Target != addr || current == nil {
 				continue
 			}
@@ -670,8 +673,8 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 			last = p
 			found = true
 		}
-		for i := range p.Delta.Destroys {
-			d := &p.Delta.Destroys[i]
+		for i := range delta.Destroys {
+			d := &delta.Destroys[i]
 			if d.Address != addr {
 				continue
 			}
@@ -699,6 +702,9 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 		return foldResult{}, nil
 	}
 	b, err := json.Marshal(current)
+	if err == nil {
+		b, err = l.maskState(addr.Type, b)
+	}
 	if err != nil {
 		return foldResult{}, fmt.Errorf("fold state: %w", err)
 	}

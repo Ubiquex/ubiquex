@@ -36,6 +36,7 @@ import (
 //	head-hint                -- best-effort cache, never load-bearing
 //	lock                     -- the distributed lock object
 //	salt                     -- the redaction salt
+//	sensitive.json           -- the sensitive attributes whose values the ledger holds in clear
 const (
 	proposalsPrefix = "proposals/"
 	appliesPrefix   = "applies/"
@@ -45,6 +46,7 @@ const (
 	headHintKey     = "head-hint"
 	lockKey         = "lock"
 	saltKey         = "salt"
+	sensitiveKey    = "sensitive.json"
 )
 
 func proposalKey(id string) string { return proposalsPrefix + id + ".prop.json" }
@@ -322,6 +324,18 @@ func (s *Store) WriteSaltIfAbsent(ctx context.Context, salt []byte) error {
 		return core.ErrStoreObjectExists
 	}
 	return err
+}
+
+func (s *Store) ReadSensitivePlaces(ctx context.Context) ([]byte, bool, error) {
+	b, err := s.bucket.ReadAll(ctx, sensitiveKey)
+	if gcerrors.Code(err) == gcerrors.NotFound {
+		return nil, false, nil
+	}
+	return b, err == nil, err
+}
+
+func (s *Store) WriteSensitivePlaces(ctx context.Context, data []byte) error {
+	return s.bucket.WriteAll(ctx, sensitiveKey, data, nil)
 }
 
 var _ core.LedgerStore = (*Store)(nil)

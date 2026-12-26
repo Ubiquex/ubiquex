@@ -451,6 +451,13 @@ func readAndFingerprint(ctx context.Context, prov StateReader, l *Ledger, addr A
 	if !ok {
 		return nil, "", nil, fmt.Errorf("%w: %q", ErrUnknownResourceType, addr.Type)
 	}
+	if sp, ok := prov.(SensitivePlacer); ok && l != nil {
+		if places, ok := sp.SensitivePlaces(resourceSchema, addr.Type); ok {
+			if err := l.LearnSensitive(map[string][]string{addr.Type: places}); err != nil {
+				return nil, "", nil, err
+			}
+		}
+	}
 	if err := prov.Configure(ctx, providerSchema, providerConfig); err != nil {
 		return nil, "", nil, fmt.Errorf("configure provider: %w", err)
 	}

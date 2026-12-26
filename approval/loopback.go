@@ -192,8 +192,9 @@ func (l *Loopback) show(w http.ResponseWriter, r *http.Request, stack, hash, not
 			data.AcceptedAt = acc.AcceptedAt
 			if acc.RenderedHash != "" {
 				data.RenderedHash = acc.RenderedHash
-				if b, rerr := pend.Ledger.ReadRendered(acc.RenderedHash); rerr == nil {
+				if b, hidden, rerr := pend.Ledger.ShownRender(a); rerr == nil {
 					data.Render = string(b)
+					data.Hidden = hidden
 				} else {
 					data.RenderError = rerr.Error()
 				}
@@ -287,6 +288,7 @@ type pageData struct {
 	Destroys     int
 
 	Approved   bool
+	Hidden     bool // Render has a fingerprint where the approved page had a value
 	Method     string
 	Approvers  string
 	AcceptedAt string
@@ -345,7 +347,8 @@ var pageTemplate = template.Must(template.New("approve").Parse(`<!doctype html>
   <div class="ok"><p>This proposal is in the ledger as approved. The agent can now apply it: tell it to call <code>apply</code> with this proposal hash.</p></div>
   <p class="muted">Proposal <code>{{.Hash}}</code><br>
   Approved via {{.Method}} by {{.Approvers}} at {{.AcceptedAt}}</p>
-  {{if .RenderedHash}}<p class="muted">What was approved, exactly as shown at the time (rendered hash <code>{{.RenderedHash}}</code>):</p>{{end}}
+  {{if .Hidden}}<div class="notice"><p>The page that was approved had the value of a sensitive attribute on it. A fingerprint is shown here in its place. The value is still in the ledger's files, so it has to be rotated.</p></div>
+  {{else if .RenderedHash}}<p class="muted">What was approved, exactly as shown at the time (rendered hash <code>{{.RenderedHash}}</code>):</p>{{end}}
   {{if .RenderError}}<div class="notice"><p>The stored page could not be read: {{.RenderError}}</p></div>{{end}}
   {{if .Render}}<pre>{{.Render}}</pre>{{end}}
 {{else}}

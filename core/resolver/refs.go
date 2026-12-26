@@ -619,6 +619,15 @@ func resolveCross(inner map[string]interface{}, from string, l *core.Ledger, sco
 	if err != nil {
 		return nil, nil, fmt.Errorf("resolve cross-stack ref %s: %w", to, err)
 	}
+	// Not before the hash: VerifyPins has no schema to hide anything by.
+	if h, ok := scope.(hidingScope); ok {
+		if err := neighbor.HideSensitive(addr.Type, placesOf(h.providers, addr.Type)); err != nil {
+			return nil, nil, fmt.Errorf("resolve cross-stack ref %s: %w", to, err)
+		}
+		if state, _, err = neighbor.FoldState(addr); err != nil {
+			return nil, nil, fmt.Errorf("resolve cross-stack ref %s: %w", to, err)
+		}
+	}
 	val, ok, err := core.DotGet(state, attrPath)
 	if err != nil {
 		return nil, nil, err

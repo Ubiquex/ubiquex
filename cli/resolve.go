@@ -313,7 +313,7 @@ func loadResolveProviders(ctx context.Context, cmd *cobra.Command, cfg *Config, 
 	}
 	providers := make([]resolver.DeclaredProvider, 0, len(loaded))
 	for _, l := range loaded {
-		providers = append(providers, resolver.DeclaredProvider{Source: l.Source, Version: l.Version, Schema: newSchemaInspector(l.Schemas)})
+		providers = append(providers, resolver.DeclaredProvider{Source: l.Source, Version: l.Version, Schema: newSchemaInspector(l.Source, l.Schemas)})
 	}
 	return providers, nil
 }

@@ -38,7 +38,7 @@ var ErrFloatRejected = errors.New("floating-point number not allowed in hashed c
 // uses it. Read's own content check uses hashForVerification instead.
 func Hash(p *Proposal) (string, error) {
 	canon, err := DoubleRun(func() ([]byte, error) {
-		return canonicalize(p)
+		return canonicalize(p.InFiles())
 	})
 	if err != nil {
 		return "", err

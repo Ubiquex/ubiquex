@@ -231,11 +231,11 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 		}
 		providers := make([]resolver.DeclaredProvider, 0, len(loaded))
 		for _, l := range loaded {
-			providers = append(providers, resolver.DeclaredProvider{Source: l.Source, Version: l.Version, Schema: newSchemaInspector(l.Schemas)})
+			providers = append(providers, resolver.DeclaredProvider{Source: l.Source, Version: l.Version, Schema: newSchemaInspector(l.Source, l.Schemas)})
 		}
 
 		p, err := resolver.Resolve(ledger, providers, intent, knownDependentsFor(st.Cfg, nil), resolver.WithLedgerScope(st.set.ledgerScope()),
-			resolveSecrets(st.Cfg), resolver.RefuseTypedSecrets())
+			resolveSecrets(st.Cfg))
 		if errors.Is(err, resolver.ErrDestroyOutsideStack) {
 			return nil, nil, fmt.Errorf("plan: %w. Served stacks: %s. To destroy a served stack's resource, call plan with that stack", err, strings.Join(served.names(), ", "))
 		}

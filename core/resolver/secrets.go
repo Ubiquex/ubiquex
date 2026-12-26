@@ -25,7 +25,8 @@ var (
 	ErrSecretUndeclared = errors.New("resolve: $secret names a secret this stack does not declare")
 
 	// ErrTypedSecret means a sensitive attribute has a value written into
-	// the intent (RefuseTypedSecrets).
+	// the intent, at any depth and in any form. It would be in the plan,
+	// which is shown and kept, and in the ledger for good.
 	ErrTypedSecret = errors.New("resolve: a value is written into a sensitive attribute")
 )
 
@@ -35,11 +36,47 @@ func WithSecrets(declared []string) ResolveOption {
 	return func(o *resolveOptions) { o.secrets = declared }
 }
 
-// RefuseTypedSecrets refuses an intent that has the value of a sensitive
-// attribute in it, at any depth and in any form (ErrTypedSecret). It would
-// be in the plan, which is shown and kept.
-func RefuseTypedSecrets() ResolveOption {
-	return func(o *resolveOptions) { o.refuseTyped = true }
+// SensitivePlacer is an optional SchemaInspector capability, what
+// core.SensitivePlacer is for a StateReader.
+type SensitivePlacer interface {
+	SensitivePlaces(typeName string) (places []string, ok bool)
+}
+
+// LearnSensitive tells l what the providers' schemas call sensitive, so that
+// a value it holds in clear is hidden (core.Ledger.LearnSensitive). Resolve
+// does it. Who folds the ledger before Resolve does calls it first.
+func LearnSensitive(l *core.Ledger, providers []DeclaredProvider) error {
+	types, err := l.ResourceTypes()
+	if err != nil {
+		return fmt.Errorf("resolve: %w", err)
+	}
+	byType := map[string][]string{}
+	for _, t := range types {
+		byType[t] = placesOf(providers, t)
+	}
+	if err := l.LearnSensitive(byType); err != nil {
+		return fmt.Errorf("resolve: %w", err)
+	}
+	return nil
+}
+
+func placesOf(providers []DeclaredProvider, typeName string) []string {
+	var all []string
+	for _, p := range providers {
+		if sp, ok := p.Schema.(SensitivePlacer); ok {
+			places, _ := sp.SensitivePlaces(typeName)
+			all = append(all, places...)
+		}
+	}
+	return all
+}
+
+// hidingScope is a LedgerScope with the providers whose schemas say what is
+// sensitive in a neighbour's ledger. That one is only read, and may never
+// have been told.
+type hidingScope struct {
+	LedgerScope
+	providers []DeclaredProvider
 }
 
 // DeclaredSecrets says which secrets a stack declares, for an error.
@@ -90,7 +127,7 @@ func checkSecrets(addr core.Address, typeName string, config interface{}, schema
 	// that v is in has been looked at for typed values.
 	var walk func(v interface{}, path, shown string, checked bool)
 	walk = func(v interface{}, path, shown string, checked bool) {
-		if opts.refuseTyped && !checked && path != "" && schema.IsSensitive(typeName, path) {
+		if !checked && path != "" && schema.IsSensitive(typeName, path) {
 			checked = true
 			if holdsTyped(v) {
 				say(shown, ErrTypedSecret, "the value is not repeated here, and it must not be sent again. Refer to a secret by the name that the stack's .ubx/config declares: %s. %s", secretForm(opts.secrets), DeclaredSecrets(opts.secrets))

@@ -78,6 +78,22 @@ func (l *Ledger) ReadRendered(hash string) ([]byte, error) {
 	return b, nil
 }
 
+// ShownRender is what p's approver was shown, for showing it again. hidden is
+// set if that had the value of a sensitive attribute in it: then this is the
+// same page with a fingerprint there.
+func (l *Ledger) ShownRender(p *Proposal) (render []byte, hidden bool, err error) {
+	stored, err := l.ReadRendered(p.Acceptance.RenderedHash)
+	if err != nil || !p.Masked() {
+		return stored, false, err
+	}
+	version, _, _ := strings.Cut(string(stored), "\n")
+	if !knownRenderer(version) {
+		version = RendererVersion
+	}
+	render, err = renderProposalAs(p, version)
+	return render, true, err
+}
+
 // Outcomes of VerifyLoopbackAcceptance. Each one names a different
 // answer, and "could not check" is never folded into "checked and wrong".
 const (
@@ -163,7 +179,7 @@ func VerifyLoopbackAcceptance(l *Ledger, p *Proposal) (LoopbackCheck, error) {
 		return LoopbackCheck{LoopbackRendererChanged,
 			fmt.Sprintf("the stored render is intact, but %q produced it, which this binary does not have, so it cannot be reproduced here", version)}, nil
 	}
-	again, err := renderProposalAs(p, version)
+	again, err := renderProposalAs(p.InFiles(), version)
 	if err != nil {
 		return LoopbackCheck{LoopbackRerenderDiffers, "the proposal cannot be re-rendered: " + err.Error()}, nil
 	}

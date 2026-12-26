@@ -7,6 +7,7 @@ import type { FieldMap, ResourceBinding } from "@ubx/sdk";
 
 export interface FakeWidgetConfig {
   name: string;
+  password?: string | { $secret: { name: string } };
   tags?: Record<string, string>;
 }
 export interface FakeWidgetAttrs {
@@ -15,7 +16,7 @@ export interface FakeWidgetAttrs {
   tags: Record<string, string>;
 }
 
-const fields: FieldMap = { name: "name", tags: "tags" };
+const fields: FieldMap = { name: "name", password: "password", tags: "tags" };
 
 export const FakeWidget: ResourceBinding<FakeWidgetConfig, FakeWidgetAttrs> = {
   wireType: "fake_widget",

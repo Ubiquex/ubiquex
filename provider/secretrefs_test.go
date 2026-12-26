@@ -32,7 +32,7 @@ func mustRedact(t *testing.T, state json.RawMessage) string {
 // Redact gives the same value.
 func TestSecrets_Fill(t *testing.T) {
 	s := declaredSecrets()
-	filled, uses, err := s.Fill(secretsBlock, refSalt, json.RawMessage(
+	filled, uses, err := s.Fill("", "", secretsBlock, refSalt, json.RawMessage(
 		`{"name":"n","password":{"$secret":{"name":"pw"}},"keys":{"a":{"$secret":{"name":"tok"}},"b":"typed"},"login":[{"user":"u"},{"user":"v","token":{"$secret":{"name":"tok"}}}]}`))
 	if err != nil {
 		t.Fatal(err)
@@ -65,17 +65,17 @@ func TestSecrets_Fill(t *testing.T) {
 		"never read":              `{"password":{"$secret":{"name":"other"}}}`,
 		"not a reference":         `{"password":{"$secret":{"path":"made-up-path"}}}`,
 	} {
-		if _, _, err := s.Fill(secretsBlock, refSalt, json.RawMessage(state)); err == nil || strings.Contains(err.Error(), "made-up") {
+		if _, _, err := s.Fill("", "", secretsBlock, refSalt, json.RawMessage(state)); err == nil || strings.Contains(err.Error(), "made-up") {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 	// What a value looks like is not looked at.
 	var odd Secrets
 	odd.Declare("pw", `{"$secret":{"name":"pw"}}`)
-	if filled, _, err := odd.Fill(secretsBlock, refSalt, json.RawMessage(`{"password":{"$secret":{"name":"pw"}}}`)); err != nil || string(filled) != `{"password":"{\"$secret\":{\"name\":\"pw\"}}"}` {
+	if filled, _, err := odd.Fill("", "", secretsBlock, refSalt, json.RawMessage(`{"password":{"$secret":{"name":"pw"}}}`)); err != nil || string(filled) != `{"password":"{\"$secret\":{\"name\":\"pw\"}}"}` {
 		t.Errorf("a value like a reference: %s, %v", filled, err)
 	}
-	if same, uses, err := s.Fill(secretsBlock, refSalt, json.RawMessage(`null`)); err != nil || string(same) != "null" || uses != nil {
+	if same, uses, err := s.Fill("", "", secretsBlock, refSalt, json.RawMessage(`null`)); err != nil || string(same) != "null" || uses != nil {
 		t.Errorf("null: %s, %v, %v", same, uses, err)
 	}
 }
