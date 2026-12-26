@@ -3,6 +3,8 @@ package provider
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/zclconf/go-cty/cty"
 	ctyjson "github.com/zclconf/go-cty/cty/json"
@@ -153,6 +155,32 @@ func (s *Schema) IsAttrProviderOwned(attrName string) bool {
 		}
 	}
 	return false
+}
+
+// IsComputedAt reports whether the provider can decide the value at path, or of
+// an attribute that path is in. path is a dot-path in a resource's state, with
+// the index of a list element or the key of a map as a segment.
+func (s *Schema) IsComputedAt(path string) bool {
+	if s == nil {
+		return false
+	}
+	l := level{attrs: s.Block.Attributes, blocks: s.Block.NestedBlocks}
+	computed, isKey := false, false
+	for _, seg := range strings.Split(path, ".") {
+		if isKey {
+			isKey = false
+			continue
+		}
+		at := slices.IndexFunc(l.attrs, func(a Attribute) bool { return a.Name == seg })
+		if at < 0 && !slices.ContainsFunc(l.blocks, func(nb NestedBlock) bool { return nb.TypeName == seg }) {
+			continue // an index, or inside a value that has no schema of its own
+		}
+		if at >= 0 {
+			computed = computed || l.attrs[at].Computed
+		}
+		l, _, isKey = l.at(seg)
+	}
+	return computed
 }
 
 func schemaFromV6(s *tfplugin6.Schema) (*Schema, error) {

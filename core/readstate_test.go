@@ -2,7 +2,9 @@ package core
 
 import (
 	"encoding/json"
+	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -42,8 +44,11 @@ func TestKeepFingerprints(t *testing.T) {
 		"an element changed": {`{"s":[{"l":"x","p":` + a + `}]}`, `{"s":[{"l":"z","p":null}]}`, `{"s":[{"l":"z","p":` + a + `}]}`, []string{"s.0.p"}},
 	} {
 		got, paths, err := keepFingerprints(json.RawMessage(c.recorded), json.RawMessage(c.observed))
-		if err != nil || !equalJSON(t, string(got), c.want) || !reflect.DeepEqual(paths, c.paths) {
+		if err != nil || !equalJSON(t, string(got), c.want) || !slices.Equal(slices.Sorted(maps.Keys(paths)), c.paths) {
 			t.Errorf("%s: %s at %q, %v; want %s at %q", name, got, paths, err, c.want, c.paths)
+		}
+		if name == "a list in another order" && !reflect.DeepEqual(paths, map[string]string{"s.0.p": "s.1.p", "s.1.p": "s.0.p"}) {
+			t.Errorf("%s: recorded at %q", name, paths)
 		}
 	}
 }

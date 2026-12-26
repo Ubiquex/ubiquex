@@ -231,13 +231,17 @@ func (a stateReaderAdapter) learn(typeName string, rs *provider.Schema, state js
 	a.secrets.Learn(a.source, typeName, rs.Block, a.salt, state)
 }
 
-// toSend is a request's two states as they go to the provider. In the
-// planned one each reference to a declared secret becomes its value (uses
-// says where). In both, the fingerprint of a value this provider was sent or
+// toSend is a request's two states as they go to the provider. In both, each
+// reference to a declared secret becomes its value (uses says where the
+// planned one has one; the prior one has only those that are sent again as
+// they were), and the fingerprint of a value this provider was sent or
 // gave back becomes that value: core holds only the redacted form of what it
 // has just read, and the prior state has to be the real one.
 func (a stateReaderAdapter) toSend(typeName string, rs *provider.Schema, prior, planned json.RawMessage) (outPrior, outPlanned json.RawMessage, uses map[string]provider.SecretUse, err error) {
 	outPlanned, uses, err = a.secrets.Fill(a.source, typeName, rs.Block, a.salt, planned)
+	if err == nil {
+		prior, _, err = a.secrets.Fill(a.source, typeName, rs.Block, a.salt, prior)
+	}
 	if err != nil {
 		return nil, nil, nil, a.secrets.Clean(err)
 	}

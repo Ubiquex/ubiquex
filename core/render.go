@@ -24,7 +24,7 @@ import (
 // hold bytes they made: VerifyLoopbackAcceptance re-renders a recorded
 // approval by the rules its own bytes name, so an approval does not stop
 // checking out because the page was improved after it.
-const RendererVersion = rendererV4
+const RendererVersion = rendererV5
 
 const (
 	rendererV1 = "ubx-render proposal/v1"
@@ -39,11 +39,14 @@ const (
 	// and says what approving a name means. Under a modify it says which
 	// one an attribute was set from before (UBI-351).
 	rendererV4 = "ubx-render proposal/v4"
+	// rendererV5 says under a modify which secrets may be sent again although
+	// it does not change what they are for, and why (UBI-355).
+	rendererV5 = "ubx-render proposal/v5"
 )
 
 func knownRenderer(version string) bool {
 	switch version {
-	case rendererV1, rendererV2, rendererV3, rendererV4:
+	case rendererV1, rendererV2, rendererV3, rendererV4, rendererV5:
 		return true
 	}
 	return false
@@ -140,8 +143,7 @@ func renderProposalOnce(p *Proposal, hash, version string) ([]byte, error) {
 	}
 	r.line(fmt.Sprintf("This change creates %d, modifies %d and destroys %d resource(s).",
 		len(creates), len(modifies), len(destroys)))
-	namesSecrets := version != rendererV1 && version != rendererV2 && version != rendererV3
-	if namesSecrets {
+	if namesSecrets(version) {
 		if names := secretsSet(creates, modifies); len(names) > 0 {
 			r.blank()
 			r.line("It sets something from " + strings.Join(names, ", ") + ", which the stack's config declares as secrets.")
@@ -166,7 +168,7 @@ func renderProposalOnce(p *Proposal, hash, version string) ([]byte, error) {
 		r.line(fmt.Sprintf("== MODIFY (%d) ==", len(modifies)))
 		for _, el := range modifies {
 			r.blank()
-			renderModify(&r, el, namesSecrets)
+			renderModify(&r, el, version)
 		}
 	}
 	if len(destroys) > 0 {
@@ -269,7 +271,7 @@ func secretsSet(creates, modifies []interface{}) []string {
 	return names
 }
 
-func renderModify(r *renderBuf, el interface{}, namesSecrets bool) {
+func renderModify(r *renderBuf, el interface{}, version string) {
 	obj, ok := el.(map[string]interface{})
 	if !ok {
 		r.line("~ modify (an element that is not an object)")
@@ -303,13 +305,37 @@ func renderModify(r *renderBuf, el interface{}, namesSecrets bool) {
 		for _, k := range names {
 			r.line("    " + renderAttrPath(k))
 			r.line("      before  " + renderSide(before, k))
-			if namesSecrets {
+			if namesSecrets(version) {
 				renderBeforeSecrets(r, obj, k)
 			}
 			r.line("      after   " + renderSide(after, k))
 		}
 	}
+	if namesSecrets(version) && version != rendererV4 {
+		renderUnchangedSecrets(r, obj)
+	}
 	r.indented(flattenObject(obj))
+}
+
+func namesSecrets(version string) bool {
+	return version != rendererV1 && version != rendererV2 && version != rendererV3
+}
+
+// MaySendAgain is what an approver reads above the secrets that a modify may
+// send although it leaves their attributes as they are.
+const MaySendAgain = "These stay as they are. If the provider does not return one when this is applied, ubx sends its secret again, unchanged, " +
+	"because a provider that writes the whole resource would clear it otherwise. ubx does that only while the secret has the value that was sent before."
+
+func renderUnchangedSecrets(r *renderBuf, obj map[string]interface{}) {
+	secrets, ok := obj["unchanged_secrets"].(map[string]interface{})
+	if !ok || len(secrets) == 0 {
+		return
+	}
+	r.line("    " + MaySendAgain)
+	for _, path := range sortedKeys(secrets) {
+		r.line("      " + renderAttrPath(path) + "  " + renderValue(secrets[path]))
+	}
+	delete(obj, "unchanged_secrets")
 }
 
 // renderBeforeSecrets says which declared secrets the attribute at k, or

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"sort"
@@ -33,8 +34,48 @@ type Observation struct {
 	// fingerprint of and the provider gave no value for, by dot-path.
 	NotKnown []string
 
+	// recordedAt is where the ledger's state has each path of NotKnown. A
+	// list can come back in another order.
+	recordedAt map[string]string
+
 	// ResourceSchema is the provider's own schema for the type.
 	ResourceSchema any
+}
+
+// compareWith fills in what is not known, now that State has what was read.
+func (o *Observation) compareWith(recorded foldResult) (err error) {
+	observed := o.State
+	if o.State, o.recordedAt, err = keepFingerprints(recorded.State, observed); err != nil {
+		return err
+	}
+	if len(recorded.Secrets) > 0 {
+		was, err := decodeAny(recorded.State)
+		if err != nil {
+			return err
+		}
+		now, err := decodeAny(observed)
+		if err != nil {
+			return err
+		}
+		for path := range recorded.Secrets {
+			// A provider can leave a password out of its answer to the apply
+			// too. Then the state has null, and the fingerprint is only with
+			// what was sent.
+			before, had := valueAt(was, path)
+			after, has := valueAt(now, path)
+			if had && has && before == nil && after == nil {
+				if o.recordedAt == nil {
+					o.recordedAt = map[string]string{}
+				}
+				o.recordedAt[path] = path
+			}
+		}
+	}
+	for path := range o.recordedAt {
+		o.NotKnown = append(o.NotKnown, path)
+	}
+	sort.Strings(o.NotKnown)
+	return nil
 }
 
 // Sendable is State as a provider can be sent it, with nothing where it is not
@@ -132,12 +173,13 @@ func withoutMarkers(v any) (out any, ok bool) {
 }
 
 // keepFingerprints is observed with the fingerprint that recorded has wherever
-// observed has nothing in its place, and the paths of those.
+// observed has nothing in its place, and the paths of those, each with its path
+// in recorded.
 //
 // The elements of a list are paired by everything else that is in them, since
 // a provider can return them in another order. What is left is paired by
 // position if the lists are of one length.
-func keepFingerprints(recorded, observed json.RawMessage) (json.RawMessage, []string, error) {
+func keepFingerprints(recorded, observed json.RawMessage) (json.RawMessage, map[string]string, error) {
 	if !strings.Contains(string(recorded), RedactedMarkerKey) {
 		return observed, nil, nil
 	}
@@ -149,21 +191,20 @@ func keepFingerprints(recorded, observed json.RawMessage) (json.RawMessage, []st
 	if err != nil {
 		return nil, nil, fmt.Errorf("decode observed state: %w", err)
 	}
-	now, kept := keepIn(was, now, "")
+	now, kept := keepIn(was, now, "", "")
 	if len(kept) == 0 {
 		return observed, nil, nil
 	}
-	sort.Strings(kept)
 	raw, err := json.Marshal(now)
 	return raw, kept, err
 }
 
-func keepIn(was, now any, path string) (any, []string) {
+func keepIn(was, now any, wasAt, path string) (any, map[string]string) {
 	switch t := was.(type) {
 	case map[string]any:
 		if isRedactedMarker(t) {
 			if now == nil {
-				return t, []string{path}
+				return t, map[string]string{path: wasAt}
 			}
 			return now, nil
 		}
@@ -175,11 +216,12 @@ func keepIn(was, now any, path string) (any, []string) {
 		for k, el := range n {
 			out[k] = el
 		}
-		var kept []string
+		kept := map[string]string{}
 		for k, el := range t {
-			got, k2 := keepIn(el, n[k], joinRedactedPath(path, k))
+			got, k2 := keepIn(el, n[k], joinRedactedPath(wasAt, k), joinRedactedPath(path, k))
 			if len(k2) > 0 {
-				out[k], kept = got, append(kept, k2...)
+				out[k] = got
+				maps.Copy(kept, k2)
 			}
 		}
 		return out, kept
@@ -189,15 +231,15 @@ func keepIn(was, now any, path string) (any, []string) {
 			return now, nil
 		}
 		out := slices.Clone(n)
-		var kept []string
+		kept := map[string]string{}
 		paired, used := make([]bool, len(n)), make([]bool, len(t))
 		pair := func(i, j int, only bool) bool {
-			got, k := keepIn(t[j], n[i], joinRedactedPath(path, strconv.Itoa(i)))
+			got, k := keepIn(t[j], n[i], joinRedactedPath(wasAt, strconv.Itoa(j)), joinRedactedPath(path, strconv.Itoa(i)))
 			if only && !reflect.DeepEqual(got, t[j]) {
 				return false
 			}
 			out[i], paired[i], used[j] = got, true, true
-			kept = append(kept, k...)
+			maps.Copy(kept, k)
 			return true
 		}
 		for i := range n {

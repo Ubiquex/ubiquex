@@ -324,4 +324,13 @@ func TestVerifyPlan_SecretsAreTheRecordedOnes(t *testing.T) {
 	if err := l.VerifyPlan(p, nil); !errors.Is(err, ErrDisagreesWithLedger) || !strings.Contains(err.Error(), "it names other secrets than were recorded at secret") {
 		t.Errorf("%v", err)
 	}
+	// Nor which one may be sent again, in a revert either (UBI-355).
+	for _, kind := range []ProposalKind{KindChange, KindDriftRevert} {
+		p = planOn(t, l, kind, addr, false, func(p *Proposal) {
+			p.Delta.Modifies[0].UnchangedSecrets = jsonMap("secret", `{"$secret":{"name":"new"}}`)
+		})
+		if err := l.VerifyPlan(p, nil); !errors.Is(err, ErrDisagreesWithLedger) || !strings.Contains(err.Error(), "it names other secrets than were recorded at secret") {
+			t.Errorf("%s: %v", kind, err)
+		}
+	}
 }

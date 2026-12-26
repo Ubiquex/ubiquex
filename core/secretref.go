@@ -171,7 +171,18 @@ func (l *Ledger) SecretReferencesAt(headID string, addr Address) (map[string]jso
 		return nil, fmt.Errorf("secret references: %w", err)
 	}
 	r, err := l.foldStateOverChain(chain, addr)
-	return r.Secrets, err
+	return referencesOf(r.Secrets), err
+}
+
+func referencesOf(uses map[string]SecretUse) map[string]json.RawMessage {
+	if uses == nil {
+		return nil
+	}
+	refs := make(map[string]json.RawMessage, len(uses))
+	for path, use := range uses {
+		refs[path] = use.Reference
+	}
+	return refs
 }
 
 // secretUsesOf is what proposalID's applies of addr sent, and the last state

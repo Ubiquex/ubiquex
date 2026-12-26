@@ -33,7 +33,8 @@ import (
 //	                          separated by commas, "password,many.token"
 //	FAKEPROVIDER_ECHO         if set, a read that is sent more than the id and
 //	                          name returns that, and does not ask the API
-//	                          and does not ask the API at all
+//	FAKEPROVIDER_MAKES_KEY    if set, the API makes an api_key for a resource
+//	                          that was given none, and keeps the one it has
 //	FAKEPROVIDER_APPLY_MODE   "fail" changes nothing and returns an error,
 //	                          "fail-quoting" one that has both states in it,
 //	                          "apply-then-fail" changes it and does too, and
@@ -61,6 +62,7 @@ var vaultBlock = &tfplugin6.Schema_Block{
 		attr("note", `"string"`, false),
 		attr("skip_snapshot", `"bool"`, false),
 		attr("password", `"string"`, true),
+		{Name: "api_key", Type: []byte(`"string"`), Optional: true, Computed: true, Sensitive: true},
 		attr("settings", `["map","string"]`, false),
 		attr("report", `["list",["object",{"title":"string","body":"string"}]]`, false),
 		nestedAttr("one", tfplugin6.Schema_Object_SINGLE, labelAndToken()...),
@@ -192,6 +194,15 @@ func (vaultServerV6) ApplyResourceChange(_ context.Context, req *tfplugin6.Apply
 	}
 	if planned["id"] == nil {
 		planned["id"] = fmt.Sprintf("vault-%v", planned["name"])
+	}
+	if planned["api_key"] == nil && os.Getenv("FAKEPROVIDER_MAKES_KEY") != "" {
+		held, err := vaultFile(fmt.Sprint(planned["name"]))
+		if err != nil {
+			return nil, err
+		}
+		if planned["api_key"] = held["api_key"]; planned["api_key"] == nil {
+			planned["api_key"] = "Made-up-by-the-API"
+		}
 	}
 	raw, err := json.Marshal(planned)
 	if err != nil {

@@ -202,7 +202,7 @@ func TestMCPSchema_MarksEveryKind(t *testing.T) {
 	}
 	walk("", out.Block)
 	slices.Sort(got)
-	want := []string{"deep.parts.token", "keyed.token", "login.token", "many.token", "one.token", "password", "report has body", "settings", "some.token"}
+	want := []string{"api_key", "deep.parts.token", "keyed.token", "login.token", "many.token", "one.token", "password", "report has body", "settings", "some.token"}
 	if !slices.Equal(got, want) {
 		t.Errorf("%q, want %q", got, want)
 	}

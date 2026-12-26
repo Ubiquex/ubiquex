@@ -129,7 +129,7 @@ func TestSecrets_UnreturnedPassword_WholeLife(t *testing.T) {
 	if fp := clean("modified", "db_password"); fp != first {
 		t.Errorf("the fingerprint is %s, was %s", fp, first)
 	}
-	if held := inAPI(t); held["note"] != "two" {
+	if held := inAPI(t); held["note"] != "two" || held["password"] != pwValue {
 		t.Errorf("the provider holds %v", held)
 	}
 
@@ -303,6 +303,7 @@ func TestSecrets_RevertMadeBefore(t *testing.T) {
 				p.Resolution.Inputs[0].ObservedHash, p.ID = hash, ""
 				p.Delta.Modifies[0].Before["skip_snapshot"], p.Delta.Modifies[0].After["skip_snapshot"] = json.RawMessage("null"), json.RawMessage("true")
 			}
+			withConfigSearchDir(t, h.root)
 			msg, err := runUbx(t, nil, "ship", savePlan(t, h.root, &p), "--provider", fakeProviderBinary, "--ledger-dir", h.root, "--yes")
 			if older {
 				if err == nil || inAPI(t)["note"] != "somebody's" {
@@ -311,7 +312,7 @@ func TestSecrets_RevertMadeBefore(t *testing.T) {
 				saysAll(t, "the refusal", fmt.Sprint(msg, err), []string{"plan the change again"})
 				return
 			}
-			if err != nil || inAPI(t)["note"] != "one" {
+			if err != nil || inAPI(t)["note"] != "one" || inAPI(t)["password"] != pwValue {
 				t.Errorf("%v\n%s", err, msg)
 			}
 			if got := scanned(t, h); got.Status != scanClean {

@@ -136,6 +136,9 @@ type planJSON struct {
 	// SecretsNotSet is the declared secrets this plan needs that have no
 	// value in this server's environment now.
 	SecretsNotSet []string `json:"secrets_not_set,omitempty"`
+	// SecretsNotSetMaybeNeeded is the others without one that it needs only
+	// if the provider does not return what it leaves as it is.
+	SecretsNotSetMaybeNeeded []string `json:"secrets_not_set_maybe_needed,omitempty"`
 	// DroppedPlans is the waiting plans that made room for this one.
 	DroppedPlans []string `json:"dropped_plans,omitempty"`
 	Next         string   `json:"next"`
@@ -157,6 +160,8 @@ var planToolDescription = "Propose a change to a served stack. Resolves the inte
 	"A sensitive attribute is set by naming a secret that the stack's .ubx/config declares: {\"$secret\": {\"name\": \"...\"}}. The schema tool lists the names, and you cannot add one. " +
 	"A value written into a sensitive attribute is refused, at any depth and also inside a JSON string, and the refusal names the attribute and does not repeat the value. So is a name the stack does not declare. " +
 	"This tool does not return or keep a secret's value, only its name. If one has no value in this server's environment, secrets_not_set and next say so: apply would refuse the plan. " +
+	"A sensitive attribute that a modify leaves as it is may have to be sent again, because some providers never return it and would clear it. render says under the modify which secret that is, and the human approves it. " +
+	"If one of those has no value here, secrets_not_set_maybe_needed and next say so. Apply then refuses only a resource that turns out to need it. " +
 	"If an attribute keeps its secret's name and only the value behind the name has changed, the plan cannot see that and has no change for it. " +
 	"A plan changes the named stack only: a destroy or override naming another stack's address is refused, whether or not that stack is served. " +
 	"No infrastructure is changed, nothing is added to the ledger, and no acceptance is created: a human has to open approval_url " +
@@ -165,7 +170,7 @@ var planToolDescription = "Propose a change to a served stack. Resolves the inte
 
 // planNext is the next string plan returns: what happened, then what the
 // agent asks the human to do.
-func planNext(stack, approvalURL string, pruned int, dropped []string, unapplied []core.UnappliedChange, inputs []core.ResolutionInput, notSet []string) string {
+func planNext(stack, approvalURL string, pruned int, dropped []string, unapplied []core.UnappliedChange, inputs []core.ResolutionInput, notSet, maybe []string) string {
 	removed := ""
 	if pruned > 0 {
 		removed = fmt.Sprintf(" and %d older plan file(s) for this stack that the ledger had moved past were deleted", pruned)
@@ -178,6 +183,9 @@ func planNext(stack, approvalURL string, pruned int, dropped []string, unapplied
 	if len(notSet) > 0 {
 		secrets = fmt.Sprintf("Tell the human before they approve: this server has no value for %s, because the environment variable the stack's .ubx/config names for it is not set, or is empty. "+
 			"Apply refuses the plan until this server has been restarted with it, and a restart loses a plan that is still waiting. ", nameSecrets(notSet))
+	}
+	if len(maybe) > 0 {
+		secrets += fmt.Sprintf("Tell the human before they approve: this server has no value for %s. %s. ", nameSecrets(maybe), maybeNeeded)
 	}
 	return "The plan is waiting for approval in this server, and is lost if the server stops before then. A copy was saved as a file in the stack's .ubx/plans/" + removed +
 		". " + noRoom + secrets + unappliedNext(unapplied) + earlierCreatesNext(inputs) + "No infrastructure has been changed and nothing has been approved. Ask the human to open " + approvalURL + " in a browser on the machine running ubx, " +
@@ -275,6 +283,7 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 			return nil, nil, fmt.Errorf("plan: %w", err)
 		}
 		notSet := secretsWithoutValue(st.Cfg, names)
+		maybe := secretsWithoutValue(st.Cfg, secretsMaybeIn(p, names))
 		render, err := core.RenderProposal(p)
 		if err != nil {
 			return nil, nil, fmt.Errorf("plan: %w", err)
@@ -291,9 +300,11 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 			BlastRadius:      p.BlastRadius,
 			UnappliedChanges: unapplied,
 			SecretsNotSet:    notSet,
-			DroppedPlans:     dropped,
-			Next:             planNext(st.Name, handle.URL, pruned, dropped, unapplied, p.Resolution.Inputs, notSet),
-			Render:           string(render),
+
+			SecretsNotSetMaybeNeeded: maybe,
+			DroppedPlans:             dropped,
+			Next:                     planNext(st.Name, handle.URL, pruned, dropped, unapplied, p.Resolution.Inputs, notSet, maybe),
+			Render:                   string(render),
 		}, nil
 	})
 }
@@ -398,7 +409,9 @@ const applyToolDescription = "Apply a planned change that a human has already ap
 	"A resource whose destroy an earlier call began without learning the result is only looked up, to find out whether it is gone. " +
 	"Someone else's change to it in that time cannot be told apart, so if you see present_differs_excused, tell the human which attributes it names. " +
 	"A local acceptance carries no record of what was shown, so the apply record's acceptance_tier says \"convenience\" for it, and \"loopback_render_checked\" otherwise. " +
-	"The value of each declared secret the change still needs is read once, before anything is applied or recorded. If one is not declared, not set or empty, nothing is applied and the refusal names the secret. " +
+	"The value of each declared secret that the change still sets something from is read once, before anything is applied or recorded. If one is not declared, not set or empty, nothing is applied and the refusal names the secret. " +
+	"If the provider returns no value for a sensitive attribute that a modify leaves as it is, the declared secret it was set from is read then and sent again, if the approved plan names it and it still has the value that was sent before. The apply record lists it under sent_again_unchanged, not as a change. " +
+	"If that is not possible, that resource is not modified, and the refusal says why and what to plan. A value that the provider made itself is nobody's to send: the resource is modified, and not_known and note name it. " +
 	"A value goes to the provider and nowhere else: this answer, the ledger and the apply record have its name and a fingerprint, also where the provider's own error or result repeats it, as it is or quoted, URL-encoded or in base64. " +
 	"One apply of a stack runs at a time, `ubx ship` included: a second one is refused at once, and changes nothing. That does not hold for a stack whose ledger is in a remote store, nor between two copies of the repository. " +
 	"Safe to call again: a change already applied is reported, not applied twice, and a change with a create whose result is unknown is refused before the provider is started, because the resource may exist and nothing can look it up. " +
@@ -547,6 +560,12 @@ func registerApplyTool(server *mcp.Server, served *servedStacks, channel approva
 				out.Note += ". Do not call apply again, it is refused. " + unknownCreateAdvice(p, attempts, unknown)
 			}
 		}
+		if left := notKnownIn(sealed); len(left) > 0 {
+			if out.Note != "" {
+				out.Note += ". "
+			}
+			out.Note += notKnownNote(left)
+		}
 		return nil, out, nil
 	})
 }
@@ -574,6 +593,23 @@ func unknownCreateAdvice(p *core.Proposal, attempts []*core.ApplyRecord, unknown
 		return advice + fmt.Sprintf("The rest of this change that was not applied is not applied by this proposal any more: put %s into the new plan too, or into one of its own. What was applied stays applied", strings.Join(rest, ", "))
 	}
 	return advice + "Everything else in this change was applied, and stays so"
+}
+
+// notKnownIn lists what rec sent no value for, because the provider made the
+// value itself and does not return it.
+func notKnownIn(rec *core.ApplyRecord) []string {
+	var out []string
+	for _, ra := range rec.Resources {
+		for _, path := range ra.NotKnown {
+			out = append(out, ra.Address.String()+": "+path)
+		}
+	}
+	return out
+}
+
+func notKnownNote(left []string) string {
+	return "The provider made a value itself and does not return it: " + strings.Join(left, "; ") +
+		". ubx could not send it with the change, and does not know whether it is still what it was"
 }
 
 // neitherModifies lists the resources rec found to be neither as they were

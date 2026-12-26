@@ -446,12 +446,16 @@ func ReadAndFingerprint(ctx context.Context, prov StateReader, l *Ledger, addr A
 	}
 	o.State = observed
 	if l != nil {
-		recorded, found, err := l.FoldState(addr)
+		chain, err := l.Chain()
 		if err != nil {
 			return nil, err
 		}
-		if found {
-			if o.State, o.NotKnown, err = keepFingerprints(recorded, observed); err != nil {
+		recorded, err := l.foldStateOverChain(chain, addr)
+		if err != nil {
+			return nil, err
+		}
+		if recorded.Found {
+			if err := o.compareWith(recorded); err != nil {
 				return nil, err
 			}
 		}
@@ -698,7 +702,11 @@ func GenerateRevertProposal(l *Ledger, stack string, res *ScanResult) (*Proposal
 	if len(before) == 0 && len(after) == 0 {
 		return nil, ErrNormalizationNoiseOnly
 	}
-	modifies := []Modification{{Target: res.Address, Before: before, After: after}}
+	secrets, err := l.SecretReferences(res.Address)
+	if err != nil {
+		return nil, fmt.Errorf("generate revert proposal: %w", err)
+	}
+	modifies := []Modification{{Target: res.Address, Before: before, After: after, UnchangedSecrets: UnchangedSecrets(secrets, before, after)}}
 
 	return &Proposal{
 		SchemaVersion: SchemaVersion,

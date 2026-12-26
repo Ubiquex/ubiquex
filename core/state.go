@@ -341,8 +341,9 @@ type foldResult struct {
 	// modify that names one, "" if there is none: a resource that was only
 	// adopted, or last changed before proposals recorded it.
 	ProviderSource string
-	// Secrets is what SecretReferences returns.
-	Secrets map[string]json.RawMessage
+	// Secrets is what SecretReferences returns, each with the fingerprint of
+	// what was last sent from it.
+	Secrets map[string]SecretUse
 }
 
 // ProviderSource is the provider source the ledger recorded for the live
@@ -542,7 +543,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 		createdBy   *Proposal
 		provider    string
 		found       bool
-		secrets     map[string]json.RawMessage
+		secrets     map[string]SecretUse
 	)
 	for _, p := range chain {
 		// The changes are folded as the files have them, and the result is
@@ -587,7 +588,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 					}
 					secrets = nil
 					for from, at := range placeUses(current, uses) {
-						secrets = withSecret(secrets, at, uses[from].Reference)
+						secrets = withSecret(secrets, at, uses[from])
 					}
 					provider = ""
 					if ref := createNodeProvider(raw); ref != nil {
@@ -711,11 +712,11 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 	return foldResult{State: b, Sources: sources, LastContributor: last, CreatedBy: createdBy, SourcesFrom: sourcesFrom, Found: true, ProviderSource: provider, Secrets: secrets}, nil
 }
 
-func withSecret(secrets map[string]json.RawMessage, path string, ref json.RawMessage) map[string]json.RawMessage {
+func withSecret(secrets map[string]SecretUse, path string, use SecretUse) map[string]SecretUse {
 	if secrets == nil {
-		secrets = map[string]json.RawMessage{}
+		secrets = map[string]SecretUse{}
 	}
-	secrets[path] = ref
+	secrets[path] = use
 	return secrets
 }
 
@@ -724,7 +725,7 @@ func withSecret(secrets map[string]json.RawMessage, path string, ref json.RawMes
 // answered with in their place: a fingerprint, or null. A reference that
 // was recorded before goes if mod changed the value it stood for, was[path],
 // or removed the attribute.
-func (l *Ledger) foldSecrets(p *Proposal, mod *Modification, current, was map[string]interface{}, secrets *map[string]json.RawMessage) error {
+func (l *Ledger) foldSecrets(p *Proposal, mod *Modification, current, was map[string]interface{}, secrets *map[string]SecretUse) error {
 	for path, value := range was {
 		now, _ := valueAt(current, path)
 		if removes(mod.Before, mod.After, path) || !reflect.DeepEqual(now, value) {
@@ -754,7 +755,7 @@ func (l *Ledger) foldSecrets(p *Proposal, mod *Modification, current, was map[st
 			}
 		}
 		if setValueAt(current, path, value) {
-			*secrets = withSecret(*secrets, path, use.Reference)
+			*secrets = withSecret(*secrets, path, use)
 		}
 	}
 	return nil

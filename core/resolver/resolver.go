@@ -1360,7 +1360,8 @@ func resolveOnce(l *core.Ledger, providers []DeclaredProvider, intent *IntentFil
 				Provider:  &core.ProviderRef{Source: e.provider.Source, Version: e.provider.Version},
 				Sources:   e.ri.Sources,
 
-				BeforeSecrets: d.beforeSecrets,
+				BeforeSecrets:    d.beforeSecrets,
+				UnchangedSecrets: d.unchangedSecrets,
 			})
 			resolutionInputs = append(resolutionInputs, core.ResolutionInput{
 				Kind:         "live_state",
@@ -1458,7 +1459,8 @@ type modifyDecision struct {
 	lookup       json.RawMessage
 	dropped      bool
 
-	beforeSecrets map[string]json.RawMessage
+	beforeSecrets    map[string]json.RawMessage
+	unchangedSecrets map[string]json.RawMessage
 }
 
 // planModifies decides, for every modify in the batch, what it changes
@@ -1562,7 +1564,8 @@ func planModifies(l *core.Ledger, batch map[string]*batchEntry, topoOrder []stri
 		// A hand-written modify keeps its empty entry, because there an
 		// author really did ask for it and re-asserting an unchanged
 		// config may be the point.
-		d := &modifyDecision{before: before, after: after, beforeSecrets: core.SecretsUnder(secrets, before, after)}
+		d := &modifyDecision{before: before, after: after, beforeSecrets: core.SecretsUnder(secrets, before, after),
+			unchangedSecrets: core.UnchangedSecrets(secrets, before, after)}
 		d.dropped = opts.inferOp && len(before) == 0 && len(after) == 0
 		decisions[key] = d
 		if d.dropped {

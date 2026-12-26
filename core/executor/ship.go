@@ -495,8 +495,9 @@ func parseDebugDelay(envVar string) time.Duration {
 // resource if the first create went through, and nothing can look that up.
 // CreateAgain says that a person has.
 //
-// It reads the declared secrets that the change needs, once, before anything
-// is applied or recorded, and applies nothing if one is missing (ReadSecrets).
+// It reads the declared secrets that the change sets something from, once,
+// before anything is applied or recorded, and applies nothing if one is missing
+// (ReadSecrets).
 func Ship(ctx context.Context, l *core.Ledger, pool ApplierPool, providerSource string, p *core.Proposal, opts ...ShipOption) (*core.ApplyRecord, error) {
 	switch p.Kind {
 	case core.KindDriftRevert, core.KindChange:
@@ -542,9 +543,9 @@ func Ship(ctx context.Context, l *core.Ledger, pool ApplierPool, providerSource 
 		if err != nil {
 			return nil, fmt.Errorf("ship: %w", err)
 		}
-		return shipDriftRevert(ctx, l, app, providerSource, providerConfig, p, tier)
+		return shipDriftRevert(ctx, l, app, providerSource, providerConfig, p, tier, o.readSecrets)
 	case core.KindChange:
-		return shipChange(ctx, l, pool, providerSource, p, tier)
+		return shipChange(ctx, l, pool, providerSource, p, tier, o.readSecrets)
 	default:
 		return nil, fmt.Errorf("%w: got %s", ErrUnsupportedKind, p.Kind)
 	}
@@ -603,10 +604,12 @@ type shipOptions struct {
 
 // ReadSecrets gives Ship the function that reads the declared secrets with
 // these names for the pool's Appliers, which put the values into what they
-// send. Ship calls it at most once, with every name that the resources it
-// has yet to apply refer to, and holds no value itself. If it returns an
-// error, nothing is applied. Without this option a change that refers to a
-// secret is refused.
+// send. Ship holds no value itself. It calls read once, before anything is
+// applied, with every name that the resources it has yet to apply are set
+// from. If that returns an error, nothing is applied. It calls read again for
+// a modify that has to send a secret it does not change (sendAgain), and an
+// error then stops that modify alone. Several can run at a time. Without this
+// option a change that refers to a secret is refused.
 func ReadSecrets(read func(names []string) error) ShipOption {
 	return func(o *shipOptions) { o.readSecrets = read }
 }
@@ -686,7 +689,7 @@ func checkExecutable(l *core.Ledger, p *core.Proposal) (string, error) {
 // own prior attempts (if any). This is Ship's own pre-UBI-27 body, renamed
 // but otherwise unchanged -- see ubiquex-knowledge/docs/engine/executor.md for the full state
 // machine this implements.
-func shipDriftRevert(ctx context.Context, l *core.Ledger, app Applier, providerSource string, providerConfig json.RawMessage, p *core.Proposal, tier string) (*core.ApplyRecord, error) {
+func shipDriftRevert(ctx context.Context, l *core.Ledger, app Applier, providerSource string, providerConfig json.RawMessage, p *core.Proposal, tier string, readSecrets func([]string) error) (*core.ApplyRecord, error) {
 	if p.Acceptance == nil {
 		return nil, ErrNotAccepted
 	}
@@ -721,7 +724,7 @@ func shipDriftRevert(ctx context.Context, l *core.Ledger, app Applier, providerS
 	// walk uses, rather than a second, lock-free copy of the identical
 	// operations existing alongside it. An uncontended mutex here costs
 	// nothing observable.
-	rcd := newRecorder(l, rec, nil)
+	rcd := newRecorder(l, rec, nil, readSecrets)
 
 	for _, m := range modifies {
 		ra := &core.ResourceApply{Address: m.Target}
@@ -818,11 +821,18 @@ func shipDriftRevert(ctx context.Context, l *core.Ledger, app Applier, providerS
 			continue
 		}
 
-		_, observed, err := readPrior(ctx, app, rcd.l, m.Target, providerSource, providerConfig, lookup)
+		read, observed, err := readPrior(ctx, app, rcd.l, m.Target, providerSource, providerConfig, lookup)
 		if err != nil {
 			rcd.recordErr(ctx, ra, fmt.Sprintf("read prior state: %v", err), core.ErrorRetryable)
 			rcd.tally(core.ResourceFailed)
 			if err := rcd.persist(); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		observed, again, err := rcd.sendAgain(p, m, read, observed)
+		if err != nil {
+			if err := rcd.cannotSendAgain(ctx, ra, hist, err); err != nil {
 				return nil, err
 			}
 			continue
@@ -846,8 +856,15 @@ func shipDriftRevert(ctx context.Context, l *core.Ledger, app Applier, providerS
 			continue
 		}
 
-		if _, err := app.CheckApply(ctx, resourceSchemas[m.Target.Type], m.Target.Type, observed, planned); err != nil {
+		uses, err := app.CheckApply(ctx, resourceSchemas[m.Target.Type], m.Target.Type, observed, planned)
+		if err != nil {
 			if err := rcd.neverSent(ctx, ra, hist, err); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if _, err := rcd.checkAgain(ra, p, again, uses); err != nil {
+			if err := rcd.cannotSendAgain(ctx, ra, hist, err); err != nil {
 				return nil, err
 			}
 			continue
@@ -911,8 +928,8 @@ func shipDriftRevert(ctx context.Context, l *core.Ledger, app Applier, providerS
 
 // readPrior reads addr before a change to it, and returns the read and the
 // state to send the provider as the prior one. Where the provider gave no
-// value for a sensitive attribute there is none to send, so prior has null
-// there, as the provider itself answered.
+// value for a sensitive attribute, prior has null, as the provider answered.
+// For a modify, sendAgain fills that in.
 func readPrior(ctx context.Context, app Applier, l *core.Ledger, addr core.Address, providerSource string, providerConfig, lookup json.RawMessage) (read *core.Observation, prior json.RawMessage, err error) {
 	if read, err = core.ReadAndFingerprint(ctx, app, l, addr, providerSource, providerConfig, lookup); err != nil {
 		return nil, nil, err
@@ -1706,7 +1723,7 @@ func splitComputedFrom(s string) (addr, path string, err error) {
 // order matching this document's pre-UBI-67 topo order byte-for-byte,
 // even though the underlying provider work below is genuinely
 // concurrent.
-func shipChange(ctx context.Context, l *core.Ledger, pool ApplierPool, providerSource string, p *core.Proposal, tier string) (*core.ApplyRecord, error) {
+func shipChange(ctx context.Context, l *core.Ledger, pool ApplierPool, providerSource string, p *core.Proposal, tier string, readSecrets func([]string) error) (*core.ApplyRecord, error) {
 	if p.Acceptance == nil {
 		return nil, ErrNotAccepted
 	}
@@ -1791,7 +1808,7 @@ func shipChange(ctx context.Context, l *core.Ledger, pool ApplierPool, providerS
 		}
 	}
 
-	rcd := newRecorder(l, rec, seed)
+	rcd := newRecorder(l, rec, seed, readSecrets)
 
 	// Pre-allocate every node's own *core.ResourceApply, in changeNodesOf's
 	// own topo order, before any concurrent work starts -- see this
@@ -2516,9 +2533,13 @@ func shipModifyNode(ctx context.Context, app Applier, providerSource string, pro
 		return rcd.stopped(ctx, ra, hist, "no resolution.inputs lookup key recorded for this resource", core.ErrorTerminal)
 	}
 
-	_, observed, err := readPrior(ctx, app, rcd.l, m.Target, providerSource, providerConfig, lookup)
+	read, observed, err := readPrior(ctx, app, rcd.l, m.Target, providerSource, providerConfig, lookup)
 	if err != nil {
 		return rcd.stopped(ctx, ra, hist, fmt.Sprintf("read prior state: %v", err), core.ErrorRetryable)
+	}
+	observed, again, err := rcd.sendAgain(p, m, read, observed)
+	if err != nil {
+		return rcd.cannotSendAgain(ctx, ra, hist, err)
 	}
 
 	substitutedMod, err := substituteModificationComputed(m, resultsByAddr)
@@ -2535,9 +2556,13 @@ func shipModifyNode(ctx context.Context, app Applier, providerSource string, pro
 		return rcd.stopped(ctx, ra, hist, fmt.Sprintf("fetch schema: %v", err), core.ErrorRetryable)
 	}
 
-	secrets, err := app.CheckApply(ctx, resourceSchemas[m.Target.Type], m.Target.Type, observed, planned)
+	uses, err := app.CheckApply(ctx, resourceSchemas[m.Target.Type], m.Target.Type, observed, planned)
 	if err != nil {
 		return rcd.neverSent(ctx, ra, hist, err)
+	}
+	secrets, err := rcd.checkAgain(ra, p, again, uses)
+	if err != nil {
+		return rcd.cannotSendAgain(ctx, ra, hist, err)
 	}
 	rcd.mutate(ra, func(ra *core.ResourceApply) { ra.Secrets = secrets })
 

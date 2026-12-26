@@ -22,7 +22,8 @@ func servedSteps(attempts []*core.ApplyRecord, addr *core.Address) []whyServedSt
 				continue
 			}
 			out = append(out, whyServedSteps{Attempt: attempts[i].Attempt, Address: ra.Address.String(),
-				Steps: ra.Transitions, ReadBacks: ra.Reconciliation, Errors: ra.Errors})
+				Steps: ra.Transitions, ReadBacks: ra.Reconciliation, Errors: ra.Errors,
+				SentAgainUnchanged: ra.SentAgainUnchanged, NotKnown: ra.NotKnown})
 		}
 	}
 	return out

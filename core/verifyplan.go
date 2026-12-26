@@ -29,8 +29,8 @@ var ErrDisagreesWithLedger = errors.New("this proposal disagrees with the ledger
 //   - The observed_hash, with that of the recorded state.
 //   - The state a destroy carries, or the before values of a modify, with
 //     the recorded state.
-//   - The declared secrets a modify says its attributes were set from, with
-//     the recorded ones.
+//   - The declared secrets a modify says its attributes were set from, or
+//     may be sent again from, with the recorded ones.
 //   - The provider source, with that of the last applied change. A
 //     resource only ever adopted has none recorded. The version is not
 //     compared: it comes from the stack's config, and changes with it.
@@ -442,9 +442,22 @@ func (l *Ledger) disagreements(chain []*Proposal, p *Proposal, t planTarget, dec
 		say(fmt.Sprintf("its %s at %s", side, nameSome(paths)))
 	}
 
-	if p.Kind == KindChange && t.modify != nil {
-		recorded := SecretsUnder(fold.Secrets, t.modify.Before, t.modify.After)
-		if paths := differingReferences(recorded, t.modify.BeforeSecrets); len(paths) > 0 {
+	if t.modify != nil {
+		recorded := referencesOf(fold.Secrets)
+		var paths []string
+		if p.Kind == KindChange {
+			paths = differingReferences(SecretsUnder(recorded, t.modify.Before, t.modify.After), t.modify.BeforeSecrets)
+		}
+		// One that is missing here is not wrong: a plan made before UBI-355
+		// has none. Ship does not send what the plan does not name.
+		unchanged := UnchangedSecrets(recorded, t.modify.Before, t.modify.After)
+		for path, ref := range t.modify.UnchangedSecrets {
+			if !sameJSON(ref, unchanged[path]) {
+				paths = append(paths, path)
+			}
+		}
+		if len(paths) > 0 {
+			sort.Strings(paths)
 			say("it names other secrets than were recorded at " + nameSome(paths))
 		}
 	}
