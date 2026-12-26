@@ -329,7 +329,7 @@ var pageTemplate = template.Must(template.New("approve").Parse(`<!doctype html>
   .muted { color: var(--muted); }
   .notice { border-left: 4px solid var(--warn); padding: .5rem .75rem; margin: 1rem 0; }
   .ok { border-left: 4px solid var(--ok); padding: .5rem .75rem; margin: 1rem 0; }
-  pre { border: 1px solid var(--line); padding: 1rem; overflow-x: auto; font: 13px/1.45 ui-monospace, Menlo, monospace; white-space: pre; }
+  pre { border: 1px solid var(--line); padding: 1rem; font: 13px/1.45 ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
   code { font: 13px ui-monospace, Menlo, monospace; word-break: break-all; }
   form { margin: 1.25rem 0; }
   label { display: block; margin: .75rem 0; }

@@ -127,8 +127,25 @@ type AttributionBackend struct {
 // are still tried as fallbacks rather than trusting one field to
 // generalize to every type.
 func AttributeDrift(ctx context.Context, lookup EventLookup, addr Address, observed json.RawMessage, since, until time.Time, backend AttributionBackend) []IntentSource {
-	candidates := identityCandidates(observed, addr.Name)
+	matched, err := DriftEvents(ctx, lookup, addr, observed, since, until)
+	if err != nil {
+		return []IntentSource{{Kind: backend.UnattributedKind, Reason: ReasonNotLogged, Backend: backend.Name}}
+	}
+	if len(matched) > 0 {
+		return attributionSources(matched, backend.SuccessKind)
+	}
 
+	if until.Sub(since) < backend.DeliveryLag {
+		return []IntentSource{{Kind: backend.UnattributedKind, Reason: ReasonDeliveryWindow, Backend: backend.Name}}
+	}
+	return []IntentSource{{Kind: backend.UnattributedKind, Reason: ReasonNoMatchingEvent, Backend: backend.Name}}
+}
+
+// DriftEvents is the search AttributeDrift makes: the events that name
+// addr's resource, newest first. An error means the log was not read, so
+// whether it holds any is not known.
+func DriftEvents(ctx context.Context, lookup EventLookup, addr Address, observed json.RawMessage, since, until time.Time) ([]CloudTrailEvent, error) {
+	candidates := identityCandidates(observed, addr.Name)
 	for _, candidate := range candidates {
 		events, err := lookup.LookupEvents(ctx, candidate, since, until)
 		if err != nil {
@@ -136,17 +153,23 @@ func AttributeDrift(ctx context.Context, lookup EventLookup, addr Address, obser
 			// candidate value won't change that (same credentials, same
 			// call). We have no visibility into whether an event exists
 			// at all, as opposed to having searched and found nothing.
-			return []IntentSource{{Kind: backend.UnattributedKind, Reason: ReasonNotLogged, Backend: backend.Name}}
+			return nil, err
 		}
 		if matched := filterExactMatch(events, candidates); len(matched) > 0 {
-			return attributionSources(matched, backend.SuccessKind)
+			sortNewestFirst(matched)
+			return matched, nil
 		}
 	}
+	return nil, nil
+}
 
-	if until.Sub(since) < backend.DeliveryLag {
-		return []IntentSource{{Kind: backend.UnattributedKind, Reason: ReasonDeliveryWindow, Backend: backend.Name}}
-	}
-	return []IntentSource{{Kind: backend.UnattributedKind, Reason: ReasonNoMatchingEvent, Backend: backend.Name}}
+func sortNewestFirst(events []CloudTrailEvent) {
+	sort.Slice(events, func(i, j int) bool {
+		if !events[i].EventTime.Equal(events[j].EventTime) {
+			return events[i].EventTime.After(events[j].EventTime)
+		}
+		return events[i].EventID < events[j].EventID // deterministic tiebreak
+	})
 }
 
 // identityCandidates returns the resource's own observed identity values to
@@ -210,12 +233,7 @@ func filterExactMatch(events []CloudTrailEvent, candidates []string) []CloudTrai
 // which of several candidate events caused the drift." kind is the
 // backend-specific success kind (backend.SuccessKind).
 func attributionSources(matched []CloudTrailEvent, kind string) []IntentSource {
-	sort.Slice(matched, func(i, j int) bool {
-		if !matched[i].EventTime.Equal(matched[j].EventTime) {
-			return matched[i].EventTime.After(matched[j].EventTime)
-		}
-		return matched[i].EventID < matched[j].EventID // deterministic tiebreak
-	})
+	sortNewestFirst(matched)
 	sources := make([]IntentSource, 0, len(matched))
 	for _, e := range matched {
 		sources = append(sources, IntentSource{

@@ -97,26 +97,93 @@ func mustRender(t *testing.T, p *Proposal) []byte {
 }
 
 // TestRenderProposal_Golden fixes the output format. A change to it shows
-// up as a diff to testdata/render/proposal.golden, never as a silent
+// up as a diff to testdata/render/proposal.v2.golden, never as a silent
 // change to what approvers see. Regenerate deliberately with
-// UBX_UPDATE_GOLDEN=1, and bump RendererVersion in the same change.
+// UBX_UPDATE_GOLDEN=1, and bump RendererVersion in the same change. The
+// file of an older version is never regenerated: approvals hold its bytes.
 func TestRenderProposal_Golden(t *testing.T) {
 	got := mustRender(t, renderFixture())
-	path := filepath.Join("testdata", "render", "proposal.golden")
+	path := filepath.Join("testdata", "render", "proposal.v2.golden")
 	if os.Getenv("UBX_UPDATE_GOLDEN") == "1" {
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
 		if err := os.WriteFile(path, got, 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
+	wantGolden(t, path, got)
+
+	v1, err := renderProposalAs(renderFixture(), rendererV1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantGolden(t, filepath.Join("testdata", "render", "proposal.v1.golden"), v1)
+}
+
+func wantGolden(t *testing.T, path string, got []byte) {
+	t.Helper()
 	want, err := os.ReadFile(path)
 	if err != nil {
-		t.Fatalf("read golden %s: %v (regenerate with UBX_UPDATE_GOLDEN=1)", path, err)
+		t.Fatalf("read golden %s: %v", path, err)
 	}
 	if !bytes.Equal(got, want) {
 		t.Fatalf("render does not match %s byte for byte:\ngot:\n%s\nwant:\n%s", path, got, want)
+	}
+}
+
+// TestRenderProposal_UncheckedDestroySaysSo: under a destroy, the approver
+// reads whether any other stack was looked in for what depends on it
+// (UBI-349). Each destroy is judged by its own evidence, and one with none
+// was not checked.
+func TestRenderProposal_UncheckedDestroySaysSo(t *testing.T) {
+	p := sampleProposal()
+	p.Delta = Delta{}
+	p.Resolution.Inputs = nil
+	for _, name := range []string{"cleared", "nothing-to-check", "not-performed", "unrecorded"} {
+		addr := Address{Stack: "payments", Type: "t", Name: name}
+		p.Delta.Destroys = append(p.Delta.Destroys, DestroyEntry{Address: addr, State: json.RawMessage(`{"id":"1"}`)})
+		in := ResolutionInput{Kind: "cross_stack_orphan_check", Resource: addr.String()}
+		switch name {
+		case "cleared":
+			in.Status, in.CheckedLedgerDirs = "checked_clear", []string{"/network"}
+		case "nothing-to-check":
+			in.Status = "checked_clear"
+		case "not-performed":
+			in.Status = "not_performed"
+		case "unrecorded":
+			continue
+		}
+		p.Resolution.Inputs = append(p.Resolution.Inputs, in)
+	}
+	got := string(mustRender(t, p))
+	for name, unchecked := range map[string]bool{"cleared": false, "nothing-to-check": true, "not-performed": true, "unrecorded": true} {
+		_, after, ok := strings.Cut(got, "- destroy payments.t."+name+"\n")
+		if !ok {
+			t.Fatalf("no destroy of %s:\n%s", name, got)
+		}
+		if next, _, _ := strings.Cut(after, "\n"); (next == "    "+uncheckedDestroy) != unchecked {
+			t.Errorf("under the destroy of %s: %q", name, next)
+		}
+	}
+}
+
+// TestRenderProposal_CostNobodyWorkedOut: the 0 that every writer records
+// when nothing priced the change is not shown as a cost of 0, and a real
+// figure, or anything else recorded beside it, is shown.
+func TestRenderProposal_CostNobodyWorkedOut(t *testing.T) {
+	const none = "cost_delta: not worked out. Nothing priced this change.\n"
+	for raw, want := range map[string]string{
+		`0`: none, `"0"`: none, `""`: none, `null`: none, ``: none,
+		`12`:       "cost_delta.monthly_usd = 12\n",
+		`"-12.50"`: "cost_delta.monthly_usd = \"-12.50\"\n",
+	} {
+		p := sampleProposal()
+		p.CostDelta = CostDelta{MonthlyUSD: json.RawMessage(raw)}
+		if raw == "" {
+			p.CostDelta = CostDelta{}
+		}
+		got := string(mustRender(t, p))
+		if !strings.Contains(got, "\n"+want) || strings.Count(got, "cost_delta") != 1 {
+			t.Errorf("monthly_usd %s: want %q once in:\n%s", raw, want, got)
+		}
 	}
 }
 

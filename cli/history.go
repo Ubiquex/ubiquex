@@ -109,17 +109,23 @@ func renderHistoryHuman(out io.Writer, st *styler, stack string, chain []*core.P
 }
 
 type historyEntryJSON struct {
-	ID          string   `json:"id"`
-	Kind        string   `json:"kind"`
-	Summary     string   `json:"summary"`
-	ResolvedAt  string   `json:"resolved_at"`
-	Creates     int64    `json:"creates"`
-	Changes     int64    `json:"changes"`
-	Terminates  int64    `json:"terminates"`
-	Accepted    bool     `json:"accepted"`
-	AcceptedAt  string   `json:"accepted_at,omitempty"`
-	AcceptedBy  []string `json:"accepted_by,omitempty"`
-	AcceptedVia string   `json:"accepted_via,omitempty"`
+	ID      string `json:"id"`
+	Kind    string `json:"kind"`
+	Summary string `json:"summary"`
+	// Outcome, ApplyFinishedAt, Resources and ResourcesOmitted are what became of
+	// it. Like RemovedMethod, only the history MCP tool sets them.
+	Outcome          string                `json:"outcome,omitempty"`
+	ApplyFinishedAt  string                `json:"apply_finished_at,omitempty"`
+	Resources        []historyResourceJSON `json:"resources,omitempty"`
+	ResourcesOmitted int                   `json:"resources_omitted,omitempty"`
+	ResolvedAt       string                `json:"resolved_at"`
+	Creates          int64                 `json:"creates"`
+	Changes          int64                 `json:"changes"`
+	Terminates       int64                 `json:"terminates"`
+	Accepted         bool                  `json:"accepted"`
+	AcceptedAt       string                `json:"accepted_at,omitempty"`
+	AcceptedBy       []string              `json:"accepted_by,omitempty"`
+	AcceptedVia      string                `json:"accepted_via,omitempty"`
 	// RemovedMethod marks an AcceptedVia that names a method that no
 	// longer exists (pr_merge, pr_review; UBI-300), under the name
 	// `ubx verify --json` uses for it. Only the history MCP tool sets it
@@ -128,8 +134,20 @@ type historyEntryJSON struct {
 	RemovedMethod bool `json:"removed_method,omitempty"`
 }
 
+// historyResourceJSON is one resource a proposal sets out to change, and
+// what became of that.
+type historyResourceJSON struct {
+	Address string `json:"address"`
+	Op      string `json:"op"`
+	Outcome string `json:"outcome"`
+	Error   string `json:"error,omitempty"`
+}
+
 type historyJSON struct {
-	Format  int                `json:"format"`
+	Format int `json:"format"`
+	// Words explains the outcomes that are not plain on their own. Only the
+	// history MCP tool sets it.
+	Words   words              `json:"words,omitempty"`
 	Entries []historyEntryJSON `json:"entries"`
 	// Total is how many proposals the chain holds, which is len(Entries)
 	// unless something limited the walk. Truncated says so outright

@@ -82,7 +82,8 @@ func (l *Ledger) ReadRendered(hash string) ([]byte, error) {
 // answer, and "could not check" is never folded into "checked and wrong".
 const (
 	// LoopbackVerified: the stored bytes hash to RenderedHash, and the
-	// proposal re-renders to exactly those bytes.
+	// proposal re-renders to exactly those bytes, by the rules of the
+	// renderer version the bytes themselves name.
 	LoopbackVerified = "verified"
 	// LoopbackNoRenderedHash: a loopback acceptance that names no render.
 	// Every loopback acceptance AcceptFromLoopback writes carries one, so
@@ -101,8 +102,8 @@ const (
 	// something else.
 	LoopbackRerenderDiffers = "rerender_differs"
 	// LoopbackRendererChanged: the stored bytes verify against their hash,
-	// but a different renderer version produced them, so this binary cannot
-	// reproduce them. What the approver saw is still on record and intact;
+	// but a renderer version this binary does not have produced them, so it
+	// cannot reproduce them. What the approver saw is still on record and intact;
 	// only the re-render step cannot be done. Inconclusive.
 	LoopbackRendererChanged = "renderer_version_changed"
 )
@@ -157,18 +158,18 @@ func VerifyLoopbackAcceptance(l *Ledger, p *Proposal) (LoopbackCheck, error) {
 		return LoopbackCheck{LoopbackRenderedHashMismatch,
 			"the stored render hashes to " + got + ", not to its rendered_hash " + want + "; it was altered after storing"}, nil
 	}
-	again, err := RenderProposal(p)
+	version, _, _ := strings.Cut(string(stored), "\n")
+	if !knownRenderer(version) {
+		return LoopbackCheck{LoopbackRendererChanged,
+			fmt.Sprintf("the stored render is intact, but %q produced it, which this binary does not have, so it cannot be reproduced here", version)}, nil
+	}
+	again, err := renderProposalAs(p, version)
 	if err != nil {
 		return LoopbackCheck{LoopbackRerenderDiffers, "the proposal cannot be re-rendered: " + err.Error()}, nil
 	}
 	if bytes.Equal(again, stored) {
 		return LoopbackCheck{LoopbackVerified,
 			"the stored render is intact and is exactly what this proposal renders to; it attests presence at the machine, not identity"}, nil
-	}
-	storedVersion, _, _ := strings.Cut(string(stored), "\n")
-	if storedVersion != RendererVersion {
-		return LoopbackCheck{LoopbackRendererChanged,
-			fmt.Sprintf("the stored render is intact, but %q produced it and this binary renders %q, so it cannot be reproduced here", storedVersion, RendererVersion)}, nil
 	}
 	return LoopbackCheck{LoopbackRerenderDiffers,
 		"the stored render is intact but this proposal renders to different bytes with the same renderer version"}, nil

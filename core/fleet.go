@@ -8,10 +8,9 @@ import (
 
 // FleetEntry is one resource's ledger-recorded state, as `ubx status`
 // reports it (ubiquex-knowledge/records/retired/architecture.md — Fleet status). Kind/ProposalID/
-// AcceptedAt describe the *latest* proposal that touched Address, not
+// AcceptedAt describe the last proposal that took effect on Address, not
 // Ledger.Head() (the single global chain head, an unrelated concept) — see
-// Ledger.Fleet's own doc comment for why "latest per address" and "global
-// head" are different things.
+// Ledger.Fleet's own doc comment.
 type FleetEntry struct {
 	Address    Address
 	Kind       ProposalKind
@@ -51,14 +50,16 @@ type FleetEntry struct {
 // records one for each data source it read, whether or not it was ever
 // applied, and those addresses are not listed.
 //
-// The walk is a single pass over Chain(), so each entry reflects the most
-// recent proposal that touched its resource, not the first.
+// Each entry names the last proposal that took effect on its resource
+// (UBI-349): an applied create, modify or drift_revert, an adoption, or
+// adopted drift. One that was approved and never applied, or whose apply
+// failed or was refused, changed nothing and is not named.
 func (l *Ledger) Fleet(stack string) ([]FleetEntry, error) {
 	chain, err := l.Chain()
 	if err != nil {
 		return nil, fmt.Errorf("fleet: %w", err)
 	}
-	resources, err := l.resourcesOverChain(chain, stack, true)
+	resources, err := l.resourcesOverChain(chain, stack)
 	if err != nil {
 		return nil, fmt.Errorf("fleet: %w", err)
 	}
@@ -84,7 +85,8 @@ func (l *Ledger) Fleet(stack string) ([]FleetEntry, error) {
 type ledgerResource struct {
 	addr        Address
 	live        bool
-	latest      *Proposal    // the last one to touch it while it was live
+	latest      *Proposal    // the last one that took effect on it
+	named       *Proposal    // the last one about it while it was live, applied or not
 	createdWith *ProviderRef // the provider of its last applied create
 	destroyedBy string       // the applied destroy that removed it, "" while it is live
 	trail       lookupTrail
@@ -98,7 +100,7 @@ func (r *ledgerResource) acceptedAt() string {
 }
 
 func (r *ledgerResource) provider() *ProviderRef {
-	if p := nodeProviderForAddress(r.latest, r.addr); p != nil {
+	if p := nodeProviderForAddress(r.named, r.addr); p != nil {
 		return p
 	}
 	return r.createdWith
@@ -110,12 +112,11 @@ func (r *ledgerResource) provider() *ProviderRef {
 // its order (creates, then destroys), so an address is live here exactly
 // when that fold finds it: TestFleet_IsWhatFoldStateFinds.
 //
-// withLookups also completes each trail, by LastLookup's rule (UBI-335):
-// within one proposal, the key its apply recorded for a shipped create or
-// modify, or else the first one its inputs about the resource carry, which
-// is the key from before it was applied. That reads the apply records of
-// modifies as well, so a caller that does not need it leaves it out.
-func (l *Ledger) resourcesOverChain(chain []*Proposal, stack string, withLookups bool) ([]*ledgerResource, error) {
+// Each trail follows LastLookup's rule (UBI-335): within one proposal, the
+// key its apply recorded for a shipped create or modify, or else the first
+// one its inputs about the resource carry, which is the key from before it
+// was applied.
+func (l *Ledger) resourcesOverChain(chain []*Proposal, stack string) ([]*ledgerResource, error) {
 	// known also holds addresses that only an input or a destroy names.
 	known := map[Address]*ledgerResource{}
 	at := func(addr Address) *ledgerResource {
@@ -144,18 +145,31 @@ func (l *Ledger) resourcesOverChain(chain []*Proposal, stack string, withLookups
 				planned[addr] = true
 			}
 			if r.live {
-				r.latest = p
+				r.named = p
+				if p.Kind == KindDriftAdopt {
+					// The cloud already holds it: accepting it is all of it.
+					r.latest = p
+				}
 			}
 		}
-		if withLookups && p.Kind == KindChange {
+		if p.Kind == KindChange || p.Kind == KindDriftRevert {
 			for i := range p.Delta.Modifies {
-				target := p.Delta.Modifies[i].Target
-				lookup, shipped, err := l.shippedModifyFold(p.ID, target)
+				r := at(p.Delta.Modifies[i].Target)
+				lookup, shipped, err := l.shippedModifyFold(p.ID, r.addr)
 				if err != nil {
 					return nil, err
 				}
-				if shipped {
-					at(target).trail.applied(lookup)
+				if !shipped {
+					// The fold takes a drift_revert's values from acceptance
+					// on. They are the ones it held already, and until the
+					// revert is applied nothing has been put back.
+					continue
+				}
+				if p.Kind == KindChange {
+					r.trail.applied(lookup)
+				}
+				if r.live {
+					r.latest = p
 				}
 			}
 		}
@@ -166,7 +180,7 @@ func (l *Ledger) resourcesOverChain(chain []*Proposal, stack string, withLookups
 			}
 			if isAdoptedNode(raw) {
 				r := at(addr)
-				r.live, r.latest, r.destroyedBy = true, p, ""
+				r.live, r.latest, r.named, r.destroyedBy = true, p, p, ""
 				continue
 			}
 			if !isChangeCreateNode(raw) {
@@ -180,7 +194,7 @@ func (l *Ledger) resourcesOverChain(chain []*Proposal, stack string, withLookups
 				continue
 			}
 			r := at(addr)
-			r.live, r.latest, r.destroyedBy, r.createdWith = true, p, "", createNodeProvider(raw)
+			r.live, r.latest, r.named, r.destroyedBy, r.createdWith = true, p, p, "", createNodeProvider(raw)
 			r.trail.applied(lookup)
 		}
 		for i := range p.Delta.Destroys {
@@ -191,7 +205,7 @@ func (l *Ledger) resourcesOverChain(chain []*Proposal, stack string, withLookups
 			}
 			if shipped {
 				r := at(addr)
-				r.live, r.latest, r.destroyedBy = false, p, p.ID
+				r.live, r.latest, r.named, r.destroyedBy = false, p, p, p.ID
 			}
 		}
 	}

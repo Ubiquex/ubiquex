@@ -193,16 +193,16 @@ func TestMCPWhy_UnappliedChangesSaySo(t *testing.T) {
 		args := map[string]any{"stack": "payments", "subject": "payments.fake_widget.c"}
 		if c == "applied" {
 			wantChanges(t, what+", the create by address", h.why(t, args).Records[0], `create payments.fake_widget.c applied name:->"c"`)
-		} else if msg := callToolError(t, h.session, "why", args); !strings.Contains(msg, "payments.fake_widget.c has not been created") || !strings.Contains(msg, "Proposal "+id+" creates it, and that create has not taken effect: its outcome is "+c+".") {
+		} else if msg := callToolError(t, h.session, "why", args); !strings.Contains(msg, "payments.fake_widget.c is not known to have been created") || !strings.Contains(msg, "Proposal "+id+" creates it, and that create has not taken effect: its outcome is "+c+" (") {
 			t.Errorf("%s: why on a create that was not applied: %s", what, msg)
 		}
 	}
 
-	check("approved only", "", changeNotApplied, changeNotApplied, changeNotApplied)
+	check("approved only", "", outcomeNotApplied, outcomeNotApplied, outcomeNotApplied)
 	recordApply(t, root, id, "partially_applied", map[string]core.ResourceState{"a": core.ResourceApplied, "b": core.ResourceFailed})
-	check("a partial apply", "partially_applied", "applied", "failed", changeNotApplied)
+	check("a partial apply", "partially_applied", "applied", "failed", outcomeNotApplied)
 	recordApply(t, root, id, "", map[string]core.ResourceState{"b": core.ResourceInFlight})
-	check("a second attempt that never finished", "in_progress", "applied", "in_flight", changeNotApplied)
+	check("a second attempt that never finished", outcomeUnfinished, "applied", outcomeUnfinished, outcomeNotApplied)
 	recordApply(t, root, id, "applied", map[string]core.ResourceState{"b": core.ResourceApplied, "c": core.ResourceApplied})
 	check("a third that finished the rest", "applied", "applied", "applied", "applied")
 }
@@ -245,7 +245,7 @@ func TestMCPWhy_CreateThatNeverHappened(t *testing.T) {
 		t.Errorf("names the older one too: %s", msg)
 	}
 	recordApply(t, root, second, "", map[string]core.ResourceState{"a": core.ResourceInFlight})
-	want("a second one, interrupted", ask("a"), "The newest is "+second, "outcome is in_flight")
+	want("a second one, interrupted", ask("a"), "The newest is "+second, "outcome is unfinished")
 	if w := h.why(t, map[string]any{"subject": second}); len(w.Records) != 1 {
 		t.Errorf("why on the id it gave: %+v", w)
 	}

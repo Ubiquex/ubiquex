@@ -5,10 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"sync"
@@ -132,8 +132,8 @@ func TestMCPScan_WalksTheStack(t *testing.T) {
 	if len(drifted.Diff) != 1 || drifted.Diff[0].Path != "tags.env" || string(drifted.Diff[0].Before) != `"prod"` || drifted.Diff[0].After != nil {
 		t.Errorf("diff: %s", text)
 	}
-	if len(drifted.Attribution) != 1 || drifted.Attribution[0].Kind != "cloudtrail_unattributed" || drifted.Attribution[0].Reason != core.ReasonNotLogged {
-		t.Errorf("attribution: %+v", drifted.Attribution)
+	if a := drifted.Attribution; a == nil || a.Result != attributionNoAuditLog || a.AuditLog != "" || len(a.Events) != 0 {
+		t.Errorf("attribution: %+v", a)
 	}
 	if !strings.Contains(unreadable.Reason, "no_such_type") {
 		t.Errorf("reason: %q", unreadable.Reason)
@@ -142,7 +142,7 @@ func TestMCPScan_WalksTheStack(t *testing.T) {
 	// By address, each reads the same, alone.
 	for _, want := range out.Resources {
 		one, _ := scanCall(t, g.session, map[string]any{"address": want.Address})
-		if fmt.Sprintf("%+v", one.Resources) != fmt.Sprintf("%+v", []scanServedResource{want}) || one.Summary.Total != 1 {
+		if !reflect.DeepEqual(one.Resources, []scanServedResource{want}) || one.Summary.Total != 1 {
 			t.Errorf("by address: %+v\nin the walk: %+v", one, want)
 		}
 	}

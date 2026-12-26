@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -13,12 +14,14 @@ import (
 // ubiquex-knowledge/plans/cli-to-mcp-migration.md §5). What has happened
 // in one served stack, newest first, in pages.
 //
-// It differs from `ubx history --json` in three ways. It returns only the
+// It differs from `ubx history --json` in four ways. It returns only the
 // named stack's proposals: one git-local ledger can hold several stacks',
 // and the others in it are not served
 // (ubiquex-knowledge/decisions/0010-the-served-set-is-the-only-scope.md,
-// 2026-12-20 amendment). It returns a page at a time. And it marks an
-// acceptance whose method no longer exists.
+// 2026-12-20 amendment). It returns a page at a time. It marks an
+// acceptance whose method no longer exists. And it says what became of each
+// proposal, and of each resource in it, so that what has happened in a stack
+// can be told from one answer (UBI-349).
 
 type historyServedInput struct {
 	Stack  string `json:"stack" jsonschema:"a stack name, as the stacks tool lists it"`
@@ -28,15 +31,22 @@ type historyServedInput struct {
 
 // historyServedToolDescription is everything the model knows about what
 // history covers. Its claims are in TestMCP_DescriptionClaimsAreTested.
-const historyServedToolDescription = "List what has happened in a served stack: its proposals, newest first, each with its id, kind, summary, " +
-	"how many resources it creates, changes and terminates, and who accepted it, when and by what method. " +
+const historyServedToolDescription = "List what has happened in a served stack: its proposals, newest first, each with its id, kind, summary and outcome, " +
+	"and who accepted it, when and by what method. " +
+	"An entry is a change somebody approved, not one that happened: outcome says whether it did. applied: all of it took effect. partially_applied: some of it did. " +
+	"failed: it was tried and nothing in it is known to have taken effect. refused: ubx stopped before changing anything. not_applied: it was approved and no apply has been run. " +
+	"unfinished: an apply began and recorded no end. recorded: an adoption or adopted drift, which only writes down what was already there. " +
+	"creates, changes and terminates count what it set out to do. resources is what became of each one: its address, op, outcome, and the error, cut short, if it did not take effect; " +
+	"there, unknown means the provider was asked and ubx cannot tell whether it was done. The last such outcome in the ledger counts, whatever an earlier attempt gave. " +
+	"apply_finished_at is when its last apply ended. words explains the outcomes in the answer. " +
+	"If the resources of a page do not fit in one answer, resources_omitted counts the ones left out of an entry; its outcome covers them. " +
 	"Use this for questions about the past. state reports only what the stack holds now: a resource that was created and later destroyed is gone from state, " +
 	"while its proposals stay here, so a stack with no resources can still have a history. " +
 	"Returns only the named stack's proposals, and total counts only those. " +
 	"Returns at most limit entries. truncated is true when the stack has older proposals than the last one returned; to get them, call again with before set to that entry's id. " +
 	"total is always the stack's whole history, whatever before and limit are. " +
 	"accepted_via is the acceptance method as recorded; removed_method marks one that no longer exists, kept as history. " +
-	"This lists acceptances without re-checking them: pass an id to why to learn whether an approval still holds, and what the proposal changed, with the values before and after. " +
+	"This answers what has happened by itself. Only for more about one entry, pass an id to why: whether its approval still holds, which this does not check, what the proposal changed, with the values before and after, and every step and error of its applies. " +
 	"Reads the stack's ledger only; it never contacts a provider and writes nothing."
 
 func registerServedHistoryTool(server *mcp.Server, served *servedStacks) {
@@ -60,7 +70,7 @@ func registerServedHistoryTool(server *mcp.Server, served *servedStacks) {
 		if err != nil {
 			return nil, nil, fmt.Errorf("history: %w", err)
 		}
-		out, err := servedHistory(chain, st.Name, in.Before, historyToolLimit(in.Limit))
+		out, err := servedHistory(ledger, chain, st.Name, in.Before, historyToolLimit(in.Limit))
 		if err != nil {
 			return nil, nil, err
 		}
@@ -78,7 +88,7 @@ func registerServedHistoryTool(server *mcp.Server, served *servedStacks) {
 // another stack's and one that is nobody's therefore take the same path
 // to the same refusal, which must not say which it was: the other stack
 // is not served, and that it has a given proposal is its own history.
-func servedHistory(chain []*core.Proposal, stack, before string, limit int) (*historyJSON, error) {
+func servedHistory(ledger *core.Ledger, chain []*core.Proposal, stack, before string, limit int) (*historyJSON, error) {
 	var own []*core.Proposal
 	end := -1
 	for _, p := range chain {
@@ -102,7 +112,53 @@ func servedHistory(chain []*core.Proposal, stack, before string, limit int) (*hi
 	for i := range out.Entries {
 		out.Entries[i].RemovedMethod = core.RemovedAcceptanceMethod(out.Entries[i].AcceptedVia) != ""
 	}
+	if err := historyOutcomes(ledger, page, &out); err != nil {
+		return nil, fmt.Errorf("history: %w", err)
+	}
 	return &out, nil
+}
+
+const (
+	// historyMaxResourceBytes is how much of one answer the entries'
+	// resources may take, as JSON.
+	historyMaxResourceBytes = 48 << 10
+	// historyMaxErrorBytes is how much of an error an entry repeats.
+	historyMaxErrorBytes = 300
+)
+
+// historyOutcomes fills in what became of each entry of out, which are the
+// newest of page's proposals, newest first.
+func historyOutcomes(ledger *core.Ledger, page []*core.Proposal, out *historyJSON) error {
+	out.Words = words{}
+	left := historyMaxResourceBytes
+	for i := range out.Entries {
+		e, p := &out.Entries[i], page[len(page)-1-i]
+		attempts, err := ledger.ApplyAttempts(p.ID)
+		if err != nil {
+			return err
+		}
+		e.Outcome = proposalOutcome(p, attempts)
+		out.Words.add(e.Outcome)
+		if n := len(attempts); n > 0 && attempts[n-1].Summary != nil {
+			e.ApplyFinishedAt = attempts[n-1].Summary.FinishedAt
+		}
+		for _, target := range proposalTargets(p) {
+			r := historyResourceJSON{Address: target.addr.String(), Op: target.op, Outcome: changeOutcome(p.Kind, attempts, target.addr)}
+			r.Error = lastError(attempts, target.addr, r.Outcome, historyMaxErrorBytes)
+			b, err := json.Marshal(r)
+			if err != nil {
+				return err
+			}
+			if len(b) > left {
+				e.ResourcesOmitted++
+				continue
+			}
+			left -= len(b)
+			e.Resources = append(e.Resources, r)
+			out.Words.add(r.Outcome)
+		}
+	}
+	return nil
 }
 
 // historyToolLimit applies history's default and ceiling.
