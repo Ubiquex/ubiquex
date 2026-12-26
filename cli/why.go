@@ -16,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/ubiquex/ubiquex/core"
+	"github.com/ubiquex/ubiquex/core/executor"
 	"github.com/ubiquex/ubiquex/core/resolver"
 )
 
@@ -306,7 +307,7 @@ func renderApplies(out io.Writer, st *styler, attempts []*core.ApplyRecord) {
 		for _, ra := range a.Resources {
 			fmt.Fprintf(out, "    %s\n", ra.Address)
 			// UBI-30: a destroy's own terminal "applied"/"shipped" transition
-			// means either "destroyed" or "already_absent" -- neither of
+			// means "destroyed", "already_absent" or "gone_cause_unknown" -- none of
 			// which reads as a create/modify's own plain "shipped" at all,
 			// so this is called out explicitly on that exact line rather
 			// than leaving a reader to notice and interpret the reconcile:
@@ -510,20 +511,21 @@ func renderDestroys(out io.Writer, st *styler, destroys []core.DestroyEntry, ind
 }
 
 // destroyOutcome returns reconciliation's own last entry's Outcome if it's
-// one of the two destroy-terminal values (UBI-30, ubiquex-knowledge/docs/engine/executor.md's
-// "shipping destroys" amendment: destroyed | already_absent) -- "" for a
+// one of the values a finished destroy ends on (UBI-30, ubiquex-knowledge/docs/engine/executor.md's
+// "shipping destroys" amendment: destroyed | already_absent, and
+// gone_cause_unknown since UBI-350) -- "" for a
 // create/modify (whose own Reconciliation outcomes, if ever recorded at
 // all, are always applied/failed/inconclusive) or for a destroy resource
 // with no reconciliation recorded (shouldn't happen once a destroy
 // reaches ResourceApplied, core/executor's own shipDestroyNode always
 // records at least one entry first, but never misrepresented as one of
-// the two if it somehow did).
+// them if it somehow did).
 func destroyOutcome(reconciliation []core.ReconciliationAttempt) string {
 	if len(reconciliation) == 0 {
 		return ""
 	}
 	switch last := reconciliation[len(reconciliation)-1].Outcome; last {
-	case "destroyed", "already_absent":
+	case executor.OutcomeDestroyed, executor.OutcomeAlreadyAbsent, executor.OutcomeGoneCauseUnknown:
 		return last
 	default:
 		return ""

@@ -47,6 +47,8 @@ type fakeApplier struct {
 	// this change that is no longer implied by the resulting state. This
 	// counts the side-effecting call directly rather than inferring it.
 	applyCalls map[string]int
+
+	unsendable error // UBI-350: see CheckApply
 }
 
 // applyCallsFor reports how many ApplyResourceChange calls this fixture
@@ -190,6 +192,12 @@ func (f *fakeApplier) ReadResource(ctx context.Context, resourceSchema any, type
 // found: skipping Plan silently no-ops a real destroy).
 func (f *fakeApplier) PlanResourceChange(ctx context.Context, resourceSchema any, typeName string, priorState, proposedNewState json.RawMessage) (json.RawMessage, []byte, error) {
 	return proposedNewState, []byte("fake-planned-private"), nil
+}
+
+// CheckApply satisfies executor.Applier (UBI-350). unsendable, if set, is
+// what is wrong with every request.
+func (f *fakeApplier) CheckApply(ctx context.Context, resourceSchema any, typeName string, priorState, plannedState json.RawMessage) error {
+	return f.unsendable
 }
 
 func (f *fakeApplier) ApplyResourceChange(ctx context.Context, resourceSchema any, typeName string, priorState, plannedState json.RawMessage, plannedPrivate []byte) (json.RawMessage, json.RawMessage, error) {

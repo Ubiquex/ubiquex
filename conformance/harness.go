@@ -77,15 +77,11 @@ func (a stateReaderAdapter) ReadResource(ctx context.Context, resourceSchema any
 func (a stateReaderAdapter) ApplyResourceChange(ctx context.Context, resourceSchema any, typeName string, priorState, plannedState json.RawMessage, plannedPrivate []byte) (json.RawMessage, json.RawMessage, error) {
 	rs, ok := resourceSchema.(*provider.Schema)
 	if !ok {
-		return nil, nil, fmt.Errorf("stateReaderAdapter: unexpected resource schema type %T", resourceSchema)
+		return nil, nil, &executor.NotSentError{Err: fmt.Errorf("stateReaderAdapter: unexpected resource schema type %T", resourceSchema)}
 	}
 	result, err := a.p.ApplyResourceChange(ctx, rs, typeName, priorState, plannedState, plannedState, plannedPrivate)
 	if err != nil {
-		var diag *provider.DiagnosticError
-		if errors.As(err, &diag) {
-			return nil, nil, &executor.TerminalError{Err: err}
-		}
-		return nil, nil, err
+		return nil, nil, applyError(err)
 	}
 	if len(result) == 0 {
 		return result, nil, nil
@@ -104,6 +100,30 @@ func (a stateReaderAdapter) ApplyResourceChange(ctx context.Context, resourceSch
 	}
 	lookup := core.DeriveLookupFromResult(redacted, requiredAttrs)
 	return redacted, lookup, nil
+}
+
+// CheckApply satisfies executor.Applier (UBI-350): what ApplyResourceChange
+// above does before it asks the provider, with the same errors.
+func (a stateReaderAdapter) CheckApply(ctx context.Context, resourceSchema any, typeName string, priorState, plannedState json.RawMessage) error {
+	rs, ok := resourceSchema.(*provider.Schema)
+	if !ok {
+		return &executor.NotSentError{Err: fmt.Errorf("stateReaderAdapter: unexpected resource schema type %T", resourceSchema)}
+	}
+	return applyError(provider.CheckApply(ctx, rs, priorState, plannedState, plannedState))
+}
+
+// applyError says of an apply error what core/executor needs to know: that
+// the provider answered with a diagnostic, or that it was never asked.
+func applyError(err error) error {
+	var diag *provider.DiagnosticError
+	var notSent *provider.NotSentError
+	switch {
+	case errors.As(err, &notSent):
+		return &executor.NotSentError{Err: err}
+	case errors.As(err, &diag):
+		return &executor.TerminalError{Err: err}
+	}
+	return err
 }
 
 // PlanResourceChange satisfies executor.Applier — mirrors

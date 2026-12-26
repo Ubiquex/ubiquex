@@ -115,3 +115,55 @@ func TestApplyResourceChange_Timeout_V6V5(t *testing.T) {
 		})
 	}
 }
+
+// TestApplyResourceChange_NotSentError_V6V5: an error is a NotSentError if
+// it came before the request was sent, and never otherwise (UBI-350).
+// CheckApply finds the same ones.
+func TestApplyResourceChange_NotSentError_V6V5(t *testing.T) {
+	good, bad := json.RawMessage(`{"id":"i","name":"a","tags":{}}`), json.RawMessage(`{"id":"i","name":{"first":"a"},"tags":{}}`)
+	live := context.Background()
+	stopped, stop := context.WithCancel(live)
+	stop()
+	for _, mode := range []string{"ok-v6", "ok-v5"} {
+		for _, tt := range []struct {
+			name           string
+			ctx            context.Context
+			prior, planned json.RawMessage
+			apply          string
+			notSent        bool
+		}{
+			{"a planned value of the wrong type", live, good, bad, "ok", true},
+			{"a prior value of the wrong type", live, bad, good, "ok", true},
+			{"stopped before the call", stopped, good, good, "ok", true},
+			{"refused by the provider", live, good, good, "diagnostic-error", false},
+			{"stopped during the call", live, good, good, "hang", false},
+		} {
+			t.Run(mode+"/"+tt.name, func(t *testing.T) {
+				client, err := launchFake(t, mode, WithEnv("FAKEPROVIDER_APPLY_MODE="+tt.apply))
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer client.Close()
+				schemas, err := client.Provider.Schema(live)
+				if err != nil {
+					t.Fatal(err)
+				}
+				widget := schemas.Resources["fake_widget"]
+				checked := CheckApply(tt.ctx, widget, tt.prior, tt.planned, tt.planned)
+				ctx, cancel := context.WithTimeout(tt.ctx, 500*time.Millisecond)
+				defer cancel()
+				_, err = client.Provider.ApplyResourceChange(ctx, widget, "fake_widget", tt.prior, tt.planned, tt.planned, nil)
+				if err == nil {
+					t.Fatal("no error")
+				}
+				var notSent *NotSentError
+				if errors.As(err, &notSent) != tt.notSent {
+					t.Errorf("a NotSentError: %v; %v", !tt.notSent, err)
+				}
+				if tt.notSent && (checked == nil || checked.Error() != err.Error()) || !tt.notSent && checked != nil {
+					t.Errorf("CheckApply: %v; the call: %v", checked, err)
+				}
+			})
+		}
+	}
+}

@@ -86,6 +86,13 @@ type Applier interface {
 	// unconditionally required before a destroy's own Apply, not an
 	// optional refinement).
 	PlanResourceChange(ctx context.Context, resourceSchema any, typeName string, priorState, proposedNewState json.RawMessage) (plannedState json.RawMessage, plannedPrivate []byte, err error)
+
+	// CheckApply reports what would stop ApplyResourceChange from sending
+	// this request, such as a value of the wrong type, without asking the
+	// provider for anything (UBI-350). It is called before in_flight is
+	// recorded, so that a mistake ubx can find by itself is never recorded
+	// as a call whose result is unknown.
+	CheckApply(ctx context.Context, resourceSchema any, typeName string, priorState, plannedState json.RawMessage) error
 }
 
 // ApplierPool supplies an Applier for a given provider (source, version)
@@ -172,6 +179,21 @@ type TerminalError struct{ Err error }
 func (e *TerminalError) Error() string { return e.Err.Error() }
 func (e *TerminalError) Unwrap() error { return e.Err }
 
+// NotSentError is an ApplyResourceChange error from before the provider was
+// asked for anything, so the change was not made (UBI-350). An Applier may
+// return it only when that is certain: it is recorded as failed, a failed
+// create is created again, and if the first one did go through there are
+// then two. Any error from the call itself is something else.
+type NotSentError struct{ Err error }
+
+func (e *NotSentError) Error() string { return e.Err.Error() }
+func (e *NotSentError) Unwrap() error { return e.Err }
+
+func notSent(err error) bool {
+	var e *NotSentError
+	return errors.As(err, &e)
+}
+
 // applyErrorClassification classifies an error returned by
 // Applier.ApplyResourceChange for the RECORD. It decides whether the
 // attempt is worth repeating, and deliberately says nothing about whether
@@ -216,9 +238,7 @@ func (e *TerminalError) Unwrap() error { return e.Err }
 // lives one layer up, in provider/provider.go: a failure to ENCODE the
 // request never reached the provider and is a real definite negative,
 // while everything from the gRPC call onward is not. Those encode sites
-// already return plain errors that land here as retryable, which is the
-// safe direction, so tightening them is a separate, optional improvement
-// that saves a read-back rather than preventing a wrong record.
+// return a NotSentError, which never gets as far as an unknown result.
 func applyErrorClassification(err error) core.ErrorClassification {
 	var terminal *TerminalError
 	if errors.As(err, &terminal) {
@@ -567,9 +587,7 @@ func shipDriftRevert(ctx context.Context, l *core.Ledger, app Applier, providerS
 
 		if halted {
 			rcd.transition(ctx, ra, core.ResourcePending, "")
-			rcd.recordErr(ctx, ra, "a prior resource in this attempt failed freshness verification -- refusing remaining resources rather than proceeding past it", core.ErrorTerminal)
-			rcd.tally(core.ResourceFailed)
-			if err := rcd.persist(); err != nil {
+			if err := rcd.stopped(ctx, ra, hist, "a prior resource in this attempt failed freshness verification -- refusing remaining resources rather than proceeding past it", core.ErrorTerminal); err != nil {
 				return nil, err
 			}
 			continue
@@ -584,11 +602,9 @@ func shipDriftRevert(ctx context.Context, l *core.Ledger, app Applier, providerS
 		// operation, not an independent per-attribute one.
 		if paths := redactedAfterPaths(m); len(paths) > 0 {
 			rcd.transition(ctx, ra, core.ResourcePending, "")
-			rcd.recordErr(ctx, ra, fmt.Sprintf(
+			if err := rcd.stopped(ctx, ra, hist, fmt.Sprintf(
 				"declined: after value(s) at %s are redacted -- the ledger holds a salted hash, not the real secret material, and ubx will never construct a live apply from it; use `ubx revert-plan` for this resource's manual reconciliation steps instead",
-				strings.Join(paths, ", ")), core.ErrorTerminal)
-			rcd.tally(core.ResourceFailed)
-			if err := rcd.persist(); err != nil {
+				strings.Join(paths, ", ")), core.ErrorTerminal); err != nil {
 				return nil, err
 			}
 			continue
@@ -600,12 +616,10 @@ func shipDriftRevert(ctx context.Context, l *core.Ledger, app Applier, providerS
 		// unresolved (in_flight/unknown_post_timeout/still_unknown from a
 		// prior, possibly-crashed attempt) -- ubiquex-knowledge/docs/engine/executor.md's idempotency
 		// contract: never a blind re-apply on top of an unresolved unknown.
-		if hist.hasState && needsReconciliation(hist.lastState) {
+		if hist.unresolved() {
 			rcd.transition(ctx, ra, core.ResourcePending, "")
 			if !haveLookup {
-				rcd.recordErr(ctx, ra, "no resolution.inputs lookup key recorded for this resource", core.ErrorTerminal)
-				rcd.tally(core.ResourceFailed)
-				if err := rcd.persist(); err != nil {
+				if err := rcd.stopped(ctx, ra, hist, "no resolution.inputs lookup key recorded for this resource", core.ErrorTerminal); err != nil {
 					return nil, err
 				}
 				continue
@@ -680,6 +694,13 @@ func shipDriftRevert(ctx context.Context, l *core.Ledger, app Applier, providerS
 			continue
 		}
 
+		if err := app.CheckApply(ctx, resourceSchemas[m.Target.Type], m.Target.Type, observed, planned); err != nil {
+			if err := rcd.neverSent(ctx, ra, hist, err); err != nil {
+				return nil, err
+			}
+			continue
+		}
+
 		// THE invariant (ubiquex-knowledge/docs/engine/executor.md): in_flight is durably persisted
 		// before the risky ApplyResourceChange call, never after.
 		rcd.transition(ctx, ra, core.ResourceInFlight, "")
@@ -705,7 +726,14 @@ func shipDriftRevert(ctx context.Context, l *core.Ledger, app Applier, providerS
 			continue
 		}
 
-		// Any failed apply, whether the provider answered with a structured
+		if notSent(applyErr) {
+			if err := rcd.neverSent(ctx, ra, hist, applyErr); err != nil {
+				return nil, err
+			}
+			continue
+		}
+
+		// Any other failed apply, whether the provider answered with a structured
 		// diagnostic or the RPC never resolved at all, leaves reality
 		// unknown: ubiquex-knowledge/docs/engine/executor.md's ResourceUnknownPostTimeout, reality
 		// is asked, not assumed. The classification still distinguishes the
@@ -924,28 +952,28 @@ type resourceHistory struct {
 
 	// lastReconciliationOutcome is the most recent Reconciliation[].Outcome
 	// ever recorded for this address, across all attempts (UBI-30,
-	// ubiquex-knowledge/docs/engine/executor.md's "shipping destroys" amendment) -- a destroy's own
-	// disambiguator: a post-timeout not-found read resolves "destroyed"
-	// only when this was "present_matches" immediately beforehand, folded
-	// across the parent attempt chain so a kill -9 between the destroy
-	// landing and its result being recorded still resolves correctly on
-	// the next attempt, never falling back to treating a bare not-found as
-	// fresh "already_absent" just because THIS attempt never ran its own
-	// pre-check. Meaningless for a create/modify address (its own
-	// Reconciliation Outcomes are "applied"/"failed"/"inconclusive"); only
-	// shipDestroyNode ever reads this field.
+	// ubiquex-knowledge/docs/engine/executor.md's "shipping destroys" amendment). Only a
+	// destroy reads it, to say what a resource found gone by a later
+	// attempt shows (goneLater).
 	lastReconciliationOutcome string
 
-	// lastApplyClaimedSuccess folds forward whether the most recent
-	// transition INTO ResourceUnknownPostTimeout for this address (UBI-44)
-	// was reached because ApplyResourceChange itself reported success (a
-	// non-empty Detail, "provider reported a successful destroy...") or
-	// because the RPC was merely ambiguous (empty Detail, unchanged from
-	// before this amendment). Lets a resumed reconciliation (after a
-	// kill -9 between recording unknown_post_timeout and finishing the
-	// read-back) still record the correct, honestly-worded outcome instead
-	// of silently defaulting to the ambiguous-RPC wording.
+	// lastApplyClaimedSuccess is whether the provider reported that the
+	// last destroy call for this address succeeded (UBI-44), which its
+	// unknown_post_timeout transition says in its Detail. An attempt that
+	// resumes after a crash needs it to record the right outcome.
 	lastApplyClaimedSuccess bool
+
+	// interrupted is whether the last attempt that asked for a change to
+	// this address recorded nothing after asking: the process died, and so
+	// said nothing to anyone (UBI-350). Later attempts that could not look
+	// into it leave it so.
+	interrupted bool
+}
+
+// unresolved reports whether the provider was asked for a change to this
+// address and nothing recorded since says what became of it.
+func (h resourceHistory) unresolved() bool {
+	return h.hasState && needsReconciliation(h.lastState)
 }
 
 // foldResourceHistory folds addr's own ProviderResult forward as
@@ -956,6 +984,14 @@ type resourceHistory struct {
 // below), with no ProviderResult of its own, so naively preferring the
 // latest attempt would silently lose the real value the FIRST attempt
 // that actually applied it captured.
+//
+// Its state is folded the same way, for the same reason. An attempt that
+// ends at pending asked the provider for nothing, so it can't settle what
+// became of an earlier call, and the address stays unresolved (UBI-350).
+// Before, such an attempt was taken at its word: the next one found a
+// destroyed resource gone and recorded that ubx had not destroyed it, and
+// refused a modify that had landed as drift. ubx no longer ends an attempt
+// that way (recorder.stopped), and ledgers hold ones that did.
 func foldResourceHistory(attempts []*core.ApplyRecord, addr core.Address) resourceHistory {
 	var h resourceHistory
 	target := addr.String()
@@ -964,26 +1000,30 @@ func foldResourceHistory(attempts []*core.ApplyRecord, addr core.Address) resour
 			if ra.Address.String() != target {
 				continue
 			}
-			if st, ok := ra.LastState(); ok {
-				h.lastState = st
-				h.hasState = true
-			}
 			if len(ra.ProviderResult) > 0 {
 				h.lastProviderResult = ra.ProviderResult
 			}
 			for _, rec := range ra.Reconciliation {
 				h.lastReconciliationOutcome = rec.Outcome // last one wins -- attempts and each one's own Reconciliation slice are both walked in chronological order
 			}
+			asked := false
 			for _, t := range ra.Transitions {
-				if t.State == core.ResourceInFlight {
-					h.attemptsInFlight++
-					break // count once per attempt, regardless of how many transitions it recorded
+				if t.State == core.ResourcePending && h.unresolved() {
+					continue
+				}
+				h.lastState, h.hasState = t.State, true
+				switch t.State {
+				case core.ResourceInFlight:
+					asked = true
+					h.interrupted, h.lastApplyClaimedSuccess = true, false
+				case core.ResourceUnknownPostTimeout:
+					h.interrupted, h.lastApplyClaimedSuccess = false, t.Detail != ""
+				case core.ResourceApplied, core.ResourceFailed:
+					h.interrupted = false
 				}
 			}
-			for _, t := range ra.Transitions {
-				if t.State == core.ResourceUnknownPostTimeout {
-					h.lastApplyClaimedSuccess = t.Detail != "" // last one wins, same convention as lastReconciliationOutcome above
-				}
+			if asked {
+				h.attemptsInFlight++ // once per attempt, however many transitions it recorded
 			}
 		}
 	}
@@ -1622,9 +1662,7 @@ func shipChange(ctx context.Context, l *core.Ledger, pool ApplierPool, providerS
 	resolveFailedSync := func(key, message string) bool {
 		ra := raByAddr[key]
 		rcd.transition(ctx, ra, core.ResourcePending, "")
-		rcd.recordErr(ctx, ra, message, core.ErrorTerminal)
-		rcd.tally(core.ResourceFailed)
-		if err := rcd.persist(); err != nil {
+		if err := rcd.stopped(ctx, ra, hists[key], message, core.ErrorTerminal); err != nil {
 			select {
 			case fatalCh <- err:
 			default:
@@ -2038,32 +2076,35 @@ func retryCreateOnDependencyNotVisible(ctx context.Context, app Applier, addr co
 // core.readAndFingerprint's own callers already establish for modify
 // (VerifyFreshness and ReadAndFingerprint each call it again), confirmed
 // safe there against a real provider across UBI-26's own live sessions.
+//
+// An earlier attempt that died while it was creating is not followed by a
+// second create (UBI-350). Nothing can be looked up, so the resource stays
+// unknown, and this attempt says what that one could not: that it may
+// exist. An attempt after this one creates it, as it does after any create
+// whose result is unknown.
 func shipCreate(ctx context.Context, app Applier, providerConfig json.RawMessage, cn *createNode, ra *core.ResourceApply, resultsByAddr map[string]json.RawMessage, hist resourceHistory, rcd *recorder) error {
 	rcd.transition(ctx, ra, core.ResourcePending, "")
 
+	if hist.interrupted {
+		return unknownCreate(ctx, ra, rcd, "an earlier attempt was interrupted while creating this", errors.New(
+			"an earlier attempt was interrupted while it was creating this resource, and recorded no answer from the provider, so the resource may exist. This attempt did not create it again. Check the provider before applying again"))
+	}
+
 	if hist.attemptsInFlight >= maxApplyAttemptsPerResource {
-		rcd.recordErr(ctx, ra, fmt.Sprintf("retry budget exhausted after %d attempt(s)", hist.attemptsInFlight), core.ErrorTerminal)
-		rcd.tally(core.ResourceFailed)
-		return rcd.persist()
+		return rcd.stopped(ctx, ra, hist, fmt.Sprintf("retry budget exhausted after %d attempt(s)", hist.attemptsInFlight), core.ErrorTerminal)
 	}
 
 	var raw interface{}
 	if err := json.Unmarshal(cn.Config, &raw); err != nil {
-		rcd.recordErr(ctx, ra, fmt.Sprintf("decode config: %v", err), core.ErrorTerminal)
-		rcd.tally(core.ResourceFailed)
-		return rcd.persist()
+		return rcd.stopped(ctx, ra, hist, fmt.Sprintf("decode config: %v", err), core.ErrorTerminal)
 	}
 	substituted, err := substituteComputed(raw, resultsByAddr)
 	if err != nil {
-		rcd.recordErr(ctx, ra, fmt.Sprintf("resolve dependency output: %v", err), core.ErrorTerminal)
-		rcd.tally(core.ResourceFailed)
-		return rcd.persist()
+		return rcd.stopped(ctx, ra, hist, fmt.Sprintf("resolve dependency output: %v", err), core.ErrorTerminal)
 	}
 	planned, err := json.Marshal(substituted)
 	if err != nil {
-		rcd.recordErr(ctx, ra, fmt.Sprintf("construct planned state: %v", err), core.ErrorTerminal)
-		rcd.tally(core.ResourceFailed)
-		return rcd.persist()
+		return rcd.stopped(ctx, ra, hist, fmt.Sprintf("construct planned state: %v", err), core.ErrorTerminal)
 	}
 	// The backstop: Resolve already refuses such a create at plan time
 	// (resolver.ErrRedactedValue), so this fires only for a proposal
@@ -2072,23 +2113,21 @@ func shipCreate(ctx context.Context, app Applier, providerConfig json.RawMessage
 	// anything and before in_flight is recorded, so nothing is sent and
 	// nothing may exist.
 	if paths := redactedConfigPaths(planned); len(paths) > 0 {
-		rcd.recordErr(ctx, ra, fmt.Sprintf(
+		return rcd.stopped(ctx, ra, hist, fmt.Sprintf(
 			"declined: value(s) at %s are redacted, and a redacted value can't be applied -- the ledger holds a salted fingerprint of a sensitive attribute, not the real secret material, and ubx will never send that fingerprint to the provider as though it were the value",
 			strings.Join(paths, ", ")), core.ErrorTerminal)
-		rcd.tally(core.ResourceFailed)
-		return rcd.persist()
 	}
 
 	providerSchema, resourceSchemas, err := app.Schema(ctx)
 	if err != nil {
-		rcd.recordErr(ctx, ra, fmt.Sprintf("fetch schema: %v", err), core.ErrorRetryable)
-		rcd.tally(core.ResourceFailed)
-		return rcd.persist()
+		return rcd.stopped(ctx, ra, hist, fmt.Sprintf("fetch schema: %v", err), core.ErrorRetryable)
 	}
 	if err := app.Configure(ctx, providerSchema, providerConfig); err != nil {
-		rcd.recordErr(ctx, ra, fmt.Sprintf("configure provider: %v", err), core.ErrorRetryable)
-		rcd.tally(core.ResourceFailed)
-		return rcd.persist()
+		return rcd.stopped(ctx, ra, hist, fmt.Sprintf("configure provider: %v", err), core.ErrorRetryable)
+	}
+
+	if err := app.CheckApply(ctx, resourceSchemas[cn.Type], cn.Type, json.RawMessage("null"), planned); err != nil {
+		return rcd.neverSent(ctx, ra, hist, err)
 	}
 
 	// THE invariant (ubiquex-knowledge/docs/engine/executor.md): in_flight is durably persisted
@@ -2103,6 +2142,12 @@ func shipCreate(ctx context.Context, app Applier, providerConfig json.RawMessage
 
 	traceShipCreateConfig(ra.Address, planned)
 	result, lookup, applyErr := app.ApplyResourceChange(ctx, resourceSchemas[cn.Type], cn.Type, json.RawMessage("null"), planned, nil)
+
+	// Only the first call's own error can say this. Once a call has gone
+	// out, a retry that was not sent proves nothing about it.
+	if notSent(applyErr) {
+		return rcd.neverSent(ctx, ra, hist, applyErr)
+	}
 
 	// UBI-92: a failed create referencing an already-shipped same-batch
 	// dependency with a not-found-shaped error gets the SAME retry-with-
@@ -2163,8 +2208,14 @@ func shipCreate(ctx context.Context, app Applier, providerConfig json.RawMessage
 	// with no lookup key recorded, a wrongly-definite failure does not just
 	// mis-record the resource, it removes it from ubx's world entirely, and
 	// the next ship creates a second one.
-	rcd.recordErr(ctx, ra, applyErr.Error(), applyErrorClassification(applyErr))
-	rcd.transition(ctx, ra, core.ResourceUnknownPostTimeout, "")
+	return unknownCreate(ctx, ra, rcd, "", applyErr)
+}
+
+// unknownCreate records that a create was asked for and may have gone
+// through, and says so to whoever is watching.
+func unknownCreate(ctx context.Context, ra *core.ResourceApply, rcd *recorder, detail string, why error) error {
+	rcd.recordErr(ctx, ra, why.Error(), applyErrorClassification(why))
+	rcd.transition(ctx, ra, core.ResourceUnknownPostTimeout, detail)
 	rcd.tally(core.ResourceStillUnknown)
 
 	// Said out loud, because nothing else will say it. Every other path
@@ -2186,7 +2237,7 @@ func shipCreate(ctx context.Context, app Applier, providerConfig json.RawMessage
 	emitProgress(ctx, ProgressEvent{
 		Address: ra.Address.String(),
 		Kind:    "unverified",
-		Detail: fmt.Sprintf(`The create call was made and its outcome is unknown, so this resource
+		Detail: fmt.Sprintf(`Nobody knows whether this create went through, so this resource
 may exist in the provider. Nothing is recorded for it, which means a
 re-ship would try to create it again.
 
@@ -2211,27 +2262,21 @@ the error names what this provider expects.`,
 func shipModifyNode(ctx context.Context, app Applier, providerSource string, providerConfig json.RawMessage, p *core.Proposal, m core.Modification, ra *core.ResourceApply, resultsByAddr map[string]json.RawMessage, hist resourceHistory, rcd *recorder) error {
 	if paths := redactedAfterPaths(m); len(paths) > 0 {
 		rcd.transition(ctx, ra, core.ResourcePending, "")
-		rcd.recordErr(ctx, ra, fmt.Sprintf(
+		return rcd.stopped(ctx, ra, hist, fmt.Sprintf(
 			"declined: after value(s) at %s are redacted -- the ledger holds a salted hash, not the real secret material, and ubx will never construct a live apply from it; use `ubx revert-plan` for this resource's manual reconciliation steps instead",
 			strings.Join(paths, ", ")), core.ErrorTerminal)
-		rcd.tally(core.ResourceFailed)
-		return rcd.persist()
 	}
 
 	lookup, haveLookup := lookupFor(p, m.Target)
 
-	if hist.hasState && needsReconciliation(hist.lastState) {
+	if hist.unresolved() {
 		rcd.transition(ctx, ra, core.ResourcePending, "")
 		if !haveLookup {
-			rcd.recordErr(ctx, ra, "no resolution.inputs lookup key recorded for this resource", core.ErrorTerminal)
-			rcd.tally(core.ResourceFailed)
-			return rcd.persist()
+			return rcd.stopped(ctx, ra, hist, "no resolution.inputs lookup key recorded for this resource", core.ErrorTerminal)
 		}
 		substitutedMod, err := substituteModificationComputed(m, resultsByAddr)
 		if err != nil {
-			rcd.recordErr(ctx, ra, fmt.Sprintf("resolve dependency output: %v", err), core.ErrorTerminal)
-			rcd.tally(core.ResourceFailed)
-			return rcd.persist()
+			return rcd.stopped(ctx, ra, hist, fmt.Sprintf("resolve dependency output: %v", err), core.ErrorTerminal)
 		}
 		outcome := reconcileLoop(ctx, app, m.Target, lookup, substitutedMod, providerSource, providerConfig, rcd, ra)
 		rcd.tally(outcome)
@@ -2241,9 +2286,7 @@ func shipModifyNode(ctx context.Context, app Applier, providerSource string, pro
 	rcd.transition(ctx, ra, core.ResourcePending, "")
 
 	if hist.attemptsInFlight >= maxApplyAttemptsPerResource {
-		rcd.recordErr(ctx, ra, fmt.Sprintf("retry budget exhausted after %d attempt(s)", hist.attemptsInFlight), core.ErrorTerminal)
-		rcd.tally(core.ResourceFailed)
-		return rcd.persist()
+		return rcd.stopped(ctx, ra, hist, fmt.Sprintf("retry budget exhausted after %d attempt(s)", hist.attemptsInFlight), core.ErrorTerminal)
 	}
 
 	if err := core.VerifyFreshness(ctx, app, rcd.l, m.Target, providerSource, providerConfig, p); err != nil {
@@ -2257,36 +2300,30 @@ func shipModifyNode(ctx context.Context, app Applier, providerSource string, pro
 	}
 
 	if !haveLookup {
-		rcd.recordErr(ctx, ra, "no resolution.inputs lookup key recorded for this resource", core.ErrorTerminal)
-		rcd.tally(core.ResourceFailed)
-		return rcd.persist()
+		return rcd.stopped(ctx, ra, hist, "no resolution.inputs lookup key recorded for this resource", core.ErrorTerminal)
 	}
 
 	observed, _, err := core.ReadAndFingerprint(ctx, app, m.Target, providerSource, providerConfig, lookup)
 	if err != nil {
-		rcd.recordErr(ctx, ra, fmt.Sprintf("read prior state: %v", err), core.ErrorRetryable)
-		rcd.tally(core.ResourceFailed)
-		return rcd.persist()
+		return rcd.stopped(ctx, ra, hist, fmt.Sprintf("read prior state: %v", err), core.ErrorRetryable)
 	}
 
 	substitutedMod, err := substituteModificationComputed(m, resultsByAddr)
 	if err != nil {
-		rcd.recordErr(ctx, ra, fmt.Sprintf("resolve dependency output: %v", err), core.ErrorTerminal)
-		rcd.tally(core.ResourceFailed)
-		return rcd.persist()
+		return rcd.stopped(ctx, ra, hist, fmt.Sprintf("resolve dependency output: %v", err), core.ErrorTerminal)
 	}
 
 	planned, err := core.ApplyAfter(observed, substitutedMod)
 	if err != nil {
-		rcd.recordErr(ctx, ra, fmt.Sprintf("construct planned state: %v", err), core.ErrorTerminal)
-		rcd.tally(core.ResourceFailed)
-		return rcd.persist()
+		return rcd.stopped(ctx, ra, hist, fmt.Sprintf("construct planned state: %v", err), core.ErrorTerminal)
 	}
 	_, resourceSchemas, err := app.Schema(ctx)
 	if err != nil {
-		rcd.recordErr(ctx, ra, fmt.Sprintf("fetch schema: %v", err), core.ErrorRetryable)
-		rcd.tally(core.ResourceFailed)
-		return rcd.persist()
+		return rcd.stopped(ctx, ra, hist, fmt.Sprintf("fetch schema: %v", err), core.ErrorRetryable)
+	}
+
+	if err := app.CheckApply(ctx, resourceSchemas[m.Target.Type], m.Target.Type, observed, planned); err != nil {
+		return rcd.neverSent(ctx, ra, hist, err)
 	}
 
 	rcd.transition(ctx, ra, core.ResourceInFlight, "")
@@ -2335,6 +2372,10 @@ func shipModifyNode(ctx context.Context, app Applier, providerSource string, pro
 		return rcd.persist()
 	}
 
+	if notSent(applyErr) {
+		return rcd.neverSent(ctx, ra, hist, applyErr)
+	}
+
 	// A diagnostic and a dead RPC both leave reality unknown, and a modify
 	// can settle it: reconcileLoop reads the resource back through its own
 	// already-recorded lookup key and compares against the target. A
@@ -2370,12 +2411,9 @@ func shipModifyNode(ctx context.Context, app Applier, providerSource string, pro
 //     -- the real tfplugin convention for "destroy this," which
 //     cli/stateadapter.go's own Config==PlannedState convention already
 //     carries through with zero changes needed there.
-//  3. A post-timeout reconcile-by-query must distinguish "destroyed" from
-//     "already_absent" -- a bare not-found read is ambiguous in isolation,
-//     disambiguated by whether the immediately preceding observation
-//     (this attempt's own precheck, or a prior attempt's, folded via
-//     hist.lastReconciliationOutcome) confirmed the target was present and
-//     matching. See reconcileDestroyLoop.
+//  3. A resource found gone is recorded with what that shows about ubx's
+//     own call: OutcomeDestroyed, OutcomeAlreadyAbsent if ubx never made
+//     one, or OutcomeGoneCauseUnknown. See goneLater.
 //
 // first is what checkDestroyTargets found at this target before the attempt
 // applied anything, and ran the resources depending on it that this change
@@ -2395,34 +2433,25 @@ func shipDestroyNode(ctx context.Context, app Applier, providerSource string, pr
 	// prior, possibly-crashed attempt) -- the same idempotency contract
 	// creates/modifies already use: never a blind re-attempt on top of an
 	// unresolved unknown. A destroy that reached in_flight in a prior
-	// attempt skips straight here, never re-running its own precheck --
-	// hist.lastReconciliationOutcome (folded across that prior attempt)
-	// is what still lets reconcileDestroyLoop disambiguate correctly.
-	if hist.hasState && needsReconciliation(hist.lastState) {
+	// attempt skips straight here, never re-running its own precheck. That
+	// attempt saw the resource there just before it asked, so one that is
+	// gone now ends the destroy, whatever the reads since then said
+	// (UBI-350): before, a read-back that got no answer left it
+	// still_unknown in every later attempt.
+	if hist.unresolved() {
 		rcd.transition(ctx, ra, core.ResourcePending, "")
 		if !haveTarget {
-			rcd.recordErr(ctx, ra, errNoDestroyLookup.Error(), core.ErrorTerminal)
-			rcd.tally(core.ResourceFailed)
-			return rcd.persist()
+			return rcd.stopped(ctx, ra, hist, errNoDestroyLookup.Error(), core.ErrorTerminal)
 		}
-		priorPresentMatches := hist.lastReconciliationOutcome == OutcomePresentMatches || hist.lastReconciliationOutcome == OutcomePresentDiffersExcused
-		outcome := reconcileDestroyLoop(ctx, app, entry.Address, lookup, providerSource, providerConfig, priorPresentMatches, hist.lastApplyClaimedSuccess, rcd, ra)
+		outcome := reconcileDestroyLoop(ctx, app, entry.Address, lookup, providerSource, providerConfig, goneLater(hist), hist.lastApplyClaimedSuccess, rcd, ra)
 		rcd.tally(outcome)
 		return rcd.persist()
 	}
 
 	rcd.transition(ctx, ra, core.ResourcePending, "")
 
-	if hist.attemptsInFlight >= maxApplyAttemptsPerResource {
-		rcd.recordErr(ctx, ra, fmt.Sprintf("retry budget exhausted after %d attempt(s)", hist.attemptsInFlight), core.ErrorTerminal)
-		rcd.tally(core.ResourceFailed)
-		return rcd.persist()
-	}
-
 	if !haveTarget {
-		rcd.recordErr(ctx, ra, errNoDestroyLookup.Error(), core.ErrorTerminal)
-		rcd.tally(core.ResourceFailed)
-		return rcd.persist()
+		return rcd.stopped(ctx, ra, hist, errNoDestroyLookup.Error(), core.ErrorTerminal)
 	}
 
 	observed, hash, readErr := core.ReadAndFingerprint(ctx, app, entry.Address, providerSource, providerConfig, lookup)
@@ -2442,15 +2471,26 @@ func shipDestroyNode(ctx context.Context, app Applier, providerSource string, pr
 			detail = "it was there when this attempt began, and gone before its own destroy"
 			transition = "gone before its own destroy was attempted"
 		}
-		record(OutcomeAlreadyAbsent, detail)
+		outcome := OutcomeAlreadyAbsent
+		if hist.attemptsInFlight > 0 {
+			// An earlier attempt asked for this destroy, and a read-back
+			// then found the resource still there. The call may have taken
+			// effect after that, so it is not gone from before this change.
+			outcome, detail = OutcomeGoneCauseUnknown, "an earlier attempt tried to destroy it, and it was still there after that. It went later, by that attempt's call or by someone else's"
+			transition = "gone before this attempt destroyed it"
+		}
+		record(outcome, detail)
 		rcd.transition(ctx, ra, core.ResourceApplied, transition)
 		rcd.tally(core.ResourceApplied)
 		return rcd.persist()
 	}
+	// After the read, not before it: the budget is for destroy calls, and a
+	// resource that is gone needs none (UBI-350).
+	if hist.attemptsInFlight >= maxApplyAttemptsPerResource {
+		return rcd.stopped(ctx, ra, hist, fmt.Sprintf("retry budget exhausted after %d attempt(s)", hist.attemptsInFlight), core.ErrorTerminal)
+	}
 	if readErr != nil {
-		rcd.recordErr(ctx, ra, fmt.Sprintf("freshness recheck: %v", readErr), core.ErrorRetryable)
-		rcd.tally(core.ResourceFailed)
-		return rcd.persist()
+		return rcd.stopped(ctx, ra, hist, fmt.Sprintf("freshness recheck: %v", readErr), core.ErrorRetryable)
 	}
 	matches, diff := matchesApproved(ctx, app, entry, expectedHash, observed, hash)
 	switch {
@@ -2466,17 +2506,13 @@ func shipDestroyNode(ctx context.Context, app Applier, providerSource string, pr
 			nameAttributes(diff), strings.Join(ran, ", ")))
 	default:
 		record(OutcomePresentDrifted, "differs from what was approved: "+nameAttributes(diff))
-		rcd.recordErr(ctx, ra, fmt.Sprintf("not destroyed: it is not what was approved for destruction any more (%s), and that changed after this attempt began. %s",
+		return rcd.stopped(ctx, ra, hist, fmt.Sprintf("not destroyed: it is not what was approved for destruction any more (%s), and that changed after this attempt began. %s",
 			nameAttributes(diff), destroyAgainAdvice), core.ErrorTerminal)
-		rcd.tally(core.ResourceFailed)
-		return rcd.persist()
 	}
 
 	_, resourceSchemas, err := app.Schema(ctx)
 	if err != nil {
-		rcd.recordErr(ctx, ra, fmt.Sprintf("fetch schema: %v", err), core.ErrorRetryable)
-		rcd.tally(core.ResourceFailed)
-		return rcd.persist()
+		return rcd.stopped(ctx, ra, hist, fmt.Sprintf("fetch schema: %v", err), core.ErrorRetryable)
 	}
 
 	// A real PlanResourceChange call, unconditionally, before the risky
@@ -2539,9 +2575,13 @@ func shipDestroyNode(ctx context.Context, app Applier, providerSource string, pr
 		if err := rcd.persist(); err != nil {
 			return err
 		}
-		outcome := reconcileDestroyLoop(ctx, app, entry.Address, lookup, providerSource, providerConfig, true, true, rcd, ra)
+		outcome := reconcileDestroyLoop(ctx, app, entry.Address, lookup, providerSource, providerConfig, core.ReconciliationAttempt{Outcome: OutcomeDestroyed}, true, rcd, ra)
 		rcd.tally(outcome)
 		return rcd.persist()
+	}
+
+	if notSent(applyErr) {
+		return rcd.neverSent(ctx, ra, hist, applyErr)
 	}
 
 	// This branch used to short-circuit a structured ERROR diagnostic
@@ -2565,25 +2605,47 @@ func shipDestroyNode(ctx context.Context, app Applier, providerSource string, pr
 	if err := rcd.persist(); err != nil {
 		return err
 	}
-	outcome := reconcileDestroyLoop(ctx, app, entry.Address, lookup, providerSource, providerConfig, true, false, rcd, ra)
+	outcome := reconcileDestroyLoop(ctx, app, entry.Address, lookup, providerSource, providerConfig, core.ReconciliationAttempt{Outcome: OutcomeDestroyed}, false, rcd, ra)
 	rcd.tally(outcome)
 	return rcd.persist()
+}
+
+// goneLater is what a later attempt records when it finds a resource gone
+// whose destroy an earlier one asked for without learning the result. That
+// it is gone finishes the destroy. Whether ubx's call did it is another
+// question, and the record must not answer it with more than is known:
+//
+//   - The provider reported success, and now the resource is gone. That is
+//     OutcomeDestroyed, as it is within one attempt.
+//   - Nothing was read after the call, because the process died. The
+//     resource was there just before, and that is OutcomeDestroyed
+//     (ubiquex-knowledge/records/destroys-adversarial.md, row 3), with a Detail that
+//     says it is not proved.
+//   - Reads since then got no answer. The provider confirmed nothing, and
+//     time has passed in which someone may have removed what looked stuck.
+//     That is OutcomeGoneCauseUnknown.
+func goneLater(hist resourceHistory) core.ReconciliationAttempt {
+	switch {
+	case hist.lastApplyClaimedSuccess:
+		return core.ReconciliationAttempt{Outcome: OutcomeDestroyed}
+	case hist.lastReconciliationOutcome == OutcomePresentMatches || hist.lastReconciliationOutcome == OutcomePresentDiffersExcused:
+		return core.ReconciliationAttempt{Outcome: OutcomeDestroyed,
+			Detail: "the attempt that was destroying it was interrupted before it learned the result. It was there just before that and is gone now, which does not prove that ubx's call removed it"}
+	}
+	return core.ReconciliationAttempt{Outcome: OutcomeGoneCauseUnknown,
+		Detail: "an earlier attempt asked the provider to destroy it, and never learned the result. It is gone now, by that call or by someone else's"}
 }
 
 // reconcileDestroyLoop repeatedly reads addr's live state (reconcile-by-query)
 // -- universally now (UBI-44), not just after an ambiguous Apply result --
 // up to len(eventualConsistencyBackoffSchedule) times, distinguishing
-// "destroyed" from "already_absent"/"failed" per ubiquex-knowledge/docs/engine/executor.md's own
-// amendment:
+// a destroy that landed from one that did not, per
+// ubiquex-knowledge/docs/engine/executor.md's own amendment:
 //
-//   - A not-found read (core.ErrResourceUnreadable) resolves "destroyed"
-//     -- but ONLY when priorPresentMatches is true, i.e. the immediately
-//     preceding observation (this attempt's own precheck, or a prior
-//     attempt's, via hist.lastReconciliationOutcome) confirmed the target
-//     was present and matching before any attempt touched it. A bare
-//     not-found read is otherwise inconclusive, not "already_absent" --
-//     this package has no way to know whether the absence predates this
-//     destroy attempt entirely.
+//   - A not-found read (core.ErrResourceUnreadable) ends the destroy, and
+//     records gone. Every caller has asked the provider for the destroy,
+//     in this attempt or an earlier one, right after seeing the resource
+//     there.
 //   - A successful read (the target is still reachable) resolves "failed"
 //     -- presence itself, not a specific attribute's old value, is what
 //     proves the call never landed (unlike a modify's reconciliation,
@@ -2604,11 +2666,11 @@ func shipDestroyNode(ctx context.Context, app Applier, providerSource string, pr
 // never sufficient by itself, so this read-back is what actually earns the
 // destroyed verdict); false means the RPC was merely ambiguous (a
 // retryable error, or a resumed unresolved state folded from history). Both
-// still resolve identically on a genuine not-found read (destroyed) or an
+// still resolve identically on a genuine not-found read (gone) or an
 // exhausted budget (still_unknown) -- only the "still present" case's own
 // wording differs, since "the provider actively lied" is a materially more
 // serious finding than "the RPC hiccuped and we're not sure."
-func reconcileDestroyLoop(ctx context.Context, app Applier, addr core.Address, lookup json.RawMessage, providerSource string, providerConfig json.RawMessage, priorPresentMatches, applyClaimedSuccess bool, rcd *recorder, ra *core.ResourceApply) core.ResourceState {
+func reconcileDestroyLoop(ctx context.Context, app Applier, addr core.Address, lookup json.RawMessage, providerSource string, providerConfig json.RawMessage, gone core.ReconciliationAttempt, applyClaimedSuccess bool, rcd *recorder, ra *core.ResourceApply) core.ResourceState {
 	for attempt := 0; attempt < len(eventualConsistencyBackoffSchedule); attempt++ {
 		// ubiquex-knowledge/records/retired/cli-output-spec.md's own mandatory narration line: a
 		// provider that already claimed success (the common, honest case
@@ -2629,19 +2691,12 @@ func reconcileDestroyLoop(ctx context.Context, app Applier, addr core.Address, l
 		at := nowRFC3339()
 		switch {
 		case err != nil && errors.Is(err, core.ErrResourceUnreadable):
-			if priorPresentMatches {
-				rcd.mutate(ra, func(ra *core.ResourceApply) {
-					ra.Reconciliation = append(ra.Reconciliation, core.ReconciliationAttempt{At: at, Outcome: "destroyed"})
-				})
-				rcd.transition(ctx, ra, core.ResourceApplied, "confirmed by reconciliation")
-				return core.ResourceApplied
-			}
+			gone.At = at
 			rcd.mutate(ra, func(ra *core.ResourceApply) {
-				ra.Reconciliation = append(ra.Reconciliation, core.ReconciliationAttempt{
-					At: at, Outcome: "inconclusive",
-					Detail: "target unreadable, but no prior confirmed-present observation to attribute it to this attempt",
-				})
+				ra.Reconciliation = append(ra.Reconciliation, gone)
 			})
+			rcd.transition(ctx, ra, core.ResourceApplied, "confirmed by reconciliation")
+			return core.ResourceApplied
 		case err != nil:
 			rcd.mutate(ra, func(ra *core.ResourceApply) {
 				ra.Reconciliation = append(ra.Reconciliation, core.ReconciliationAttempt{At: at, Outcome: "inconclusive", Detail: err.Error()})

@@ -378,6 +378,8 @@ const applyToolDescription = "Apply a planned change that a human has already ap
 	"Someone else's change to it in that time cannot be told apart, so if you see present_differs_excused, tell the human which attributes it names. " +
 	"A local acceptance carries no record of what was shown, so the apply record's acceptance_tier says \"convenience\" for it, and \"loopback_render_checked\" otherwise. " +
 	"Safe to call again: a change already applied is reported, not applied twice. " +
+	"The one exception is a create whose result is unknown. The resource may exist, and calling apply again creates another, so note names it: the human has to check the provider first. " +
+	"If an earlier call was interrupted while creating a resource, this one does not create it, and reports it as such a create. " +
 	"Returns the acceptance (who approved, how, and the hash of what they were shown), the outcome, and the apply record. " +
 	"outcome is applied, partially_applied, failed (the provider was asked and nothing is known to have changed) or refused (ubx stopped before changing anything). The apply record is as the ledger keeps it, and its own summary says failed for a refused one too. " +
 	"words explains each word in the answer that is not plain, such as unknown_post_timeout, which does not mean that anything timed out."
@@ -486,11 +488,19 @@ func registerApplyTool(server *mcp.Server, served *servedStacks, channel approva
 		}
 		out.describeApply(p, attempts)
 		if out.Outcome != "applied" {
-			out.Note = "the change did not fully apply; the apply record says which resources failed and why. Calling apply again retries what did not apply"
+			out.Note = "the change did not fully apply; the apply record says which resources failed and why"
+			unknown := unknownCreates(p, attempts)
+			if len(unknown) == 0 {
+				out.Note += ". Calling apply again retries what did not apply"
+			}
 			if drifted := driftedDestroys(sealed); len(drifted) > 0 {
 				out.Note = fmt.Sprintf("the change did not fully apply: %s changed after the destroy was planned, so ubx did not destroy it. "+
 					"Calling apply again does not help while it differs, and neither does planning again until the ledger has recorded what is there now. No tool here does that: a human runs `ubx scan`, then `ubx accept`. "+
 					"The apply record says what differs and what was applied", strings.Join(drifted, ", "))
+			}
+			if len(unknown) > 0 {
+				out.Note += fmt.Sprintf(". Do not call apply again yet: %s may exist, because nobody knows whether the create went through, and calling apply again creates another. "+
+					"Ask the human to look at the provider first. If it is not there, call apply again. If it is, they adopt it with `ubx scan --lookup`, and what is left of this change has to be planned again", strings.Join(unknown, ", "))
 			}
 		}
 		return nil, out, nil
