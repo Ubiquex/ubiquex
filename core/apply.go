@@ -234,11 +234,11 @@ func (l *Ledger) shippedCreateFold(proposalID string, addr Address) (result, loo
 // own MOST RECENT transition is ResourceApplied -- the same per-resource,
 // not per-attempt, gating shippedCreateFold already established. For a
 // destroy specifically, reaching ResourceApplied at all only ever happens
-// via core/executor's own shipDestroyNode determining "destroyed" or
-// "already_absent" (never any other path produces it for a Delta.Destroys
+// via core/executor's own shipDestroyNode determining "destroyed",
+// "already_absent" or "gone_cause_unknown" (never any other path produces it for a Delta.Destroys
 // entry), so found alone is sufficient to know addr is tombstoned --
 // outcome (the last Reconciliation entry's own Outcome) is returned
-// alongside purely so a caller that wants to render WHICH of the two
+// alongside purely so a caller that wants to render WHICH of them
 // actually happened (`ubx why`) doesn't need its own separate fold.
 func (l *Ledger) shippedDestroyFold(proposalID string, addr Address) (outcome string, found bool, err error) {
 	attempts, err := l.ApplyAttempts(proposalID)
