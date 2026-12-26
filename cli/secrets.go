@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -141,6 +142,42 @@ func secretsIn(p *core.Proposal) ([]string, error) {
 	return names, nil
 }
 
+// secretsMaybeIn are the names of the declared secrets that applying p may
+// need as well: those behind attributes that it leaves as they are, which are
+// sent again if the provider does not return them (UBI-355).
+func secretsMaybeIn(p *core.Proposal, certain []string) []string {
+	var names []string
+	for _, m := range p.Delta.Modifies {
+		for _, ref := range m.UnchangedSecrets {
+			of, _ := core.SecretNames(ref)
+			for _, n := range of {
+				if !slices.Contains(certain, n) {
+					names = append(names, n)
+				}
+			}
+		}
+	}
+	sort.Strings(names)
+	return slices.Compact(names)
+}
+
+// maybeSecretsNote is a line of `ubx plan` about the secrets that p may need
+// and that have no value here, or "".
+func maybeSecretsNote(cfg *Config, p *core.Proposal) string {
+	certain, err := secretsIn(p)
+	if err != nil {
+		return ""
+	}
+	notSet := secretsWithoutValue(cfg, secretsMaybeIn(p, certain))
+	if len(notSet) == 0 {
+		return ""
+	}
+	return "there is no value here now for " + nameSecrets(notSet) + ". " + maybeNeeded
+}
+
+// maybeNeeded is said of a secret without a value that a plan may need.
+const maybeNeeded = "It is needed only if the provider does not return an attribute that this leaves as it is, and then the resource that has it is not modified"
+
 // checkSecretsDeclared refuses a proposal, which may come from a file, that
 // refers to a secret cfg does not declare, or has a $secret that is no
 // reference. Resolve refuses to make one.
@@ -187,8 +224,9 @@ func nameSecrets(names []string) string {
 }
 
 // applySecrets are the declared secrets of one apply. read, which
-// executor.Ship calls before it applies anything, is the one place that
-// takes a value from its source. The adapters of the apply share known, put
+// executor.Ship calls before it applies anything, and again for a secret that
+// a modify turns out to need, is the one place that takes a value from its
+// source. The adapters of the apply share known, put
 // the values into what they send, and take them out of what comes back.
 type applySecrets struct {
 	sources map[string]SecretSource

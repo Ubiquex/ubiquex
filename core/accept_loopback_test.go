@@ -342,6 +342,10 @@ func TestVerifyLoopbackAcceptance_AnOlderRenderStillVerifies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	v4, err := renderProposalAs(renderFixture(), rendererV4)
+	if err != nil {
+		t.Fatal(err)
+	}
 	// What someone would have to do to pass a v1 page off as this version's.
 	relabelled := bytes.Replace(v1, []byte(rendererV1), []byte(RendererVersion), 1)
 	altered := bytes.Replace(v1, []byte(`"redis"`), []byte(`"memcached"`), 1)
@@ -352,6 +356,7 @@ func TestVerifyLoopbackAcceptance_AnOlderRenderStillVerifies(t *testing.T) {
 		"v1":                 {v1, LoopbackVerified},
 		"v2":                 {v2, LoopbackVerified},
 		"v3":                 {v3, LoopbackVerified},
+		"v4":                 {v4, LoopbackVerified},
 		"v1, called current": {relabelled, LoopbackRerenderDiffers},
 		"v1, altered":        {altered, LoopbackRerenderDiffers},
 		"a version unknown":  {[]byte("ubx-render proposal/v0\n"), LoopbackRendererChanged},

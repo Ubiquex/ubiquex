@@ -370,6 +370,14 @@ type Modification struct {
 	// Additive and omitempty, like Sources below.
 	BeforeSecrets map[string]json.RawMessage `json:"before_secrets,omitempty"`
 
+	// UnchangedSecrets is the references of the sensitive attributes that this
+	// does not change, by path like BeforeSecrets (UBI-355). If the provider
+	// gives no value for one of them when the change is applied, the secret
+	// is sent again as it was, and whoever approves the change approves that.
+	// VerifyPlan checks what is here. A plan from before this field has none,
+	// and is refused only if it turns out to need one.
+	UnchangedSecrets map[string]json.RawMessage `json:"unchanged_secrets,omitempty"`
+
 	// Sources is what produced this change, the same shape a create
 	// records (UBI-281). Until this existed, provenance lived only on
 	// creates, so a resource created by a blueprint at v1 and modified

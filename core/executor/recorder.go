@@ -45,6 +45,10 @@ type recorder struct {
 
 	resultsByAddr map[string]json.RawMessage
 
+	// readSecrets is ReadSecrets' function, for a secret that a modify turns
+	// out to need (sendAgain).
+	readSecrets func(names []string) error
+
 	resourcesApplied      int64
 	resourcesFailed       int64
 	resourcesStillUnknown int64
@@ -54,12 +58,12 @@ type recorder struct {
 // owned map -- copied, never aliased, so a caller's own subsequent
 // mutation of its own seed map after this call can never race with the
 // recorder's internal one).
-func newRecorder(l *core.Ledger, rec *core.ApplyRecord, seed map[string]json.RawMessage) *recorder {
+func newRecorder(l *core.Ledger, rec *core.ApplyRecord, seed map[string]json.RawMessage, readSecrets func([]string) error) *recorder {
 	m := make(map[string]json.RawMessage, len(seed))
 	for k, v := range seed {
 		m[k] = v
 	}
-	return &recorder{l: l, rec: rec, resultsByAddr: m}
+	return &recorder{l: l, rec: rec, resultsByAddr: m, readSecrets: readSecrets}
 }
 
 // persist durably saves the current record -- the exact

@@ -189,6 +189,9 @@ type whyServedSteps struct {
 	Steps     []core.Transition            `json:"states,omitempty"`
 	ReadBacks []core.ReconciliationAttempt `json:"read_backs,omitempty"`
 	Errors    []core.ErrorRecord           `json:"errors,omitempty"`
+
+	SentAgainUnchanged map[string]core.SecretUse `json:"sent_again_unchanged,omitempty"`
+	NotKnown           []string                  `json:"not_known,omitempty"`
 }
 
 type whyServedDialogue struct {

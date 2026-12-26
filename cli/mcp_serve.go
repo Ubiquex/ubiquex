@@ -473,7 +473,7 @@ func registerStateTool(server *mcp.Server, served *servedStacks) {
 			"Pass address to also get that one resource's full recorded state (every attribute's current value), which is what a modify " +
 			"in plan has to be written against. summary.proposals_total counts every proposal the stack has recorded, so a stack with no live " +
 			"resources can still have a history: if it has proposals and no resources, call history to see what happened. Reads the ledger only; it never contacts a provider, so it cannot say whether live " +
-			"infrastructure still matches. For that, call scan. " +
+			"infrastructure still matches. For that, call scan. The state is what ubx last recorded. An attribute that the provider does not return is there as ubx sent it, and nothing has checked it since. " +
 			"A sensitive value is returned as a fingerprint. That includes one an older ubx recorded in the clear, once a scan or plan of this stack has found it; until then it is returned as stored.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in stateToolInput) (*mcp.CallToolResult, any, error) {
 		st, err := served.get(in.Stack)

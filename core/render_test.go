@@ -97,13 +97,13 @@ func mustRender(t *testing.T, p *Proposal) []byte {
 }
 
 // TestRenderProposal_Golden fixes the output format. A change to it shows
-// up as a diff to testdata/render/proposal.v4.golden, never as a silent
+// up as a diff to testdata/render/proposal.v5.golden, never as a silent
 // change to what approvers see. Regenerate deliberately with
 // UBX_UPDATE_GOLDEN=1, and bump RendererVersion in the same change. The
 // file of an older version is never regenerated: approvals hold its bytes.
 func TestRenderProposal_Golden(t *testing.T) {
 	got := mustRender(t, renderFixture())
-	path := filepath.Join("testdata", "render", "proposal.v4.golden")
+	path := filepath.Join("testdata", "render", "proposal.v5.golden")
 	if os.Getenv("UBX_UPDATE_GOLDEN") == "1" {
 		if err := os.WriteFile(path, got, 0o644); err != nil {
 			t.Fatal(err)
@@ -111,7 +111,7 @@ func TestRenderProposal_Golden(t *testing.T) {
 	}
 	wantGolden(t, path, got)
 
-	for version, file := range map[string]string{rendererV1: "proposal.v1.golden", rendererV2: "proposal.v2.golden", rendererV3: "proposal.v3.golden"} {
+	for version, file := range map[string]string{rendererV1: "proposal.v1.golden", rendererV2: "proposal.v2.golden", rendererV3: "proposal.v3.golden", rendererV4: "proposal.v4.golden"} {
 		old, err := renderProposalAs(renderFixture(), version)
 		if err != nil {
 			t.Fatal(err)
@@ -376,6 +376,31 @@ func TestRenderProposal_NamesSecrets(t *testing.T) {
 	p.Delta = widgetDelta([]string{"plain"}, nil, nil)
 	if got := string(mustRender(t, p)); strings.Contains(got, "You approve the names") {
 		t.Errorf("a change without a secret says it:\n%s", got)
+	}
+}
+
+// TestRenderProposal_SecretsSentAgain: under a modify, the approver reads which
+// secrets may be sent again although their attributes stay as they are, and
+// why. Under one it does not concern there is nothing of it. Version 4, which
+// approvals hold bytes of, has them among the rest.
+func TestRenderProposal_SecretsSentAgain(t *testing.T) {
+	p := sampleProposal()
+	note := jsonMap("note", `"two"`)
+	p.Delta = Delta{Modifies: []Modification{
+		{Target: Address{Stack: "payments", Type: "db", Name: "a"}, After: note, UnchangedSecrets: jsonMap("password", `{"$secret":{"name":"db_pw"}}`)},
+		{Target: Address{Stack: "payments", Type: "db", Name: "b"}, After: note},
+	}}
+	got := string(mustRender(t, p))
+	want := "      after   \"two\"\n    " + MaySendAgain + "\n      password  {\"$secret\":{\"name\":\"db_pw\"}}\n"
+	if !strings.Contains(got, want) || strings.Count(got, MaySendAgain) != 1 || strings.Contains(got, "unchanged_secrets") || strings.Contains(got, "It sets something from") {
+		t.Errorf("the page does not have, once:\n%s\nin:\n%s", want, got)
+	}
+	old, err := renderProposalAs(p, rendererV4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(old), MaySendAgain) || !strings.Contains(string(old), `unchanged_secrets.password = {"$secret":{"name":"db_pw"}}`) {
+		t.Errorf("version 4:\n%s", old)
 	}
 }
 

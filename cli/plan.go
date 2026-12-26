@@ -286,7 +286,7 @@ record the approval on its own and "ubx ship <hash>" later.`,
 					writeDivergenceNote(w, st, diverged)
 					writeUnappliedNote(w, st, unapplied)
 				},
-				omittedAttributesNote(generated, len(p.Delta.Modifies)))
+				omittedAttributesNote(generated, len(p.Delta.Modifies)), maybeSecretsNote(cfg, p))
 			// UBI-49 polish: the hash IS the reference (
 			// ubiquex-knowledge/records/retired/cli-output-spec.md principle 3) -- the plan file's own path on disk is
 			// an implementation detail nothing downstream ever needs (not

@@ -114,14 +114,14 @@ func checkDestroyTarget(ctx context.Context, l *core.Ledger, pool ApplierPool, p
 	if err != nil {
 		return destroyCheck{found: firstReadUnusable, err: fmt.Errorf("provider unavailable: %w", err), class: core.ErrorRetryable}
 	}
-	observed, hash, err := core.ReadAndFingerprint(ctx, app, l, n.addr, source, providerConfig, lookup)
+	read, err := core.ReadAndFingerprint(ctx, app, l, n.addr, source, providerConfig, lookup)
 	if errors.Is(err, core.ErrResourceUnreadable) {
 		return destroyCheck{found: firstReadAbsent}
 	}
 	if err != nil {
 		return destroyCheck{found: firstReadUnusable, err: err, class: core.ErrorRetryable}
 	}
-	if matches, diff := matchesApproved(ctx, app, *n.destroy, expected, observed, hash); !matches {
+	if matches, diff := matchesApproved(ctx, app, *n.destroy, expected, read.State, read.Hash); !matches {
 		return destroyCheck{found: firstReadDrifted, diff: diff}
 	}
 	return destroyCheck{found: firstReadMatches}

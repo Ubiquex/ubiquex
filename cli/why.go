@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -329,6 +331,12 @@ func renderApplies(out io.Writer, st *styler, attempts []*core.ApplyRecord) {
 				}
 				fmt.Fprintln(out)
 			}
+			for _, path := range slices.Sorted(maps.Keys(ra.SentAgainUnchanged)) {
+				fmt.Fprintf(out, "      %s %s %s\n", st.Dim("sent again, not changed:"), path, rawOrAbsent(ra.SentAgainUnchanged[path].Reference))
+			}
+			for _, path := range ra.NotKnown {
+				fmt.Fprintf(out, "      %s %s\n", st.Dim("not known, the provider made it and does not return it:"), path)
+			}
 			for _, e := range ra.Errors {
 				fmt.Fprintf(out, "      %s %s\n", st.Red(fmt.Sprintf("error (%s):", e.Classification)), e.Message)
 			}
@@ -438,6 +446,12 @@ func renderModifies(out io.Writer, st *styler, modifies []core.Modification, ind
 				before += " " + rawOrAbsent(was)
 			}
 			fmt.Fprintln(out, attrIndent+st.AttrChange(path, before, rawOrAbsent(m.After[path])))
+		}
+		if len(m.UnchangedSecrets) > 0 {
+			fmt.Fprintln(out, attrIndent+core.MaySendAgain)
+		}
+		for _, path := range slices.Sorted(maps.Keys(m.UnchangedSecrets)) {
+			fmt.Fprintln(out, attrIndent+"  "+path+" "+rawOrAbsent(m.UnchangedSecrets[path]))
 		}
 	}
 }

@@ -92,6 +92,16 @@ type ResourceApply struct {
 	// attempt set from a declared secret (UBI-351). It is written with
 	// in_flight. SecretReferences reads it back.
 	Secrets map[string]SecretUse `json:"secrets,omitempty"`
+
+	// SentAgainUnchanged is the sensitive attributes that this attempt sent
+	// again as they were, by dot-path: the change does not touch them, and
+	// the provider gave no value for them when it was read (UBI-355). They
+	// are no part of the change, so the fold does not look here.
+	SentAgainUnchanged map[string]SecretUse `json:"sent_again_unchanged,omitempty"`
+
+	// NotKnown is the sensitive attributes that the provider gave no value
+	// for and nobody can send, because the provider made the value itself.
+	NotKnown []string `json:"not_known,omitempty"`
 }
 
 // LastState returns ra's most recently recorded transition state, and

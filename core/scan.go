@@ -196,6 +196,9 @@ type ScanResult struct {
 	// type assertion (AttrOwnership) -- still opaque, still no import
 	// of package provider.
 	ResourceSchema any
+
+	// NotKnown is Observation.NotKnown: what Outcome says nothing about.
+	NotKnown []string
 }
 
 // ScanRequest describes one resource to scan.
@@ -231,10 +234,11 @@ type ScanRequest struct {
 // failed ("provider errors mid-scan" should be diagnosable, not just a bare
 // error).
 func RunScan(ctx context.Context, prov StateReader, l *Ledger, req ScanRequest) (*ScanResult, error) {
-	observed, hash, resourceSchema, err := readAndFingerprint(ctx, prov, l, req.Address, req.ProviderSource, req.ProviderConfig, req.CurrentState)
+	read, err := ReadAndFingerprint(ctx, prov, l, req.Address, req.ProviderSource, req.ProviderConfig, req.CurrentState)
 	if err != nil {
 		return nil, fmt.Errorf("scan %s: %w", req.Address, err)
 	}
+	observed, hash, resourceSchema := read.State, read.Hash, read.ResourceSchema
 
 	// Drift is classified against the ledger's own reconstructed truth
 	// (FoldState), not merely the last thing a scan happened to observe
@@ -263,6 +267,7 @@ func RunScan(ctx context.Context, prov StateReader, l *Ledger, req ScanRequest) 
 		Lookup:           req.CurrentState,
 		ProviderChecksum: req.ProviderChecksum,
 		ResourceSchema:   resourceSchema,
+		NotKnown:         read.NotKnown,
 	}
 	switch {
 	case !found:
@@ -414,68 +419,85 @@ func isZeroishLiteral(raw json.RawMessage) bool {
 	}
 }
 
-// ReadAndFingerprint exports readAndFingerprint's own read pipeline for
-// core/executor (UBI-26): unlike VerifyFreshness, which only compares a
-// fresh read's hash against a recorded one and discards the body,
-// core/executor needs the full observed state itself, to construct an
-// ApplyResourceChange request's PriorState/PlannedState (ubiquex-knowledge/docs/engine/executor.md
-// -- "Constructing PlannedState without planning"). Behaves identically to
-// what RunScan/VerifyFreshness already do internally; this is a reuse, not
-// a second read pipeline. l is nil for a data source, which has no state.
-func ReadAndFingerprint(ctx context.Context, prov StateReader, l *Ledger, addr Address, providerSource string, providerConfig, currentState json.RawMessage) (observed json.RawMessage, hash string, err error) {
-	observed, hash, _, err = readAndFingerprint(ctx, prov, l, addr, providerSource, providerConfig, currentState)
-	return observed, hash, err
-}
-
-// readAndFingerprint fetches the provider's schema, configures it, reads
-// addr's live state, and fingerprints it. Shared by RunScan and
-// VerifyFreshness so both apply the exact same read pipeline.
+// ReadAndFingerprint reads addr's live state: it fetches the provider's
+// schema, configures it, reads, and fingerprints the answer. RunScan,
+// VerifyFreshness and core/executor (UBI-26) all read a resource this way. If
+// l holds addr as live, the provider is sent what l recorded (readstate.go).
+// lookup's values win where both have one.
+//
+// l is nil for a read that compares nothing with the ledger: of a data source,
+// or to see whether a resource is there at all, which what was sent must not
+// answer.
+//
 // providerSource is used only for ErrResourceUnreadable's teaching-error
 // hint (see lookupHintText); it never affects the read itself and may be
-// empty. resourceSchema is the same opaque handle passed into
-// ReadResource, returned back out so RunScan can type-assert it against
-// AttrOwnership (UBI-63 session 3) without a second Schema() round
-// trip -- ReadAndFingerprint's own exported signature is unchanged, so
-// core/executor's five call sites (a different concern, verifying
-// freshness before an apply, not classifying a drift verdict) need no
-// changes.
+// empty.
 //
 // An attribute that l holds as a fingerprint comes back as one, also where
 // the schema does not call it sensitive (UBI-351).
-func readAndFingerprint(ctx context.Context, prov StateReader, l *Ledger, addr Address, providerSource string, providerConfig, currentState json.RawMessage) (observed json.RawMessage, hash string, resourceSchema any, err error) {
+func ReadAndFingerprint(ctx context.Context, prov StateReader, l *Ledger, addr Address, providerSource string, providerConfig, lookup json.RawMessage) (*Observation, error) {
+	o := &Observation{}
+	observed, err := readWith(ctx, prov, l, addr, providerSource, providerConfig, func(resourceSchema any) (json.RawMessage, error) {
+		o.ResourceSchema = resourceSchema
+		return l.stateToSend(prov, resourceSchema, addr, lookup)
+	})
+	if err != nil {
+		return nil, err
+	}
+	o.State = observed
+	if l != nil {
+		chain, err := l.Chain()
+		if err != nil {
+			return nil, err
+		}
+		recorded, err := l.foldStateOverChain(chain, addr)
+		if err != nil {
+			return nil, err
+		}
+		if recorded.Found {
+			if err := o.compareWith(recorded); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if o.Hash, err = ObservedHash(o.State); err != nil {
+		return nil, err
+	}
+	return o, nil
+}
+
+// readWith is the read itself, with what toSend says as the current state.
+func readWith(ctx context.Context, prov StateReader, l *Ledger, addr Address, providerSource string, providerConfig json.RawMessage, toSend func(resourceSchema any) (json.RawMessage, error)) (observed json.RawMessage, err error) {
 	providerSchema, resourceSchemas, err := prov.Schema(ctx)
 	if err != nil {
-		return nil, "", nil, fmt.Errorf("fetch schema: %w", err)
+		return nil, fmt.Errorf("fetch schema: %w", err)
 	}
 	resourceSchema, ok := resourceSchemas[addr.Type]
 	if !ok {
-		return nil, "", nil, fmt.Errorf("%w: %q", ErrUnknownResourceType, addr.Type)
+		return nil, fmt.Errorf("%w: %q", ErrUnknownResourceType, addr.Type)
 	}
 	if sp, ok := prov.(SensitivePlacer); ok && l != nil {
 		if places, ok := sp.SensitivePlaces(resourceSchema, addr.Type); ok {
 			if err := l.LearnSensitive(map[string][]string{addr.Type: places}); err != nil {
-				return nil, "", nil, err
+				return nil, err
 			}
 		}
 	}
 	if err := prov.Configure(ctx, providerSchema, providerConfig); err != nil {
-		return nil, "", nil, fmt.Errorf("configure provider: %w", err)
+		return nil, fmt.Errorf("configure provider: %w", err)
 	}
-	observed, err = prov.ReadResource(ctx, resourceSchema, addr.Type, currentState)
+	sent, err := toSend(resourceSchema)
 	if err != nil {
-		return nil, "", nil, fmt.Errorf("read resource: %w", err)
+		return nil, err
+	}
+	observed, err = prov.ReadResource(ctx, resourceSchema, addr.Type, sent)
+	if err != nil {
+		return nil, fmt.Errorf("read resource: %w", err)
 	}
 	if len(observed) == 0 || string(observed) == "null" {
-		return nil, "", nil, fmt.Errorf("%w: %s", ErrResourceUnreadable, lookupHintText(prov, providerSource, addr.Type))
+		return nil, fmt.Errorf("%w: %s", ErrResourceUnreadable, lookupHintText(prov, providerSource, addr.Type))
 	}
-	if observed, err = l.fingerprintAsRecorded(addr, observed); err != nil {
-		return nil, "", nil, err
-	}
-	hash, err = ObservedHash(observed)
-	if err != nil {
-		return nil, "", nil, err
-	}
-	return observed, hash, resourceSchema, nil
+	return l.fingerprintAsRecorded(addr, observed)
 }
 
 // lookupHintText builds ErrResourceUnreadable's teaching-error suffix
@@ -680,7 +702,11 @@ func GenerateRevertProposal(l *Ledger, stack string, res *ScanResult) (*Proposal
 	if len(before) == 0 && len(after) == 0 {
 		return nil, ErrNormalizationNoiseOnly
 	}
-	modifies := []Modification{{Target: res.Address, Before: before, After: after}}
+	secrets, err := l.SecretReferences(res.Address)
+	if err != nil {
+		return nil, fmt.Errorf("generate revert proposal: %w", err)
+	}
+	modifies := []Modification{{Target: res.Address, Before: before, After: after, UnchangedSecrets: UnchangedSecrets(secrets, before, after)}}
 
 	return &Proposal{
 		SchemaVersion: SchemaVersion,
@@ -749,10 +775,11 @@ func VerifyFreshness(ctx context.Context, prov StateReader, l *Ledger, addr Addr
 		return fmt.Errorf("verify freshness: resolution.inputs entry for %s has no recorded lookup key", addr)
 	}
 
-	observed, fresh, resourceSchema, err := readAndFingerprint(ctx, prov, l, addr, providerSource, providerConfig, lookup)
+	read, err := ReadAndFingerprint(ctx, prov, l, addr, providerSource, providerConfig, lookup)
 	if err != nil {
 		return fmt.Errorf("verify freshness: %w", err)
 	}
+	observed, fresh, resourceSchema := read.State, read.Hash, read.ResourceSchema
 	if fresh == recorded {
 		return nil
 	}
@@ -764,7 +791,7 @@ func VerifyFreshness(ctx context.Context, prov StateReader, l *Ledger, addr Addr
 			}
 		}
 	}
-	return fmt.Errorf("%w: %s recorded %s, now %s", ErrStaleObservation, addr, recorded, fresh)
+	return fmt.Errorf("%w: %s recorded %s, now %s. Look at what changed with `ubx scan`, and plan the change again", ErrStaleObservation, addr, recorded, fresh)
 }
 
 // VerifyDataSourceFreshness re-checks every "data_source"-kind
@@ -813,12 +840,12 @@ func VerifyDataSourceFreshness(ctx context.Context, prov StateReader, providerSo
 		if len(in.Lookup) == 0 {
 			return fmt.Errorf("verify data source freshness: resolution.inputs entry for %s has no recorded lookup key", addr)
 		}
-		_, fresh, _, err := readAndFingerprint(ctx, prov, nil, addr, providerSource, providerConfig, in.Lookup)
+		read, err := ReadAndFingerprint(ctx, prov, nil, addr, providerSource, providerConfig, in.Lookup)
 		if err != nil {
 			return fmt.Errorf("verify data source freshness: %w", err)
 		}
-		if fresh != in.ObservedHash {
-			return fmt.Errorf("%w: %s recorded %s, now %s", ErrStaleObservation, addr, in.ObservedHash, fresh)
+		if read.Hash != in.ObservedHash {
+			return fmt.Errorf("%w: %s recorded %s, now %s", ErrStaleObservation, addr, in.ObservedHash, read.Hash)
 		}
 	}
 	return nil

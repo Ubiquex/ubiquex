@@ -1581,6 +1581,9 @@ func printShipReport(out io.Writer, st *styler, rec *core.ApplyRecord) {
 		st.Red(fmt.Sprintf("%d failed", rec.Summary.ResourcesFailed)),
 		st.Dim(fmt.Sprintf("%d still unknown", rec.Summary.ResourcesStillUnknown)),
 		displayOutcome(rec.Summary.Outcome), total)))
+	if left := notKnownIn(rec); len(left) > 0 {
+		fmt.Fprintln(out, notKnownNote(left)+".")
+	}
 }
 
 // shipJSON is `ubx ship --json`'s payload -- format:1, the same contract

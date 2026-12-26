@@ -189,6 +189,7 @@ var wordMeanings = map[string]string{
 	executor.OutcomePresentDrifted:          "it was there, but not as approved any more, so ubx did not destroy it",
 	executor.OutcomePresentDiffersExcused:   "it was there and not as approved; this change had already run something that depends on it and may have caused the difference, so ubx destroyed it all the same. The detail names what differed",
 	executor.OutcomeNeither:                 "an earlier attempt asked for the change and never learned the result, and the resource is now neither as it was nor as asked for, so a person has to look at it. The detail names what differs",
+	executor.OutcomeCannotSendAgain:         "the provider returned no value for a sensitive attribute that the change leaves as it is, and ubx could not send that value again, so it did not modify the resource. The error says why",
 	executor.OutcomeNotShown:                "an earlier attempt asked for the change and never learned the result, and the provider gives no value back for what it changed, so nobody can tell. The detail names it",
 	"provider_reported_success_but_present": "the provider said it had destroyed the resource, and a read still found it",
 
