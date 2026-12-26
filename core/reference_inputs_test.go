@@ -63,7 +63,7 @@ func TestVerifyPlan_References(t *testing.T) {
 	} {
 		p := referring(t, l, config, good)
 		edit(p)
-		if err := l.VerifyPlan(p, nil); !errors.Is(err, ErrDisagreesWithLedger) || !strings.Contains(err.Error(), "about where a value came from") {
+		if err := l.VerifyPlan(p, nil); !errors.Is(err, ErrDisagreesWithLedger) || !strings.Contains(err.Error(), "about what its resources refer to") {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -146,4 +146,58 @@ func TestDependentsOf_AsTheResourceChanges(t *testing.T) {
 	check("one that the provider does not return", "note")
 	modify(`{"note":"id-a"}`, `{"note":"own"}`)
 	check("the last one")
+}
+
+// TestVerifyPlan_Dependencies: a depends_on is believed only if it is on
+// another resource of the stack that was there when the change was planned,
+// and that the change leaves there (UBI-362).
+func TestVerifyPlan_Dependencies(t *testing.T) {
+	l := Open(t.TempDir())
+	adoptForTest(t, l, widget("a"), json.RawMessage(`{"id":"id-a"}`))
+	adoptForTest(t, l, widget("c"), json.RawMessage(`{"id":"id-c"}`))
+	plan := func() *Proposal {
+		p := referring(t, l, `{"note":"n"}`, nil)
+		if err := l.AddDependencies(p, []Dependency{{widget("b"), widget("a")}, {widget("b"), widget("a")}}); err != nil {
+			t.Fatal(err)
+		}
+		if len(p.Resolution.Inputs) != 1 {
+			t.Fatalf("%+v", p.Resolution.Inputs)
+		}
+		return p
+	}
+	if err := l.VerifyPlan(plan(), nil); err != nil {
+		t.Fatalf("the plan itself: %v", err)
+	}
+	for says, edit := range map[string]func(p *Proposal, in *ResolutionInput){
+		"which was not there when the change was planned": func(_ *Proposal, in *ResolutionInput) { in.From = "payments.fake_widget.d" },
+		"which the change destroys": func(p *Proposal, _ *ResolutionInput) {
+			state, _, err := l.FoldState(widget("a"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			p.Delta.Destroys = []DestroyEntry{{Address: widget("a"), State: state}}
+			lookup, _, err := l.LastLookup(widget("a"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			hash, err := ObservedHash(state)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p.Resolution.Inputs = append(p.Resolution.Inputs, ResolutionInput{Kind: "destroy_target", Resource: "payments.fake_widget.a", ObservedHash: hash, Lookup: lookup})
+		},
+		"is not another resource of the stack":                                     func(_ *Proposal, in *ResolutionInput) { in.From = "other.fake_widget.a" },
+		"b: what it depends on is not another resource":                            func(_ *Proposal, in *ResolutionInput) { in.From = "payments.fake_widget.b" },
+		"b: what it depends on is not another resource of the stack. Either":       func(_ *Proposal, in *ResolutionInput) { in.From = "a" },
+		"c: it says what it depends on, and the change does nothing to it. Either": func(_ *Proposal, in *ResolutionInput) { in.Resource = "payments.fake_widget.c" },
+		"it names payments.fake_widget.a twice": func(p *Proposal, in *ResolutionInput) {
+			p.Resolution.Inputs = append(p.Resolution.Inputs, *in)
+		},
+	} {
+		p := plan()
+		edit(p, &p.Resolution.Inputs[0])
+		if err := l.VerifyPlan(p, nil); !errors.Is(err, ErrDisagreesWithLedger) || !strings.Contains(err.Error(), says) {
+			t.Errorf("%s: %v", says, err)
+		}
+	}
 }

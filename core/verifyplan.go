@@ -56,8 +56,11 @@ var ErrDisagreesWithLedger = errors.New("this proposal disagrees with the ledger
 // not told that there may be a resource there already.
 //
 // A value that p says it took from another resource has to be the one that
-// resource had when p was planned, or gets from p itself (checkReferences). And
-// p may not destroy what another resource has come to need since (UBI-361).
+// resource had when p was planned, or gets from p itself, and what it depends
+// on has to have been there. Neither may have been destroyed since, and the
+// value has to be the same still (checkReferences, UBI-362). This reads the
+// ledger as it is now too. And p may not destroy what another resource has come
+// to need since (UBI-361).
 //
 // An adoption, or a drift_adopt, may not record a lookup that another live
 // resource of the same type in the stack has: the two addresses would be one

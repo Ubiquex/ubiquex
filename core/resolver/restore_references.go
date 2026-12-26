@@ -125,12 +125,20 @@ func (r *restorer) lookup(addr core.Address) (by map[string]any, err error) {
 }
 
 // needs is the resources that this one had to wait for, for a reason that no
-// attribute shows, and that the restore creates.
-func (o *old) needs() []string {
-	return slices.DeleteFunc(slices.Clone(o.cameFrom.Needs), func(a string) bool {
+// attribute shows, and that the restore creates. One that is still there is
+// noted, and the restore records it (UBI-362).
+func (o *old) needs() (wait []string) {
+	for _, a := range o.cameFrom.Needs {
 		addr, ok := core.ParseAddress(a)
-		return !ok || !o.creates[addr]
-	})
+		switch {
+		case !ok:
+		case o.creates[addr]:
+			wait = append(wait, a)
+		case o.restorer.then[addr]:
+			o.needed = append(o.needed, core.Dependency{Resource: o.addr, On: addr})
+		}
+	}
+	return wait
 }
 
 // asReferences is config as an intent has it: with a $ref for each $computed.

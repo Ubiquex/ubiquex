@@ -180,7 +180,7 @@ func TestPlanDestroy_DependsOnAlone(t *testing.T) {
 	vaultApplied(t, h, change("something else", vault("modify", obj{"skip_snapshot": true})))
 	saysAll(t, "the refusal", planError(t, h, destroyed("a")), []string{
 		"payments.fake_vault.a is still referenced by payments.fake_vault.b, which this proposal does not also destroy or update",
-		"and not for which attribute, as with a depends_on",
+		"The ledger says that it needs that one, and not for which attribute, as with a depends_on",
 		"If payments.fake_vault.b does not need it any more, name it as a modify in the same change, with the config it has",
 	})
 	seen := 0

@@ -144,7 +144,7 @@ func resolveDestroys(
 				// nothing to wait for.
 			case len(d.Paths) == 0:
 				return nil, nil, fmt.Errorf("%w: %s is still referenced by %s, which this proposal does not also destroy or update. "+
-					"The ledger says that a change had it wait for that one, and not for which attribute, as with a depends_on. If %s does not need it any more, name it as a modify in the same change, with the config it has",
+					"The ledger says that it needs that one, and not for which attribute, as with a depends_on. If %s does not need it any more, name it as a modify in the same change, with the config it has",
 					ErrDestroyOrphaned, key, depender, depender)
 			default:
 				return nil, nil, fmt.Errorf("%w: %s is still referenced by %s, which this proposal does not also destroy or update",
