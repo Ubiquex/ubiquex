@@ -33,6 +33,27 @@ const (
 	inputKindReconcileLeft = "reconcile_left"
 )
 
+// olderUbxNote is the resource of a data_source input that a plan to record a
+// resource as gone has, and that is no data source (UBI-359). Every ubx that
+// can destroy a resource, from v0.3.0 on, checks a change's data sources
+// before anything else, and refuses one whose resource is not an address with
+// that text in the message. So does one up to v0.6.0, which drops a field it
+// doesn't know without a word and would destroy a resource that is back. (If
+// the stack has a table of providers, it stops one step before that, and says
+// only that provider "" is not declared.)
+//
+// It must not parse as an address, and entries hold it, so it stays as it is.
+const olderUbxNote = "upgrade ubx: this only records a resource as gone, and this version would destroy it"
+
+func (in ResolutionInput) isOlderUbxNote() bool {
+	return in.Kind == inputKindDataSource && in.Resource == olderUbxNote
+}
+
+// IsDataSource reports whether in is a read of a data source.
+func (in ResolutionInput) IsDataSource() bool {
+	return in.Kind == inputKindDataSource && !in.isOlderUbxNote()
+}
+
 // What a reconcile does about the difference.
 const (
 	ReconcileKeep = "keep" // the ledger records what is there
@@ -58,6 +79,14 @@ func (p *Proposal) AsReconcile(addr Address, action, source string, notKnown []s
 	for _, path := range notKnown {
 		inputs = append(inputs, ResolutionInput{Kind: inputKindReconcileNotKnown, Resource: addr.String(), From: path})
 	}
+	if action == ReconcileGone {
+		inputs = append(inputs, ResolutionInput{Kind: inputKindDataSource, Resource: olderUbxNote})
+		for i := range p.Delta.Destroys {
+			if d := &p.Delta.Destroys[i]; d.Address == addr {
+				d.OnlyIfGone = true
+			}
+		}
+	}
 	p.Resolution.Inputs = append(p.Resolution.Inputs, inputs...)
 }
 
@@ -74,10 +103,35 @@ func (p *Proposal) Reconciles() (addr Address, action string, ok bool) {
 }
 
 // RecordsGone reports whether p's destroy of addr only records that the
-// resource is gone. If it is there, it is not destroyed.
+// resource is gone. If it is there, it is not destroyed. Either of the two
+// ways to say so is enough: the first entries have no OnlyIfGone.
 func (p *Proposal) RecordsGone(addr Address) bool {
-	at, action, ok := p.Reconciles()
-	return ok && action == ReconcileGone && at == addr
+	if at, action, ok := p.Reconciles(); ok && action == ReconcileGone && at == addr {
+		return true
+	}
+	return slices.ContainsFunc(p.Delta.Destroys, func(d DestroyEntry) bool { return d.OnlyIfGone && d.Address == addr })
+}
+
+// checkOnlyIfGone refuses p if what tells this ubx that p only records a
+// resource as gone, and what tells an older one, do not agree.
+func (p *Proposal) checkOnlyIfGone() error {
+	addr, action, ok := p.Reconciles()
+	gone := ok && action == ReconcileGone
+	for _, d := range p.Delta.Destroys {
+		if want := gone && d.Address == addr; d.OnlyIfGone != want {
+			return fmt.Errorf("delta.destroys entry for %q: only_if_gone is %v, and has to be %v. Plan it again", d.Address, d.OnlyIfGone, want)
+		}
+	}
+	notes := 0
+	for _, in := range p.Resolution.Inputs {
+		if in.isOlderUbxNote() {
+			notes++
+		}
+	}
+	if gone && notes != 1 || !gone && notes != 0 {
+		return fmt.Errorf("resolution.inputs has the note to an older ubx %d time(s), and only a plan that records a resource as gone has it, once. Plan it again", notes)
+	}
+	return nil
 }
 
 // ReadThrough is the source of the provider that p, a reconcile, read addr
@@ -114,8 +168,14 @@ func (p *Proposal) reconcilePaths(kind string, addr Address) []string {
 }
 
 // checkReconcile refuses a proposal that says it settles something it does
-// not.
+// not. An accepted one can be from before OnlyIfGone: then the resolution
+// input says enough, and it is applied by that.
 func (p *Proposal) checkReconcile() error {
+	if err := p.checkOnlyIfGone(); err != nil {
+		if _, action, _ := p.Reconciles(); p.Acceptance == nil || action != ReconcileGone {
+			return fmt.Errorf("%w: %w", ErrDisagreesWithLedger, err)
+		}
+	}
 	var said []ResolutionInput
 	for _, in := range p.Resolution.Inputs {
 		if in.Kind == inputKindReconcile {

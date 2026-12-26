@@ -34,7 +34,9 @@ var ErrInvalidProposal = errors.New("invalid proposal")
 //   - every address in the delta is in the proposal's own stack
 //     (CheckOwnStack), and has one entry that says one thing
 //     (CheckEntries);
-//   - every path of an attribute has one reading (validatePaths).
+//   - every path of an attribute has one reading (validatePaths);
+//   - a destroy that only records a resource as gone says so to an older ubx
+//     too (checkOnlyIfGone).
 //
 // Accept calls Validate before hashing: a proposal that fails validation
 // must never make it into the ledger, and shouldn't spend a hash on
@@ -59,6 +61,9 @@ func Validate(p *Proposal) error {
 		return fmt.Errorf("%w: %w", ErrInvalidProposal, err)
 	}
 	if err := validatePaths(p); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidProposal, err)
+	}
+	if err := p.checkOnlyIfGone(); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidProposal, err)
 	}
 	return nil

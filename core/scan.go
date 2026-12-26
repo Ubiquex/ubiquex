@@ -878,7 +878,7 @@ func VerifyFreshness(ctx context.Context, prov StateReader, l *Ledger, addr Addr
 // this codebase already uses, deliberately not a new struct.
 func VerifyDataSourceFreshness(ctx context.Context, prov StateReader, providerSource string, providerConfig json.RawMessage, p *Proposal) error {
 	for _, in := range p.Resolution.Inputs {
-		if in.Kind != inputKindDataSource {
+		if !in.IsDataSource() {
 			continue
 		}
 		addr, ok := ParseAddress(in.Resource)

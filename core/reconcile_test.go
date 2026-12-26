@@ -3,6 +3,7 @@ package core
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -67,6 +68,16 @@ func goneFixture() *Proposal {
 	return p
 }
 
+// asFirstWritten makes p, a plan to record a resource as gone, what an ubx
+// from before UBI-359 made.
+func asFirstWritten(p *Proposal) *Proposal {
+	p.Resolution.Inputs = slices.DeleteFunc(p.Resolution.Inputs, ResolutionInput.isOlderUbxNote)
+	for i := range p.Delta.Destroys {
+		p.Delta.Destroys[i].OnlyIfGone = false
+	}
+	return p
+}
+
 // driftOf is a scan of addr that found live, with a hash of its own.
 func driftOf(t *testing.T, l *Ledger, addr Address, live string, schema any) *ScanResult {
 	t.Helper()
@@ -100,9 +111,9 @@ func TestRenderReconcile_NoSensitiveValue(t *testing.T) {
 	}
 }
 
-// TestRenderReconcile_OnlyVersion8: the older versions, which approvals hold
+// TestRenderReconcile_NotBeforeVersion8: the older versions, which approvals hold
 // the bytes of, show a drift proposal as they did.
-func TestRenderReconcile_OnlyVersion8(t *testing.T) {
+func TestRenderReconcile_NotBeforeVersion8(t *testing.T) {
 	for _, version := range []string{rendererV1, rendererV2, rendererV3, rendererV4, rendererV5, rendererV6, rendererV7} {
 		for name, p := range map[string]*Proposal{"keep": keepFixture(), "undo": undoFixture(), "gone": goneFixture()} {
 			page, err := renderProposalAs(p, version)
@@ -293,4 +304,99 @@ func TestAccept_ReconcileWaitsForAnApply(t *testing.T) {
 	}
 	release()
 	acceptForTest(t, l, keep)
+}
+
+// TestOnlyIfGone_SaidTheThreeWaysOrNone: the resolution input tells this ubx,
+// the field one that doesn't know that input, and the note one up to v0.6.0
+// (UBI-359). A draft that has only some of them is refused. An accepted entry
+// can be from before the last two, and is as good; one that has the field and
+// not the input is not, and still destroys nothing.
+func TestOnlyIfGone_SaidTheThreeWaysOrNone(t *testing.T) {
+	addr := Address{Stack: "payments", Type: "fake_widget", Name: "a"}
+	field := func(p *Proposal, v bool) { p.Delta.Destroys[0].OnlyIfGone = v }
+	without := func(p *Proposal, is func(ResolutionInput) bool) {
+		p.Resolution.Inputs = slices.DeleteFunc(p.Resolution.Inputs, is)
+	}
+	marker := func(in ResolutionInput) bool { return in.Kind == inputKindReconcile }
+	for name, c := range map[string]struct {
+		edit           func(*Proposal)
+		good, accepted bool // whether it is let through as a draft, and as an accepted entry
+	}{
+		"all three":   {func(*Proposal) {}, true, true},
+		"none":        {func(p *Proposal) { asFirstWritten(p); without(p, marker) }, true, true},
+		"first form":  {func(p *Proposal) { asFirstWritten(p) }, false, true},
+		"no field":    {func(p *Proposal) { field(p, false) }, false, true},
+		"no note":     {func(p *Proposal) { without(p, ResolutionInput.isOlderUbxNote) }, false, true},
+		"no marker":   {func(p *Proposal) { without(p, marker) }, false, false},
+		"field alone": {func(p *Proposal) { asFirstWritten(p); without(p, marker); field(p, true) }, false, false},
+		"note alone":  {func(p *Proposal) { field(p, false); without(p, marker) }, false, false},
+		"note twice": {func(p *Proposal) {
+			p.Resolution.Inputs = append(p.Resolution.Inputs, p.Resolution.Inputs[len(p.Resolution.Inputs)-1])
+		}, false, true},
+		"another word": {func(p *Proposal) {
+			asFirstWritten(p)
+			p.AsReconcile(addr, ReconcileGone, "", nil)
+			p.Resolution.Inputs = slices.DeleteFunc(p.Resolution.Inputs, marker)
+			p.AsReconcile(addr, ReconcileKeep, "", nil)
+		}, false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := Open(t.TempDir())
+			adoptForTest(t, l, addr, json.RawMessage(`{"id":"1","size":1}`))
+			p := planOn(t, l, KindChange, addr, true, func(p *Proposal) {
+				p.AsReconcile(addr, ReconcileGone, "", nil)
+				c.edit(p)
+			})
+			if err := l.VerifyPlan(p, nil); (err == nil) != c.good || err != nil && !errors.Is(err, ErrDisagreesWithLedger) {
+				t.Errorf("a draft, by VerifyPlan: %v", err)
+			}
+			if err := Validate(p); (err == nil) != c.good || err != nil && !errors.Is(err, ErrInvalidProposal) {
+				t.Errorf("by Validate: %v", err)
+			}
+			p.Acceptance = &Acceptance{Method: "local"}
+			if err := l.VerifyPlan(p, nil); (err == nil) != c.accepted {
+				t.Errorf("accepted: %v", err)
+			}
+			if name != "none" && name != "note alone" && name != "another word" && !p.RecordsGone(addr) {
+				t.Error("it would destroy")
+			}
+		})
+	}
+}
+
+// TestOlderUbxNote_IsRefusedByThem: what makes an ubx up to v0.6.0 refuse is
+// that this is a data_source whose resource is not an address. This ubx does
+// not take it for one.
+func TestOlderUbxNote_IsRefusedByThem(t *testing.T) {
+	p := goneFixture()
+	in := p.Resolution.Inputs[len(p.Resolution.Inputs)-1]
+	if _, address := ParseAddress(in.Resource); address || in.Kind != "data_source" || !strings.Contains(in.Resource, "upgrade ubx") {
+		t.Errorf("%+v", in)
+	}
+	if in.IsDataSource() {
+		t.Error("it counts as a data source here")
+	}
+	if err := VerifyDataSourceFreshness(t.Context(), nil, "", nil, p); err != nil {
+		t.Error(err)
+	}
+}
+
+// TestRenderGone_OneReading: nothing on the page says that something is
+// destroyed without saying that nothing is.
+func TestRenderGone_OneReading(t *testing.T) {
+	page := string(mustRender(t, goneFixture()))
+	for line := range strings.Lines(page) {
+		if strings.Contains(line, "destroys = 1") && !strings.Contains(line, "Nothing is destroyed") {
+			t.Errorf("%q", line)
+		}
+	}
+	if !strings.Contains(page, "blast_radius.destroys = 1") || !strings.Contains(page, olderUbxNote) || strings.Contains(page, "only_if_gone") {
+		t.Error(page)
+	}
+	// Whatever it doesn't explain is shown as it is.
+	p := goneFixture()
+	p.Resolution.Inputs[len(p.Resolution.Inputs)-1].Status = "x"
+	if page := string(mustRender(t, p)); !strings.Contains(page, `.resource = "`+olderUbxNote+`"`) {
+		t.Error(page)
+	}
 }
