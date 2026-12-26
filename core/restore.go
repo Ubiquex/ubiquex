@@ -25,6 +25,12 @@ const (
 	// inputKindNotRestored has a resource, the path of one of its attributes
 	// in From, and in Status why the restore does not put it back.
 	inputKindNotRestored = "restore_left"
+
+	// inputKindOldValue has a resource, the path of one of its attributes in
+	// From, and in Status "sent" or "kept" and the attribute of another
+	// resource, with its address, that the provider had made that value for
+	// (UBI-358).
+	inputKindOldValue = "restore_old_value"
 )
 
 // Why a restore does not put an attribute back.
@@ -62,6 +68,44 @@ func WhyNotRestored(why string) string {
 	}
 	return why
 }
+
+// OldValue is the resolution input that says that the attribute at path of
+// addr has the value that the provider had made for attr of another resource,
+// which is not that one any more, and that nothing says where the value came
+// from. sent is false if the restore leaves it there and does not send it.
+func OldValue(addr Address, path string, sent bool, of Address, attr string) ResolutionInput {
+	status := "kept "
+	if sent {
+		status = "sent "
+	}
+	return ResolutionInput{Kind: inputKindOldValue, Resource: addr.String(), From: path, Status: status + of.String() + "." + attr}
+}
+
+// OldValueSays is what a person reads about an OldValue input, after the name
+// of the attribute, and ok is false for any other input.
+func (in ResolutionInput) OldValueSays() (says string, ok bool) {
+	if in.Kind != inputKindOldValue {
+		return "", false
+	}
+	return oldValueSays(in.Status), true
+}
+
+func oldValueSays(status string) string {
+	what, of, _ := strings.Cut(status, " ")
+	parts := strings.SplitN(of, ".", 4)
+	if len(parts) != 4 || what != "sent" && what != "kept" {
+		return status
+	}
+	had := strings.Join(parts[:3], ".") + " had as its " + parts[3]
+	if what == "sent" {
+		return "the old value is sent, which " + had
+	}
+	return "it still has the old value, which " + had
+}
+
+// WhyOldValue is what a person reads about OldValue inputs together.
+const WhyOldValue = "The ledger does not say where these values came from. Each is one that the provider had made for another resource, which this restore creates again, or which has been since. It has a new one then. " +
+	"If the old one was meant to refer to that resource, it refers to nothing any more, and the provider can refuse it"
 
 // RestoredFrom is the proposal that p, a restore, takes its stack back to, or
 // "" if p is no restore.

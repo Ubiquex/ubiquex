@@ -97,7 +97,7 @@ func mustRender(t *testing.T, p *Proposal) []byte {
 }
 
 // TestRenderProposal_Golden fixes the output format. A change to it shows
-// up as a diff to testdata/render/proposal.v9.golden, never as a silent
+// up as a diff to testdata/render/proposal.v10.golden, never as a silent
 // change to what approvers see. Regenerate deliberately with
 // UBX_UPDATE_GOLDEN=1, and bump RendererVersion in the same change. The
 // file of an older version is never regenerated: approvals hold its bytes.
@@ -137,8 +137,15 @@ func TestRenderProposal_Golden(t *testing.T) {
 	}
 	wantGolden(t, filepath.Join("testdata", "render", "proposal.v8.golden"), all(rendererV8, asFirstWritten(goneFixture())))
 
+	wantGolden(t, filepath.Join("testdata", "render", "proposal.v9.golden"), all(rendererV9, goneFixture()))
+
+	bucket := Address{Stack: "payments", Type: "aws_s3_bucket", Name: "payments-logs"}
+	now.Resolution.Inputs = append(now.Resolution.Inputs,
+		OldValue(replica, "kms_key_id", true, bucket, "arn"),
+		OldValue(mod.Target, `tags_all["a.b"]`, false, bucket, "id"))
+	now.Delta.Creates[0] = json.RawMessage(strings.Replace(string(now.Delta.Creates[0]), `"depends_on": [`, `"depends_on": ["`+now.Delta.Destroys[0].Address.String()+`", `, 1))
 	got := all(RendererVersion, goneFixture())
-	path := filepath.Join("testdata", "render", "proposal.v9.golden")
+	path := filepath.Join("testdata", "render", "proposal.v10.golden")
 	if os.Getenv("UBX_UPDATE_GOLDEN") == "1" {
 		if err := os.WriteFile(path, got, 0o644); err != nil {
 			t.Fatal(err)

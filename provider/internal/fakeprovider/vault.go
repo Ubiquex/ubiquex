@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/zclconf/go-cty/cty"
 	ctyjson "github.com/zclconf/go-cty/cty/json"
@@ -37,6 +38,12 @@ import (
 //	                          that was given none, and keeps the one it has
 //	FAKEPROVIDER_ZONE         the zone the API gives a resource that was given
 //	                          none and has none yet
+//	FAKEPROVIDER_REFERENCES   if set, the API gives every resource an id that
+//	                          none had before, and refuses what a real one
+//	                          does: a value that is the id of a resource it no
+//	                          longer has, a name in use, and to destroy a
+//	                          resource whose id another one has as a value.
+//	                          applies.jsonl has what it did, in order
 //	FAKEPROVIDER_APPLY_MODE   "fail" changes nothing and returns an error,
 //	                          "fail-quoting" one that has both states in it,
 //	                          "apply-then-fail" changes it and does too, and
@@ -165,6 +172,8 @@ func (vaultServerV6) PlanResourceChange(_ context.Context, req *tfplugin6.PlanRe
 func (vaultServerV6) ApplyResourceChange(_ context.Context, req *tfplugin6.ApplyResourceChange_Request) (*tfplugin6.ApplyResourceChange_Response, error) {
 	failed := &tfplugin6.ApplyResourceChange_Response{Diagnostics: []*tfplugin6.Diagnostic{{
 		Severity: tfplugin6.Diagnostic_ERROR, Summary: "the request failed", Detail: "fakeprovider: nobody knows whether it went through"}}}
+	applying.Lock()
+	defer applying.Unlock()
 	mode := os.Getenv("FAKEPROVIDER_APPLY_MODE")
 	if mode == "fail" {
 		return failed, nil
@@ -191,6 +200,9 @@ func (vaultServerV6) ApplyResourceChange(_ context.Context, req *tfplugin6.Apply
 			return nil, err
 		}
 		name, _ := prior["name"].(string)
+		if refusal, err := checkReferences(prior, nil); err != nil || refusal != nil {
+			return refusal, err
+		}
 		if mode != "lying-destroy" {
 			if err := os.Remove(vaultPath(name)); err != nil {
 				return nil, err
@@ -201,8 +213,13 @@ func (vaultServerV6) ApplyResourceChange(_ context.Context, req *tfplugin6.Apply
 		}
 		return &tfplugin6.ApplyResourceChange_Response{}, nil
 	}
+	if refusal, err := checkReferences(nil, planned); err != nil || refusal != nil {
+		return refusal, err
+	}
 	if planned["id"] == nil {
-		planned["id"] = fmt.Sprintf("vault-%v", planned["name"])
+		if planned["id"], err = vaultID(planned["name"]); err != nil {
+			return nil, err
+		}
 	}
 	if planned["api_key"] == nil && os.Getenv("FAKEPROVIDER_MAKES_KEY") != "" {
 		held, err := vaultFile(fmt.Sprint(planned["name"]))
@@ -334,4 +351,103 @@ func encodeVault(state map[string]any) (*tfplugin6.DynamicValue, error) {
 	}
 	raw, err := ctymsgpack.Marshal(v, vaultType)
 	return &tfplugin6.DynamicValue{Msgpack: raw}, err
+}
+
+// madeIDs is every id the API gave out with FAKEPROVIDER_REFERENCES.
+func madeIDs() ([]string, error) {
+	raw, err := os.ReadFile(filepath.Join(fakeProviderStateDir(), "ids"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	return strings.Fields(string(raw)), err
+}
+
+func vaultID(name any) (string, error) {
+	if os.Getenv("FAKEPROVIDER_REFERENCES") == "" {
+		return fmt.Sprintf("vault-%v", name), nil
+	}
+	ids, err := madeIDs()
+	if err != nil {
+		return "", err
+	}
+	id := fmt.Sprintf("id-%03d", len(ids)+1)
+	return id, appendLine("ids", id)
+}
+
+func appendLine(file, line string) error {
+	f, err := os.OpenFile(filepath.Join(fakeProviderStateDir(), file), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	_, err = f.WriteString(line + "\n")
+	return err
+}
+
+// applying keeps one request from being checked while another is made.
+var applying sync.Mutex
+
+// checkReferences is what the API refuses with FAKEPROVIDER_REFERENCES: to
+// destroy destroys, or to have a resource as planned.
+func checkReferences(destroys, planned map[string]any) (*tfplugin6.ApplyResourceChange_Response, error) {
+	if os.Getenv("FAKEPROVIDER_REFERENCES") == "" {
+		return nil, nil
+	}
+	refuse := func(format string, args ...any) (*tfplugin6.ApplyResourceChange_Response, error) {
+		return &tfplugin6.ApplyResourceChange_Response{Diagnostics: []*tfplugin6.Diagnostic{{
+			Severity: tfplugin6.Diagnostic_ERROR, Summary: "the request was refused", Detail: "fakeprovider: " + fmt.Sprintf(format, args...)}}}, nil
+	}
+	made, err := madeIDs()
+	if err != nil {
+		return nil, err
+	}
+	held := map[string]map[string]any{} // by id
+	files, err := filepath.Glob(filepath.Join(fakeProviderStateDir(), "*.json"))
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range files {
+		name, err := url.PathUnescape(strings.TrimSuffix(filepath.Base(f), ".json"))
+		if err != nil {
+			return nil, err
+		}
+		v, err := vaultFile(name)
+		if err != nil {
+			return nil, err
+		}
+		held[fmt.Sprint(v["id"])] = v
+	}
+	if destroys != nil {
+		for id, v := range held {
+			if id != destroys["id"] && names(v, fmt.Sprint(destroys["id"])) {
+				return refuse("%v is in use by %v", destroys["name"], v["name"])
+			}
+		}
+		return nil, appendLine("applies.jsonl", fmt.Sprintf("destroy %v", destroys["name"]))
+	}
+	what := "modify"
+	if planned["id"] == nil {
+		what = "create"
+		for _, v := range held {
+			if v["name"] == planned["name"] {
+				return refuse("the name %v is in use", v["name"])
+			}
+		}
+	}
+	for _, id := range made {
+		if held[id] == nil && names(planned, id) {
+			return refuse("there is no %s, which %v refers to", id, planned["name"])
+		}
+	}
+	return nil, appendLine("applies.jsonl", fmt.Sprintf("%s %v", what, planned["name"]))
+}
+
+// names reports whether v refers to id, but for its own.
+func names(v map[string]any, id string) bool {
+	for k, el := range v {
+		if raw, _ := json.Marshal(el); k != "id" && strings.Contains(string(raw), id) {
+			return true
+		}
+	}
+	return false
 }

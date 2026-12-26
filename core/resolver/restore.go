@@ -45,6 +45,12 @@ type ComputedPlacer interface {
 // that is then not as it was is in left, and in the proposal's resolution
 // inputs (core.NotRestored).
 //
+// A value that came from another resource, such as its id, is taken from that
+// resource again if the ledger says that it did and the restore creates that
+// one again, or it has been since (UBI-358). If the ledger does not say so,
+// but the provider had made that same value for such a resource, the value is
+// sent as it was, and left says so (core.OldValue).
+//
 // opts are what Resolve takes, WithSecrets among them. If nothing has to
 // change, the proposal has an empty delta.
 func Restore(l *core.Ledger, providers []DeclaredProvider, target *core.Proposal, summary string, knownDependents []string, opts ...ResolveOption) (p *core.Proposal, left []core.ResolutionInput, err error) {
@@ -59,10 +65,13 @@ func Restore(l *core.Ledger, providers []DeclaredProvider, target *core.Proposal
 	if err != nil {
 		return nil, nil, err
 	}
-	r := restorer{l: l, providers: providers, head: target.ID, declared: applyResolveOptions(opts).secrets}
+	r := restorer{l: l, providers: providers, head: target.ID, declared: applyResolveOptions(opts).secrets, creates: map[core.Address]bool{}, done: map[core.Address]*restored{}}
 	then := map[core.Address]bool{}
 	for _, e := range was {
-		then[e.Address] = true
+		then[e.Address], r.creates[e.Address] = true, true
+	}
+	for _, e := range is {
+		delete(r.creates, e.Address)
 	}
 	intent := &IntentFile{SchemaVersion: 1, Kind: IntentFileKind, Stack: target.Stack, Intent: core.Intent{Summary: summary}, Resources: []ResourceIntent{}}
 	for _, e := range is {
@@ -78,19 +87,25 @@ func Restore(l *core.Ledger, providers []DeclaredProvider, target *core.Proposal
 	}
 	sort.Strings(intent.Destroys)
 	for _, e := range was {
-		ri, err := r.resource(e.Address)
+		done, err := r.resource(e.Address)
 		if err != nil {
 			return nil, nil, fmt.Errorf("%s: %w", e.Address, err)
 		}
-		if ri != nil {
-			intent.Resources = append(intent.Resources, *ri)
+		if done.intent != nil {
+			intent.Resources = append(intent.Resources, *done.intent)
 		}
 	}
 	if err := r.refused(); err != nil {
 		return nil, nil, err
 	}
-	if p, err = Resolve(l, providers, intent, knownDependents, opts...); err != nil {
+	if err := r.oldValues(); err != nil {
 		return nil, nil, err
+	}
+	if p, err = Resolve(l, providers, intent, knownDependents, opts...); err != nil {
+		return nil, nil, restoreCycle(err)
+	}
+	if err := r.order(p); err != nil {
+		return nil, nil, restoreCycle(err)
 	}
 	about, err := l.RestoreTarget(target)
 	if err != nil {
@@ -108,6 +123,9 @@ type restorer struct {
 	providers []DeclaredProvider
 	head      string
 	declared  []string
+
+	creates map[core.Address]bool // what was there then and is not now
+	done    map[core.Address]*restored
 
 	left       []core.ResolutionInput
 	unsettled  []string
@@ -142,44 +160,67 @@ func (r *restorer) unsettledIn(addr core.Address, then, now json.RawMessage) {
 	}
 }
 
-// resource is what has to be done to a resource that was there then, or nil
-// for nothing.
-func (r *restorer) resource(addr core.Address) (*ResourceIntent, error) {
-	then, found, err := r.l.FoldStateAt(r.head, addr)
+// restored is one resource that was there then.
+type restored struct {
+	old    *old
+	intent *ResourceIntent // what has to be done to it, or nil for nothing
+}
+
+// resource works out what has to be done to a resource that was there then. If
+// it is asked about one that it is at, which two that refer to each other lead
+// to, that one has no old yet.
+func (r *restorer) resource(addr core.Address) (*restored, error) {
+	if done := r.done[addr]; done != nil {
+		return done, nil
+	}
+	r.done[addr] = &restored{}
+	o, ri, err := r.workOut(addr)
 	if err != nil {
 		return nil, err
 	}
+	*r.done[addr] = restored{old: o, intent: ri}
+	return r.done[addr], nil
+}
+
+func (r *restorer) workOut(addr core.Address) (*old, *ResourceIntent, error) {
+	then, found, err := r.l.FoldStateAt(r.head, addr)
+	if err != nil {
+		return nil, nil, err
+	}
 	if !found {
-		return nil, fmt.Errorf("the ledger lists it as live at %s and has no state for it, which should never happen; please report it", r.head)
+		return nil, nil, fmt.Errorf("the ledger lists it as live at %s and has no state for it, which should never happen; please report it", r.head)
 	}
 	now, live, err := r.l.FoldState(addr)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	provider, err := InferProvider(r.providers, addr.Type, nil)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	sources, _, err := r.l.FoldSourcesAt(r.head, addr)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	o := &old{restorer: r, addr: addr, schema: provider.Schema, then: then, now: now}
 	if err := o.read(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	ri := &ResourceIntent{Type: addr.Type, Name: addr.Name, Op: OpCreate, Sources: sources}
+	if err := o.refer(); err != nil {
+		return nil, nil, err
+	}
+	ri := &ResourceIntent{Type: addr.Type, Name: addr.Name, Op: OpCreate, Sources: sources, DependsOn: o.needs()}
 	if live {
 		ri.Op = OpModify
 		if changes, err := o.modify(); err != nil || !changes {
-			return nil, err
+			return o, nil, err
 		}
 	} else if err := o.create(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	r.unsettledIn(addr, then, now)
-	ri.Config, err = json.Marshal(o.config)
-	return ri, err
+	ri.Config, err = json.Marshal(asReferences(o.config))
+	return o, ri, err
 }
 
 // old is one resource as it was then, on its way to a config.
@@ -199,6 +240,8 @@ type old struct {
 	// ledger has neither a value nor a complete reference for: the provider
 	// returned nothing.
 	noValue []string
+	// cameFrom is where the attributes came from, then.
+	cameFrom core.References
 	// set and setNow report whether a change set what is at a path, then and
 	// now.
 	set, setNow func(path string) (bool, error)

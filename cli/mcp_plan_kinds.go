@@ -179,7 +179,8 @@ func nothingToRestore(stack, to string, left []core.ResolutionInput) error {
 		notRestoredNext(left) + "This is what the ledger says. To find out whether somebody has changed the infrastructure by hand, call scan."}
 }
 
-// notRestoredNext tells the agent what a restore does not put back.
+// notRestoredNext tells the agent what a restore does not put back, and what
+// it puts back although it is of a resource that is gone.
 func notRestoredNext(inputs []core.ResolutionInput) string {
 	var each []string
 	for _, in := range inputs {
@@ -187,8 +188,24 @@ func notRestoredNext(inputs []core.ResolutionInput) string {
 			each = append(each, in.Resource+": "+in.From+" ("+core.WhyNotRestored(in.Status)+")")
 		}
 	}
-	if len(each) == 0 {
-		return ""
+	next := ""
+	if len(each) > 0 {
+		next = "Tell the human that these attributes are not put back to what they were: " + strings.Join(each, "; ") + ". "
 	}
-	return "Tell the human that these attributes are not put back to what they were: " + strings.Join(each, "; ") + ". "
+	if old := oldValues(inputs); len(old) > 0 {
+		next += "Tell the human before they approve: " + strings.Join(old, "; ") + ". " + core.WhyOldValue + ". "
+	}
+	return next
+}
+
+// oldValues is what a person reads about each value that a restore takes from
+// what another resource had then, without knowing that it came from there.
+func oldValues(inputs []core.ResolutionInput) []string {
+	var each []string
+	for _, in := range inputs {
+		if says, ok := in.OldValueSays(); ok {
+			each = append(each, in.Resource+": "+in.From+": "+says)
+		}
+	}
+	return each
 }
