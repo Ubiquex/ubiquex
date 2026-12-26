@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/ubiquex/ubiquex/internal/attrpath"
 )
 
 // What a provider doesn't return on a read (UBI-355). A provider is asked for
@@ -218,7 +220,7 @@ func keepIn(was, now any, wasAt, path string) (any, map[string]string) {
 		}
 		kept := map[string]string{}
 		for k, el := range t {
-			got, k2 := keepIn(el, n[k], joinRedactedPath(wasAt, k), joinRedactedPath(path, k))
+			got, k2 := keepIn(el, n[k], attrpath.Join(wasAt, k), attrpath.Join(path, k))
 			if len(k2) > 0 {
 				out[k] = got
 				maps.Copy(kept, k2)
@@ -234,7 +236,7 @@ func keepIn(was, now any, wasAt, path string) (any, map[string]string) {
 		kept := map[string]string{}
 		paired, used := make([]bool, len(n)), make([]bool, len(t))
 		pair := func(i, j int, only bool) bool {
-			got, k := keepIn(t[j], n[i], joinRedactedPath(wasAt, strconv.Itoa(j)), joinRedactedPath(path, strconv.Itoa(i)))
+			got, k := keepIn(t[j], n[i], attrpath.Join(wasAt, strconv.Itoa(j)), attrpath.Join(path, strconv.Itoa(i)))
 			if only && !reflect.DeepEqual(got, t[j]) {
 				return false
 			}

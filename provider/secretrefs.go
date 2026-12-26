@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/ubiquex/ubiquex/internal/attrpath"
 )
 
 // secretMarkerKey matches core.SecretMarkerKey, a wire-format convention
@@ -115,25 +117,18 @@ func findSecret(p planned, path string) (string, bool) {
 			return path, true
 		}
 		for k, v := range t {
-			if at, ok := findSecret(planned{v, p.uses}, joinPath(path, k)); ok {
+			if at, ok := findSecret(planned{v, p.uses}, attrpath.Join(path, k)); ok {
 				return at, true
 			}
 		}
 	case []any:
 		for i, v := range t {
-			if at, ok := findSecret(planned{v, p.uses}, joinPath(path, strconv.Itoa(i))); ok {
+			if at, ok := findSecret(planned{v, p.uses}, attrpath.Join(path, strconv.Itoa(i))); ok {
 				return at, true
 			}
 		}
 	}
 	return "", false
-}
-
-func joinPath(prefix, seg string) string {
-	if prefix == "" {
-		return seg
-	}
-	return prefix + "." + seg
 }
 
 func holdsSecret(v any) bool {
@@ -269,11 +264,11 @@ func eachLeaf(v any, path string, visit func(path string, v any)) {
 	switch t := v.(type) {
 	case map[string]any:
 		for k, el := range t {
-			eachLeaf(el, joinPath(path, k), visit)
+			eachLeaf(el, attrpath.Join(path, k), visit)
 		}
 	case []any:
 		for i, el := range t {
-			eachLeaf(el, joinPath(path, strconv.Itoa(i)), visit)
+			eachLeaf(el, attrpath.Join(path, strconv.Itoa(i)), visit)
 		}
 	case nil:
 	default:
@@ -335,13 +330,13 @@ func replaceMarkers(v any, path string, with func(path string, marker any) any) 
 	case map[string]any:
 		out := make(map[string]any, len(t))
 		for k, el := range t {
-			out[k] = replaceMarkers(el, joinPath(path, k), with)
+			out[k] = replaceMarkers(el, attrpath.Join(path, k), with)
 		}
 		return out
 	case []any:
 		out := make([]any, len(t))
 		for i, el := range t {
-			out[i] = replaceMarkers(el, joinPath(path, strconv.Itoa(i)), with)
+			out[i] = replaceMarkers(el, attrpath.Join(path, strconv.Itoa(i)), with)
 		}
 		return out
 	}
@@ -349,30 +344,24 @@ func replaceMarkers(v any, path string, with func(path string, marker any) any) 
 }
 
 // markedAt reports whether v has a fingerprint at path or at something path
-// is in. A key can have a dot in it.
+// is in.
 func markedAt(v any, path string) bool {
-	if isRedactedMarker(v) {
-		return true
-	}
-	switch t := v.(type) {
-	case map[string]any:
-		if el, ok := t[path]; ok && markedAt(el, "") {
-			return true
-		}
-		for i, c := range path {
-			if c == '.' {
-				if el, ok := t[path[:i]]; ok && markedAt(el, path[i+1:]) {
-					return true
-				}
+	keys, err := attrpath.Split(path)
+	for ; err == nil && len(keys) > 0 && !isRedactedMarker(v); keys = keys[1:] {
+		switch t := v.(type) {
+		case map[string]any:
+			v = t[keys[0]]
+		case []any:
+			i, err := strconv.Atoi(keys[0])
+			if err != nil || i < 0 || i >= len(t) {
+				return false
 			}
-		}
-	case []any:
-		seg, rest, _ := strings.Cut(path, ".")
-		if i, err := strconv.Atoi(seg); err == nil && i >= 0 && i < len(t) {
-			return markedAt(t[i], rest)
+			v = t[i]
+		default:
+			return false
 		}
 	}
-	return false
+	return isRedactedMarker(v)
 }
 
 // Hide is redacted, a result Redact has been through, without the values of

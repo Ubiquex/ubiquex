@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/ubiquex/ubiquex/approval"
 	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/core/resolver"
+	"github.com/ubiquex/ubiquex/internal/attrpath"
 	"github.com/ubiquex/ubiquex/provider"
 )
 
@@ -69,7 +71,7 @@ const maxCarriedForwardDepth = 64
 type whyServedInput struct {
 	Stack     string `json:"stack" jsonschema:"a stack name, as the stacks tool lists it"`
 	Subject   string `json:"subject" jsonschema:"what to explain: a resource address (<stack>.<type>.<name>), or a proposal id or a unique prefix of one (at least 4 hex characters). Aliases are not accepted"`
-	Attribute string `json:"attribute,omitempty" jsonschema:"address subjects only: one attribute path, as attributes lists it (for example tags.env). A leading config. is accepted. The verdict is then for the record that set this attribute"`
+	Attribute string `json:"attribute,omitempty" jsonschema:"address subjects only: one attribute path, as attributes lists it (for example tags.env, or tags[\"app.kubernetes.io/name\"] for a key with a dot in it). A leading config. is accepted. The verdict is then for the record that set this attribute"`
 	Address   string `json:"address,omitempty" jsonschema:"proposal id subjects only: one resource address the proposal changes. The record then holds only that resource's changes and apply steps, with every value, step and error however long. Use it for a change that came back with attributes_omitted, or an apply with steps_omitted"`
 }
 
@@ -125,6 +127,7 @@ type whyServedRecord struct {
 	// OtherResources is set when Changes holds one resource only: how many
 	// more the proposal names.
 	OtherResources *int               `json:"other_resources,omitempty"`
+	WrongPlace     []wrongPlaceJSON   `json:"wrong_place,omitempty"`
 	Pins           []whyServedPin     `json:"cross_stack_pins,omitempty"`
 	PinsUnread     string             `json:"cross_stack_pins_unread,omitempty"` // why Pins is missing
 	Dialogue       *whyServedDialogue `json:"dialogue,omitempty"`
@@ -232,6 +235,8 @@ const whyServedToolDescription = "Answer \"is this what someone approved, and wh
 	"outcome is applied if the last apply of that resource succeeded, not_applied if no apply has recorded it, refused if ubx stopped before asking the provider for it, " +
 	"failed if the provider was asked and it was not done, and unknown if ubx cannot tell whether it was done. For one that did not take effect, error is the last error recorded for it. " +
 	"recorded is for an adoption or adopted drift: the infrastructure was already so, and a create there made nothing. " +
+	"wrong_place on a record is a change that an older ubx recorded as applied and made to another attribute, because a key has a dot in it: went_to is what it changed and meant_for what it was meant for, or each attribute it can have been meant for if the ledger does not say. Tell the person: scan shows what is there now. " +
+	"{\"$unsettled\": ...} in the place of a current value means that the ledger does not say what is there, because of such a change, which it names. " +
 	"applied is about the whole proposal: its outcome, the outcome of each attempt (runs), and steps, what each attempt recorded for each resource: the states it went through, what ubx read back, and every error in full. " +
 	"words explains each word in the answer that is not plain, such as unknown_post_timeout, which does not mean that anything timed out. " +
 	"In an error the provider returned, a sensitive value that ubx had sent it or read from it is replaced by " + provider.SecretMark + ". One the provider changed, shortened or made up itself can remain, and so can any in an error recorded before ubx did this. " +
@@ -544,6 +549,11 @@ func whyAddress(ledger *core.Ledger, st *servedStack, addr core.Address, attribu
 		}
 		matched := matchAttribute(out.Attributes, attribute)
 		if len(matched) == 0 {
+			for _, keys := range attrpath.OldReadings(attribute) {
+				if as := attrpath.Of(keys...); as != attribute && len(matchAttribute(out.Attributes, as)) > 0 {
+					return fmt.Errorf("%s has no current attribute %s. A key with a dot in it has to be quoted: %s", addr, attribute, as)
+				}
+			}
 			return fmt.Errorf("%s has no current attribute %q. Ask without attribute to get every path it has", addr, attribute)
 		}
 		out.Attribute = attribute
@@ -602,12 +612,16 @@ func madeUnderAnotherStack(st *servedStack, did string) (string, string) {
 // matchAttribute finds attribute among the current attributes: one leaf,
 // or every leaf under an object path. A leading "config." is the
 // plan's way of writing a path and is accepted when the path itself is
-// not an attribute.
+// not an attribute. So is a key that is quoted and need not be.
 func matchAttribute(attrs []whyServedAttribute, attribute string) []whyServedAttribute {
 	find := func(path string) []whyServedAttribute {
+		path, err := attrpath.Canonical(path)
+		if err != nil {
+			return nil
+		}
 		var m []whyServedAttribute
 		for _, a := range attrs {
-			if a.Path == path || strings.HasPrefix(a.Path, path+".") {
+			if attrpath.Within(a.Path, path) {
 				m = append(m, a)
 			}
 		}
@@ -678,6 +692,11 @@ func buildServedRecord(ledger *core.Ledger, st *servedStack, p *core.Proposal, a
 	if addr != nil {
 		rec.OtherResources = &others
 	}
+
+	if rec.WrongPlace, err = wrongPlaces(ledger, p.ID); err != nil {
+		return rec, fmt.Errorf("why: %w", err)
+	}
+	rec.WrongPlace = slices.DeleteFunc(rec.WrongPlace, func(w wrongPlaceJSON) bool { return addr != nil && w.Address != addr.String() })
 
 	rec.Dialogue = servedDialogue(st.Root, p)
 	return rec, nil

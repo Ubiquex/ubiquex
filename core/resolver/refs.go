@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/ubiquex/ubiquex/core"
+	"github.com/ubiquex/ubiquex/internal/attrpath"
 )
 
 // Marker keys -- ubiquex-knowledge/docs/engine/schema.md's value-encoding conventions. $ref/$cross
@@ -184,7 +185,7 @@ func isComputedMarker(v interface{}) bool {
 
 // splitRefTarget splits a "$ref"/"$cross" target string
 // "<stack>.<type>.<name>.<attr-path>" into its address portion and
-// attribute path -- core.ParseAddress's own SplitN(s, ".", 3) convention,
+// attribute path (internal/attrpath) -- core.ParseAddress's own SplitN(s, ".", 3) convention,
 // extended one component further (the canonical address+path form
 // ubiquex-knowledge/docs/engine/schema.md's amendment uses for both $ref.to and $cross.to).
 func splitRefTarget(s string) (addr string, path string, err error) {
@@ -192,29 +193,45 @@ func splitRefTarget(s string) (addr string, path string, err error) {
 	if len(parts) != 4 || parts[0] == "" || parts[1] == "" || parts[2] == "" || parts[3] == "" {
 		return "", "", fmt.Errorf("%w: %q is not a well-formed <stack>.<type>.<name>.<path> reference", ErrRefNotFound, s)
 	}
-	return parts[0] + "." + parts[1] + "." + parts[2], parts[3], nil
+	if path, err = attrpath.Canonical(parts[3]); err != nil {
+		return "", "", fmt.Errorf("%w: %q: %w", ErrRefNotFound, s, err)
+	}
+	return parts[0] + "." + parts[1] + "." + parts[2], path, nil
 }
 
-// dotGet reads the value at a dot-notation path from an already-decoded
-// JSON object -- the same traversal core.DotGet performs on a
-// json.RawMessage, but operating directly on a batch sibling's own
-// already-resolved map[string]interface{} (never re-marshaled/re-decoded
-// just to look one path up).
-func dotGet(m map[string]interface{}, path string) (interface{}, bool) {
-	parts := strings.Split(path, ".")
-	cur := interface{}(m)
-	for _, part := range parts {
-		mm, ok := cur.(map[string]interface{})
-		if !ok {
-			return nil, false
+// noAttribute is what a reference to addr's path is refused with if state has
+// nothing there. A key with a dot in it that was not quoted is a likely
+// mistake.
+func noAttribute(addr, path string, state map[string]interface{}) error {
+	for _, keys := range attrpath.OldReadings(path) {
+		if as := attrpath.Of(keys...); as != path {
+			if _, ok := core.AttributeAt(state, as); ok {
+				return fmt.Errorf("%w: %s.%s. A key with a dot in it has to be quoted: %s.%s", ErrRefNotFound, addr, path, addr, as)
+			}
 		}
-		v, ok := mm[part]
-		if !ok {
-			return nil, false
-		}
-		cur = v
 	}
-	return cur, true
+	return fmt.Errorf("%w: %s.%s", ErrRefNotFound, addr, path)
+}
+
+// recordedAttribute is the value that state, addr's recorded one, has at path.
+func recordedAttribute(state json.RawMessage, addr core.Address, path string) (interface{}, error) {
+	raw, ok, err := core.DotGet(state, path)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		var decoded map[string]interface{}
+		_ = json.Unmarshal(state, &decoded) // DotGet has
+		if core.UnsettledOnTheWayTo(decoded, path) {
+			return nil, fmt.Errorf("%s.%s: %w", addr, path, core.ErrUnsettled)
+		}
+		return nil, noAttribute(addr.String(), path, decoded)
+	}
+	if core.HoldsUnsettled(raw) {
+		return nil, fmt.Errorf("%s.%s: %w", addr, path, core.ErrUnsettled)
+	}
+	var v interface{}
+	return v, json.Unmarshal(raw, &v)
 }
 
 // scanRefEdges walks a raw (unresolved) config value and returns the
@@ -392,10 +409,7 @@ func resolveValue(v interface{}, path, typeName, from string, l *core.Ledger, sc
 		}
 		sort.Strings(keys)
 		for _, k := range keys {
-			childPath := k
-			if path != "" {
-				childPath = path + "." + k
-			}
+			childPath := attrpath.Join(path, k)
 			rv, inputs, err := resolveValue(t[k], childPath, typeName, from, l, schema, batch, destroyAddrs, scope)
 			if err != nil {
 				return nil, nil, err
@@ -534,12 +548,12 @@ func resolveRef(inner map[string]interface{}, batch map[string]*batchEntry, dest
 		// value, never something to defer.
 		if target.di == nil && target.provider.Schema.IsComputed(target.ri.Type, attrPath) {
 			return map[string]interface{}{
-				markerComputed: map[string]interface{}{"from": to},
+				markerComputed: map[string]interface{}{"from": addrStr + "." + attrPath},
 			}, nil, nil
 		}
-		val, ok := dotGet(target.resolvedConfig, attrPath)
+		val, ok := core.AttributeAt(target.resolvedConfig, attrPath)
 		if !ok {
-			return nil, nil, fmt.Errorf("%w: %s.%s", ErrRefNotFound, addrStr, attrPath)
+			return nil, nil, noAttribute(addrStr, attrPath, target.resolvedConfig)
 		}
 		if isComputedMarker(val) {
 			return nil, nil, fmt.Errorf("%w: %s.%s resolved to $computed, but %s's own schema says this attribute is concrete",
@@ -559,15 +573,8 @@ func resolveRef(inner map[string]interface{}, batch map[string]*batchEntry, dest
 	if !found {
 		return nil, nil, fmt.Errorf("%w: %s", ErrRefNotFound, addr)
 	}
-	val, ok, err := core.DotGet(state, attrPath)
+	decoded, err := recordedAttribute(state, addr, attrPath)
 	if err != nil {
-		return nil, nil, err
-	}
-	if !ok {
-		return nil, nil, fmt.Errorf("%w: %s.%s", ErrRefNotFound, addr, attrPath)
-	}
-	var decoded interface{}
-	if err := json.Unmarshal(val, &decoded); err != nil {
 		return nil, nil, fmt.Errorf("resolve ref %s: %w", to, err)
 	}
 	return decoded, nil, nil
@@ -628,15 +635,8 @@ func resolveCross(inner map[string]interface{}, from string, l *core.Ledger, sco
 			return nil, nil, fmt.Errorf("resolve cross-stack ref %s: %w", to, err)
 		}
 	}
-	val, ok, err := core.DotGet(state, attrPath)
+	decoded, err := recordedAttribute(state, addr, attrPath)
 	if err != nil {
-		return nil, nil, err
-	}
-	if !ok {
-		return nil, nil, fmt.Errorf("%w: %s.%s", ErrRefNotFound, addr, attrPath)
-	}
-	var decoded interface{}
-	if err := json.Unmarshal(val, &decoded); err != nil {
 		return nil, nil, fmt.Errorf("resolve cross-stack ref %s: %w", to, err)
 	}
 

@@ -1,0 +1,408 @@
+{
+  "schema_version": 1,
+  "id": "a7bd25acdd9327eefd1c4d922ad5e0d76b804c333438d505ec52c7903fa940b6",
+  "proposal": "562871131f4bf711e1ffbe2093b4cf6e82b6d7962e0b097d1ecc052c5ed29f00",
+  "parent": "",
+  "attempt": 1,
+  "acceptance_tier": "loopback_render_checked",
+  "resources": [
+    {
+      "address": {
+        "stack": "payments",
+        "type": "fake_vault",
+        "name": "added"
+      },
+      "transitions": [
+        {
+          "state": "pending",
+          "at": "2026-12-26T15:11:30Z"
+        },
+        {
+          "state": "in_flight",
+          "at": "2026-12-26T15:11:30Z"
+        },
+        {
+          "state": "applied",
+          "at": "2026-12-26T15:11:30Z"
+        }
+      ],
+      "provider_result": {
+        "api_key": null,
+        "deep": null,
+        "id": "vault-vault-added",
+        "keyed": {
+          "k": {
+            "label": "k",
+            "token": null
+          }
+        },
+        "login": [],
+        "many": null,
+        "name": "vault-added",
+        "note": null,
+        "one": null,
+        "password": null,
+        "report": null,
+        "settings": null,
+        "skip_snapshot": null,
+        "some": null
+      },
+      "lookup": {
+        "id": "vault-vault-added",
+        "name": "vault-added"
+      }
+    },
+    {
+      "address": {
+        "stack": "payments",
+        "type": "fake_vault",
+        "name": "beside"
+      },
+      "transitions": [
+        {
+          "state": "pending",
+          "at": "2026-12-26T15:11:30Z"
+        },
+        {
+          "state": "in_flight",
+          "at": "2026-12-26T15:11:30Z"
+        },
+        {
+          "state": "applied",
+          "at": "2026-12-26T15:11:30Z"
+        }
+      ],
+      "provider_result": {
+        "api_key": null,
+        "deep": null,
+        "id": "vault-vault-beside",
+        "keyed": {
+          "x": {
+            "label": "x",
+            "token": null
+          }
+        },
+        "login": [],
+        "many": null,
+        "name": "vault-beside",
+        "note": null,
+        "one": null,
+        "password": null,
+        "report": null,
+        "settings": null,
+        "skip_snapshot": null,
+        "some": null
+      },
+      "lookup": {
+        "id": "vault-vault-beside",
+        "name": "vault-beside"
+      }
+    },
+    {
+      "address": {
+        "stack": "payments",
+        "type": "fake_vault",
+        "name": "changed"
+      },
+      "transitions": [
+        {
+          "state": "pending",
+          "at": "2026-12-26T15:11:30Z"
+        },
+        {
+          "state": "in_flight",
+          "at": "2026-12-26T15:11:30Z"
+        },
+        {
+          "state": "applied",
+          "at": "2026-12-26T15:11:30Z"
+        }
+      ],
+      "provider_result": {
+        "api_key": null,
+        "deep": null,
+        "id": "vault-vault-changed",
+        "keyed": {
+          "k": {
+            "label": "k",
+            "token": null
+          },
+          "x.y": {
+            "label": "a",
+            "token": null
+          }
+        },
+        "login": [],
+        "many": null,
+        "name": "vault-changed",
+        "note": null,
+        "one": null,
+        "password": null,
+        "report": null,
+        "settings": null,
+        "skip_snapshot": null,
+        "some": null
+      },
+      "lookup": {
+        "id": "vault-vault-changed",
+        "name": "vault-changed"
+      }
+    },
+    {
+      "address": {
+        "stack": "payments",
+        "type": "fake_vault",
+        "name": "draft"
+      },
+      "transitions": [
+        {
+          "state": "pending",
+          "at": "2026-12-26T15:11:30Z"
+        },
+        {
+          "state": "in_flight",
+          "at": "2026-12-26T15:11:30Z"
+        },
+        {
+          "state": "applied",
+          "at": "2026-12-26T15:11:30Z"
+        }
+      ],
+      "provider_result": {
+        "api_key": null,
+        "deep": null,
+        "id": "vault-vault-draft",
+        "keyed": {
+          "x.y": {
+            "label": "a",
+            "token": null
+          }
+        },
+        "login": [],
+        "many": null,
+        "name": "vault-draft",
+        "note": "one",
+        "one": null,
+        "password": null,
+        "report": null,
+        "settings": null,
+        "skip_snapshot": null,
+        "some": null
+      },
+      "lookup": {
+        "id": "vault-vault-draft",
+        "name": "vault-draft"
+      }
+    },
+    {
+      "address": {
+        "stack": "payments",
+        "type": "fake_vault",
+        "name": "plain"
+      },
+      "transitions": [
+        {
+          "state": "pending",
+          "at": "2026-12-26T15:11:30Z"
+        },
+        {
+          "state": "in_flight",
+          "at": "2026-12-26T15:11:30Z"
+        },
+        {
+          "state": "applied",
+          "at": "2026-12-26T15:11:30Z"
+        }
+      ],
+      "provider_result": {
+        "api_key": null,
+        "deep": null,
+        "id": "vault-vault-plain",
+        "keyed": {
+          "k": {
+            "label": "a",
+            "token": null
+          }
+        },
+        "login": [],
+        "many": null,
+        "name": "vault-plain",
+        "note": "one",
+        "one": null,
+        "password": null,
+        "report": null,
+        "settings": null,
+        "skip_snapshot": null,
+        "some": null
+      },
+      "lookup": {
+        "id": "vault-vault-plain",
+        "name": "vault-plain"
+      }
+    },
+    {
+      "address": {
+        "stack": "payments",
+        "type": "fake_vault",
+        "name": "removed"
+      },
+      "transitions": [
+        {
+          "state": "pending",
+          "at": "2026-12-26T15:11:30Z"
+        },
+        {
+          "state": "in_flight",
+          "at": "2026-12-26T15:11:30Z"
+        },
+        {
+          "state": "applied",
+          "at": "2026-12-26T15:11:30Z"
+        }
+      ],
+      "provider_result": {
+        "api_key": null,
+        "deep": null,
+        "id": "vault-vault-removed",
+        "keyed": {
+          "k": {
+            "label": "k",
+            "token": null
+          },
+          "x.y": {
+            "label": "a",
+            "token": null
+          }
+        },
+        "login": [],
+        "many": null,
+        "name": "vault-removed",
+        "note": null,
+        "one": null,
+        "password": null,
+        "report": null,
+        "settings": null,
+        "skip_snapshot": null,
+        "some": null
+      },
+      "lookup": {
+        "id": "vault-vault-removed",
+        "name": "vault-removed"
+      }
+    },
+    {
+      "address": {
+        "stack": "payments",
+        "type": "fake_vault",
+        "name": "secret"
+      },
+      "transitions": [
+        {
+          "state": "pending",
+          "at": "2026-12-26T15:11:30Z"
+        },
+        {
+          "state": "in_flight",
+          "at": "2026-12-26T15:11:30Z"
+        },
+        {
+          "state": "applied",
+          "at": "2026-12-26T15:11:30Z"
+        }
+      ],
+      "provider_result": {
+        "api_key": null,
+        "deep": null,
+        "id": "vault-vault-secret",
+        "keyed": {
+          "x.y": {
+            "label": "s",
+            "token": {
+              "$redacted": {
+                "sha256": "126b4662ca34bab5b76f5f755eb3fee148361868c3079215f632b9f94511d2e1"
+              }
+            }
+          }
+        },
+        "login": [],
+        "many": null,
+        "name": "vault-secret",
+        "note": "one",
+        "one": null,
+        "password": null,
+        "report": null,
+        "settings": null,
+        "skip_snapshot": null,
+        "some": null
+      },
+      "lookup": {
+        "id": "vault-vault-secret",
+        "name": "vault-secret"
+      },
+      "secrets": {
+        "keyed.x.y.token": {
+          "reference": {
+            "$secret": {
+              "name": "db_password"
+            }
+          },
+          "sha256": "126b4662ca34bab5b76f5f755eb3fee148361868c3079215f632b9f94511d2e1"
+        }
+      }
+    },
+    {
+      "address": {
+        "stack": "payments",
+        "type": "fake_vault",
+        "name": "waiting"
+      },
+      "transitions": [
+        {
+          "state": "pending",
+          "at": "2026-12-26T15:11:30Z"
+        },
+        {
+          "state": "in_flight",
+          "at": "2026-12-26T15:11:30Z"
+        },
+        {
+          "state": "applied",
+          "at": "2026-12-26T15:11:30Z"
+        }
+      ],
+      "provider_result": {
+        "api_key": null,
+        "deep": null,
+        "id": "vault-vault-waiting",
+        "keyed": {
+          "x.y": {
+            "label": "a",
+            "token": null
+          }
+        },
+        "login": [],
+        "many": null,
+        "name": "vault-waiting",
+        "note": null,
+        "one": null,
+        "password": null,
+        "report": null,
+        "settings": null,
+        "skip_snapshot": null,
+        "some": null
+      },
+      "lookup": {
+        "id": "vault-vault-waiting",
+        "name": "vault-waiting"
+      }
+    }
+  ],
+  "summary": {
+    "outcome": "applied",
+    "started_at": "2026-12-26T15:11:30Z",
+    "finished_at": "2026-12-26T15:11:30Z",
+    "resources_applied": 8,
+    "resources_failed": 0,
+    "resources_still_unknown": 0
+  }
+}

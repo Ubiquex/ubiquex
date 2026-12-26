@@ -6,8 +6,8 @@ package provider
 // same posture core/lookuphints already established for teaching-error
 // hints (UBI-20): a small, committed, human-readable table.
 //
-// Path is dot-notation into a resource's OBSERVED JSON (the same
-// convention Modification.Before/After and core.dotSet already use),
+// Path is the names of attributes in a resource's OBSERVED JSON, joined with
+// dots (a name has no dot in it, and a map's own keys are never in a path),
 // not a provider.Attribute reference -- an override exists precisely for
 // an attribute the schema itself doesn't (or, for a compound-typed
 // attribute like helm_release's own metadata, structurally CAN'T) mark

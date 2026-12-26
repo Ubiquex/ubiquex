@@ -534,6 +534,9 @@ func Ship(ctx context.Context, l *core.Ledger, pool ApplierPool, providerSource 
 		}
 	}
 	p = p.InFiles() // what was approved, with a value it has in clear
+	if p, err = l.AsMeant(p); err != nil {
+		return nil, fmt.Errorf("ship: nothing was applied: %w", err)
+	}
 	if err := o.checkSecrets(l, p); err != nil {
 		return nil, fmt.Errorf("ship: nothing was applied: %w", err)
 	}
@@ -1063,7 +1066,7 @@ func notAsAsked(observed json.RawMessage, mod core.Modification) []string {
 	var out []string
 	for path, raw := range mod.After {
 		var want interface{}
-		if got, ok := dotGet(state, path); json.Unmarshal(raw, &want) != nil || !ok || !reflect.DeepEqual(got, want) {
+		if got, ok := core.AttributeAt(state, path); json.Unmarshal(raw, &want) != nil || !ok || !reflect.DeepEqual(got, want) {
 			out = append(out, path)
 		}
 	}
@@ -1071,7 +1074,7 @@ func notAsAsked(observed json.RawMessage, mod core.Modification) []string {
 		if _, changes := mod.After[path]; changes {
 			continue
 		}
-		if _, present := dotGet(state, path); present {
+		if _, present := core.AttributeAt(state, path); present {
 			out = append(out, path)
 		}
 	}
@@ -1118,7 +1121,7 @@ func matchesRestoreTarget(state map[string]interface{}, mod core.Modification) b
 		if err := json.Unmarshal(raw, &want); err != nil {
 			return false
 		}
-		got, ok := dotGet(state, path)
+		got, ok := core.AttributeAt(state, path)
 		if !ok || !reflect.DeepEqual(got, want) {
 			return false
 		}
@@ -1127,7 +1130,7 @@ func matchesRestoreTarget(state map[string]interface{}, mod core.Modification) b
 		if _, ok := mod.After[path]; ok {
 			continue // a genuine value change, already checked above
 		}
-		if _, present := dotGet(state, path); present {
+		if _, present := core.AttributeAt(state, path); present {
 			return false // should have been deleted by the revert, but isn't
 		}
 	}
@@ -1148,7 +1151,7 @@ func matchesOriginalDrift(state map[string]interface{}, mod core.Modification) b
 		if err := json.Unmarshal(raw, &want); err != nil {
 			return false
 		}
-		got, ok := dotGet(state, path)
+		got, ok := core.AttributeAt(state, path)
 		if !ok || !reflect.DeepEqual(got, want) {
 			return false
 		}
@@ -1157,32 +1160,11 @@ func matchesOriginalDrift(state map[string]interface{}, mod core.Modification) b
 		if _, ok := mod.Before[path]; ok {
 			continue
 		}
-		if _, present := dotGet(state, path); present {
+		if _, present := core.AttributeAt(state, path); present {
 			return false
 		}
 	}
 	return true
-}
-
-// dotGet reads the value at a dot-notation path from a decoded JSON state
-// map -- the read-side mirror of core's own dotSet convention
-// (ubiquex-knowledge/docs/engine/schema.md: Modification.Before/After are dot-notation keyed). ok
-// is false if any segment of the path is missing or not an object.
-func dotGet(m map[string]interface{}, path string) (v interface{}, ok bool) {
-	parts := strings.Split(path, ".")
-	cur := interface{}(m)
-	for _, part := range parts {
-		mm, isMap := cur.(map[string]interface{})
-		if !isMap {
-			return nil, false
-		}
-		v, ok = mm[part]
-		if !ok {
-			return nil, false
-		}
-		cur = v
-	}
-	return v, true
 }
 
 // resourceHistory is what Ship already knows about one resource address
@@ -1195,7 +1177,8 @@ type resourceHistory struct {
 
 	// lastSecrets is what the last call for this address that set anything
 	// from a declared secret sent.
-	lastSecrets map[string]core.SecretUse
+	lastSecrets *core.ResourceApply
+	lastSentIn  *core.ApplyRecord
 
 	// lastReconciliationOutcome is the most recent Reconciliation[].Outcome
 	// ever recorded for this address, across all attempts (UBI-30,
@@ -1245,7 +1228,7 @@ func foldResourceHistory(attempts []*core.ApplyRecord, addr core.Address) resour
 				h.lastProviderResult = ra.ProviderResult
 			}
 			if len(ra.Secrets) > 0 {
-				h.lastSecrets = ra.Secrets
+				h.lastSecrets, h.lastSentIn = ra, a
 			}
 			for _, rec := range ra.Reconciliation {
 				h.lastReconciliationOutcome = rec.Outcome // last one wins -- attempts and each one's own Reconciliation slice are both walked in chronological order
@@ -1270,6 +1253,15 @@ func foldResourceHistory(attempts []*core.ApplyRecord, addr core.Address) resour
 		}
 	}
 	return h
+}
+
+// secretsSent is what the last call for m that set anything from declared
+// secrets sent, by the paths that m has.
+func (h resourceHistory) secretsSent(m core.Modification) (map[string]core.SecretUse, error) {
+	if h.lastSecrets == nil {
+		return nil, nil
+	}
+	return h.lastSentIn.SecretsSent(h.lastSecrets, m.After)
 }
 
 func allAlreadyApplied(attempts []*core.ApplyRecord, modifies []core.Modification) bool {
@@ -1675,8 +1667,7 @@ func substituteModificationComputed(m core.Modification, resultsByAddr map[strin
 
 // splitComputedFrom splits a $computed marker's "from" pointer
 // ("<stack>.<type>.<name>.<path>") into its address portion and attribute
-// path -- the same SplitN(s, ".", 4) convention core/resolver's own
-// splitRefTarget uses for $ref/$cross targets.
+// path, as core/resolver's own splitRefTarget does for $ref/$cross targets.
 func splitComputedFrom(s string) (addr, path string, err error) {
 	parts := strings.SplitN(s, ".", 4)
 	if len(parts) != 4 {
@@ -2508,7 +2499,11 @@ func shipModifyNode(ctx context.Context, app Applier, providerSource string, pro
 		if err != nil {
 			return rcd.stopped(ctx, ra, hist, fmt.Sprintf("resolve dependency output: %v", err), core.ErrorTerminal)
 		}
-		outcome := reconcileLoop(ctx, app, m.Target, lookup, substitutedMod, hist.lastSecrets, providerSource, providerConfig, rcd, ra, true)
+		sent, err := hist.secretsSent(m)
+		if err != nil {
+			return rcd.stopped(ctx, ra, hist, fmt.Sprintf("read what was sent: %v", err), core.ErrorTerminal)
+		}
+		outcome := reconcileLoop(ctx, app, m.Target, lookup, substitutedMod, sent, providerSource, providerConfig, rcd, ra, true)
 		rcd.tally(outcome)
 		return rcd.persist()
 	}

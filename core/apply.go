@@ -18,7 +18,10 @@ const applyHashDomainPrefix = "ubx:apply:v1\n"
 
 // ApplyRecordSchemaVersion is the current schema_version for ApplyRecord
 // objects (ubiquex-knowledge/docs/engine/schema.md -- "Amendment: apply records").
-const ApplyRecordSchemaVersion = 1
+//
+// 2 is UBI-357: the paths that Secrets, SentAgainUnchanged and NotKnown have
+// are read as attrpath writes them, a key with a dot in it quoted.
+const ApplyRecordSchemaVersion = onePathReadingApplied
 
 // ResourceState is one state in the executor's per-resource failure-state
 // machine (ubiquex-knowledge/docs/engine/executor.md).
@@ -300,7 +303,7 @@ func (l *Ledger) shippedDestroyFold(proposalID string, addr Address) (outcome st
 // never actually changed, every reader of ledger truth (`ubx why`, `ubx
 // status --drift`, a future `ubx plan`/`resolve` against this stack)
 // lied about it. A modify's own resulting STATE is still reconstructed by
-// FoldState's existing dotSet(mod.After) walk, never substituted wholesale
+// FoldState's own walk over mod's paths, never substituted wholesale
 // from ProviderResult here (the minimal, surgical UBI-89 fix: gate the
 // existing mechanism, don't replace it).
 //
@@ -646,30 +649,20 @@ func (l *Ledger) writeApplyFile(rec *ApplyRecord) error {
 // the ledger's own recorded truth (e.g. a tag added out-of-band) with an
 // entry in Before and none in After at all, since there is no ledger value
 // to record for something the ledger never had. Reverting that means
-// removing the attribute from live reality, which a pure dotSet-based
-// substitution can never do on its own -- it only ever sets values,
+// removing the attribute from live reality, which a
+// substitution alone can never do -- it only ever sets values,
 // never un-sets one. Confirmed against a real scenario before fixing:
 // shipping a drift_revert that should remove an added tag left the tag in
 // place, "applied" reported cleanly with no error, silently wrong. A path
 // present in both Before and After (an ordinary changed value) is
-// unaffected -- After's dotSet already runs first and wins.
+// unaffected: After is set first and wins.
 func ApplyAfter(state json.RawMessage, mod Modification) (json.RawMessage, error) {
 	var current map[string]interface{}
 	if err := json.Unmarshal(state, &current); err != nil {
 		return nil, fmt.Errorf("apply after: decode state: %w", err)
 	}
-	for path, raw := range mod.After {
-		var v interface{}
-		if err := json.Unmarshal(raw, &v); err != nil {
-			return nil, fmt.Errorf("apply after: bad after[%q]: %w", path, err)
-		}
-		dotSet(current, path, v)
-	}
-	for path := range mod.Before {
-		if _, ok := mod.After[path]; ok {
-			continue // a genuine value change, already applied above
-		}
-		dotDelete(current, path)
+	if err := (settledModify{Modification: mod}).foldInto(current, nil); err != nil {
+		return nil, fmt.Errorf("apply after: %w", err)
 	}
 	b, err := json.Marshal(current)
 	if err != nil {

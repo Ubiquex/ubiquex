@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/ubiquex/ubiquex/internal/attrpath"
 )
 
 // Sensitivity is what ubx treats as sensitive in an object of one resource
@@ -60,30 +62,22 @@ func (l level) at(name string) (in level, sensitive, keyed bool) {
 }
 
 // At reports whether what is at path is sensitive, or is in something that
-// is. path is dotted, and the index of a list element may be in it or not. A
-// map's key can have a dot in it, and then every reading of path counts.
-func (s Sensitivity) At(path string) bool { return s.level.holds(path) }
+// is. The index of a list element may be in path or not.
+func (s Sensitivity) At(path string) bool {
+	keys, err := attrpath.Split(path)
+	return err == nil && s.level.holds(keys)
+}
 
-func (l level) holds(path string) bool {
-	name, rest, more := strings.Cut(path, ".")
-	in, sensitive, keyed := l.at(name)
-	if sensitive || !more {
+func (l level) holds(keys []string) bool {
+	in, sensitive, keyed := l.at(keys[0])
+	rest := keys[1:]
+	if sensitive || len(rest) == 0 {
 		return sensitive
 	}
-	if keyed {
-		for i, c := range rest {
-			if c == '.' && in.holds(rest[i+1:]) {
-				return true
-			}
-		}
-		return false
+	if _, err := strconv.Atoi(rest[0]); (keyed || err == nil) && len(rest) > 1 && in.holds(rest[1:]) {
+		return true // rest[0] is a map's key, or an index
 	}
-	if seg, after, ok := strings.Cut(rest, "."); ok {
-		if _, err := strconv.Atoi(seg); err == nil && in.holds(after) {
-			return true
-		}
-	}
-	return in.holds(rest)
+	return !keyed && in.holds(rest)
 }
 
 // In is what is sensitive in the value of the attribute or nested block name,
@@ -143,7 +137,7 @@ func (s Sensitivity) Each(m map[string]any, visit func(holder map[string]any, na
 	return s.level.each(m, "", visit)
 }
 
-func (l level) each(m map[string]any, prefix string, visit func(holder map[string]any, name, path string) error) error {
+func (l level) each(m map[string]any, path string, visit func(holder map[string]any, name, path string) error) error {
 	for name, v := range m {
 		if v == nil {
 			continue
@@ -151,9 +145,9 @@ func (l level) each(m map[string]any, prefix string, visit func(holder map[strin
 		in, sensitive, keyed := l.at(name)
 		var err error
 		if sensitive {
-			err = visit(m, name, prefix+name)
+			err = visit(m, name, attrpath.Join(path, name))
 		} else {
-			err = in.into(v, keyed, prefix+name, visit)
+			err = in.into(v, keyed, attrpath.Join(path, name), visit)
 		}
 		if err != nil {
 			return err
@@ -169,16 +163,16 @@ func (l level) into(v any, keyed bool, path string, visit func(holder map[string
 	switch t := v.(type) {
 	case []any:
 		for i, el := range t {
-			if err := l.into(el, false, path+"."+strconv.Itoa(i), visit); err != nil {
+			if err := l.into(el, false, attrpath.Join(path, strconv.Itoa(i)), visit); err != nil {
 				return err
 			}
 		}
 	case map[string]any:
 		if !keyed {
-			return l.each(t, path+".", visit)
+			return l.each(t, path, visit)
 		}
 		for k, el := range t {
-			if err := l.into(el, false, path+"."+k, visit); err != nil {
+			if err := l.into(el, false, attrpath.Join(path, k), visit); err != nil {
 				return err
 			}
 		}

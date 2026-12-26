@@ -98,6 +98,7 @@ const scanToolDescription = "Compare a served stack with live infrastructure. Wi
 	"(the provider failed, the scan ran out of time, or the ledger recorded no lookup). " +
 	"clean covers only what the provider returned. not_known names the sensitive attributes that the ledger holds and the provider returned no value for: nothing says whether one of those changed, so say so when you report clean. " +
 	"A read of a live resource sends the provider the recorded state, without its sensitive values, and an ordinary attribute that the provider does not return can come back just as it was sent. A change to one of those is not seen, and nothing here tells which they are. " +
+	"{\"$unsettled\": ...} in the place of a value means that the ledger does not say what is there, because an older ubx took a key with a dot in it for two. The path and the proposal are in it. Such a resource is always drifted, until a person adopts what is there with `ubx scan --propose adopt`. " +
 	"attribution.result is found (with events: who, what and when, from the provider's audit log), nothing_found (that log was read and holds nothing about the resource), " +
 	"not_read (it could not be read, and detail says why), or no_audit_log (ubx has none to read for this provider, so nothing was looked up). " +
 	"Only nothing_found means that a log was read and came back empty: do not say so for not_read or no_audit_log. " +

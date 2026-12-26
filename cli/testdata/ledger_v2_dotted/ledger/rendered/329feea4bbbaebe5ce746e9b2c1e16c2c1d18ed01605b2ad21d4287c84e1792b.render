@@ -1,0 +1,38 @@
+ubx-render proposal/v5
+
+proposal        a0e2ab58271ed769998194a8332509a2ab5cb14250263277deb895819a70be90
+stack           payments
+kind            change
+parent          dead599a8a8ee01cfe0f3c6bcf5f53c87035c7b45fcee1f7655652389082777a
+schema_version  2
+
+This change creates 0, modifies 1 and destroys 0 resource(s).
+
+== MODIFY (1) ==
+
+~ modify payments.fake_vault.removed
+    keyed.x.y
+      before  {"label":"a","token":null}
+      after   (not set)
+    provider.source = ""
+    provider.version = ""
+
+== THE AUTHOR'S ACCOUNT, NOT CHECKED ==
+
+The author of this proposal wrote everything in this section.
+Nothing here was checked against the change above.
+
+intent.summary = "take x.y away"
+
+== EVERYTHING ELSE IN THE PROPOSAL ==
+
+cost_delta: not worked out. Nothing priced this change.
+blast_radius.creates = 0
+blast_radius.destroys = 0
+blast_radius.modifies = 1
+resolution.inputs[0].kind = "live_state"
+resolution.inputs[0].lookup.id = "vault-vault-removed"
+resolution.inputs[0].lookup.name = "vault-removed"
+resolution.inputs[0].observed_hash = "5f800d26fb3554410c5350dad3287892997b574cb5b18e6c7066880dfceaad0c"
+resolution.inputs[0].resource = "payments.fake_vault.removed"
+resolution.resolved_at = "2026-12-26T15:11:31Z"

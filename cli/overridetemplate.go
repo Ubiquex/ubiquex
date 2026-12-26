@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	"github.com/ubiquex/ubiquex/core"
+	"github.com/ubiquex/ubiquex/internal/attrpath"
 )
 
 // overrideMediumFromDetected maps one autodetectMedium (plan.go) result
@@ -66,8 +67,8 @@ func topLevelOverrideFields(d DriftedResource) ([]DriftedField, error) {
 	var out []DriftedField
 	for _, f := range d.Fields {
 		attr := f.Path
-		if i := strings.IndexByte(attr, '.'); i >= 0 {
-			attr = attr[:i]
+		if keys, err := attrpath.Split(attr); err == nil {
+			attr = keys[0]
 		}
 		if seen[attr] {
 			continue

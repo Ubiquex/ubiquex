@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/ubiquex/ubiquex/internal/attrpath"
 )
 
 // Values recorded in clear (UBI-355). A ledger can hold the value of a
@@ -241,7 +243,7 @@ func (l *Ledger) findClear(placesOf func(typeName string) [][]string) ([]Recorde
 				return maskValue(places, path, v, nil, func(at string, _ any) { note(addr, at) })
 			}
 		}
-		if _, _, err := maskDelta(&p.Delta, placesOf, look); err != nil {
+		if _, _, err := maskDelta(p, placesOf, look); err != nil {
 			return nil, err
 		}
 		attempts, err := l.applyAttempts(p.ID)
@@ -301,7 +303,7 @@ func (l *Ledger) maskProposal(p *Proposal, visit clearVisit) (Delta, bool, error
 		}
 		return places
 	}
-	delta, changed, err := maskDelta(&p.Delta, placesOf, func(addr Address) maskFunc {
+	delta, changed, err := maskDelta(p, placesOf, func(addr Address) maskFunc {
 		return func(places [][]string, path string, v any) (any, bool, error) {
 			return maskValue(places, path, v, salt, func(at string, v any) {
 				if visit != nil {
@@ -430,9 +432,14 @@ func (l *Ledger) clearTexts(rec *ApplyRecord) (map[Address][]string, error) {
 // places are what is sensitive in v.
 type maskFunc func(places [][]string, path string, v any) (any, bool, error)
 
-// maskDelta is d with what maskOf returns for each resource in the place of
-// its config, state or changed values. d stays as it is.
-func maskDelta(d *Delta, placesOf func(typeName string) [][]string, maskOf func(Address) maskFunc) (Delta, bool, error) {
+// maskDelta is p's delta with what maskOf returns for each resource in the
+// place of its config, state or changed values. p stays as it is.
+func maskDelta(p *Proposal, placesOf func(typeName string) [][]string, maskOf func(Address) maskFunc) (Delta, bool, error) {
+	under := placesUnder
+	if p.SchemaVersion < onePathReading {
+		under = placesUnderOld
+	}
+	d := &p.Delta
 	out, changed := *d, false
 	for i, raw := range d.Creates {
 		addr, ok := createNodeAddress(raw)
@@ -479,15 +486,15 @@ func maskDelta(d *Delta, placesOf func(typeName string) [][]string, maskOf func(
 			sideChanged := false
 			for path, raw := range *side {
 				masked[path] = raw
-				under := placesUnder(places, path)
-				if len(under) == 0 || len(raw) == 0 {
+				in := under(places, path)
+				if len(in) == 0 || len(raw) == 0 {
 					continue
 				}
 				v, err := decodeAny(raw)
 				if err != nil {
 					return out, false, fmt.Errorf("%s: %s: %w", m.Target, path, err)
 				}
-				after, did, err := maskOf(m.Target)(under, path, v)
+				after, did, err := maskOf(m.Target)(in, path, v)
 				if err != nil {
 					return out, false, err
 				}
@@ -580,7 +587,7 @@ func maskValue(places [][]string, path string, v any, salt []byte, visit func(pa
 					in = append(in, p[1:])
 				}
 			}
-			masked, did, err := maskValue(in, joinRedactedPath(path, k), el, salt, visit)
+			masked, did, err := maskValue(in, attrpath.Join(path, k), el, salt, visit)
 			if err != nil {
 				return nil, false, err
 			}
@@ -590,7 +597,7 @@ func maskValue(places [][]string, path string, v any, salt []byte, visit func(pa
 	case []any:
 		out := make([]any, len(t))
 		for i, el := range t {
-			masked, did, err := maskValue(places, joinRedactedPath(path, strconv.Itoa(i)), el, salt, visit)
+			masked, did, err := maskValue(places, attrpath.Join(path, strconv.Itoa(i)), el, salt, visit)
 			if err != nil {
 				return nil, false, err
 			}
@@ -623,7 +630,7 @@ func maskParts(v any, path string, salt []byte, visit func(path string, v any)) 
 	case map[string]any:
 		out := make(map[string]any, len(t))
 		for k, el := range t {
-			if out[k], err = part(joinRedactedPath(path, k), el); err != nil {
+			if out[k], err = part(attrpath.Join(path, k), el); err != nil {
 				return nil, false, err
 			}
 		}
@@ -631,7 +638,7 @@ func maskParts(v any, path string, salt []byte, visit func(path string, v any)) 
 	case []any:
 		out := make([]any, len(t))
 		for i, el := range t {
-			if out[i], err = part(joinRedactedPath(path, strconv.Itoa(i)), el); err != nil {
+			if out[i], err = part(attrpath.Join(path, strconv.Itoa(i)), el); err != nil {
 				return nil, false, err
 			}
 		}
@@ -681,36 +688,42 @@ func clearParts(v any) (clear, refers bool) {
 }
 
 // markersInState are the keys of the objects that stand for a value.
-var markersInState = []string{RedactedMarkerKey, SecretMarkerKey, "$computed", "$ephemeral"}
+var markersInState = []string{RedactedMarkerKey, SecretMarkerKey, UnsettledMarkerKey, "$computed", "$ephemeral"}
 
-// placesUnder is what is sensitive in the value at path, relative to it. A
-// key can have a dot in it, so every way to read path counts.
+// placesUnder is what is sensitive in the value at path, relative to it.
 func placesUnder(places [][]string, path string) [][]string {
+	keys, err := attrpath.Split(path)
+	if err != nil {
+		return [][]string{{}} // nobody can say, so all of it is hidden
+	}
+	return placesUnderKeys(places, keys)
+}
+
+// placesUnderOld is placesUnder for a path of an older ubx. Every way to read
+// it counts: what may be sensitive is hidden.
+func placesUnderOld(places [][]string, path string) [][]string {
 	var out [][]string
-	step := func(name, rest string, more bool) {
+	for _, keys := range attrpath.OldReadings(path) {
+		out = append(out, placesUnderKeys(places, keys)...)
+	}
+	return out
+}
+
+func placesUnderKeys(places [][]string, keys []string) [][]string {
+	for _, k := range keys {
 		var in [][]string
 		for _, p := range places {
-			if p[0] == name || p[0] == "*" {
+			if p[0] == k || p[0] == "*" {
 				in = append(in, p[1:])
 			}
 		}
-		if _, err := strconv.Atoi(name); err == nil && in == nil {
+		if in == nil && isIndex(k) {
 			in = places // a list's index
 		}
-		switch {
-		case slices.ContainsFunc(in, func(p []string) bool { return len(p) == 0 }):
-			out = append(out, []string{})
-		case more && len(in) > 0:
-			out = append(out, placesUnder(in, rest)...)
-		case !more:
-			out = append(out, in...)
+		if slices.ContainsFunc(in, func(p []string) bool { return len(p) == 0 }) {
+			return [][]string{{}}
 		}
+		places = in
 	}
-	step(path, "", false)
-	for i, c := range path {
-		if c == '.' {
-			step(path[:i], path[i+1:], true)
-		}
-	}
-	return out
+	return places
 }

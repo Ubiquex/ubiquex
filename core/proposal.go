@@ -21,7 +21,12 @@ import (
 // kind this codebase has ever produced, since before this shape existed --
 // there is no real ledger entry anywhere with the old bare-Address shape
 // populated to migrate.
-const SchemaVersion = 2
+//
+// Bumped 2 -> 3 (UBI-357): a path has one reading. In Delta.Modifies, a key
+// with a dot in it is quoted: tags["app.kubernetes.io/name"]. Every other
+// path is what it was. A proposal with a lower version stays as it is and is
+// read by oldpaths.go.
+const SchemaVersion = onePathReading
 
 // Proposal is the typed proposal object per ubiquex-knowledge/docs/engine/schema.md §Proposal.
 type Proposal struct {
@@ -328,7 +333,8 @@ func ParseAddress(s string) (addr Address, ok bool) {
 // 2026-07-10). Before/After hold only the attributes that changed — not
 // full resource state — keyed by dot-notation attribute path for nested
 // values (e.g. "tags.Environment", not a nested "tags": {"Environment": ...}
-// object). Every Modification's Target MUST have a matching
+// object), and a key with a dot in it is quoted: tags["a.b"]
+// (internal/attrpath). Every Modification's Target MUST have a matching
 // Resolution.Inputs entry with a non-empty ObservedHash — see validate.go —
 // so a proposal's claimed "before" is provable against what was actually
 // observed, not just asserted.
@@ -361,6 +367,12 @@ type Modification struct {
 	After     map[string]json.RawMessage `json:"after,omitempty"`
 	DependsOn []string                   `json:"depends_on,omitempty"`
 	Provider  *ProviderRef               `json:"provider,omitempty"`
+
+	// QuotedKeys is set if a path in this modify has a quoted key (UBI-357).
+	// Its only use is to an ubx from before that, which would take the path
+	// for another one and doesn't look at schema_version: it doesn't know
+	// this field, and refuses a proposal with one it doesn't know.
+	QuotedKeys bool `json:"quoted_keys,omitempty"`
 
 	// BeforeSecrets is what the ledger recorded as the origin of the
 	// sensitive attributes this changes, for the ones that were set from a

@@ -1,0 +1,38 @@
+ubx-render proposal/v5
+
+proposal        1b017a67ec806c3bec8386360613cc9a90bf2bf8c2fe04ce2c4551bcd907c99f
+stack           payments
+kind            change
+parent          edac653cee481474304aa4f4fdeb046baf1cc27604d1cf810cb6a99251a37b1e
+schema_version  2
+
+This change creates 0, modifies 1 and destroys 0 resource(s).
+
+== MODIFY (1) ==
+
+~ modify payments.fake_vault.plain
+    keyed.k.label
+      before  "a"
+      after   "b"
+    provider.source = ""
+    provider.version = ""
+
+== THE AUTHOR'S ACCOUNT, NOT CHECKED ==
+
+The author of this proposal wrote everything in this section.
+Nothing here was checked against the change above.
+
+intent.summary = "change k"
+
+== EVERYTHING ELSE IN THE PROPOSAL ==
+
+cost_delta: not worked out. Nothing priced this change.
+blast_radius.creates = 0
+blast_radius.destroys = 0
+blast_radius.modifies = 1
+resolution.inputs[0].kind = "live_state"
+resolution.inputs[0].lookup.id = "vault-vault-plain"
+resolution.inputs[0].lookup.name = "vault-plain"
+resolution.inputs[0].observed_hash = "ac8ca917b8c8196355e37d76345b4bc2b0884e223b25fdea95f1cb7c4cf3718c"
+resolution.inputs[0].resource = "payments.fake_vault.plain"
+resolution.resolved_at = "2026-12-26T15:11:31Z"

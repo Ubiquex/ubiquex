@@ -1,0 +1,61 @@
+{
+  "schema_version": 2,
+  "id": "96609bb149de9248c131fad7330e5b5a1933c5bf58b618cb71d9a531d80114ce",
+  "stack": "payments",
+  "parent": "a0e2ab58271ed769998194a8332509a2ab5cb14250263277deb895819a70be90",
+  "kind": "change",
+  "intent": {
+    "summary": "add x.y"
+  },
+  "delta": {
+    "modifies": [
+      {
+        "target": {
+          "stack": "payments",
+          "type": "fake_vault",
+          "name": "added"
+        },
+        "after": {
+          "keyed.x.y": {
+            "label": "b"
+          }
+        },
+        "provider": {
+          "source": "",
+          "version": ""
+        }
+      }
+    ]
+  },
+  "resolution": {
+    "resolved_at": "2026-12-26T15:11:31Z",
+    "inputs": [
+      {
+        "kind": "live_state",
+        "resource": "payments.fake_vault.added",
+        "observed_hash": "8124a01a5b1b9666e3ee44be41b3a03ab65c10000dec479f2a068cf9cb1a153d",
+        "lookup": {
+          "id": "vault-vault-added",
+          "name": "vault-added"
+        }
+      }
+    ]
+  },
+  "cost_delta": {
+    "monthly_usd": 0
+  },
+  "blast_radius": {
+    "creates": 0,
+    "modifies": 1,
+    "destroys": 0
+  },
+  "acceptance": {
+    "method": "loopback",
+    "approvers": [
+      "loopback:presence"
+    ],
+    "accepted_at": "2026-12-26T15:11:31Z",
+    "rendered_hash": "03abafc4f2d3759e5d602a29fafcc1d3e03d828f3a99555bfd8ac3bc52de99ba"
+  },
+  "status": "accepted"
+}

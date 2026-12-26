@@ -3,7 +3,8 @@ package core
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
+
+	"github.com/ubiquex/ubiquex/internal/attrpath"
 )
 
 // What a modify sends for a sensitive attribute that it does not change and
@@ -55,7 +56,7 @@ func (l *Ledger) UnchangedNotKnown(read *Observation, mod Modification) ([]Uncha
 			u.Approved = sameJSON(use.Reference, mod.UnchangedSecrets[at])
 		} else {
 			var err error
-			if u.SetByChange, err = l.setByChange(chain, mod.Target, at); err != nil {
+			if u.SetByChange, err = l.setByChange(chain, fold.Modifies, mod.Target, at); err != nil {
 				return nil, err
 			}
 		}
@@ -89,8 +90,8 @@ func completeReference(ref json.RawMessage) bool {
 
 // setByChange reports whether what addr has at path came from an applied
 // change, as of chain. Which element of a list path is in is not looked at:
-// what one element was set to, another could be.
-func (l *Ledger) setByChange(chain []*Proposal, addr Address, path string) (set bool, err error) {
+// what one element was set to, another could be. modifies is the fold's.
+func (l *Ledger) setByChange(chain []*Proposal, modifies map[string]settledModify, addr Address, path string) (set bool, err error) {
 	shape := pathShape(path)
 	holds := func(at string, raw json.RawMessage) (bool, error) {
 		v, err := decodeAny(raw)
@@ -102,9 +103,9 @@ func (l *Ledger) setByChange(chain []*Proposal, addr Address, path string) (set 
 			m, isObject := el.(map[string]any)
 			switch got := pathShape(p); {
 			case el == nil:
-			case got == shape, strings.HasPrefix(got, shape+"."):
+			case attrpath.Within(got, shape):
 				found = true
-			case strings.HasPrefix(shape, got+"."):
+			case attrpath.Within(shape, got):
 				found = isObject && isValueMarker(m) // for all of what path is in
 			}
 			return !found
@@ -141,11 +142,7 @@ func (l *Ledger) setByChange(chain []*Proposal, addr Address, path string) (set 
 		if p.Kind != KindChange {
 			continue // records what somebody else did
 		}
-		for i := range p.Delta.Modifies {
-			mod := &p.Delta.Modifies[i]
-			if mod.Target != addr || !touches(mod.Before, path) && !touches(mod.After, path) {
-				continue
-			}
+		if mod, ok := modifies[p.ID]; ok && (touches(mod.Before, path) || touches(mod.After, path)) {
 			_, applied, err := l.shippedModifyFold(p.ID, addr)
 			if err != nil {
 				return false, err

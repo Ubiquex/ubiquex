@@ -122,16 +122,22 @@ func newWhyCmd() *cobra.Command {
 					dlg = loadDialogueSource(ledgerDir, p)
 				}
 
+				places, err := wrongPlaces(ledger, p.ID)
+				if err != nil {
+					return &ExitCodeError{Code: 2, Err: fmt.Errorf("why: %w", err)}
+				}
+
 				if !jsonOut {
 					renderProposal(out, st, p)
 					renderPinChain(out, st, cmd.Context(), ledger, p)
 					renderApplies(out, st, attempts)
+					renderWrongPlaces(out, st.Hash, places, "")
 					if dialogue {
 						renderDialogue(out, p, dlg)
 					}
 				}
 				if jsonOut {
-					if err := writeJSON(out, whyJSON{Format: jsonFormatVersion, Proposal: p, Applies: attempts, Dialogue: dlg}); err != nil {
+					if err := writeJSON(out, whyJSON{Format: jsonFormatVersion, Proposal: p, Applies: attempts, Dialogue: dlg, WrongPlace: places}); err != nil {
 						return &ExitCodeError{Code: 2, Err: err}
 					}
 				}
@@ -165,8 +171,18 @@ func newWhyCmd() *cobra.Command {
 				chain[len(proposals)-1-i] = p
 			}
 
+			ids := make([]string, len(chain))
+			for i, p := range chain {
+				ids[i] = p.ID
+			}
+			places, err := wrongPlaces(ledger, ids...)
+			if err != nil {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("why: %w", err)}
+			}
+			places = slices.DeleteFunc(places, func(w wrongPlaceJSON) bool { return w.Address != addr.String() })
+
 			if jsonOut {
-				payload := whyJSON{Format: jsonFormatVersion, Chain: chain}
+				payload := whyJSON{Format: jsonFormatVersion, Chain: chain, WrongPlace: places}
 				if err := writeJSON(out, payload); err != nil {
 					return &ExitCodeError{Code: 2, Err: err}
 				}
@@ -178,6 +194,8 @@ func newWhyCmd() *cobra.Command {
 				if err := renderProposalCompact(out, st, ledger, p); err != nil {
 					return &ExitCodeError{Code: 2, Err: err}
 				}
+				of := slices.DeleteFunc(slices.Clone(places), func(w wrongPlaceJSON) bool { return w.Proposal != p.ID })
+				renderWrongPlaces(out, st.Hash, of, "    ")
 			}
 			return nil
 		},
@@ -202,6 +220,8 @@ type whyJSON struct {
 	Chain    []*core.Proposal    `json:"chain,omitempty"`
 	Applies  []*core.ApplyRecord `json:"applies,omitempty"`
 	Dialogue *resolver.Dialogue  `json:"dialogue,omitempty"`
+	// WrongPlace is as in verifyJSON.
+	WrongPlace []wrongPlaceJSON `json:"wrong_place,omitempty"`
 }
 
 // renderProposal is the full single-proposal view, unchanged from before

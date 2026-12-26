@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+
+	"github.com/ubiquex/ubiquex/internal/attrpath"
 )
 
 // ErrInvalidProposal wraps every propose-time validation failure from
@@ -31,7 +33,8 @@ var ErrInvalidProposal = errors.New("invalid proposal")
 //     GenerateProposal);
 //   - every address in the delta is in the proposal's own stack
 //     (CheckOwnStack), and has one entry that says one thing
-//     (CheckEntries).
+//     (CheckEntries);
+//   - every path of an attribute has one reading (validatePaths).
 //
 // Accept calls Validate before hashing: a proposal that fails validation
 // must never make it into the ledger, and shouldn't spend a hash on
@@ -54,6 +57,32 @@ func Validate(p *Proposal) error {
 	}
 	if err := p.CheckEntries(); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidProposal, err)
+	}
+	if err := validatePaths(p); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidProposal, err)
+	}
+	return nil
+}
+
+// validatePaths refuses a path that is not written the one way it can be, and
+// a modify that has a quoted key and does not say so to an older ubx.
+func validatePaths(p *Proposal) error {
+	for i := range p.Delta.Modifies {
+		mod := &p.Delta.Modifies[i]
+		quotes := false
+		if p.SchemaVersion >= onePathReading {
+			for _, path := range mod.paths() {
+				if as, err := attrpath.Canonical(path); err != nil {
+					return fmt.Errorf("delta.modifies entry for %q: %w", mod.Target, err)
+				} else if as != path {
+					return fmt.Errorf("delta.modifies entry for %q: %s has to be written %s", mod.Target, path, as)
+				}
+			}
+			quotes = mod.quotesKeys()
+		}
+		if mod.QuotedKeys != quotes {
+			return fmt.Errorf("delta.modifies entry for %q: quoted_keys is %v, and has to be %v", mod.Target, mod.QuotedKeys, quotes)
+		}
 	}
 	return nil
 }

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -41,7 +43,8 @@ import (
 // error (corrupt head, an unreadable store). An inconclusive acceptance
 // check is reported honestly and never rounds up to either 1 or 2 --
 // "couldn't check" and "checked and found a problem" are not the same
-// claim.
+// claim. Changes that an older ubx made to the wrong attribute are listed
+// too, and are no finding: the ledger is as it was written.
 func newVerifyCmd() *cobra.Command {
 	var (
 		ledgerDir string
@@ -79,6 +82,18 @@ func newVerifyCmd() *cobra.Command {
 			worst := 0
 			if !result.ChainIntact {
 				worst = 1
+			}
+
+			// Not a finding: the ledger says what was approved and recorded,
+			// and its hashes hold.
+			var places []wrongPlaceJSON
+			if result.ChainIntact {
+				if places, err = wrongPlaces(ledger); err != nil {
+					return &ExitCodeError{Code: 2, Err: fmt.Errorf("verify: %w", err)}
+				}
+				places = slices.DeleteFunc(places, func(w wrongPlaceJSON) bool {
+					return stack != "" && !strings.HasPrefix(w.Address, stack+".")
+				})
 			}
 
 			var checks []acceptanceCheckJSON
@@ -127,12 +142,14 @@ func newVerifyCmd() *cobra.Command {
 						Removed:      removed,
 						Checks:       checks,
 					},
+					WrongPlace: places,
 				}
 				if err := writeJSON(out, payload); err != nil {
 					return &ExitCodeError{Code: 2, Err: err}
 				}
 			} else {
 				renderVerifyHuman(out, result, checks, derived, convenience, inconclusive, removed)
+				renderWrongPlaces(out, func(id string) string { return id }, places, "")
 			}
 
 			if worst == 0 {
@@ -264,6 +281,9 @@ type verifyJSON struct {
 	ChainIntact      bool                        `json:"chain_intact"`
 	Findings         []chainFindingJSON          `json:"findings,omitempty"`
 	Acceptance       verifyAcceptanceSummaryJSON `json:"acceptance"`
+	// WrongPlace is the changes that an older ubx recorded as applied and made
+	// to another attribute, or may have (UBI-357). Additive under format 1.
+	WrongPlace []wrongPlaceJSON `json:"wrong_place,omitempty"`
 }
 
 type chainFindingJSON struct {
