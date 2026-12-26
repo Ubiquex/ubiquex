@@ -55,6 +55,10 @@ var ErrDisagreesWithLedger = errors.New("this proposal disagrees with the ledger
 // have gone through (UnknownCreates). Whoever approved one that does not was
 // not told that there may be a resource there already.
 //
+// A value that p says it took from another resource has to be the one that
+// resource had when p was planned, or gets from p itself (checkReferences). And
+// p may not destroy what another resource has come to need since (UBI-361).
+//
 // An adoption, or a drift_adopt, may not record a lookup that another live
 // resource of the same type in the stack has: the two addresses would be one
 // resource, and destroying either would destroy it (ErrAlreadyManaged).
@@ -106,6 +110,9 @@ func (l *Ledger) VerifyPlan(p *Proposal, declared func(source string) bool) erro
 	if err := l.checkAgainstLedger(p, declared); err != nil {
 		return err
 	}
+	if err := l.checkReferences(p); err != nil {
+		return err
+	}
 	return l.checkAdoptedLookups(p)
 }
 
@@ -132,6 +139,11 @@ func (l *Ledger) checkAgainstLedger(p *Proposal, declared func(source string) bo
 		return fmt.Errorf("verify plan: %w", err)
 	}
 
+	orphaned, err := l.orphanedSince(now, id, p)
+	if err != nil {
+		return fmt.Errorf("verify plan: %w", err)
+	}
+
 	var wrong []string
 	check := func(t planTarget, applied func() (bool, error)) error {
 		says, err := l.disagreements(chain, p, t, declared)
@@ -144,6 +156,11 @@ func (l *Ledger) checkAgainstLedger(p *Proposal, declared func(source string) bo
 		}
 		if by != nil {
 			says = append(says, fmt.Sprintf("proposal %s %s it since this change was planned", by.ID, how))
+		}
+		if t.destroy != nil {
+			for _, d := range orphaned[t.addr.String()] {
+				says = append(says, d.String()+" has come to need it since this change was planned")
+			}
 		}
 		if len(says) == 0 {
 			return nil

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -27,7 +28,7 @@ import (
 // hold bytes they made: VerifyLoopbackAcceptance re-renders a recorded
 // approval by the rules its own bytes name, so an approval does not stop
 // checking out because the page was improved after it.
-const RendererVersion = rendererV10
+const RendererVersion = rendererV11
 
 const (
 	rendererV1 = "ubx-render proposal/v1"
@@ -62,11 +63,14 @@ const (
 	// rendererV10 says of a restore which old values of other resources it
 	// sends or leaves, and why a create waits for a destroy (UBI-358).
 	rendererV10 = "ubx-render proposal/v10"
+	// rendererV11 says next to a value which other resource it was taken from
+	// (UBI-361).
+	rendererV11 = "ubx-render proposal/v11"
 )
 
 func knownRenderer(version string) bool {
 	switch version {
-	case rendererV1, rendererV2, rendererV3, rendererV4, rendererV5, rendererV6, rendererV7, rendererV8, rendererV9, rendererV10:
+	case rendererV1, rendererV2, rendererV3, rendererV4, rendererV5, rendererV6, rendererV7, rendererV8, rendererV9, rendererV10, rendererV11:
 		return true
 	}
 	return false
@@ -196,6 +200,10 @@ func renderProposalOnce(p *Proposal, hash, version string) ([]byte, error) {
 		}
 	}
 
+	var from map[string]map[string]string
+	if saysOldValues(version) && version != rendererV10 {
+		from = sourcesOfValues(doc)
+	}
 	if len(creates) > 0 {
 		var earlier map[string][]string
 		if version != rendererV1 && version != rendererV2 {
@@ -205,7 +213,7 @@ func renderProposalOnce(p *Proposal, hash, version string) ([]byte, error) {
 		r.line(fmt.Sprintf("== CREATE (%d) ==", len(creates)))
 		for _, el := range creates {
 			r.blank()
-			renderCreate(&r, el, earlier)
+			renderCreate(&r, el, earlier, from)
 		}
 	}
 	if len(modifies) > 0 {
@@ -222,7 +230,7 @@ func renderProposalOnce(p *Proposal, hash, version string) ([]byte, error) {
 			if keeps || undoes {
 				renderSettled(&r, doc, el, undoes, attrPath)
 			} else {
-				renderModify(&r, el, version, attrPath)
+				renderModify(&r, el, version, attrPath, from)
 			}
 		}
 	}
@@ -417,7 +425,90 @@ func earlierCreates(doc map[string]interface{}) map[string][]string {
 	return out
 }
 
-func renderCreate(r *renderBuf, el interface{}, earlier map[string][]string) {
+// sourcesOfValues is where each resource's values were taken from, by address and
+// by the path of the attribute.
+func sourcesOfValues(doc map[string]interface{}) map[string]map[string]string {
+	out := map[string]map[string]string{}
+	resolution, _ := doc["resolution"].(map[string]interface{})
+	inputs, _ := resolution["inputs"].([]interface{})
+	for _, el := range inputs {
+		in, _ := el.(map[string]interface{})
+		resource, _ := in["resource"].(string)
+		path, isPath := in["from"].(string)
+		from, isSource := in["status"].(string)
+		if in["kind"] != inputKindReference || !isPath || !isSource {
+			continue
+		}
+		if out[resource] == nil {
+			out[resource] = map[string]string{}
+		}
+		out[resource][path] = from
+	}
+	return out
+}
+
+// cameFrom is what the page says about the value at path, by from: that it was
+// taken from another resource itself, or that something in it was.
+func cameFrom(from map[string]string, path string) (it string, in []string) {
+	for _, at := range slices.Sorted(maps.Keys(from)) {
+		if at == path {
+			it = "  (from " + renderSource(from[at]) + ")"
+		} else if attrpath.Within(at, path) {
+			in = append(in, renderKeys(attrpath.Rel(at, path))+" in it is from "+renderSource(from[at]))
+		}
+	}
+	return it, in
+}
+
+func renderSource(from string) string {
+	addr, path, ok := splitSource(from)
+	if !ok {
+		return renderHeaderValue(from)
+	}
+	return renderHeaderValue(addr) + "." + renderKeys(path)
+}
+
+// flattenFrom is flatten for v, the value at path of a resource, with what from
+// says about each value next to it.
+func flattenFrom(prefix, path string, v interface{}, from map[string]string) []string {
+	goesOn := func(el interface{}, prefix, key string) []string {
+		return flattenFrom(prefix, attrpath.Join(path, key), el, from)
+	}
+	it, in := cameFrom(from, path)
+	if path == "" {
+		it = ""
+	}
+	var out []string
+	switch t := v.(type) {
+	case map[string]interface{}:
+		if len(t) > 0 && !isValueMarker(t) {
+			for _, k := range sortedKeys(t) {
+				out = append(out, goesOn(t[k], pathSegment(prefix, k), k)...)
+			}
+			break
+		}
+		return []string{prefix + " = " + renderValue(t) + it}
+	case []interface{}:
+		if len(t) == 0 {
+			return []string{prefix + " = []" + it}
+		}
+		for i, el := range t {
+			out = append(out, goesOn(el, prefix+"["+strconv.Itoa(i)+"]", strconv.Itoa(i))...)
+		}
+	default:
+		out = append(out, prefix+" = "+renderValue(t)+it)
+		for _, s := range in {
+			out = append(out, "    "+s)
+		}
+		return out
+	}
+	if it != "" {
+		out = append(out, prefix+", all of it"+it)
+	}
+	return out
+}
+
+func renderCreate(r *renderBuf, el interface{}, earlier map[string][]string, from map[string]map[string]string) {
 	obj, ok := el.(map[string]interface{})
 	if !ok {
 		r.line("+ create (an element that is not an object)")
@@ -428,6 +519,10 @@ func renderCreate(r *renderBuf, el interface{}, earlier map[string][]string) {
 	r.line("+ create " + takeAddress(obj, ""))
 	for _, by := range earlier[at] {
 		r.line("    " + fmt.Sprintf(maybeThere, renderHeaderValue(by)))
+	}
+	if config, ok := obj["config"].(map[string]interface{}); ok && len(config) > 0 && len(from[at]) > 0 {
+		delete(obj, "config")
+		r.indented(flattenFrom("config", "", config, from[at]))
 	}
 	r.indented(flattenObject(obj))
 }
@@ -455,13 +550,15 @@ func secretsSet(creates, modifies []interface{}) []string {
 	return names
 }
 
-func renderModify(r *renderBuf, el interface{}, version string, attrPath func(string) string) {
+func renderModify(r *renderBuf, el interface{}, version string, attrPath func(string) string, from map[string]map[string]string) {
 	obj, ok := el.(map[string]interface{})
 	if !ok {
 		r.line("~ modify (an element that is not an object)")
 		r.indented(flatten("element", el))
 		return
 	}
+	target, _ := obj["target"].(map[string]interface{})
+	references := from[addressOf(target)]
 	r.line("~ modify " + takeAddress(obj, "target"))
 
 	before, beforeOK := obj["before"].(map[string]interface{})
@@ -498,7 +595,21 @@ func renderModify(r *renderBuf, el interface{}, version string, attrPath func(st
 			if namesSecrets(version) {
 				renderBeforeSecrets(r, obj, k, "set from ", attrPath)
 			}
-			r.line("      after   " + renderSide(after, k))
+			var it string
+			var in []string
+			if _, set := after[k]; set {
+				it, in = cameFrom(references, k)
+			}
+			r.line("      after   " + renderSide(after, k) + it)
+			for _, s := range in {
+				r.line("              " + s)
+			}
+		}
+		for _, path := range slices.Sorted(maps.Keys(references)) {
+			if _, changed := oneIn(after, path); !changed {
+				r.line("    " + renderKeys(path))
+				r.line("      stays as it is" + "  (from " + renderSource(references[path]) + ")")
+			}
 		}
 	}
 	if namesSecrets(version) && version != rendererV4 {

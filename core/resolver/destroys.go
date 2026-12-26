@@ -2,9 +2,11 @@ package resolver
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
 	"sort"
+	"strings"
 
 	"github.com/ubiquex/ubiquex/core"
 )
@@ -74,14 +76,11 @@ func destroyAddrSet(byKey map[string]core.Address) map[string]bool {
 
 // resolveDestroys finishes ubiquex-knowledge/docs/engine/resolver.md's own "Amendment (UBI-30):
 // destroys" resolution -- resolve-time orphan protection (intra-stack via
-// the ledger's own historically recorded depends_on edges, cross-stack via
-// the operator-supplied knownDependents) and building each DestroyEntry's
-// own full folded state plus reversed depends_on. Called after
-// resourceBatch's own values are fully resolved (its own entries'
-// .resolvedConfig is set), since the "handled, not orphaned" case below
-// needs to know a same-batch modify exists at all, not what it resolved to
-// (resolveRef's own ErrRefToDestroyTarget check already guarantees it no
-// longer references a destroy target by this point).
+// what the ledger records about what refers to what, core.DependentsOf,
+// cross-stack via the operator-supplied knownDependents) and building each
+// DestroyEntry's own full folded state plus reversed depends_on. modifies are
+// those of the same change: one that takes a reference to a target away goes
+// before its destroy, and one that leaves it there is refused (UBI-361).
 //
 // providers is ubiquex-knowledge/docs/engine/resolver.md's own "Amendment (2026-07-18, UBI-43):
 // multi-provider stacks" input, threaded through from resolveOnce: each
@@ -99,6 +98,7 @@ func resolveDestroys(
 	byKey map[string]core.Address,
 	order []string,
 	resourceBatch map[string]*batchEntry,
+	modifies []core.Modification,
 	knownDependents []string,
 	providers []DeclaredProvider,
 ) ([]core.DestroyEntry, []core.ResolutionInput, error) {
@@ -106,51 +106,61 @@ func resolveDestroys(
 		return nil, nil, nil
 	}
 
-	reverseDeps, err := historicalReverseDependents(l)
+	targets := make([]core.Address, 0, len(order))
+	for _, key := range order {
+		targets = append(targets, byKey[key])
+	}
+	dependents, err := l.DependentsOf(targets, modifies)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("resolve destroys: %w", err)
+	}
+	modified := map[string]bool{}
+	for _, m := range modifies {
+		modified[m.Target.String()] = true
 	}
 
-	// dependsOn[key] is the reversed-edge set feeding DestroyEntry.DependsOn
-	// -- see the three-way classification in the loop below, ubiquex-knowledge/docs/engine/resolver.md's
-	// own "Orphan protection" section.
+	// dependsOn[key] is the reversed-edge set feeding DestroyEntry.DependsOn:
+	// what has to be destroyed, or changed so that it lets go, before key is.
 	dependsOn := make(map[string][]string, len(order))
+	var loose [][2]string // a destroy, and one that only a depends_on puts before it
 	for _, key := range order {
-		var deps []string
-		for _, depender := range reverseDeps[key] {
+		for _, d := range dependents[key] {
+			depender := d.Address.String()
 			_, alsoDestroyed := byKey[depender]
-			_, alsoTouched := resourceBatch[depender]
+			_, inBatch := resourceBatch[depender]
 			switch {
+			case alsoDestroyed && len(d.Paths) == 0:
+				loose = append(loose, [2]string{key, depender})
 			case alsoDestroyed:
-				// Mutual destroy: depender is also being destroyed in this
-				// batch -- it must go first (it still depends on this
-				// target up until its own destruction).
-				deps = append(deps, depender)
-			case alsoTouched:
-				// Handled: depender is being created/modified in this same
-				// batch -- its own operation (which, by construction, no
-				// longer $refs this destroy target -- resolveRef's own
-				// ErrRefToDestroyTarget check) must complete first.
-				deps = append(deps, depender)
+				dependsOn[key] = append(dependsOn[key], depender)
+			case modified[depender] && len(d.Kept) > 0:
+				return nil, nil, fmt.Errorf("%w: %s is still referenced by %s at %s, which this change modifies and leaves as it is there",
+					ErrDestroyOrphaned, key, depender, strings.Join(d.Kept, ", "))
+			case modified[depender]:
+				dependsOn[key] = append(dependsOn[key], depender)
+			case inBatch && len(d.Paths) == 0:
+				// A program that says all there is to say about it, and does
+				// not name key any more. Nothing about it changes, so there is
+				// nothing to wait for.
+			case len(d.Paths) == 0:
+				return nil, nil, fmt.Errorf("%w: %s is still referenced by %s, which this proposal does not also destroy or update. "+
+					"The ledger says that a change had it wait for that one, and not for which attribute, as with a depends_on. If %s does not need it any more, name it as a modify in the same change, with the config it has",
+					ErrDestroyOrphaned, key, depender, depender)
 			default:
-				dependerAddr, ok := core.ParseAddress(depender)
-				if !ok {
-					continue
-				}
-				_, stillExists, ferr := l.FoldState(dependerAddr)
-				if ferr != nil {
-					return nil, nil, fmt.Errorf("resolve destroy %s: %w", byKey[key], ferr)
-				}
-				if stillExists {
-					return nil, nil, fmt.Errorf("%w: %s is still referenced by %s, which this proposal does not also destroy or update",
-						ErrDestroyOrphaned, byKey[key], depender)
-				}
-				// depender no longer exists per the ledger's own current
-				// knowledge -- nothing left to orphan.
+				return nil, nil, fmt.Errorf("%w: %s is still referenced by %s, which this proposal does not also destroy or update",
+					ErrDestroyOrphaned, key, d)
 			}
 		}
-		sort.Strings(deps)
-		dependsOn[key] = deps
+	}
+	// These only say what went first once. Where they would make a cycle with
+	// what refers to what, they are left out.
+	for _, e := range loose {
+		if !reaches(dependsOn, e[1], e[0]) {
+			dependsOn[e[0]] = append(dependsOn[e[0]], e[1])
+		}
+	}
+	for _, key := range order {
+		sort.Strings(dependsOn[key])
 	}
 
 	// topoSort's own DFS (shared with the creates-batch sort, graph.go)
@@ -172,6 +182,9 @@ func resolveDestroys(
 		}
 		return withinBatch
 	})
+	if errors.Is(err, ErrCycleDetected) {
+		return nil, nil, fmt.Errorf("%w%w", err, errDestroyCycle)
+	}
 	if err != nil {
 		return nil, nil, err
 	}
@@ -236,105 +249,25 @@ func resolveDestroys(
 	return entries, inputs, nil
 }
 
-// historicalReverseDependents walks l's whole chain once and returns,
-// keyed by canonical address string, every OTHER address whose OWN MOST
-// RECENTLY RECORDED create/modify names it via depends_on -- ubiquex-knowledge/docs/engine/resolver.md's
-// own "orphan protection" walk ("does any live resource still depend on
-// this address"), computed once for the whole destroy batch rather than
-// once per target (the ledger is walked once regardless of how many
-// destroy targets are being resolved, the same "linear walk, no index"
-// accepted-scale posture FoldState/Fleet already take).
-//
-// "Most recently recorded," not "ever recorded," is load-bearing --
-// discovered while implementing (a real destroy was wrongly refused
-// against a dependent that had already been repointed away by a later
-// modify, exactly the scenario "handled" case above exists to allow): a
-// dependency, once recorded, is not permanent history the way the ledger
-// entry recording it is -- a later modify to the SAME address can
-// genuinely stop referencing the destroy target (resolveRef's own
-// ErrRefToDestroyTarget check already guarantees the LATEST config
-// provably doesn't, if it was resolved in the same batch as a destroy),
-// and the orphan check must follow that address's own current
-// depends_on, not its very first one. This mirrors the same "immutable
-// history, current truth computed by folding over it" precedence
-// FoldState/Fleet already use for state/lookup -- applied here to
-// depends_on specifically, walking the chain in order so a later
-// proposal's own depends_on (including an empty one) overwrites an
-// earlier one for the same address.
-//
-// "Later," here, means a later kind:"change" proposal specifically --
-// found live, not assumed, during UBI-30's own live AWS finale: a
-// drift_adopt proposal recording an unrelated out-of-band correction
-// (e.g. a tag change) to the SAME address was being folded into this map
-// too, its own Modification.DependsOn (always empty -- that field is a
-// resolver-produced, change-proposal-only concept; drift_adopt's own
-// GenerateProposal never populates it, ubiquex-knowledge/docs/engine/schema.md's own amendment)
-// silently overwriting and erasing a REAL depends_on relationship a
-// change proposal had recorded earlier for the same address. The live
-// symptom: destroying a queue alone (its dependent policy never touched
-// since its own original create) resolved successfully instead of being
-// refused, because the policy's intervening drift_adopt correction had
-// wiped its own recorded dependency on the queue from this map entirely.
-// Fixed by only folding Delta.Modifies from KindChange proposals -- the
-// only kind whose own Modification entries ever legitimately carry
-// depends_on at all; every other kind's own modifies are simply skipped
-// here; not overwriting the map, not misread as "no longer depends on
-// anything."
-func historicalReverseDependents(l *core.Ledger) (map[string][]string, error) {
-	chain, err := l.Chain()
-	if err != nil {
-		return nil, fmt.Errorf("resolve destroys: %w", err)
-	}
-	latestDependsOn := map[string][]string{}
-	for _, p := range chain {
-		// A create of a restore can wait for a destroy of the same restore. It
-		// does not refer to what that takes away (UBI-358).
-		destroyed := map[string]bool{}
-		for _, d := range p.Delta.Destroys {
-			destroyed[d.Address.String()] = true
-		}
-		if p.Kind == core.KindChange {
-			for _, raw := range p.Delta.Creates {
-				var node map[string]interface{}
-				if err := json.Unmarshal(raw, &node); err != nil {
-					continue
-				}
-				if _, hasConfig := node["config"]; !hasConfig {
-					continue // adoption's own state-keyed shape, not a change-proposal create
-				}
-				stack, _ := node["stack"].(string)
-				typ, _ := node["type"].(string)
-				name, _ := node["name"].(string)
-				if stack == "" || typ == "" || name == "" {
-					continue
-				}
-				addr := core.Address{Stack: stack, Type: typ, Name: name}.String()
-				var deps []string
-				if raw, ok := node["depends_on"].([]interface{}); ok {
-					for _, d := range raw {
-						if s, ok := d.(string); ok && !destroyed[s] {
-							deps = append(deps, s)
-						}
-					}
-				}
-				latestDependsOn[addr] = deps
-			}
-		}
-		if p.Kind != core.KindChange {
-			continue
-		}
-		for _, m := range p.Delta.Modifies {
-			latestDependsOn[m.Target.String()] = append([]string(nil), m.DependsOn...)
-		}
-	}
+// errDestroyCycle is what to do about a cycle among destroys, after its names.
+var errDestroyCycle = errors.New(". Each of these refers to one that would have to be destroyed after it, so no order works. " +
+	"Change one of them first, in a change of its own, so that it does not refer to another any more, and then destroy them")
 
-	reverse := map[string][]string{}
-	for addr, deps := range latestDependsOn {
-		for _, dep := range deps {
-			reverse[dep] = append(reverse[dep], addr)
+// reaches reports whether from has to wait for to, by after.
+func reaches(after map[string][]string, from, to string) bool {
+	seen := map[string]bool{}
+	var walk func(string) bool
+	walk = func(at string) bool {
+		if at == to {
+			return true
 		}
+		if seen[at] {
+			return false
+		}
+		seen[at] = true
+		return slices.ContainsFunc(after[at], walk)
 	}
-	return reverse, nil
+	return walk(from)
 }
 
 // crossStackOrphanCheck implements ubiquex-knowledge/docs/engine/resolver.md's own best-effort,

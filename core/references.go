@@ -3,9 +3,12 @@ package core
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
+
+	"github.com/ubiquex/ubiquex/internal/attrpath"
 )
 
 // ComputedMarkerKey is the key of a value that a change takes from another
@@ -14,16 +17,14 @@ import (
 const ComputedMarkerKey = "$computed"
 
 // References is what the ledger says about where the attributes of a live
-// resource came from (UBI-358).
+// resource came from (UBI-358, UBI-361).
 type References struct {
 	// Computed is by path what an attribute was set from: a $computed marker,
 	// or a string of JSON with some in it. The state has the value there. An
-	// attribute that something else has changed since has none, and neither
-	// has one whose value was known when the change was planned: then the
-	// proposal has only the value.
+	// attribute that something else has changed since has none.
 	Computed map[string]any
-	// Needs is the other resources that a change had to apply first, but for
-	// those that Computed or an earlier version of it names.
+	// Needs is the other resources that a change had to apply first, without
+	// an attribute that shows why.
 	Needs []string
 	// CreatedBy is the id of the proposal that put the resource there.
 	CreatedBy string
@@ -40,7 +41,62 @@ func (l *Ledger) ReferencesAt(headID string, addr Address) (refs References, fou
 	if err != nil || !fold.Found {
 		return References{}, false, err
 	}
-	return References{Computed: fold.computed, Needs: fold.needs, CreatedBy: fold.CreatedBy.ID}, true, nil
+	refs = References{Computed: map[string]any{}, CreatedBy: fold.CreatedBy.ID}
+	needs := slices.Collect(maps.Keys(fold.refs.needs))
+	for path, t := range fold.refs.computed {
+		if t.rewritten {
+			needs = append(needs, sourcesIn(t.marker)...)
+		} else {
+			refs.Computed[path] = t.marker
+		}
+	}
+	slices.Sort(needs)
+	refs.Needs = slices.Compact(needs)
+	return refs, true, nil
+}
+
+// trackedRefs is what a fold knows about where the attributes of a resource
+// came from.
+type trackedRefs struct {
+	computed map[string]trackedRef // by path
+	// needs is the resources that no attribute shows it needs, each with the
+	// proposal that last said so.
+	needs map[string]*Proposal
+}
+
+type trackedRef struct {
+	marker any       // as in References.Computed
+	by     *Proposal // what set it
+	// rewritten means that the state has something else there than what was
+	// sent. The provider writes a value its own way, or does not return it.
+	rewritten bool
+}
+
+func (r *trackedRefs) need(addr string, by *Proposal) {
+	if r.needs == nil {
+		r.needs = map[string]*Proposal{}
+	}
+	r.needs[addr] = by
+}
+
+// sourcesIn is the resources that the markers in v name.
+func sourcesIn(v any) []string {
+	var out []string
+	for _, from := range ComputedFrom(v) {
+		if addr, _, ok := splitSource(from); ok {
+			out = append(out, addr)
+		}
+	}
+	return out
+}
+
+// splitSource splits <stack>.<type>.<name>.<path>.
+func splitSource(from string) (addr, path string, ok bool) {
+	parts := strings.SplitN(from, ".", 4)
+	if len(parts) != 4 {
+		return "", "", false
+	}
+	return strings.Join(parts[:3], "."), parts[3], true
 }
 
 // ComputedFrom is what the markers in v name, in no order.
@@ -129,15 +185,12 @@ func (l *Ledger) appliedValues(proposalID string) (func(from string) (any, bool)
 		}
 	}
 	return func(from string) (any, bool) {
-		parts := strings.SplitN(from, ".", 4)
-		if len(parts) != 4 {
-			return nil, false
-		}
-		result, ok := results[strings.Join(parts[:3], ".")]
+		addr, path, _ := splitSource(from)
+		result, ok := results[addr]
 		if !ok {
 			return nil, false
 		}
-		raw, ok, err := DotGet(result, parts[3])
+		raw, ok, err := DotGet(result, path)
 		if err != nil || !ok {
 			return nil, false
 		}
@@ -149,11 +202,20 @@ func (l *Ledger) appliedValues(proposalID string) (func(from string) (any, bool)
 // decodePlain decodes raw as a fold does its states.
 func decodePlain(raw json.RawMessage) (v any, err error) { return v, json.Unmarshal(raw, &v) }
 
-// createdFrom is where the attributes in state, a resource that p just
-// created, came from by node, its entry in p.
-func (l *Ledger) createdFrom(p *Proposal, node, state map[string]any) (computed map[string]any, needs []string, err error) {
-	if computed, err = l.placeComputed(p, map[string]any{"": node["config"]}, state); err != nil {
-		return nil, nil, err
+// createdRefs is where the attributes in state, a resource that p just created,
+// came from by node, its entry in p.
+func (l *Ledger) createdRefs(p *Proposal, addr Address, node, state map[string]any) (trackedRefs, error) {
+	refs := trackedRefs{computed: map[string]trackedRef{}}
+	config := node["config"]
+	known := map[string]any{}
+	if recorded := p.recordedReferences(addr); len(recorded) > 0 {
+		config = cloneValue(config)
+		for path, from := range recorded {
+			v, ok := valueThrough(config, path)
+			if marked, set := setThrough(config, path, computedMarker(from)); ok && set {
+				known[from], config = v, marked
+			}
+		}
 	}
 	var after []string
 	deps, _ := node["depends_on"].([]any)
@@ -162,60 +224,173 @@ func (l *Ledger) createdFrom(p *Proposal, node, state map[string]any) (computed 
 			after = append(after, s)
 		}
 	}
-	return computed, needsOf(p, after, node["config"]), nil
+	return refs, l.placeRefs(&refs, p, addr, map[string]any{"": config}, known, after, state)
 }
 
-// placeComputed is the markers in sent, what p set by path, by where state has
-// what they were sent as. A provider can give a list back in another order. A
-// sensitive value is not taken from another resource: an apply refuses to.
-func (l *Ledger) placeComputed(p *Proposal, sent map[string]any, state any) (map[string]any, error) {
-	found := map[string]any{}
-	for at, v := range sent {
-		eachComputed(v, at, func(path string, marker any) { found[path] = marker })
+// modifiedRefs is refs after p, a proposal that changed the resource by mod.
+// had is what the state had before where refs has something, and markers is what
+// p sent with a $computed in it, by path.
+func (l *Ledger) modifiedRefs(refs trackedRefs, p *Proposal, mod *Modification, had, markers, state map[string]any) (trackedRefs, error) {
+	out := trackedRefs{computed: stillReferred(refs.computed, mod, had, state), needs: maps.Clone(refs.needs)}
+	if p.Kind != KindChange {
+		return out, nil
 	}
-	if len(found) == 0 {
-		return nil, nil
+	if err := l.placeRefs(&out, p, mod.Target, markers, nil, mod.DependsOn, state); err != nil {
+		return out, err
 	}
-	value, err := l.appliedValues(p.ID)
-	if err != nil {
-		return nil, err
-	}
-	out := map[string]any{}
-	moved := map[string]any{} // what each was sent as that is not where it was sent
-	for path, marker := range found {
-		was, ok := FillComputed(marker, value)
-		if _, isObject := was.(map[string]any); !ok || was == nil || isObject {
+	for path, from := range p.recordedReferences(mod.Target) {
+		at := leafOn(state, path)
+		is, ok := valueAt(state, at)
+		if !ok {
 			continue
 		}
-		if now, ok := valueAt(state, path); ok && sameValue(now, was) {
-			out[path] = marker
-		} else {
-			moved[path] = was
+		if t, has := out.computed[at]; has && !t.rewritten && at != path {
+			is = t.marker // it can have more than one in it
 		}
-	}
-	for _, path := range sortedPathsOf(moved) {
-		var at []string
-		eachValue(state, "", func(p string, now any) bool {
-			if out[p] == nil && pathShape(p) == pathShape(path) && sameValue(now, moved[path]) {
-				at = append(at, p)
-			}
-			return true
-		})
-		if len(at) > 0 {
-			out[slices.Min(at)] = found[path]
+		if marked, set := setThrough(is, attrpath.Rel(path, at), computedMarker(from)); set {
+			out.computed[at] = trackedRef{marker: marked, by: p}
 		}
 	}
 	return out, nil
 }
 
-func sortedPathsOf(m map[string]any) []string {
-	out := make([]string, 0, len(m))
-	for path := range m {
-		out = append(out, path)
+// placeRefs adds to refs the markers in sent, what p set by path, by where
+// state has what they were sent as, and what p had the resource wait for.
+// known is what is sent for a marker that p itself did not make a value for.
+//
+// A provider can give a list back in another order. In a sensitive attribute the
+// state has a fingerprint, so what is set there is rewritten.
+func (l *Ledger) placeRefs(refs *trackedRefs, p *Proposal, addr Address, sent, known map[string]any, after []string, state any) error {
+	found := map[string]any{}
+	for at, v := range sent {
+		eachComputed(v, at, func(path string, marker any) { found[path] = marker })
 	}
-	slices.Sort(out)
-	return out
+	// What an attribute shows does not have to be said by depends_on too. A
+	// restore can have a create wait for a destroy, and that one is not needed.
+	shown := map[string]bool{}
+	for _, marker := range found {
+		for _, source := range sourcesIn(marker) {
+			shown[source] = true
+		}
+	}
+	for _, from := range p.recordedReferences(addr) {
+		if source, _, ok := splitSource(from); ok {
+			shown[source] = true
+		}
+	}
+	for _, other := range after {
+		if !shown[other] && !p.destroys(other) {
+			refs.need(other, p)
+		}
+	}
+	if len(found) == 0 {
+		return nil
+	}
+	applied, err := l.appliedValues(p.ID)
+	if err != nil {
+		return err
+	}
+	value := func(from string) (any, bool) {
+		if v, ok := known[from]; ok {
+			return v, true
+		}
+		return applied(from)
+	}
+	moved := map[string]any{} // what each was sent as that is not where it was sent
+	for path, marker := range found {
+		was, ok := FillComputed(marker, value)
+		if now, there := valueAt(state, path); ok && there && was != nil && sameValue(now, was) {
+			refs.computed[path] = trackedRef{marker: marker, by: p}
+		} else {
+			moved[path] = was
+		}
+	}
+	for _, path := range sortedPathsOf(moved) {
+		if at, ok := refs.free(state, path, moved[path]); ok {
+			refs.computed[at] = trackedRef{marker: found[path], by: p}
+		} else if pathShape(path) == path {
+			refs.computed[path] = trackedRef{marker: found[path], by: p, rewritten: true}
+		} else {
+			for _, source := range sourcesIn(found[path]) {
+				refs.need(source, p)
+			}
+		}
+	}
+	return nil
 }
+
+// free is where state has v at the place of path in another element of the
+// same list, and refs has nothing yet.
+func (r *trackedRefs) free(state any, path string, v any) (at string, ok bool) {
+	if v == nil || pathShape(path) == path {
+		return "", false
+	}
+	var all []string
+	eachValue(state, "", func(p string, now any) bool {
+		if _, taken := r.computed[p]; !taken && pathShape(p) == pathShape(path) && sameValue(now, v) {
+			all = append(all, p)
+		}
+		return true
+	})
+	if len(all) == 0 {
+		return "", false
+	}
+	return slices.Min(all), true
+}
+
+// stillReferred is refs without what mod changed or took away. had is what the
+// state had there before, by path. An element that is at another place in its
+// list now is still the same one, and a string of JSON keeps what did not
+// change in it.
+func stillReferred(refs map[string]trackedRef, mod *Modification, had map[string]any, state any) map[string]trackedRef {
+	out := trackedRefs{computed: map[string]trackedRef{}}
+	changed := map[string]any{}
+	for path, t := range refs {
+		if removes(mod.Before, mod.After, path) {
+			continue
+		}
+		if now, _ := valueAt(state, path); reflect.DeepEqual(now, had[path]) {
+			out.computed[path] = t
+		} else {
+			changed[path] = now
+		}
+	}
+	for _, path := range sortedPathsOf(changed) {
+		t := refs[path]
+		if marked, ok := stillInString(t.marker, had[path], changed[path]); ok {
+			out.computed[path] = trackedRef{marker: marked, by: t.by}
+		} else if at, ok := out.free(state, path, had[path]); ok {
+			out.computed[at] = t
+		}
+	}
+	return out.computed
+}
+
+// stillInString is now, a string of JSON that was had, with the markers of
+// marker that did not change.
+func stillInString(marker, had, now any) (marked any, ok bool) {
+	var docs [3]any
+	for i, v := range []any{marker, had, now} {
+		if s, is := v.(string); !is || json.Unmarshal([]byte(s), &docs[i]) != nil {
+			return nil, false
+		}
+	}
+	refs, was := map[string]trackedRef{}, map[string]any{}
+	eachComputed(docs[0], "", func(path string, m any) {
+		refs[path] = trackedRef{marker: m}
+		was[path], _ = valueAt(docs[1], path)
+	})
+	still := stillReferred(refs, &Modification{}, was, docs[2])
+	for path, t := range still {
+		if was[path] == nil || !setValueAt(docs[2], path, t.marker) {
+			delete(still, path)
+		}
+	}
+	raw, err := json.Marshal(docs[2])
+	return string(raw), err == nil && len(still) > 0
+}
+
+func sortedPathsOf(m map[string]any) []string { return slices.Sorted(maps.Keys(m)) }
 
 // sameValue reports whether a and b are the same value, or the same JSON in a
 // string.
@@ -226,19 +401,6 @@ func sameValue(a, b any) bool {
 	s, isString := a.(string)
 	t, bothAre := b.(string)
 	return isString && bothAre && strings.ContainsAny(s, "{[") && sameJSON(json.RawMessage(s), json.RawMessage(t))
-}
-
-// needsOf is after, the resources that p had an entry wait for, without those
-// that set, what the entry sets, names itself. A restore can have a create
-// wait for a destroy, and that one is not needed.
-func needsOf(p *Proposal, after []string, set any) []string {
-	var named []string
-	for _, from := range ComputedFrom(set) {
-		if parts := strings.SplitN(from, ".", 4); len(parts) == 4 {
-			named = append(named, strings.Join(parts[:3], "."))
-		}
-	}
-	return slices.DeleteFunc(slices.Clone(after), func(a string) bool { return slices.Contains(named, a) || p.destroys(a) })
 }
 
 func (p *Proposal) destroys(addr string) bool {
@@ -279,25 +441,4 @@ func (l *Ledger) sentValues(p *Proposal, mod settledModify) (settledModify, map[
 	}
 	mod.After = after
 	return mod, markers, nil
-}
-
-// stillComputed is computed without what mod changed or took away. was is what
-// the state had there before.
-func stillComputed(computed map[string]any, mod *Modification, was, state map[string]any) map[string]any {
-	out := map[string]any{}
-	for path, marker := range computed {
-		if now, _ := valueAt(state, path); !removes(mod.Before, mod.After, path) && reflect.DeepEqual(now, was[path]) {
-			out[path] = marker
-		}
-	}
-	return out
-}
-
-func appendNew(to []string, more ...string) []string {
-	for _, s := range more {
-		if !slices.Contains(to, s) {
-			to = append(slices.Clone(to), s)
-		}
-	}
-	return to
 }

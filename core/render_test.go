@@ -97,7 +97,7 @@ func mustRender(t *testing.T, p *Proposal) []byte {
 }
 
 // TestRenderProposal_Golden fixes the output format. A change to it shows
-// up as a diff to testdata/render/proposal.v10.golden, never as a silent
+// up as a diff to testdata/render/proposal.v11.golden, never as a silent
 // change to what approvers see. Regenerate deliberately with
 // UBX_UPDATE_GOLDEN=1, and bump RendererVersion in the same change. The
 // file of an older version is never regenerated: approvals hold its bytes.
@@ -144,8 +144,25 @@ func TestRenderProposal_Golden(t *testing.T) {
 		OldValue(replica, "kms_key_id", true, bucket, "arn"),
 		OldValue(mod.Target, `tags_all["a.b"]`, false, bucket, "id"))
 	now.Delta.Creates[0] = json.RawMessage(strings.Replace(string(now.Delta.Creates[0]), `"depends_on": [`, `"depends_on": ["`+now.Delta.Destroys[0].Address.String()+`", `, 1))
+	wantGolden(t, filepath.Join("testdata", "render", "proposal.v10.golden"), all(rendererV10, goneFixture()))
+
+	// Next to a value, on what is in a string of JSON, on a list, and on one
+	// that a modify leaves as it is.
+	now.Delta.Creates[0] = json.RawMessage(strings.Replace(string(now.Delta.Creates[0]), `"engine": "postgres",`,
+		`"engine": "postgres", "kms_key_id": "k-1", "groups": ["sg-1", "sg-2"], "zones": ["a", "b"], "policy": "{\"Resource\":\"b-1\"}",`, 1))
+	key := "payments.aws_kms_key.main"
+	for _, ref := range []Reference{
+		{Resource: replica, Path: "kms_key_id", From: key + ".key_id"},
+		{Resource: replica, Path: "groups.1", From: "payments.aws_security_group.db.id"},
+		{Resource: replica, Path: "zones", From: "payments.aws_vpc.main.zones"},
+		{Resource: replica, Path: "policy.Resource", From: `payments.aws_s3_bucket.payments-logs.tags["a.b"]`},
+		{Resource: mod.Target, Path: "tags.Environment", From: "payments.aws_vpc.main.tags.env"},
+		{Resource: mod.Target, Path: `tags["a.b"]`, From: key + ".arn"},
+	} {
+		now.Resolution.Inputs = append(now.Resolution.Inputs, ref.input())
+	}
 	got := all(RendererVersion, goneFixture())
-	path := filepath.Join("testdata", "render", "proposal.v10.golden")
+	path := filepath.Join("testdata", "render", "proposal.v11.golden")
 	if os.Getenv("UBX_UPDATE_GOLDEN") == "1" {
 		if err := os.WriteFile(path, got, 0o644); err != nil {
 			t.Fatal(err)

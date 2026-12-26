@@ -173,6 +173,12 @@ var planToolDescription = "Propose a change to a served stack. This is the one p
 	"A sensitive attribute that a modify leaves as it is may have to be sent again, because some providers never return it and would clear it. render says under the modify which secret that is, and the human approves it. " +
 	"If one of those has no value here, secrets_not_set_maybe_needed and next say so. Apply then refuses only a resource that turns out to need it. " +
 	"If an attribute keeps its secret's name and only the value behind the name has changed, the plan cannot see that and has no change for it. " +
+	"A $ref to a sensitive attribute is refused: set both from the same declared secret. " +
+	"render says next to a value that was taken with $ref which attribute of which resource it came from, and the ledger keeps that. It is never guessed from two values being equal. " +
+	"A destroy waits until what refers to the resource is destroyed, or changed so that it does not refer to it. " +
+	"If something in the stack that the change leaves alone would refer to nothing after a destroy, the plan is refused and names it and the attribute. Destroy it too, or modify it in the same change. " +
+	"A depends_on counts as well, until one of the two is destroyed or a change that destroys the one modifies the other. " +
+	"This goes by what the ledger recorded. A change that an older ubx planned has it only for resources of the same change, so a destroy can miss one from before. " +
 	"restore takes the stack back to what its ledger had at restore.to: what was there then and is gone is created, what differs is modified, and what was added since is destroyed. " +
 	"restore.to is one of this stack's own proposals, by its id or a unique prefix of it. Aliases are not accepted, and another stack's id is refused in the same words as one that does not exist. " +
 	"What the stack had then counts only changes that took effect: one that failed or was never applied has no part in it. The ledger's order counts, which is the order of approval: a change approved before restore.to is part of it even if it was applied later. " +
@@ -181,7 +187,7 @@ var planToolDescription = "Propose a change to a served stack. This is the one p
 	"A restore is also refused if the ledger does not say what an attribute of a resource it touches was then, or is now ($unsettled). " +
 	"A value that the provider chose itself, which no change set, is not put back. render and next list the attributes for which that makes a difference. " +
 	"A value that the ledger records as taken from another resource, such as its id, is taken from that resource again if this restore creates it again, and what needs it waits for it. A resource that is still there and had such a value is modified to have the new one. " +
-	"The ledger records that only for a resource that the same change created or changed. If a value equals one that the provider had made for a resource that is created again, and nothing says where it came from, the old value is sent, or left where it is, and render and next name both resources. " +
+	"If a value equals one that the provider had made for a resource that is created again, and nothing says where it came from, the old value is sent, or left where it is, and render and next name both resources. " +
 	"What is destroyed goes before what is created of the same type, because it can have the same name, unless it has to wait for it. Resources that each have to wait for the other can't be restored in one plan: the restore is refused and names them. " +
 	"restore does not read live state: it goes from what the ledger has now to what it had then. If a resource was changed by hand, plan does not notice, and apply refuses to touch that one, as for any change. Call scan to find out before. " +
 	"A restore that changes nothing says so, with nothing_to_plan, and makes no plan. " +

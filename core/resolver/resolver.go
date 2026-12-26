@@ -540,6 +540,10 @@ var (
 	// removed in the same breath is never sound.
 	ErrRefToDestroyTarget = errors.New("resolve: $ref/$cross target is being destroyed in this same proposal")
 
+	// ErrRefToSensitive means a $ref names a sensitive attribute that the
+	// provider gives a resource of the same change.
+	ErrRefToSensitive = errors.New("resolve: $ref to a sensitive attribute")
+
 	// ErrDestroyOrphaned means a destroy target is still referenced by a
 	// live resource (intra-stack, via a historically recorded depends_on
 	// edge, or cross-stack, via a named known_dependents neighbor's own
@@ -1372,7 +1376,7 @@ func resolveOnce(l *core.Ledger, providers []DeclaredProvider, intent *IntentFil
 		}
 	}
 
-	destroys, destroyInputs, err := resolveDestroys(l, destroyByKey, destroyOrder, batch, knownDependents, providers)
+	destroys, destroyInputs, err := resolveDestroys(l, destroyByKey, destroyOrder, batch, modifies, knownDependents, providers)
 	if err != nil {
 		return nil, err
 	}
@@ -1407,6 +1411,19 @@ func resolveOnce(l *core.Ledger, providers []DeclaredProvider, intent *IntentFil
 		Status: core.StatusDraft,
 	}
 	p.QuotesKeys()
+	var refs []core.Reference
+	for _, key := range topoOrder {
+		if e := batch[key]; !e.isDataSource() && !dropped[key] {
+			more, err := referencesIn(e, batch)
+			if err != nil {
+				return nil, fmt.Errorf("resolve %s: %w", e.addr, err)
+			}
+			refs = append(refs, more...)
+		}
+	}
+	if err := l.AddReferences(p, refs); err != nil {
+		return nil, fmt.Errorf("resolve: %w", err)
+	}
 	return p, nil
 }
 
