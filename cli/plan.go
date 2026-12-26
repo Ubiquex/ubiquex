@@ -275,14 +275,14 @@ record the approval on its own and "ubx ship <hash>" later.`,
 			if derr != nil {
 				fmt.Fprintf(cmd.ErrOrStderr(), "note: could not check whether this plan changes anything that was set deliberately: %v\n", derr)
 			}
-			unapplied, uerr := ledger.UnappliedCreates(p)
+			unapplied, uerr := ledger.UnappliedChanges(p, declaresProvider(cfg, providerPath, source))
 			if uerr != nil {
-				fmt.Fprintf(cmd.ErrOrStderr(), "note: could not check whether an approved change already creates any of this: %v\n", uerr)
+				fmt.Fprintf(cmd.ErrOrStderr(), "note: could not check whether an approved change that has not been applied touches any of this: %v\n", uerr)
 			}
 			renderPlanReceipt(outWriter, st, p, planReceiptHeader(st, p.Stack, sourceLabel), showDefaults,
 				func(w io.Writer) {
 					writeDivergenceNote(w, st, diverged)
-					writeUnappliedCreatesNote(w, st, unapplied)
+					writeUnappliedNote(w, st, unapplied)
 				},
 				omittedAttributesNote(generated, len(p.Delta.Modifies)))
 			// UBI-49 polish: the hash IS the reference (
@@ -476,6 +476,7 @@ func renderPlanReceipt(out io.Writer, st *styler, p *core.Proposal, header strin
 	}
 	renderPinnedHeads(out, st, p.Resolution.Inputs)
 	renderOrphanCheck(out, st, p.Resolution.Inputs)
+	renderEarlierCreates(out, st, p.Resolution.Inputs)
 
 	if len(p.Intent.Assumptions) == 0 && len(p.Intent.Defaults) == 0 && len(p.Intent.Questions) == 0 {
 		return

@@ -269,7 +269,7 @@ func readProposalArg(ledgerDir, ref string) (p *core.Proposal, planHash string, 
 	}
 
 	fullHash, planP, planErr := resolvePlanHash(ledgerDir, ref)
-	if errors.Is(planErr, core.ErrAmbiguousKeys) {
+	if errors.Is(planErr, core.ErrAmbiguousKeys) || errors.Is(planErr, core.ErrMisspelledKey) {
 		return nil, "", planErr
 	}
 	if planErr != nil {
@@ -299,13 +299,15 @@ func readProposalArg(ledgerDir, ref string) (p *core.Proposal, planHash string, 
 // as actionable (add --confirm-destroys and re-run) as any of the above.
 // So are core.ErrDisagreesWithLedger (UBI-345) and core.ErrAlreadyManaged
 // (UBI-348): the ledger holds something else, and the proposal has to be made
-// again.
+// again. And core.ErrApplyRunning (UBI-353): the same command works once the
+// other apply has ended.
 // Anything else (a malformed proposal, a double-accept attempt, ledger
 // I/O) is a genuine error (exit 2).
 func acceptErrorCode(err error) int {
 	if errors.Is(err, core.ErrStaleObservation) || errors.Is(err, core.ErrParentMismatch) ||
 		errors.Is(err, resolver.ErrCrossStackPinStale) || errors.Is(err, ErrDestroysNotConfirmed) ||
-		errors.Is(err, core.ErrDisagreesWithLedger) || errors.Is(err, core.ErrAlreadyManaged) {
+		errors.Is(err, core.ErrDisagreesWithLedger) || errors.Is(err, core.ErrAlreadyManaged) ||
+		errors.Is(err, core.ErrApplyRunning) {
 		return 1
 	}
 	return 2

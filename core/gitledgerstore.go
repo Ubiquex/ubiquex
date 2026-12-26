@@ -26,6 +26,7 @@ import (
 //	  ledger/rendered/<rendered-hash>.render   (UBI-294)
 //	  .ubx/ledger.lock   (head pointer)
 //	  .ubx/lock          (concurrency lock)
+//	  .ubx/apply.lock    (held by a running apply, see LockApply)
 //	  .ubx/salt          (redaction salt)
 type gitLedgerStore struct {
 	dir string
@@ -43,8 +44,11 @@ func (g *gitLedgerStore) renderedPath(hash string) string {
 }
 func (g *gitLedgerStore) headPath() string     { return filepath.Join(g.dir, ".ubx", "ledger.lock") }
 func (g *gitLedgerStore) lockFilePath() string { return filepath.Join(g.dir, ".ubx", "lock") }
-func (g *gitLedgerStore) saltPath() string     { return filepath.Join(g.dir, ".ubx", "salt") }
-func (g *gitLedgerStore) appliesDir() string   { return filepath.Join(g.dir, "ledger", "applies") }
+func (g *gitLedgerStore) applyLockPath() string {
+	return filepath.Join(g.dir, ".ubx", "apply.lock")
+}
+func (g *gitLedgerStore) saltPath() string   { return filepath.Join(g.dir, ".ubx", "salt") }
+func (g *gitLedgerStore) appliesDir() string { return filepath.Join(g.dir, "ledger", "applies") }
 func (g *gitLedgerStore) applyPath(proposalID string, attempt int64) string {
 	return filepath.Join(g.appliesDir(), fmt.Sprintf("%s.attempt-%d.apply.json", proposalID, attempt))
 }

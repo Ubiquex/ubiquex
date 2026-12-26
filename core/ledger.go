@@ -49,6 +49,10 @@ type Ledger struct {
 	// only is non-nil on a view returned by OnlyStack: the one stack whose
 	// proposals the chain may hold.
 	only *onlyStack
+
+	// applying is set on the view LockApply returns: this operation holds
+	// the stack's apply lock.
+	applying bool
 }
 
 // Open returns a Ledger backed by the git-directory reference

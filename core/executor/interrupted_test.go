@@ -74,13 +74,30 @@ func newOneChange(t *testing.T, op string) *oneChange {
 	return c
 }
 
-func (c *oneChange) ship() *core.ResourceApply {
+func (c *oneChange) ship(opts ...ShipOption) *core.ResourceApply {
 	c.Helper()
-	rec, err := Ship(context.Background(), c.l, c.pool, "", c.p)
+	rec, err := Ship(context.Background(), c.l, c.pool, "", c.p, opts...)
 	if err != nil {
 		c.Fatal(err)
 	}
 	return resourceIn(c.T, rec, c.addr)
+}
+
+// refused applies c, which has a create whose result is unknown. Nothing may
+// be recorded or asked for.
+func (c *oneChange) refused() {
+	c.Helper()
+	attempts, err := c.l.ApplyAttempts(c.p.ID)
+	if err != nil {
+		c.Fatal(err)
+	}
+	calls := c.h.applies
+	if _, err := Ship(context.Background(), c.l, c.pool, "", c.p); !errors.Is(err, ErrCreateResultUnknown) || !strings.Contains(err.Error(), c.addr.String()) {
+		c.Errorf("got %v, want ErrCreateResultUnknown", err)
+	}
+	if after, err := c.l.ApplyAttempts(c.p.ID); err != nil || len(after) != len(attempts) || c.h.applies != calls {
+		c.Errorf("%d attempts, was %d; %d calls, was %d; %v", len(after), len(attempts), c.h.applies, calls, err)
+	}
 }
 
 func (c *oneChange) wants(ra *core.ResourceApply, state core.ResourceState, readBacks string) {
@@ -121,8 +138,9 @@ func (c *oneChange) interrupted() {
 
 // TestShip_UnresolvedSurvivesAnAttemptThatCannotLook: the provider does not
 // start in the attempt after one that was interrupted. The attempt after
-// that still finds out what became of the first call. "as recorded before"
-// is the record such an attempt left before UBI-350.
+// that still finds out what became of the first call, or, for a create, is
+// refused. "as recorded before" is the record such an attempt left before
+// UBI-350.
 func TestShip_UnresolvedSurvivesAnAttemptThatCannotLook(t *testing.T) {
 	for _, op := range []string{"destroy", "modify", "create"} {
 		for _, before := range []bool{false, true} {
@@ -143,7 +161,7 @@ func TestShip_UnresolvedSurvivesAnAttemptThatCannotLook(t *testing.T) {
 					}
 				} else {
 					c.pool.down = true
-					ra := c.ship()
+					ra := c.ship(CreateAgain(c.addr))
 					c.wants(ra, core.ResourceStillUnknown, "")
 					if len(ra.Errors) != 1 || !strings.Contains(ra.Errors[0].Message, "the provider did not start") {
 						t.Errorf("errors %+v", ra.Errors)
@@ -151,14 +169,13 @@ func TestShip_UnresolvedSurvivesAnAttemptThatCannotLook(t *testing.T) {
 					c.pool.down = false
 				}
 
-				ra := c.ship()
 				switch op {
 				case "destroy":
-					c.wants(ra, core.ResourceApplied, OutcomeDestroyed)
+					c.wants(c.ship(), core.ResourceApplied, OutcomeDestroyed)
 				case "modify":
-					c.wants(ra, core.ResourceApplied, "applied")
+					c.wants(c.ship(), core.ResourceApplied, "applied")
 				case "create":
-					c.wants(ra, core.ResourceUnknownPostTimeout, "")
+					c.refused()
 				}
 				if c.h.applies != 0 {
 					t.Errorf("%d more calls to change it", c.h.applies)
@@ -210,16 +227,80 @@ func TestShipDestroy_GoneAfterItSeemedNotToLand(t *testing.T) {
 	c.wants(c.ship(), core.ResourceApplied, OutcomeGoneCauseUnknown)
 }
 
-// TestShip_InterruptedCreateIsNotRepeatedUnseen: an attempt that died while
-// it was creating told nobody. The next one says that the resource may
-// exist, and does not create a second.
-func TestShip_InterruptedCreateIsNotRepeatedUnseen(t *testing.T) {
-	c := newOneChange(t, "create")
-	c.interrupted()
-	ra := c.ship()
-	c.wants(ra, core.ResourceUnknownPostTimeout, "")
-	if len(c.fake.resources) != 1 || c.h.applies != 0 {
-		t.Errorf("%d there, %d create calls", len(c.fake.resources), c.h.applies)
+// TestShip_UnknownCreateNeedsAPerson: a create that may have gone through is
+// not repeated until somebody has looked (UBI-353), whether the attempt
+// died or the provider gave no answer. Naming another resource is not
+// enough.
+func TestShip_UnknownCreateNeedsAPerson(t *testing.T) {
+	for _, died := range []bool{true, false} {
+		c := newOneChange(t, "create")
+		if died {
+			c.interrupted()
+			c.fake.deleteState("created-by-the-first-call")
+		} else {
+			c.h.applyErr = func(string) error { return errors.New("no answer") }
+			c.wants(c.ship(), core.ResourceUnknownPostTimeout, "")
+			c.h.applyErr = nil
+		}
+		c.refused()
+		other := c.addr
+		other.Name = "c"
+		if _, err := Ship(context.Background(), c.l, c.pool, "", c.p, CreateAgain(other)); !errors.Is(err, ErrCreateResultUnknown) {
+			t.Errorf("another resource was named: %v", err)
+		}
+		c.wants(c.ship(CreateAgain(c.addr)), core.ResourceApplied, "")
+		if len(c.fake.resources) != 1 {
+			t.Errorf("%d there", len(c.fake.resources))
+		}
+	}
+}
+
+// TestShip_LaterReadThatMatchesNeitherIsForAPerson: a change whose result
+// was never learned reads back as neither the old value nor the new one. The
+// attempt that asked leaves it open, because the provider may still be busy.
+// A later one says that a person has to look, and so the change ends.
+func TestShip_LaterReadThatMatchesNeitherIsForAPerson(t *testing.T) {
+	before := strings.Repeat("inconclusive ", maxReconcileAttempts-1)
+	for name, unlearned := range map[string]func(c *oneChange){
+		"the attempt died": func(c *oneChange) {
+			c.interrupted()
+			c.edit(c.id(c.addr), "value", "three")
+		},
+		"the provider gave no answer": func(c *oneChange) {
+			c.h.applyErr = func(string) error { return errors.New("no answer") }
+			c.fake.setState(c.id(c.addr), c.fake.resources[c.id(c.addr)])
+			c.h.onRead = func(id string, n int) {
+				if n == 1 { // after the read that checks that nothing has moved
+					return
+				}
+				c.fake.setState(id, json.RawMessage(`{"id":"`+id+`","value":"three"}`))
+			}
+			c.wants(c.ship(), core.ResourceStillUnknown, before+"inconclusive")
+			c.h.applyErr = nil
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newOneChange(t, "modify")
+			c.h.reads = map[string]int{}
+			unlearned(c)
+			calls := c.h.applies
+
+			// A read that fails says nothing about the value.
+			c.h.readErr = func(string) error { return errors.New("throttled") }
+			c.wants(c.ship(), core.ResourceStillUnknown, before+"inconclusive")
+			c.h.readErr = nil
+
+			ra := c.ship()
+			c.wants(ra, core.ResourceFailed, before+OutcomeNeither)
+			if n := len(ra.Errors); n != 1 || !strings.Contains(ra.Errors[0].Message, "asked for: value.") || strings.Contains(ra.Errors[0].Message, "three") || ra.Errors[0].Classification != core.ErrorTerminal {
+				t.Errorf("%+v", ra.Errors)
+			}
+			// It looks no further, and does not overwrite what is there.
+			ra = c.ship()
+			if len(ra.Errors) != 1 || !strings.Contains(ra.Errors[0].Message, core.ErrStaleObservation.Error()) || len(ra.Reconciliation) != 0 || c.h.applies != calls {
+				t.Errorf("the attempt after that: %+v, %d more calls to change it", ra, c.h.applies-calls)
+			}
+		})
 	}
 }
 
@@ -281,7 +362,8 @@ func TestShip_WhatCannotBeSentIsFailed(t *testing.T) {
 			if early {
 				c.fake.unsendable = wrongType
 			}
-			c.wants(c.ship(), core.ResourceStillUnknown, "")
+			c.wants(c.ship(CreateAgain(c.addr)), core.ResourceStillUnknown, "")
+			c.refused()
 		}
 	})
 }
@@ -388,7 +470,8 @@ func (s *tape) copyApplies() map[string]map[int64][]byte {
 // write to the apply record. A process that dies leaves one of those. From
 // each, applying again has to end with the change made, and with a record
 // that says no more than ubx can know. No attempt changes the record of
-// another.
+// another. A create that was interrupted needs a person, who looks at the
+// provider: what is there has to be adopted, and what is not is created.
 func TestShip_AnyCrashCanBeResolved(t *testing.T) {
 	widgets := []string{"b", "c"}
 	each := func(op string) (in resolver.IntentFile) {
@@ -446,11 +529,38 @@ func TestShip_AnyCrashCanBeResolved(t *testing.T) {
 						left[ra.Address.Name], _ = ra.LastState()
 					}
 				}
-				done := false
+				done, adopt := false, false
+				var notThere []core.Address
 				for attempt := 0; attempt < 4 && !done; attempt++ {
-					rec, err := Ship(context.Background(), l, SingleApplierPool(fake, nil), "", p)
+					rec, err := Ship(context.Background(), l, SingleApplierPool(fake, nil), "", p, CreateAgain(notThere...))
 					if done = errors.Is(err, ErrAlreadyApplied); done {
 						break
+					}
+					interrupted := false
+					for _, st := range left {
+						interrupted = interrupted || st == core.ResourceInFlight
+					}
+					if op == "create" && attempt == 0 && interrupted != errors.Is(err, ErrCreateResultUnknown) {
+						t.Errorf("crash %d: left as %v, and the next attempt says %v", i, left, err)
+					}
+					if errors.Is(err, ErrCreateResultUnknown) {
+						attempts, err := l.ApplyAttempts(p.ID)
+						if err != nil {
+							t.Fatal(err)
+						}
+						for _, addr := range core.UnknownCreates(p, attempts) {
+							there := false
+							for _, raw := range fake.resources {
+								there = there || strings.Contains(string(raw), `"value":"`+addr.Name+`"`)
+							}
+							if adopt = adopt || there; !there {
+								notThere = append(notThere, addr)
+							}
+						}
+						if adopt {
+							break
+						}
+						continue
 					}
 					if err != nil {
 						t.Fatalf("crash %d: %v", i, err)
@@ -461,13 +571,16 @@ func TestShip_AnyCrashCanBeResolved(t *testing.T) {
 						switch {
 						case op == "destroy" && strings.Contains(outcomes(ra), OutcomeAlreadyAbsent):
 							t.Errorf("crash %d: %s is recorded as gone before ubx tried", i, name)
-						case op == "create" && attempt == 0 && left[name] == core.ResourceInFlight && st != core.ResourceUnknownPostTimeout:
-							t.Errorf("crash %d: creating %s was interrupted, and the next attempt recorded %s", i, name, st)
+						case op == "create" && st != core.ResourceApplied:
+							t.Errorf("crash %d: creating %s ended as %s", i, name, st)
 						}
 					}
-					if op == "create" && attempt == 0 && len(fake.resources) > len(widgets) {
-						t.Errorf("crash %d: created twice, and nobody was told: %v", i, fake.resources)
-					}
+				}
+				if op == "create" && len(fake.resources) > len(widgets) {
+					t.Errorf("crash %d: created twice: %v", i, fake.resources)
+				}
+				if adopt {
+					continue
 				}
 				if !done {
 					t.Errorf("crash %d: never finished", i)

@@ -1311,6 +1311,15 @@ func resolveOnce(l *core.Ledger, providers []DeclaredProvider, intent *IntentFil
 				return nil, fmt.Errorf("resolve %s: %w", e.addr, err)
 			}
 			creates = append(creates, b)
+			// Said to whoever approves this, and part of what they approve
+			// (UBI-353).
+			earlier, err := l.EarlierUnknownCreates(e.addr)
+			if err != nil {
+				return nil, fmt.Errorf("resolve %s: %w", e.addr, err)
+			}
+			for _, by := range earlier {
+				resolutionInputs = append(resolutionInputs, core.EarlierCreate(e.addr, by))
+			}
 
 		case OpModify:
 			// The decision, the diff and the live-state evidence were all

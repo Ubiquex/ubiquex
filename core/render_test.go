@@ -97,13 +97,13 @@ func mustRender(t *testing.T, p *Proposal) []byte {
 }
 
 // TestRenderProposal_Golden fixes the output format. A change to it shows
-// up as a diff to testdata/render/proposal.v2.golden, never as a silent
+// up as a diff to testdata/render/proposal.v3.golden, never as a silent
 // change to what approvers see. Regenerate deliberately with
 // UBX_UPDATE_GOLDEN=1, and bump RendererVersion in the same change. The
 // file of an older version is never regenerated: approvals hold its bytes.
 func TestRenderProposal_Golden(t *testing.T) {
 	got := mustRender(t, renderFixture())
-	path := filepath.Join("testdata", "render", "proposal.v2.golden")
+	path := filepath.Join("testdata", "render", "proposal.v3.golden")
 	if os.Getenv("UBX_UPDATE_GOLDEN") == "1" {
 		if err := os.WriteFile(path, got, 0o644); err != nil {
 			t.Fatal(err)
@@ -111,11 +111,46 @@ func TestRenderProposal_Golden(t *testing.T) {
 	}
 	wantGolden(t, path, got)
 
-	v1, err := renderProposalAs(renderFixture(), rendererV1)
+	for version, file := range map[string]string{rendererV1: "proposal.v1.golden", rendererV2: "proposal.v2.golden"} {
+		old, err := renderProposalAs(renderFixture(), version)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantGolden(t, filepath.Join("testdata", "render", file), old)
+	}
+}
+
+// TestRenderProposal_EarlierCreateMayHaveGoneThrough: under a create, the
+// approver reads that the resource may be there already and which proposal
+// asked for it (UBI-353). It stands under that create only, and the older
+// versions, which approvals hold bytes of, do not say it.
+func TestRenderProposal_EarlierCreateMayHaveGoneThrough(t *testing.T) {
+	p := sampleProposal()
+	p.Delta = widgetDelta([]string{"maybe", "new"}, nil, nil)
+	earlier := strings.Repeat("ab", 32)
+	p.Resolution.Inputs = []ResolutionInput{EarlierCreate(Address{Stack: "payments", Type: "fake_widget", Name: "maybe"}, earlier)}
+	under := func(render []byte, name string) string {
+		_, after, ok := strings.Cut(string(render), "+ create payments.fake_widget."+name+"\n")
+		if !ok {
+			t.Fatalf("no create of %s:\n%s", name, render)
+		}
+		line, _, _ := strings.Cut(after, "\n")
+		return line
+	}
+	got := mustRender(t, p)
+	if line := under(got, "maybe"); !strings.Contains(line, "may be there already") || !strings.Contains(line, earlier) {
+		t.Errorf("under the create: %q", line)
+	}
+	if line := under(got, "new"); strings.Contains(line, "there already") {
+		t.Errorf("under another create: %q", line)
+	}
+	old, err := renderProposalAs(p, rendererV2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantGolden(t, filepath.Join("testdata", "render", "proposal.v1.golden"), v1)
+	if line := under(old, "maybe"); strings.Contains(line, "there already") {
+		t.Errorf("version 2 says it: %q", line)
+	}
 }
 
 func wantGolden(t *testing.T, path string, got []byte) {

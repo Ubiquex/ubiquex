@@ -87,18 +87,6 @@ func neverAsked(ra *core.ResourceApply) bool {
 	return n == 2 && ra.Transitions[0].State == core.ResourcePending && ra.Transitions[1].State == core.ResourceFailed && len(ra.Reconciliation) == 0
 }
 
-// unknownCreates lists the resources p creates that may exist without the
-// ledger holding them.
-func unknownCreates(p *core.Proposal, attempts []*core.ApplyRecord) []string {
-	var out []string
-	for _, c := range proposalTargets(p) {
-		if c.op == changeOpCreate && changeOutcome(p.Kind, attempts, c.addr) == outcomeUnknown {
-			out = append(out, c.addr.String())
-		}
-	}
-	return out
-}
-
 // proposalOutcome is what became of p as a whole, out of what became of
 // each resource it changes.
 func proposalOutcome(p *core.Proposal, attempts []*core.ApplyRecord) string {
@@ -200,6 +188,7 @@ var wordMeanings = map[string]string{
 	executor.OutcomePresentMatches:          "it was there, and as approved",
 	executor.OutcomePresentDrifted:          "it was there, but not as approved any more, so ubx did not destroy it",
 	executor.OutcomePresentDiffersExcused:   "it was there and not as approved; this change had already run something that depends on it and may have caused the difference, so ubx destroyed it all the same. The detail names what differed",
+	executor.OutcomeNeither:                 "an earlier attempt asked for the change and never learned the result, and the resource is now neither as it was nor as asked for, so a person has to look at it. The detail names what differs",
 	"provider_reported_success_but_present": "the provider said it had destroyed the resource, and a read still found it",
 
 	string(core.ErrorRetryable): "nothing told ubx that applying again would be pointless; it does not mean that it will work",

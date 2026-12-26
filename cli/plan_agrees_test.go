@@ -311,21 +311,22 @@ func TestMCPApply_ResumesWhatWentThrough(t *testing.T) {
 		"destroys": []any{"payments.fake_widget.other"},
 	})
 	// The provider cannot create last while something is in its way.
-	blocker := filepath.Join(os.Getenv("FAKEPROVIDER_STATE_DIR"), "last.msgpack")
-	if err := os.MkdirAll(blocker, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	unblock := blockCreate(t, "last")
 	if out := g.apply(t, hash); out.Outcome != "partially_applied" {
 		t.Fatalf("fixture: outcome %q, want partially_applied: %+v", out.Outcome, out.ApplyRecord)
 	}
 	if got := recordedWidget(t, g.root, "mine"); string(got.attrs["name"]) != `"renamed"` {
 		t.Fatalf("fixture: mine is %s", got.state)
 	}
-	if err := os.Remove(blocker); err != nil {
-		t.Fatal(err)
+	unblock()
+	// Nothing in the ledger is held against it. What is left is a question
+	// for a person, which `ubx ship` takes the answer to.
+	if msg := callToolError(t, g.session, "apply", map[string]any{"stack": "payments", "proposal_hash": hash}); !strings.Contains(msg, "payments.fake_widget.last may exist") {
+		t.Errorf("apply: %s", msg)
 	}
-	if out := g.apply(t, hash); out.Outcome != "applied" {
-		t.Errorf("outcome %q, want applied: %+v", out.Outcome, out.ApplyRecord)
+	ubx(t, "ship", hash, "--confirm-create-again", "payments.fake_widget.last", "--provider", g.providerPath(), "--ledger-dir", g.root)
+	if out := g.apply(t, hash); out.Outcome != "already_applied" {
+		t.Errorf("outcome %q", out.Outcome)
 	}
 }
 
