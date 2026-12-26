@@ -16,19 +16,22 @@ import (
 
 // The kinds of the plan tool (UBI-317, ADR 0005). A kind is the one member of
 // the input that says how the change is worked out: change has it written
-// out, and restore takes it from the ledger. What comes after that, from the
+// out, restore takes it from the ledger, and reconcile (reconcile.go) from a
+// read of the resource. What comes after that, from the
 // hash to apply, is the same for all of them.
 
 // planInputShape is the input in the words a refusal shows it.
 const planInputShape = `{"stack": "<stack>", "summary": "<what the change does>", "change": {"resources": [...], "destroys": [...]}}, ` +
-	`or, to take the stack back to what it was at an earlier proposal, {"stack": "<stack>", "summary": "<why>", "restore": {"to": "<proposal id>"}}`
+	`or, to take the stack back to what it was at an earlier proposal, {"stack": "<stack>", "summary": "<why>", "restore": {"to": "<proposal id>"}}, ` +
+	`or, to keep or undo a change that somebody made outside ubx, {"stack": "<stack>", "summary": "<why>", "reconcile": {"address": "<stack>.<type>.<name>", "action": "keep"|"undo"}}`
 
 type planRestoreInput struct {
 	To string `json:"to" jsonschema:"the id of one of this stack's own proposals, or a unique prefix of at least 4 hex characters, as history lists them. Aliases are not accepted"`
 }
 
-// planKind works out the change of one call to plan.
-type planKind func(l *core.Ledger, providers []resolver.DeclaredProvider, summary string, opts ...resolver.ResolveOption) (*core.Proposal, error)
+// planKind works out the change of one call to plan. note is for the agent, about
+// how it was worked out.
+type planKind func(ctx context.Context, l *core.Ledger, providers []resolver.DeclaredProvider, summary string, opts ...resolver.ResolveOption) (p *core.Proposal, note string, err error)
 
 // kind is the one that in has a member for.
 func (in *planToolInput) kind(st *servedStack) (planKind, error) {
@@ -39,23 +42,35 @@ func (in *planToolInput) kind(st *servedStack) (planKind, error) {
 	var given []string
 	if in.Change != nil {
 		given = append(given, "change")
-		kinds = append(kinds, func(l *core.Ledger, providers []resolver.DeclaredProvider, summary string, opts ...resolver.ResolveOption) (*core.Proposal, error) {
-			return planChange(l, st, providers, in.Change, summary, opts...)
+		kinds = append(kinds, func(_ context.Context, l *core.Ledger, providers []resolver.DeclaredProvider, summary string, opts ...resolver.ResolveOption) (*core.Proposal, string, error) {
+			p, err := planChange(l, st, providers, in.Change, summary, opts...)
+			return p, "", err
 		})
 	}
 	if in.Restore != nil {
 		given = append(given, "restore")
-		kinds = append(kinds, func(l *core.Ledger, providers []resolver.DeclaredProvider, summary string, opts ...resolver.ResolveOption) (*core.Proposal, error) {
-			return planRestore(l, st, providers, in.Restore.To, summary, opts...)
+		kinds = append(kinds, func(_ context.Context, l *core.Ledger, providers []resolver.DeclaredProvider, summary string, opts ...resolver.ResolveOption) (*core.Proposal, string, error) {
+			p, err := planRestore(l, st, providers, in.Restore.To, summary, opts...)
+			return p, "", err
+		})
+	}
+	if in.Reconcile != nil {
+		given = append(given, "reconcile")
+		if a := in.Reconcile.Action; a != core.ReconcileKeep && a != core.ReconcileUndo {
+			return nil, fmt.Errorf("reconcile.action is keep or undo, got %q. The call is %s", a, planInputShape)
+		}
+		kinds = append(kinds, func(ctx context.Context, l *core.Ledger, providers []resolver.DeclaredProvider, summary string, opts ...resolver.ResolveOption) (*core.Proposal, string, error) {
+			return planReconcile(ctx, l, st, providers, in.Reconcile, summary, opts...)
 		})
 	}
 	switch len(given) {
 	case 1:
 		return kinds[0], nil
 	case 0:
-		return nil, errors.New("nothing says what to plan: give exactly one of change and restore. The call is " + planInputShape)
+		return nil, errors.New("nothing says what to plan: give exactly one of change, restore and reconcile. The call is " + planInputShape)
 	}
-	return nil, fmt.Errorf("%s were given, and a plan is only one of them. The call is %s", strings.Join(given, " and "), planInputShape)
+	last := len(given) - 1
+	return nil, fmt.Errorf("%s and %s were given, and a plan is only one of them. The call is %s", strings.Join(given[:last], ", "), given[last], planInputShape)
 }
 
 // refuseOldPlanInput answers a call that still has plan's input from before
@@ -102,14 +117,6 @@ func planChange(l *core.Ledger, st *servedStack, providers []resolver.DeclaredPr
 	return p, err
 }
 
-// errNothingToRestore means that the stack already is what it was.
-type errNothingToRestore struct {
-	to   string
-	left []core.ResolutionInput
-}
-
-func (e *errNothingToRestore) Error() string { return "nothing to restore" }
-
 // planRestore is the kind that takes the stack back to what it was.
 func planRestore(l *core.Ledger, st *servedStack, providers []resolver.DeclaredProvider, to, summary string, opts ...resolver.ResolveOption) (*core.Proposal, error) {
 	target, err := restoreTarget(l, st.Name, to)
@@ -121,7 +128,7 @@ func planRestore(l *core.Ledger, st *servedStack, providers []resolver.DeclaredP
 		return nil, fmt.Errorf("restore to %s: %w", target.ID, err)
 	}
 	if len(p.Delta.Creates)+len(p.Delta.Modifies)+len(p.Delta.Destroys) == 0 {
-		return nil, &errNothingToRestore{target.ID, left}
+		return nil, nothingToRestore(st.Name, target.ID, left)
 	}
 	return p, nil
 }
@@ -167,10 +174,9 @@ type planNothingJSON struct {
 	Next          string `json:"next"`
 }
 
-func nothingToRestore(stack string, e *errNothingToRestore) planNothingJSON {
-	return planNothingJSON{Format: jsonFormatVersion, Stack: stack, NothingToPlan: true,
-		Next: "No plan was made: by its ledger, stack " + stack + " is already what it was at proposal " + e.to + ", so there is nothing to approve or apply. " +
-			notRestoredNext(e.left) + "This is what the ledger says. To find out whether somebody has changed the infrastructure by hand, call scan."}
+func nothingToRestore(stack, to string, left []core.ResolutionInput) error {
+	return &errNothingToPlan{"No plan was made: by its ledger, stack " + stack + " is already what it was at proposal " + to + ", so there is nothing to approve or apply. " +
+		notRestoredNext(left) + "This is what the ledger says. To find out whether somebody has changed the infrastructure by hand, call scan."}
 }
 
 // notRestoredNext tells the agent what a restore does not put back.

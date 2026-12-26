@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -368,11 +369,16 @@ func newScanCmd() *cobra.Command {
 				if err != nil {
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan %s: %w", addr, err)}
 				}
+				proposals = []*core.Proposal{adopt}
 				revert, err := core.GenerateRevertProposal(ledger, stack, res)
-				if err != nil {
+				switch {
+				case cannotRevert(err):
+					fmt.Fprintf(cmd.ErrOrStderr(), "scan %s: no revert was proposed: %v\n", addr, err)
+				case err != nil:
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan %s: %w", addr, err)}
+				default:
+					proposals = append(proposals, revert)
 				}
-				proposals = []*core.Proposal{adopt, revert}
 			}
 
 			if out != "" && len(proposals) > 1 {
@@ -500,6 +506,12 @@ func newScanCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&fullHashes, "full-hashes", false, "render every hash in full instead of the default 12-char short form")
 
 	return cmd
+}
+
+// cannotRevert reports whether err says that the resource can only be adopted
+// as it is, so that asking for both proposals gives that one.
+func cannotRevert(err error) bool {
+	return errors.Is(err, core.ErrNoSecretToUndo) || errors.Is(err, core.ErrOnlyProviderSets)
 }
 
 // scanJSON is `ubx scan --json`'s single-resource payload (UBI-20

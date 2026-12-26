@@ -69,7 +69,9 @@ func pendingLookup(served *servedStacks) approval.Lookup {
 			closeLedger()
 			return nil, err
 		}
-		return &approval.Pending{Ledger: ledger, Close: closeLedger, Draft: draft}, nil
+		return &approval.Pending{Ledger: ledger, Close: closeLedger, Draft: draft, Recheck: func(ctx context.Context, l *core.Ledger) error {
+			return recheckReconcile(ctx, l, st.Cfg, draft)
+		}}, nil
 	}
 }
 
@@ -120,10 +122,11 @@ func checkPendingPlan(ledger *core.Ledger, draft *core.Proposal, st *servedStack
 // --- plan ---
 
 type planToolInput struct {
-	Stack   string            `json:"stack" jsonschema:"a stack name, as the stacks tool lists it"`
-	Summary string            `json:"summary" jsonschema:"what the change does and why, in a sentence. The human reads it as your account of the change, which nothing checks"`
-	Change  map[string]any    `json:"change,omitempty" jsonschema:"a change that you write out: {\"resources\": [{\"type\": \"<type>\", \"name\": \"<name>\", \"op\": \"create\"|\"modify\", \"config\": {...}}], \"destroys\": [\"<stack>.<type>.<name>\"], \"overrides\": [{\"address\": \"<stack>.<type>.<name>\", \"config\": {...}}]}; an override replaces top-level config attributes of a resource this same change names, and is applied before anything resolves. It is an ubx:intent/v1 document without its summary; stack, kind and schema_version are filled in. Use the schema tool for what config a type takes, and state for a modify's current values. Give this or restore, not both"`
-	Restore *planRestoreInput `json:"restore,omitempty" jsonschema:"takes the stack back to what its ledger had at an earlier proposal. Give this or change, not both"`
+	Stack     string              `json:"stack" jsonschema:"a stack name, as the stacks tool lists it"`
+	Summary   string              `json:"summary" jsonschema:"what the change does and why, in a sentence. The human reads it as your account of the change, which nothing checks"`
+	Change    map[string]any      `json:"change,omitempty" jsonschema:"a change that you write out: {\"resources\": [{\"type\": \"<type>\", \"name\": \"<name>\", \"op\": \"create\"|\"modify\", \"config\": {...}}], \"destroys\": [\"<stack>.<type>.<name>\"], \"overrides\": [{\"address\": \"<stack>.<type>.<name>\", \"config\": {...}}]}; an override replaces top-level config attributes of a resource this same change names, and is applied before anything resolves. It is an ubx:intent/v1 document without its summary; stack, kind and schema_version are filled in. Use the schema tool for what config a type takes, and state for a modify's current values. Give one of change, restore and reconcile"`
+	Restore   *planRestoreInput   `json:"restore,omitempty" jsonschema:"takes the stack back to what its ledger had at an earlier proposal. Give one of change, restore and reconcile"`
+	Reconcile *planReconcileInput `json:"reconcile,omitempty" jsonschema:"keeps or undoes what somebody changed outside ubx in one resource, as scan reports it. Give one of change, restore and reconcile"`
 }
 
 type planJSON struct {
@@ -131,7 +134,8 @@ type planJSON struct {
 	Stack        string `json:"stack"`
 	ProposalHash string `json:"proposal_hash"`
 	// Kind is the proposal's, as the ledger has it. It is not the member of
-	// the input: a restore is a change.
+	// the input: a restore is a change, and a reconcile a drift_adopt, a
+	// drift_revert or, for a resource that is gone, a change.
 	Kind        core.ProposalKind `json:"kind"`
 	ApprovalURL string            `json:"approval_url"`
 	BlastRadius core.BlastRadius  `json:"blast_radius"`
@@ -153,7 +157,7 @@ type planJSON struct {
 // planToolDescription is what the model knows about what plan does. Its
 // claims are listed, each with the test behind it, in
 // TestMCP_DescriptionClaimsAreTested (UBI-322).
-var planToolDescription = "Propose a change to a served stack. This is the one place to propose anything. Give exactly one of change, which you write out, and restore, which goes back to an earlier proposal. " +
+var planToolDescription = "Propose a change to a served stack. This is the one place to propose anything. Give exactly one of change, which you write out, restore, which goes back to an earlier proposal, and reconcile, which settles a difference that somebody made outside ubx. " +
 	"It is resolved against the stack's ledger and provider schema, " +
 	"and the tool keeps the result in this server's memory as a pending plan. It also writes a copy to the stack's .ubx/plans/ directory, named by its proposal_hash, " +
 	"for people and for `ubx ship`, and drops this stack's other pending plans and plan files that the ledger has moved past, because those can never be approved. " +
@@ -179,6 +183,17 @@ var planToolDescription = "Propose a change to a served stack. This is the one p
 	"A value that came from another resource, such as its id, is sent as it was then, even if this restore creates that resource again and it gets another one, and nothing makes the one wait for the other. " +
 	"restore does not read live state: it goes from what the ledger has now to what it had then. If a resource was changed by hand, plan does not notice, and apply refuses to touch that one, as for any change. Call scan to find out before. " +
 	"A restore that changes nothing says so, with nothing_to_plan, and makes no plan. " +
+	"reconcile is for one live resource of the stack that scan reports as drifted or not_found. You give its address and an action, and no values: plan reads the resource itself, with the lookup and through the provider source that the ledger recorded. " +
+	"action keep has the ledger record what is there now. The human's approval does that, the resource is not touched, and apply is not needed. " +
+	"action undo has an apply put back what the ledger recorded, which overwrites what somebody changed. Nothing has happened until that apply succeeds. " +
+	"render has a line for each attribute that differs, with the recorded and the live value, and says which of the two wins. A sensitive one is only said to have changed. " +
+	"If nothing differs, it says so, with nothing_to_plan, and makes no plan. " +
+	"undo sets a sensitive attribute again from the declared secret that the ledger recorded for it, with the value the name has now. If the ledger has none, undo is refused and names the attribute. It is also refused where the ledger does not say what to go back to ($unsettled), and keep settles that. " +
+	"After keep, a sensitive attribute that somebody changed has a fingerprint in the ledger and no declared secret, so a later change to the resource may have to set it. " +
+	"A sensitive attribute that the provider returned no value for is left as the ledger has it, and render and next name it, because nobody knows whether it changed. " +
+	"For a resource that is gone, keep records it as gone. That one does need apply, which looks again, destroys nothing, and is refused if the resource is there. undo is refused for it, and the refusal says how to create it again in two plans. " +
+	"If the resource changes again before the human approves, the approval is refused, and if it changes between the approval and apply, apply is refused. Either says to plan again. " +
+	"No plan of this kind can be approved while an apply of the stack runs, except where the ledger is in a remote store, which has no lock for that. " +
 	"A plan changes the named stack only: a destroy or override naming another stack's address is refused, whether or not that stack is served. " +
 	"No infrastructure is changed, nothing is added to the ledger, and no acceptance is created: a human has to open approval_url " +
 	"in a browser on the machine running this server and approve it there. You cannot approve it, and no tool can. " +
@@ -186,7 +201,8 @@ var planToolDescription = "Propose a change to a served stack. This is the one p
 
 // planNext is the next string plan returns: what happened, then what the
 // agent asks the human to do.
-func planNext(stack, approvalURL string, pruned int, dropped []string, unapplied []core.UnappliedChange, inputs []core.ResolutionInput, notSet, maybe []string) string {
+func planNext(p *core.Proposal, approvalURL string, pruned int, dropped []string, unapplied []core.UnappliedChange, notSet, maybe []string, note string) string {
+	inputs := p.Resolution.Inputs
 	removed := ""
 	if pruned > 0 {
 		removed = fmt.Sprintf(" and %d older plan file(s) for this stack that the ledger had moved past were deleted", pruned)
@@ -203,10 +219,14 @@ func planNext(stack, approvalURL string, pruned int, dropped []string, unapplied
 	if len(maybe) > 0 {
 		secrets += fmt.Sprintf("Tell the human before they approve: this server has no value for %s. %s. ", nameSecrets(maybe), maybeNeeded)
 	}
+	after := "When they say they have, " +
+		"call apply with stack " + p.Stack + " and this proposal_hash."
+	if p.Kind == core.KindDriftAdopt {
+		after = "That approval is all there is to do: the ledger then has what is there now, and apply isn't needed. To check, call scan with this address."
+	}
 	return "The plan is waiting for approval in this server, and is lost if the server stops before then. A copy was saved as a file in the stack's .ubx/plans/" + removed +
-		". " + noRoom + secrets + unappliedNext(unapplied) + earlierCreatesNext(inputs) + notRestoredNext(inputs) + "No infrastructure has been changed and nothing has been approved. Ask the human to open " + approvalURL + " in a browser on the machine running ubx, " +
-		"read the change, and approve it there if it is right. You cannot approve it yourself. When they say they have, " +
-		"call apply with stack " + stack + " and this proposal_hash."
+		". " + noRoom + secrets + unappliedNext(unapplied) + earlierCreatesNext(inputs) + notRestoredNext(inputs) + reconcileNext(p) + note + "No infrastructure has been changed and nothing has been approved. Ask the human to open " + approvalURL + " in a browser on the machine running ubx, " +
+		"read the change, and approve it there if it is right. You cannot approve it yourself. " + after
 }
 
 func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval.Channel) {
@@ -245,10 +265,10 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 			providers = append(providers, resolver.DeclaredProvider{Source: l.Source, Version: l.Version, Schema: newSchemaInspector(l.Source, l.Schemas)})
 		}
 
-		p, err := workOut(ledger, providers, in.Summary, resolver.WithLedgerScope(st.set.ledgerScope()), resolveSecrets(st.Cfg))
-		var nothing *errNothingToRestore
+		p, note, err := workOut(ctx, ledger, providers, in.Summary, resolver.WithLedgerScope(st.set.ledgerScope()), resolveSecrets(st.Cfg))
+		var nothing *errNothingToPlan
 		if errors.As(err, &nothing) {
-			return nil, nothingToRestore(st.Name, nothing), nil
+			return nil, planNothingJSON{Format: jsonFormatVersion, Stack: st.Name, NothingToPlan: true, Next: nothing.next}, nil
 		}
 		if err != nil {
 			return nil, nil, fmt.Errorf("plan: %w", err)
@@ -307,7 +327,7 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 
 			SecretsNotSetMaybeNeeded: maybe,
 			DroppedPlans:             dropped,
-			Next:                     planNext(st.Name, handle.URL, pruned, dropped, unapplied, p.Resolution.Inputs, notSet, maybe),
+			Next:                     planNext(p, handle.URL, pruned, dropped, unapplied, notSet, maybe, note),
 			Render:                   string(render),
 		}, nil
 	})
@@ -321,8 +341,9 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 // that still sends blueprint_calls hears that blueprints were removed,
 // not that a field is unknown.
 //
-// why and history say that a proposal with a restore source was a restore, so
-// a change that was written out can't have one.
+// why and history say that a proposal with a restore source was a restore, and
+// that one with a source from an audit log was made by the person in it. So a
+// change that was written out can't have either.
 func intentFromTool(raw map[string]any, stack string) (*resolver.IntentFile, error) {
 	b, err := json.Marshal(raw)
 	if err != nil {
@@ -347,6 +368,9 @@ func intentFromTool(raw map[string]any, stack string) (*resolver.IntentFile, err
 	for _, s := range sources {
 		if s.Kind == core.IntentSourceRestore {
 			return nil, errors.New("change has a source of kind restore, which only a restore has. To restore, the call is " + planInputShape)
+		}
+		if s.Kind == "reconcile" || core.IsAttribution(s.Kind) {
+			return nil, fmt.Errorf("change has a source of kind %s, which only ubx writes, when it settles what somebody changed outside it. To do that, the call is %s", s.Kind, planInputShape)
 		}
 	}
 	if intent.Stack == "" {
@@ -420,7 +444,9 @@ const applyToolDescription = "Apply a planned change that a human has already ap
 	"For each resource it modifies or destroys, that is the lookup that finds it, its observed_hash, the before values of a modify or the state of a destroy, and its provider source, " +
 	"unless the ledger recorded no provider or the stack no longer declares that one. " +
 	"The ledger has to hold the resource as live. If any of it disagrees, the refusal names the resource and what differs, but no values: call plan again. " +
-	"For a drift_revert, a change that puts back what the ledger recorded, it is the lookup and the values it puts back; its before values are what a scan read, and are not checked. " +
+	"For a drift_revert, a change that puts back what the ledger recorded, it is the lookup and the values it puts back; its before values are what a scan read, and are not checked against the ledger. " +
+	"That one is refused if the resource has changed again since it was planned, and the refusal says to plan again. " +
+	"A drift_adopt, which reconcile makes for keep, took effect when it was approved: apply does nothing for it and says so. One that records a resource as gone is refused if the resource is there. " +
 	"After starting the provider and before applying anything, it reads every resource the change still has to destroy. If one differs from what was approved, or cannot be read, nothing is applied, and the apply record names every such resource. " +
 	"It reads each one again just before destroying it, and does not destroy it if it differs then. " +
 	"The one exception, at either read, is a resource that differs after this change has destroyed or modified something that depends on it, in this call or an earlier one: " +
@@ -478,8 +504,10 @@ func registerApplyTool(server *mcp.Server, served *servedStacks, channel approva
 
 		out := applyJSON{Format: jsonFormatVersion, Stack: st.Name, ProposalHash: p.ID, Acceptance: p.Acceptance}
 		if isRecordOnlyKind(p.Kind) {
-			out.Outcome = "recorded"
-			out.Note = fmt.Sprintf("a %s proposal records state and has nothing to execute; approving it was the whole change", p.Kind)
+			out.Outcome = outcomeRecorded
+			out.Words = words{}
+			out.Words.add(out.Outcome)
+			out.Note = fmt.Sprintf("apply isn't needed, and did nothing: a %s proposal only records what is there, and the approval did that. The resource was not touched", p.Kind)
 			return nil, out, nil
 		}
 		if p.Kind != core.KindChange && p.Kind != core.KindDriftRevert {
@@ -568,12 +596,12 @@ func registerApplyTool(server *mcp.Server, served *servedStacks, channel approva
 			}
 			if drifted := driftedDestroys(sealed); len(drifted) > 0 {
 				out.Note = fmt.Sprintf("the change did not fully apply: %s changed after the destroy was planned, so ubx did not destroy it. "+
-					"Calling apply again does not help while it differs, and neither does planning again until the ledger has recorded what is there now. No tool here does that: a human runs `ubx scan`, then `ubx accept`. "+
+					"Calling apply again does not help while it differs, and neither does planning the destroy again until the ledger has recorded what is there now. To do that, call plan with reconcile and action keep for it, and have the human approve that. Then plan the destroy again, if it should still go. "+
 					"The apply record says what differs and what was applied", strings.Join(drifted, ", "))
 			}
 			if neither := neitherModifies(sealed); len(neither) > 0 {
 				out.Note += fmt.Sprintf(". Calling apply again does not help %s: it is neither as it was nor as this change asked for. "+
-					"A human has to look at it, and record what is there now with `ubx scan` and `ubx accept`. Then plan the change again if it is still wanted", strings.Join(neither, ", "))
+					"A human has to look at it. To have the ledger record what is there now, call plan with reconcile and action keep for it. Once that is approved, plan the change again if it is still wanted", strings.Join(neither, ", "))
 			}
 			if len(unknown) > 0 {
 				out.Note += ". Do not call apply again, it is refused. " + unknownCreateAdvice(p, attempts, unknown)

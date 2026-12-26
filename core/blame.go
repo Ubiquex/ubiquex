@@ -196,11 +196,8 @@ func Blame(l *Ledger, addr Address) (*BlameResult, error) {
 			// confirmed instance of the identical bug: an accepted-but-
 			// never-shipped (or shipped-but-failed) kind:change modify
 			// would attribute its own attempted value to "who set this"
-			// as if it had actually landed. drift_adopt/drift_revert stay
-			// unconditional -- same load-bearing distinction as FoldState
-			// (ubiquex-knowledge/records/retired/architecture.md's own "Revert path": accepting either
-			// one IS the decision, independent of any later real apply).
-			if p.Kind == KindChange {
+			// as if it had actually landed.
+			if p.Kind.NeedsApply() {
 				_, shipped, ferr := l.shippedModifyFold(p.ID, addr)
 				if ferr != nil {
 					return nil, fmt.Errorf("blame: %s: %w", addr, ferr)
@@ -389,7 +386,7 @@ func AttributedActors(p *Proposal) []string { return attributedActors(p) }
 // UnattributedNote is unattributedNote for the same reader.
 func UnattributedNote(p *Proposal) (reason, backend string) { return unattributedNote(p) }
 
-// attributedActors names every CloudTrail/GCP-audit actor p's own
+// attributedActors names every audit log's actor p's own
 // intent.sources attributes a change to, newest event first (matching
 // AttributeDrift's own ordering, core/attribution.go) -- never collapsed
 // to a single guessed cause. Empty for any proposal with no such source,
@@ -401,7 +398,7 @@ func attributedActors(p *Proposal) []string {
 	}
 	var found []sourceWithTime
 	for _, s := range p.Intent.Sources {
-		if s.Kind != "cloudtrail" && s.Kind != "gcp_audit" {
+		if !IsAuditEvent(s.Kind) {
 			continue
 		}
 		if s.ActorARN == "" {

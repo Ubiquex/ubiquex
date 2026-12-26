@@ -194,11 +194,16 @@ func generateProposeSaveAndRender(ctx context.Context, out io.Writer, st *styler
 		if err != nil {
 			return nil, nil, fmt.Errorf("scan %s: %w", addr, err)
 		}
+		proposals = []*core.Proposal{adopt}
 		revert, err := core.GenerateRevertProposal(ledger, stack, res)
-		if err != nil {
+		switch {
+		case cannotRevert(err):
+			fmt.Fprintf(out, "scan %s: no revert was proposed: %v\n", addr, err)
+		case err != nil:
 			return nil, nil, fmt.Errorf("scan %s: %w", addr, err)
+		default:
+			proposals = append(proposals, revert)
 		}
-		proposals = []*core.Proposal{adopt, revert}
 	}
 
 	// CloudTrail attribution is drift_adopt-specific (ubiquex-knowledge/docs/engine/schema.md:

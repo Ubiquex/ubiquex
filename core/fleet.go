@@ -86,7 +86,7 @@ type ledgerResource struct {
 	addr        Address
 	live        bool
 	latest      *Proposal    // the last one that took effect on it
-	named       *Proposal    // the last one about it while it was live, applied or not
+	named       *Proposal    // the last change to it while it was live, applied or not. A drift record names no provider
 	createdWith *ProviderRef // the provider of its last applied create
 	destroyedBy string       // the applied destroy that removed it, "" while it is live
 	trail       lookupTrail
@@ -145,14 +145,16 @@ func (l *Ledger) resourcesOverChain(chain []*Proposal, stack string) ([]*ledgerR
 				planned[addr] = true
 			}
 			if r.live {
-				r.named = p
+				if p.Kind == KindChange {
+					r.named = p
+				}
 				if p.Kind == KindDriftAdopt {
 					// The cloud already holds it: accepting it is all of it.
 					r.latest = p
 				}
 			}
 		}
-		if p.Kind == KindChange || p.Kind == KindDriftRevert {
+		if p.Kind.NeedsApply() {
 			for i := range p.Delta.Modifies {
 				r := at(p.Delta.Modifies[i].Target)
 				lookup, shipped, err := l.shippedModifyFold(p.ID, r.addr)
@@ -160,14 +162,9 @@ func (l *Ledger) resourcesOverChain(chain []*Proposal, stack string) ([]*ledgerR
 					return nil, err
 				}
 				if !shipped {
-					// The fold takes a drift_revert's values from acceptance
-					// on. They are the ones it held already, and until the
-					// revert is applied nothing has been put back.
 					continue
 				}
-				if p.Kind == KindChange {
-					r.trail.applied(lookup)
-				}
+				r.trail.applied(lookup)
 				if r.live {
 					r.latest = p
 				}

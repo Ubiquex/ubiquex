@@ -52,6 +52,8 @@ type recorder struct {
 	resourcesApplied      int64
 	resourcesFailed       int64
 	resourcesStillUnknown int64
+
+	stale bool
 }
 
 // newRecorder builds a recorder over rec, seeded with seed (a caller-
@@ -64,6 +66,19 @@ func newRecorder(l *core.Ledger, rec *core.ApplyRecord, seed map[string]json.Raw
 		m[k] = v
 	}
 	return &recorder{l: l, rec: rec, resultsByAddr: m, readSecrets: readSecrets}
+}
+
+// markStale notes that a resource was not what its change was approved for.
+func (r *recorder) markStale() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.stale = true
+}
+
+func (r *recorder) sawStale() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.stale
 }
 
 // persist durably saves the current record -- the exact

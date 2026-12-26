@@ -55,6 +55,8 @@ var sourceFieldsByKind = map[string][]string{
 	// carries a principal email there, and SessionContext is always
 	// empty, which is incompleteness rather than a violation.
 	"gcp_audit":               {"event_id", "event_name", "event_time", "actor_arn", "source_ip", "session_context"},
+	"azure_activity_log":      {"event_id", "event_name", "event_time", "actor_arn", "source_ip", "session_context"},
+	"k8s_audit":               {"event_id", "event_name", "event_time", "actor_arn", "source_ip", "session_context"},
 	"cloudtrail_unattributed": {"reason", "backend"},
 	"audit_unattributed":      {"reason", "backend"},
 }

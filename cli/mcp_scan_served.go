@@ -17,7 +17,7 @@ import (
 // ubiquex-knowledge/plans/cli-to-mcp-migration.md §5). It compares a
 // served stack's resources, or one the ledger does not know, with live
 // infrastructure, and reports. It proposes nothing and has no parameter
-// that writes: what to do about drift is an open decision (plan Q-5).
+// that writes: plan's reconcile settles what it finds (ADR 0014).
 
 // Per-resource scan statuses.
 const (
@@ -98,7 +98,7 @@ const scanToolDescription = "Compare a served stack with live infrastructure. Wi
 	"(the provider failed, the scan ran out of time, or the ledger recorded no lookup). " +
 	"clean covers only what the provider returned. not_known names the sensitive attributes that the ledger holds and the provider returned no value for: nothing says whether one of those changed, so say so when you report clean. " +
 	"A read of a live resource sends the provider the recorded state, without its sensitive values, and an ordinary attribute that the provider does not return can come back just as it was sent. A change to one of those is not seen, and nothing here tells which they are. " +
-	"{\"$unsettled\": ...} in the place of a value means that the ledger does not say what is there, because an older ubx took a key with a dot in it for two. The path and the proposal are in it. Such a resource is always drifted, until a person adopts what is there with `ubx scan --propose adopt`. " +
+	"{\"$unsettled\": ...} in the place of a value means that the ledger does not say what is there, because an older ubx took a key with a dot in it for two. The path and the proposal are in it. Such a resource is always drifted, until what is there is kept: call plan with reconcile and action keep. " +
 	"attribution.result is found (with events: who, what and when, from the provider's audit log), nothing_found (that log was read and holds nothing about the resource), " +
 	"not_read (it could not be read, and detail says why), or no_audit_log (ubx has none to read for this provider, so nothing was looked up). " +
 	"Only nothing_found means that a log was read and came back empty: do not say so for not_read or no_audit_log. " +
@@ -119,7 +119,9 @@ const scanToolDescription = "Compare a served stack with live infrastructure. Wi
 	"recorded_version and read_version; a difference it shows can then come from the version, with nobody having changed anything. " +
 	providerFromStackClaim + " " +
 	"A sensitive attribute's value is returned only as a salted fingerprint, in the diff as well. " +
-	"No tool here acts on what this finds: none adopts an unmanaged resource, and none records or reverts drift. Tell the person you are working for what you found."
+	"To settle a resource that is drifted, call plan with reconcile and its address. Action keep has the ledger record what is there now, and undo puts back what the ledger recorded. For one that is not_found, keep records it as gone. " +
+	"Tell the person you are working for what you found, and ask which of the two they want unless they have said so: it is their approval that settles it. " +
+	"No tool here adopts an unmanaged resource: a person does that, with `ubx scan --lookup` and `ubx accept`."
 
 func registerServedScanTool(server *mcp.Server, served *servedStacks) {
 	mcp.AddTool(server, &mcp.Tool{
@@ -269,7 +271,7 @@ func computeServedScan(ctx context.Context, st *servedStack, in scanServedInput)
 	var attribute []func()
 	for _, target := range targets {
 		r := scanServedResource{Address: target.addr.String()}
-		observed, prov, err := readTarget(limited, ledger, readers, target, &r)
+		res, prov, err := readTarget(limited, ledger, readers, target, &r)
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -281,7 +283,7 @@ func computeServedScan(ctx context.Context, st *servedStack, in scanServedInput)
 		case r.Status == scanDrifted:
 			i, target := len(out.Resources), target
 			attribute = append(attribute, func() {
-				out.Resources[i].Attribution = driftAttribution(limited, ledger, target.addr, observed, prov, st.Cfg)
+				out.Resources[i].Attribution = driftAttribution(limited, ledger, target.addr, res.Observed, prov, st.Cfg)
 			})
 		}
 		if r.Status == scanUnmanaged {
@@ -328,8 +330,9 @@ func (s *scanServedSummary) count(status string) {
 }
 
 // readTarget reads one resource and fills in what r says about it. An
-// error is the reason it is unreadable.
-func readTarget(ctx context.Context, ledger *core.Ledger, readers *stackReaders, target scanTarget, r *scanServedResource) (observed json.RawMessage, prov *stackProvider, err error) {
+// error is the reason it is unreadable. res is nil if the provider answered
+// and has no such resource.
+func readTarget(ctx context.Context, ledger *core.Ledger, readers *stackReaders, target scanTarget, r *scanServedResource) (res *core.ScanResult, prov *stackProvider, err error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
@@ -353,7 +356,7 @@ func readTarget(ctx context.Context, ledger *core.Ledger, readers *stackReaders,
 	if through != nil && through.Version != recorded.Version {
 		r.RecordedVersion, r.ReadVersion = recorded.Version, through.Version
 	}
-	res, err := core.RunScan(ctx, prov.Reader, ledger, core.ScanRequest{
+	res, err = core.RunScan(ctx, prov.Reader, ledger, core.ScanRequest{
 		Address:        target.addr,
 		ProviderConfig: prov.Config,
 		CurrentState:   target.lookup,
@@ -387,7 +390,7 @@ func readTarget(ctx context.Context, ledger *core.Ledger, readers *stackReaders,
 			r.Status = scanClean
 		}
 	}
-	return res.Observed, prov, nil
+	return res, prov, nil
 }
 
 // atPinnedVersion is the provider scan reads a resource through, given the

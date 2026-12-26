@@ -126,7 +126,7 @@ func TestSourceFieldsByKind_CoversEveryKindThatHasFields(t *testing.T) {
 	// the map under test would compare the map with itself.
 	known := []string{
 		"dialogue", "manual_edit", "issue", "cloudtrail", "cloudtrail_unattributed",
-		"gcp_audit", "audit_unattributed", "document", "intent_provider",
+		"gcp_audit", "azure_activity_log", "k8s_audit", "audit_unattributed", "document", "intent_provider",
 		"promotion", "restore", "blueprint",
 	}
 	for _, k := range known {

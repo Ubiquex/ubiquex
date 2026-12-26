@@ -239,14 +239,12 @@ consistency shows its own work instead of sitting silent.`,
 				// Nor is anyone asked to sign while another apply runs. It
 				// can still begin during the question, and then the change
 				// is accepted and this command says so below.
-				if !isRecordOnlyKind(draft.Kind) {
-					_, release, lerr := ledger.LockApply()
-					if lerr != nil {
-						return &ExitCodeError{Code: acceptErrorCode(lerr), Err: fmt.Errorf("ship: nothing was accepted or applied: %w", lerr)}
-					}
-					release()
+				_, release, lerr := ledger.LockApply()
+				if lerr != nil {
+					return &ExitCodeError{Code: acceptErrorCode(lerr), Err: fmt.Errorf("ship: nothing was accepted or applied: %w", lerr)}
 				}
-				accepted, cerr := confirmAndAccept(cmd, ledger, st, draft, declares, yes)
+				release()
+				accepted, cerr := confirmAndAccept(cmd, ledger, withProviderFlags(cfg, providerPath, source, providerVersion), st, draft, declares, yes)
 				if errors.Is(cerr, errShipDeclined) {
 					return nil
 				}
@@ -514,7 +512,7 @@ func renderShipConfirmSummary(out io.Writer, st *styler, p *core.Proposal, age s
 		st.Red(fmt.Sprintf("-%d terminate(s)", p.BlastRadius.Destroys)))
 }
 
-func confirmAndAccept(cmd *cobra.Command, ledger *core.Ledger, st *styler, draft *core.Proposal, declares func(source string) bool, yes bool) (*core.Proposal, error) {
+func confirmAndAccept(cmd *cobra.Command, ledger *core.Ledger, cfg *Config, st *styler, draft *core.Proposal, declares func(source string) bool, yes bool) (*core.Proposal, error) {
 	out := cmd.OutOrStdout()
 
 	// The staleness check runs BEFORE anything is rendered (UBI-263).
@@ -576,7 +574,7 @@ func confirmAndAccept(cmd *cobra.Command, ledger *core.Ledger, st *styler, draft
 			return nil, errShipDeclined
 		}
 	}
-	accepted, err := core.Accept(ledger, draft)
+	accepted, err := acceptRechecked(cmd.Context(), ledger, cfg, draft)
 	if errors.Is(err, core.ErrParentMismatch) {
 		return nil, staleplanError(ledger, draft)
 	}
@@ -685,7 +683,7 @@ func warnIfRecentUnattributedAdopt(out io.Writer, st *styler, p *core.Proposal) 
 	if !ok || time.Since(resolvedAt) >= 10*time.Minute {
 		return
 	}
-	detail := unattributedReason(reason)
+	detail := unattributedReason(reason, backend)
 	if backend != "" {
 		detail += ", " + backend
 	}
@@ -1583,6 +1581,9 @@ func printShipReport(out io.Writer, st *styler, rec *core.ApplyRecord) {
 		displayOutcome(rec.Summary.Outcome), total)))
 	if left := notKnownIn(rec); len(left) > 0 {
 		fmt.Fprintln(out, notKnownNote(left)+".")
+	}
+	if drifted := driftedDestroys(rec); len(drifted) > 0 {
+		fmt.Fprintf(out, "%s changed after the destroy was planned. To have the ledger record what is there now: `ubx scan --propose adopt`, and `ubx accept` what it proposes.\n", strings.Join(drifted, ", "))
 	}
 }
 

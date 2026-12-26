@@ -43,6 +43,9 @@ const (
 	// never learned, and the provider gives no value back for what it changed
 	// (UBI-351). Detail names the attributes.
 	OutcomeNotShown = "not_shown"
+	// OutcomeThere: what was approved to be recorded as gone is there. It was
+	// not destroyed (UBI-352).
+	OutcomeThere = "there_after_all"
 )
 
 // firstRead is what the first check of an attempt found at a destroy
@@ -55,6 +58,7 @@ const (
 	firstReadExcused                   // different, but an earlier attempt ran a dependent that may be why
 	firstReadAbsent                    // not there
 	firstReadDrifted                   // different, and nothing this change did can be why
+	firstReadThere                     // there, and approved to be recorded as gone
 	firstReadUnusable                  // could not be read
 )
 
@@ -120,6 +124,9 @@ func checkDestroyTarget(ctx context.Context, l *core.Ledger, pool ApplierPool, p
 	}
 	if err != nil {
 		return destroyCheck{found: firstReadUnusable, err: err, class: core.ErrorRetryable}
+	}
+	if p.RecordsGone(n.addr) {
+		return destroyCheck{found: firstReadThere}
 	}
 	if matches, diff := matchesApproved(ctx, app, *n.destroy, expected, read.State, read.Hash); !matches {
 		return destroyCheck{found: firstReadDrifted, diff: diff}
@@ -224,20 +231,25 @@ func dependentsRun(n *changeNode, attempts []*core.ApplyRecord, current map[stri
 // could not be read, says so, and every other resource not yet applied
 // says why it was not attempted.
 func refuseAttempt(ctx context.Context, rcd *recorder, nodes []*changeNode, hists map[string]resourceHistory, raByAddr map[string]*core.ResourceApply, checks map[string]destroyCheck) (refused bool, err error) {
-	var drifted, unusable []string
+	var there, drifted, unusable []string
 	for _, n := range nodes {
 		key := n.addr.String()
 		switch c := checks[key]; c.found {
 		case firstReadDrifted:
 			drifted = append(drifted, fmt.Sprintf("%s (%s)", key, nameAttributes(c.diff)))
+		case firstReadThere:
+			there = append(there, key)
 		case firstReadUnusable:
 			unusable = append(unusable, key)
 		}
 	}
-	if len(drifted)+len(unusable) == 0 {
+	if len(there)+len(drifted)+len(unusable) == 0 {
 		return false, nil
 	}
 	var why []string
+	if len(there) > 0 {
+		why = append(why, "there, although it was approved to be recorded as gone: "+strings.Join(there, ", "))
+	}
 	if len(drifted) > 0 {
 		why = append(why, "not what was approved for destruction any more: "+strings.Join(drifted, ", "))
 	}
@@ -267,11 +279,16 @@ func refuseAttempt(ctx context.Context, rcd *recorder, nodes []*changeNode, hist
 					At: nowRFC3339(), Outcome: OutcomePresentDrifted, Detail: "differs from what was approved: " + nameAttributes(c.diff)})
 			})
 			rcd.recordErr(ctx, ra, stopped+". "+destroyAgainAdvice, core.ErrorTerminal)
+		case firstReadThere:
+			rcd.mutate(ra, func(ra *core.ResourceApply) {
+				ra.Reconciliation = append(ra.Reconciliation, core.ReconciliationAttempt{At: nowRFC3339(), Outcome: OutcomeThere})
+			})
+			rcd.recordErr(ctx, ra, thereAfterAll, core.ErrorTerminal)
 		case firstReadUnusable:
 			rcd.recordErr(ctx, ra, fmt.Sprintf("%s. Reading %s: %v", stopped, key, c.err), c.class)
 		default:
 			class := core.ErrorRetryable
-			if len(drifted) > 0 {
+			if len(there)+len(drifted) > 0 {
 				class = core.ErrorTerminal
 			}
 			rcd.recordErr(ctx, ra, "not attempted: "+stopped, class)
@@ -285,6 +302,10 @@ func refuseAttempt(ctx context.Context, rcd *recorder, nodes []*changeNode, hist
 // destroy is planned from the state the ledger recorded, so planning again
 // alone is refused again.
 const destroyAgainAdvice = "ubx does not destroy what nobody reviewed. If it should still go, " +
-	"record what is there now (`ubx scan`, then `ubx accept` on the proposal it writes), and plan and approve the destroy again"
+	"plan to keep what is there (`plan` with `reconcile`), which records it, and then plan and approve the destroy again"
+
+// thereAfterAll is what became of a plan that was to record a resource as
+// gone, if it is there.
+const thereAfterAll = "not recorded as gone, and not destroyed: the resource is there. This was approved because a read had not found it. Plan it again"
 
 func capitalize(s string) string { return strings.ToUpper(s[:1]) + s[1:] }

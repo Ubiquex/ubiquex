@@ -43,7 +43,7 @@ const UnsettledMarkerKey = "$unsettled"
 
 // ErrUnsettled refuses to use what the ledger does not say.
 var ErrUnsettled = errors.New("the ledger does not say what is there: an older ubx recorded a change that can be read as one of either of two attributes, because a key has a dot in it. " +
-	"Run `ubx scan` on the resource and adopt what it finds, which records what is there")
+	"To have it record what is there, keep that: `plan` with `reconcile`, or `ubx scan --propose adopt`")
 
 // TwoReadings is one path of a modify that an older ubx recorded, if it can
 // be read in more than one way and ubx took it for another attribute than was

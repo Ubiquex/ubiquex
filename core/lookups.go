@@ -159,7 +159,7 @@ func (l *Ledger) lookupTrailOver(chain []*Proposal, addr Address) (lookupTrail, 
 				break
 			}
 		}
-		if p.Kind != KindChange {
+		if !p.Kind.NeedsApply() {
 			continue
 		}
 		for i := range p.Delta.Modifies {

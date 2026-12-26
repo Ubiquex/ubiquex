@@ -27,7 +27,7 @@ import (
 // hold bytes they made: VerifyLoopbackAcceptance re-renders a recorded
 // approval by the rules its own bytes name, so an approval does not stop
 // checking out because the page was improved after it.
-const RendererVersion = rendererV7
+const RendererVersion = rendererV8
 
 const (
 	rendererV1 = "ubx-render proposal/v1"
@@ -51,11 +51,16 @@ const (
 	// rendererV7 says of a restore which proposal it takes the stack back to,
 	// when that one took effect, and what is not put back (UBI-317).
 	rendererV7 = "ubx-render proposal/v7"
+	// rendererV8 shows a plan that keeps or undoes somebody's change with a
+	// line for each attribute and which side wins, and one that records a
+	// resource as gone as that. What ubx found out about who made the change
+	// is not in the author's account any more (UBI-352).
+	rendererV8 = "ubx-render proposal/v8"
 )
 
 func knownRenderer(version string) bool {
 	switch version {
-	case rendererV1, rendererV2, rendererV3, rendererV4, rendererV5, rendererV6, rendererV7:
+	case rendererV1, rendererV2, rendererV3, rendererV4, rendererV5, rendererV6, rendererV7, rendererV8:
 		return true
 	}
 	return false
@@ -76,7 +81,9 @@ func knownRenderer(version string) bool {
 //     (ubiquex-knowledge/docs/engine/schema.md, value encoding), so a $secret marker renders as the
 //     reference it is. A render showing less than the ledger stores would
 //     have a human approving a summary while the record holds the real
-//     thing. Fields this renderer has no layout for still render, in the
+//     thing. A plan that keeps or undoes somebody's change is the one
+//     exception (UBI-352): of a sensitive value in it the page says that it
+//     changed, and leaves out the fingerprint, which tells nobody anything. Fields this renderer has no layout for still render, in the
 //     last section, so a field added to the proposal later can never be
 //     silently missing from what an approver saw. The one value not
 //     shown as it is stored is the cost of a change nothing priced: that
@@ -130,7 +137,10 @@ func renderProposalOnce(p *Proposal, hash, version string) ([]byte, error) {
 
 	r.line("proposal        " + hash)
 	r.line("stack           " + renderHeaderValue(takeKey(doc, "stack")))
-	r.line("kind            " + renderHeaderValue(takeKey(doc, "kind")))
+	kind := takeKey(doc, "kind")
+	r.line("kind            " + renderHeaderValue(kind))
+	keeps := saysReconciles(version) && kind == string(KindDriftAdopt)
+	undoes := saysReconciles(version) && kind == string(KindDriftRevert)
 	parent, hasParent := doc["parent"]
 	delete(doc, "parent")
 	if s, ok := parent.(string); hasParent && ok && s == "" {
@@ -155,15 +165,26 @@ func renderProposalOnce(p *Proposal, hash, version string) ([]byte, error) {
 			delete(doc, "delta")
 		}
 	}
-	r.line(fmt.Sprintf("This change creates %d, modifies %d and destroys %d resource(s).",
-		len(creates), len(modifies), len(destroys)))
+	var gone map[string]bool
+	if saysReconciles(version) {
+		gone = goneTargets(doc)
+	}
+	switch {
+	case keeps && len(creates)+len(destroys) == 0:
+		r.line(fmt.Sprintf("This changes no infrastructure. It records what is there now for %d resource(s) that somebody changed outside ubx.", len(modifies)))
+	case len(gone) > 0 && len(gone) == len(destroys) && len(creates)+len(modifies) == 0:
+		r.line(fmt.Sprintf("This changes no infrastructure. It records that %d resource(s) are gone.", len(gone)))
+	default:
+		r.line(fmt.Sprintf("This change creates %d, modifies %d and destroys %d resource(s).",
+			len(creates), len(modifies), len(destroys)))
+	}
 	restores := saysRestores(version) && renderRestore(&r, doc)
 	if namesSecrets(version) {
 		if names := secretsSet(creates, modifies); len(names) > 0 {
 			r.blank()
 			r.line("It sets something from " + strings.Join(names, ", ") + ", which the stack's config declares as secrets.")
 			r.line(namesNotValues)
-			if restores {
+			if restores || undoes {
 				r.line(valueOfNow)
 			}
 		}
@@ -183,20 +204,42 @@ func renderProposalOnce(p *Proposal, hash, version string) ([]byte, error) {
 	}
 	if len(modifies) > 0 {
 		r.blank()
-		r.line(fmt.Sprintf("== MODIFY (%d) ==", len(modifies)))
+		title := "MODIFY"
+		if keeps {
+			title = "KEEP WHAT IS THERE"
+		} else if undoes {
+			title = "UNDO"
+		}
+		r.line(fmt.Sprintf("== %s (%d) ==", title, len(modifies)))
 		for _, el := range modifies {
 			r.blank()
-			renderModify(&r, el, version, attrPath)
+			if keeps || undoes {
+				renderSettled(&r, doc, el, undoes, attrPath)
+			} else {
+				renderModify(&r, el, version, attrPath)
+			}
 		}
 	}
 	if len(destroys) > 0 {
 		checked := checkedForDependents(doc)
 		r.blank()
-		r.line(fmt.Sprintf("== DESTROY (%d) ==", len(destroys)))
+		title := "DESTROY"
+		if len(gone) > 0 && len(gone) == len(destroys) {
+			title = "RECORD AS GONE"
+		}
+		r.line(fmt.Sprintf("== %s (%d) ==", title, len(destroys)))
 		for _, el := range destroys {
 			r.blank()
-			renderDestroy(&r, el, version != rendererV1 && !checked[destroyAddress(el)])
+			at := destroyAddress(el)
+			if gone[at] {
+				renderGone(&r, el, !checked[at])
+			} else {
+				renderDestroy(&r, el, version != rendererV1 && !checked[at])
+			}
 		}
+	}
+	if keeps {
+		renderWhoChangedIt(&r, doc)
 	}
 
 	if intent, ok := doc["intent"]; ok {
@@ -407,7 +450,7 @@ func renderModify(r *renderBuf, el interface{}, version string, attrPath func(st
 			r.line("    " + attrPath(k))
 			r.line("      before  " + renderSide(before, k))
 			if namesSecrets(version) {
-				renderBeforeSecrets(r, obj, k, attrPath)
+				renderBeforeSecrets(r, obj, k, "set from ", attrPath)
 			}
 			r.line("      after   " + renderSide(after, k))
 		}
@@ -444,7 +487,7 @@ func renderUnchangedSecrets(r *renderBuf, obj map[string]interface{}, attrPath f
 
 // renderBeforeSecrets says which declared secrets the attribute at k, or
 // what is in it, was set from before, and takes them out of obj.
-func renderBeforeSecrets(r *renderBuf, obj map[string]interface{}, k string, attrPath func(string) string) {
+func renderBeforeSecrets(r *renderBuf, obj map[string]interface{}, k, from string, attrPath func(string) string) {
 	secrets, ok := obj["before_secrets"].(map[string]interface{})
 	if !ok {
 		return
@@ -452,9 +495,9 @@ func renderBeforeSecrets(r *renderBuf, obj map[string]interface{}, k string, att
 	for _, path := range sortedKeys(secrets) {
 		switch {
 		case path == k:
-			r.line("              set from " + renderValue(secrets[path]))
+			r.line("              " + from + renderValue(secrets[path]))
 		case attrpath.Within(path, k), attrpath.Within(k, path):
-			r.line("              " + attrPath(path) + " set from " + renderValue(secrets[path]))
+			r.line("              " + attrPath(path) + " " + from + renderValue(secrets[path]))
 		default:
 			continue
 		}

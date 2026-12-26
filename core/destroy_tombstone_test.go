@@ -12,6 +12,15 @@ import (
 // resolve-time presence validation: a destroy target must already exist).
 func adoptForTest(t *testing.T, l *Ledger, addr Address, state json.RawMessage) *Proposal {
 	t.Helper()
+	accepted, err := Accept(l, adoptionForTest(t, l, addr, state))
+	if err != nil {
+		t.Fatalf("adopt %s: %v", addr, err)
+	}
+	return accepted
+}
+
+func adoptionForTest(t *testing.T, l *Ledger, addr Address, state json.RawMessage) *Proposal {
+	t.Helper()
 	head, err := l.Head()
 	if err != nil {
 		t.Fatalf("head: %v", err)
@@ -27,7 +36,7 @@ func adoptForTest(t *testing.T, l *Ledger, addr Address, state json.RawMessage) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &Proposal{
+	return &Proposal{
 		SchemaVersion: SchemaVersion,
 		Stack:         addr.Stack,
 		Parent:        head,
@@ -43,11 +52,6 @@ func adoptForTest(t *testing.T, l *Ledger, addr Address, state json.RawMessage) 
 		CostDelta: CostDelta{MonthlyUSD: json.RawMessage(`0`)},
 		Status:    StatusDraft,
 	}
-	accepted, err := Accept(l, p)
-	if err != nil {
-		t.Fatalf("adopt %s: %v", addr, err)
-	}
-	return accepted
 }
 
 // shipChangeDestroyForTest hand-builds and accepts a kind:"change"

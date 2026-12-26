@@ -146,7 +146,11 @@ func newAcceptCmd() *cobra.Command {
 			})
 			fmt.Fprintln(cmd.OutOrStdout())
 
-			accepted, err := core.Accept(ledger, p)
+			reread := cfg
+			if reverifyWith != "" || reverifySource != "" {
+				reread = nil // done above, with the provider that the flags name
+			}
+			accepted, err := acceptRechecked(cmd.Context(), ledger, reread, p)
 			if err != nil {
 				return &ExitCodeError{Code: acceptErrorCode(err), Err: err}
 			}

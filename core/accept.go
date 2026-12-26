@@ -122,7 +122,19 @@ func validateAndHash(p *Proposal) (string, error) {
 
 // finalizeAndAppend is the final step every acceptance tier shares:
 // stamp p with its hash/status/acceptance and append it to the ledger.
+//
+// An adoption, a drift record and a revert describe the resource as somebody
+// read it, and the first two change what the ledger says at once. An apply
+// that runs at the same time has made its checks before that, and would not
+// notice. So those are refused with ErrApplyRunning while one runs (UBI-352).
 func finalizeAndAppend(l *Ledger, p *Proposal, hash string, acceptance *Acceptance) (*Proposal, error) {
+	if p.AcceptedOnlyBetweenApplies() {
+		_, release, err := l.LockApply()
+		if err != nil {
+			return nil, betweenApplies(err)
+		}
+		defer release()
+	}
 	p.ID = hash
 	p.Status = StatusAccepted
 	p.Acceptance = acceptance
@@ -130,6 +142,32 @@ func finalizeAndAppend(l *Ledger, p *Proposal, hash string, acceptance *Acceptan
 		return nil, err
 	}
 	return p, nil
+}
+
+// AcceptedOnlyBetweenApplies reports whether p can't be accepted while an
+// apply of its stack runs.
+func (p *Proposal) AcceptedOnlyBetweenApplies() bool {
+	_, _, reconciles := p.Reconciles()
+	return p.Kind != KindChange || reconciles
+}
+
+// LockForAcceptance is LockApply for accepting p, for a caller that checks p
+// first. It does nothing if p can be accepted at any time.
+func (l *Ledger) LockForAcceptance(p *Proposal) (locked *Ledger, release func(), err error) {
+	if !p.AcceptedOnlyBetweenApplies() {
+		return l, func() {}, nil
+	}
+	if locked, release, err = l.LockApply(); err != nil {
+		return nil, nil, betweenApplies(err)
+	}
+	return locked, release, nil
+}
+
+func betweenApplies(err error) error {
+	if errors.Is(err, ErrApplyRunning) {
+		return fmt.Errorf("%w, and this describes a resource as it was read before that. Nothing was accepted. Try again when it has ended", err)
+	}
+	return err
 }
 
 func localApprover() string {

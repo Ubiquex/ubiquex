@@ -29,10 +29,10 @@ type UnappliedChange struct {
 // listed: it can be applied again. One that VerifyPlan refuses by now is
 // not, because it can't. declared is as for VerifyPlan.
 //
-// An approved drift_revert is not listed. It is the ledger's word from the
-// moment it is accepted, applied or not, so p was planned on it.
+// A drift_adopt is a change to its address once it is accepted. An adoption is
+// not asked about.
 func (l *Ledger) UnappliedChanges(p *Proposal, declared func(source string) bool) ([]UnappliedChange, error) {
-	if p.Kind != KindChange {
+	if p.Kind == KindAdoption {
 		return nil, nil
 	}
 	chain, err := l.Chain()
@@ -45,7 +45,7 @@ func (l *Ledger) UnappliedChanges(p *Proposal, declared func(source string) bool
 	for _, addr := range changedAddresses(p) {
 		for _, earlier := range chain {
 			op := earlier.opOn(addr)
-			if earlier.Kind != KindChange || op == "" {
+			if !earlier.Kind.NeedsApply() || op == "" {
 				continue
 			}
 			attempts, err := l.ApplyAttempts(earlier.ID)

@@ -245,7 +245,7 @@ func TestMCPApply_NeitherOldNorNewIsForAPerson(t *testing.T) {
 	if out.Outcome != outcomeFailed || out.Words[executor.OutcomeNeither] == "" {
 		t.Errorf("%s, words %v", out.Outcome, out.Words)
 	}
-	saysAll(t, "the note", out.Note, []string{"Calling apply again does not help payments.fake_widget.mine", "A human has to look at it", "ubx scan"})
+	saysAll(t, "the note", out.Note, []string{"Calling apply again does not help payments.fake_widget.mine", "A human has to look at it", "reconcile and action keep"})
 	if msg := lastError([]*core.ApplyRecord{out.ApplyRecord}, paymentsAddr("fake_widget", "mine"), out.Outcome, 2000); !strings.Contains(msg, "asked for: tags.env") || strings.Contains(msg, "somebody-elses") {
 		t.Errorf("the error: %s", msg)
 	}

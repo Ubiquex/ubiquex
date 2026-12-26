@@ -218,7 +218,7 @@ func renderBlameHuman(out io.Writer, st *styler, result *core.BlameResult, showA
 			}
 		}
 		fmt.Fprintln(out, readGroup(st,
-			fmt.Sprintf("%s  %s", st.Hash(g.ProposalID), st.Dim(string(g.Kind))),
+			fmt.Sprintf("%s  %s", st.Hash(g.ProposalID), st.Dim(blameKind(g.Kind))),
 			fmt.Sprintf("%d attribute%s", len(g.Entries), plural(len(g.Entries))),
 			who,
 			st.Dim(relativeTime(g.SetAt, now))))
@@ -234,9 +234,9 @@ func renderBlameHuman(out io.Writer, st *styler, result *core.BlameResult, showA
 			// legacy "cloudtrail_unattributed," which needs no
 			// disambiguation -- see core.IntentSource's own doc comment).
 			if g.UnattributedBackend != "" {
-				fmt.Fprintf(out, "    %s unattributed (%s, %s)\n", st.Dim("attributed:"), unattributedReason(g.UnattributedReason), g.UnattributedBackend)
+				fmt.Fprintf(out, "    %s unattributed (%s, %s)\n", st.Dim("attributed:"), unattributedReason(g.UnattributedReason, g.UnattributedBackend), g.UnattributedBackend)
 			} else {
-				fmt.Fprintf(out, "    %s unattributed (%s)\n", st.Dim("attributed:"), unattributedReason(g.UnattributedReason))
+				fmt.Fprintf(out, "    %s unattributed (%s)\n", st.Dim("attributed:"), unattributedReason(g.UnattributedReason, ""))
 			}
 		}
 		for _, e := range shown {
@@ -315,4 +315,13 @@ func blameToJSON(result *core.BlameResult) blameJSON {
 // address has, across all the proposals that set them.
 func countBlamedAttrs(result *core.BlameResult) int {
 	return len(result.Entries)
+}
+
+// blameKind is kind, and for a value that ubx found there and did not set,
+// that.
+func blameKind(kind core.ProposalKind) string {
+	if kind == core.KindDriftAdopt {
+		return string(kind) + ": changed outside ubx, and kept"
+	}
+	return string(kind)
 }

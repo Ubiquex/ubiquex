@@ -96,7 +96,7 @@ func TestMCPApply_ChangedDestroyTargetStopsTheChange(t *testing.T) {
 	t.Setenv("FAKEPROVIDER_EXTRA_TAG", "owner=someone")
 	out := h.apply(t, hash)
 	wantNothingDestroyed(t, h, out, widgetBAddr+" (tags.owner)", widgetCAddr+" (tags.owner)")
-	for _, want := range []string{widgetBAddr, widgetCAddr, "Calling apply again does not help", "`ubx scan`"} {
+	for _, want := range []string{widgetBAddr, widgetCAddr, "Calling apply again does not help", "reconcile and action keep"} {
 		if !strings.Contains(out.Note, want) {
 			t.Errorf("note does not say %q: %s", want, out.Note)
 		}
@@ -104,7 +104,7 @@ func TestMCPApply_ChangedDestroyTargetStopsTheChange(t *testing.T) {
 
 	// `ubx ship` stops too, and says which.
 	printed, err := runUbx(t, nil, "ship", hash, "--provider", fakeProviderBinary, "--ledger-dir", h.root)
-	if exitCode(err) != 1 || !strings.Contains(printed, widgetBAddr+" (tags.owner)") {
+	if exitCode(err) != 1 || !strings.Contains(printed, widgetBAddr+" (tags.owner)") || !strings.Contains(printed, "`ubx scan --propose adopt`") {
 		t.Errorf("ubx ship: %v\n%s", err, printed)
 	}
 }

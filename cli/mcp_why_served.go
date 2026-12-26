@@ -209,6 +209,9 @@ type whyServedAttribute struct {
 	Value    json.RawMessage `json:"value,omitempty"`
 	Redacted bool            `json:"redacted,omitempty"`
 	SetBy    *int            `json:"set_by,omitempty"`
+
+	// OutsideUbx says that no change of this stack made the value.
+	OutsideUbx string `json:"changed_outside_ubx,omitempty"`
 }
 
 // whyServedToolDescription is everything the model knows about what why
@@ -245,7 +248,8 @@ const whyServedToolDescription = "Answer \"is this what someone approved, and wh
 	"A sensitive value is returned as a fingerprint. That includes one an older ubx recorded in the clear, once a scan or plan of this stack has found it; until then it is returned as stored. " +
 	"Long answers are limited, and say so: attributes_omitted on a change is how many attributes were left out because the values did not fit; " +
 	"steps_omitted on applied is the same for its steps; to get either, pass that record's proposal id as subject with the resource as address. records_omitted lists the ids of an address's older records that were left out; pass one the same way. " +
-	"For an address, attributes lists every current attribute with set_by, the index of the record that set it. " +
+	"For an address, attributes lists every current attribute with set_by, the index of the record that the value comes from. " +
+	"changed_outside_ubx on one means that ubx did not set it: somebody changed it there, that record found it, and what was approved is keeping it. " +
 	"It reads the stack's ledger, the pending plans in this server's memory, and any dialogue file a record names; for a pending plan with a cross-stack pin, " +
 	"it also opens the ledger that pin names if the pinned stack is served and that is its own ledger, and otherwise reports the plan unapproved without opening it. " +
 	"For a proposal id, cross_stack_pins lists the ledgers the change read through a $cross, and those they read in turn, and whether each has moved since; under the same rule, or cross_stack_pins_unread says why not. " +
@@ -538,6 +542,9 @@ func whyAddress(ledger *core.Ledger, st *servedStack, addr core.Address, attribu
 		if !e.Redacted {
 			a.Value = e.Value
 		}
+		if a.SetBy != nil && out.Records[*a.SetBy].Kind == core.KindDriftAdopt {
+			a.OutsideUbx = "ubx did not set this. It was changed outside ubx, and keeping it was approved"
+		}
 		out.Attributes = append(out.Attributes, a)
 	}
 
@@ -579,7 +586,11 @@ func whyAddress(ledger *core.Ledger, st *servedStack, addr core.Address, attribu
 		out.Verdict, out.VerdictWhy = madeUnderAnotherStack(st, "destroyed it")
 	case blame.Destroyed:
 		out.Verdict, out.VerdictWhy = verdictOfRecord(out.Records[*out.DestroyedBy])
-		out.VerdictWhy = "destroyed; the verdict is for the record that destroyed it: " + out.VerdictWhy
+		if slices.ContainsFunc(proposals, func(p *core.Proposal) bool { return p.ID == blame.DestroyedBy.ProposalID && p.RecordsGone(addr) }) {
+			out.VerdictWhy = "it is gone, and ubx did not destroy it; the verdict is for the record that says so: " + out.VerdictWhy
+		} else {
+			out.VerdictWhy = "destroyed; the verdict is for the record that destroyed it: " + out.VerdictWhy
+		}
 	default:
 		last, found, err := ledger.LastContributor(addr)
 		if err != nil {
@@ -728,6 +739,14 @@ func verdictOfRecord(r whyServedRecord) (string, string) {
 	if who == "" {
 		who = "an approver the method does not name"
 	}
+	verdict, why := verdictOfAcceptance(r, who)
+	if r.Kind == core.KindDriftAdopt {
+		why = "this was changed outside ubx, and not by it. What the verdict is about is keeping it: " + why
+	}
+	return verdict, why
+}
+
+func verdictOfAcceptance(r whyServedRecord, who string) (string, string) {
 	switch r.Check {
 	case checkVerified:
 		return verdictApproved, fmt.Sprintf("approved by %s via %s; %s", who, r.Acceptance.Method, r.CheckDetail)
