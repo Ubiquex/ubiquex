@@ -616,6 +616,7 @@ func TestReconcile_GoneIsKept(t *testing.T) {
 		t.Errorf("%s %v", p.Kind, radius(p))
 	}
 	saysAll(t, "the page", p.Render, []string{"- gone payments.fake_vault.b", "Nothing is destroyed", "ubx stops managing it"})
+	saysAll(t, "the page", p.Render, []string{"blast_radius.destroys = 1. This counts what is recorded as gone above. Nothing is destroyed."})
 	saysAll(t, "next", p.Next, []string{"records it as gone", "this one does need apply", "call apply"})
 	_, body := getPage(t, p.ApprovalURL)
 	if strings.Contains(body, "confirm_destroys") {

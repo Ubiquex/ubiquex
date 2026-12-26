@@ -1583,7 +1583,7 @@ func shipChange(ctx context.Context, l *core.Ledger, pool ApplierPool, providerS
 	// discipline this file already applies elsewhere.
 	hasDataSource := false
 	for _, in := range p.Resolution.Inputs {
-		if in.Kind == "data_source" {
+		if in.IsDataSource() {
 			hasDataSource = true
 			break
 		}

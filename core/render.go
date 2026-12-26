@@ -27,7 +27,7 @@ import (
 // hold bytes they made: VerifyLoopbackAcceptance re-renders a recorded
 // approval by the rules its own bytes name, so an approval does not stop
 // checking out because the page was improved after it.
-const RendererVersion = rendererV8
+const RendererVersion = rendererV9
 
 const (
 	rendererV1 = "ubx-render proposal/v1"
@@ -56,11 +56,14 @@ const (
 	// resource as gone as that. What ubx found out about who made the change
 	// is not in the author's account any more (UBI-352).
 	rendererV8 = "ubx-render proposal/v8"
+	// rendererV9 says of a plan that records a resource as gone what its
+	// blast radius counts, and what it tells an older ubx (UBI-359).
+	rendererV9 = "ubx-render proposal/v9"
 )
 
 func knownRenderer(version string) bool {
 	switch version {
-	case rendererV1, rendererV2, rendererV3, rendererV4, rendererV5, rendererV6, rendererV7, rendererV8:
+	case rendererV1, rendererV2, rendererV3, rendererV4, rendererV5, rendererV6, rendererV7, rendererV8, rendererV9:
 		return true
 	}
 	return false
@@ -232,7 +235,7 @@ func renderProposalOnce(p *Proposal, hash, version string) ([]byte, error) {
 			r.blank()
 			at := destroyAddress(el)
 			if gone[at] {
-				renderGone(&r, el, !checked[at])
+				renderGone(&r, el, !checked[at], version)
 			} else {
 				renderDestroy(&r, el, version != rendererV1 && !checked[at])
 			}
@@ -255,13 +258,20 @@ func renderProposalOnce(p *Proposal, hash, version string) ([]byte, error) {
 		}
 	}
 
+	var explained []string
+	if explainsGone(version) && len(gone) > 0 && len(gone) == len(destroys) {
+		explained = takeGoneCounts(doc)
+	}
 	noCost := version != rendererV1 && takeUnpricedCost(doc)
-	if len(doc) > 0 || noCost {
+	if len(doc) > 0 || noCost || len(explained) > 0 {
 		r.blank()
 		r.line("== EVERYTHING ELSE IN THE PROPOSAL ==")
 		r.blank()
 		if noCost {
 			r.line("cost_delta: not worked out. Nothing priced this change.")
+		}
+		for _, l := range explained {
+			r.line(l)
 		}
 		for _, k := range sortedKeys(doc) {
 			for _, l := range flatten(pathSegment("", k), doc[k]) {

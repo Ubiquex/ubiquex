@@ -12,6 +12,8 @@ import (
 
 func saysReconciles(version string) bool { return saysRestores(version) && version != rendererV7 }
 
+func explainsGone(version string) bool { return saysReconciles(version) && version != rendererV8 }
+
 const (
 	keepWins = "What is there now wins: the ledger records it. The resource is not touched, and nothing has to be applied."
 	undoWins = "What the ledger recorded wins: applying this puts it back, and overwrites what somebody changed outside ubx."
@@ -25,6 +27,31 @@ const (
 		"If the resource is there again by then, it is left alone, and this is refused. If it still exists and only that lookup no longer finds it, ubx stops managing it."
 	uncheckedGone = "No other stack was checked for anything that depends on this resource."
 )
+
+// takeGoneCounts takes the destroys that doc's blast radius counts, and the
+// note to an older ubx, out of doc, and returns a line for each that says what
+// it is. All that doc destroys is recorded as gone.
+func takeGoneCounts(doc map[string]any) (lines []string) {
+	if blast, ok := doc["blast_radius"].(map[string]any); ok {
+		if n, ok := blast["destroys"]; ok {
+			delete(blast, "destroys")
+			lines = append(lines, "blast_radius.destroys = "+renderValue(n)+". This counts what is recorded as gone above. Nothing is destroyed.")
+		}
+	}
+	resolution, _ := doc["resolution"].(map[string]any)
+	inputs, _ := resolution["inputs"].([]any)
+	if len(inputs) == 0 {
+		return lines
+	}
+	// Only as the last one, so the others keep their numbers.
+	last := len(inputs) - 1
+	in, _ := inputs[last].(map[string]any)
+	if in["kind"] == inputKindDataSource && in["resource"] == olderUbxNote && in["observed_hash"] == "" && len(in) == 3 {
+		resolution["inputs"] = inputs[:last]
+		lines = append(lines, "An older ubx would destroy the resource if it is back. This makes it refuse, and say: "+renderValue(olderUbxNote))
+	}
+	return lines
+}
 
 // goneTargets is the resources that a proposal only records as gone, by
 // canonical address.
@@ -260,7 +287,7 @@ func holdsMarkerOf(v any, key string) bool {
 	return false
 }
 
-func renderGone(r *renderBuf, el any, unchecked bool) {
+func renderGone(r *renderBuf, el any, unchecked bool, version string) {
 	obj, ok := el.(map[string]any)
 	if !ok {
 		r.line("- gone (an element that is not an object)")
@@ -271,6 +298,9 @@ func renderGone(r *renderBuf, el any, unchecked bool) {
 	r.line("    " + recordsGone)
 	if unchecked {
 		r.line("    " + uncheckedGone)
+	}
+	if explainsGone(version) && obj["only_if_gone"] == true {
+		delete(obj, "only_if_gone") // the line above says it
 	}
 	r.indented(flattenObject(obj))
 }

@@ -506,6 +506,14 @@ type DestroyEntry struct {
 	// not move. The forward-compatibility consequence is the same one, and
 	// UBI-285 now makes it audible rather than silent.
 	Sources []IntentSource `json:"sources,omitempty"`
+
+	// OnlyIfGone is set if this only records that the resource is gone, and
+	// never destroys it: the proposal is a reconcile of the Reconcile word
+	// "gone" (UBI-359). This ubx knows that from the resolution input. The
+	// field is for one that doesn't, and would destroy the resource if it is
+	// back. It refuses an entry with a field it doesn't know. One up to
+	// v0.6.0 does not, and olderUbxNote is for that.
+	OnlyIfGone bool `json:"only_if_gone,omitempty"`
 }
 
 // Delta is Proposal.Delta. Creates stays opaque JSON — typed IR resource
