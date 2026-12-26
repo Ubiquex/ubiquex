@@ -352,11 +352,7 @@ func TestWhyAddress_ValueSetUnderAnotherStackIsNotApproved(t *testing.T) {
 		p := stackChange("billing", ledgerHead(t, root), "x")
 		p.Delta, p.BlastRadius = core.Delta{}, core.BlastRadius{}
 		edit(p, addr)
-		accepted, err := core.Accept(l, p)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return st, l, accepted, addr
+		return st, l, acceptedUnchecked(t, l, p), addr
 	}
 	input := func(kind string, addr core.Address) []core.ResolutionInput {
 		return []core.ResolutionInput{{Kind: kind, Resource: addr.String(), ObservedHash: "sha256:01", Lookup: json.RawMessage(`{"name":"mcp-fixture"}`)}}

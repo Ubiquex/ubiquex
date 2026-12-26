@@ -471,10 +471,7 @@ func TestMCPApply_ChangeOutsideTheStackIsRefused(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			g := newApplyGate(t)
 			l := core.Open(g.root)
-			accepted, err := core.Accept(l, outsidePayments(t, g.root, g.addr, "billing.fake_widget.invoice")[name])
-			if err != nil {
-				t.Fatal(err)
-			}
+			accepted := acceptedUnchecked(t, l, outsidePayments(t, g.root, g.addr, "billing.fake_widget.invoice")[name])
 			g.refused(t, accepted.ID, verbOf(name)+` billing.fake_widget.invoice, which is not in stack "payments"`)
 		})
 	}

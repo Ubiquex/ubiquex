@@ -8,7 +8,7 @@ import (
 )
 
 // applyWithLookupForTest records an attempt at proposalID that applied addr
-// and got lookup back, as the executor does for a modify.
+// and got lookup back, as the executor does. The result is the lookup too.
 func applyWithLookupForTest(t *testing.T, l *Ledger, proposalID string, addr Address, lookup string) {
 	t.Helper()
 	rec, err := l.BeginApply(proposalID)
@@ -16,7 +16,7 @@ func applyWithLookupForTest(t *testing.T, l *Ledger, proposalID string, addr Add
 		t.Fatal(err)
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
-	rec.Resources = append(rec.Resources, &ResourceApply{Address: addr, Lookup: json.RawMessage(lookup),
+	rec.Resources = append(rec.Resources, &ResourceApply{Address: addr, Lookup: json.RawMessage(lookup), ProviderResult: json.RawMessage(lookup),
 		Transitions: []Transition{{State: ResourcePending, At: now}, {State: ResourceInFlight, At: now}, {State: ResourceApplied, At: now}}})
 	if err := l.SaveApplyProgress(rec); err != nil {
 		t.Fatal(err)

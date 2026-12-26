@@ -90,8 +90,8 @@ func handWritten(t *testing.T, g *applyGate) map[string]struct {
 		checked bool
 	}{
 		"1, a drift_adopt of another resource": {record(core.KindDriftAdopt, core.Delta{Modifies: []core.Modification{{Target: mine,
-			Before: map[string]json.RawMessage{"name": before}, After: map[string]json.RawMessage{"name": other.attrs["name"]}}}}), false},
-		"1, an adoption of another resource": {record(core.KindAdoption, core.Delta{Creates: []json.RawMessage{adoption}}), false},
+			Before: map[string]json.RawMessage{"name": before}, After: map[string]json.RawMessage{"name": other.attrs["name"]}}}}), true},
+		"1, an adoption of another resource": {record(core.KindAdoption, core.Delta{Creates: []json.RawMessage{adoption}}), true},
 		"2, a create that carries state":     {withState, true},
 		"3, a create at a live address":      {live, true},
 		"4, edited depends_on on a destroy":  {order, false},
@@ -102,7 +102,7 @@ func handWritten(t *testing.T, g *applyGate) map[string]struct {
 // TestMCPApproval_HandWrittenPlanFilesAreNotOffered: each of the five is
 // answered exactly as a hash no file exists for, by the page, why and
 // apply. The same plans in the server's memory show that it is where they
-// come from that refuses them: the checks on the plan stop two.
+// come from that refuses them: the checks on the plan do not stop all.
 func TestMCPApproval_HandWrittenPlanFilesAreNotOffered(t *testing.T) {
 	g := twoWidgets(t)
 	head := ledgerHead(t, g.root)

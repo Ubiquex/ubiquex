@@ -32,14 +32,14 @@ func TestApplyResourceChange_HappyPath_V6V5(t *testing.T) {
 			}
 			widget := schemas.Resources["fake_widget"]
 
-			prior := json.RawMessage(`{"id":"computed-id","name":"a-widget","tags":{}}`)
-			planned := json.RawMessage(`{"id":"computed-id","name":"a-widget-renamed","tags":{}}`)
+			prior := json.RawMessage(`{"id":"computed-id-a-widget","name":"a-widget","tags":{}}`)
+			planned := json.RawMessage(`{"id":"computed-id-a-widget","name":"a-widget-renamed","tags":{}}`)
 
 			result, err := client.Provider.ApplyResourceChange(ctx, widget, "fake_widget", prior, planned, planned, nil)
 			if err != nil {
 				t.Fatalf("ApplyResourceChange: %v", err)
 			}
-			assertWidgetState(t, result, "a-widget-renamed")
+			assertWidgetState(t, result, "computed-id-a-widget", "a-widget-renamed")
 		})
 	}
 }

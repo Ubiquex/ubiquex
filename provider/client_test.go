@@ -72,7 +72,7 @@ func TestLaunch_HappyPath_V6(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadResource: %v", err)
 	}
-	assertWidgetState(t, state, "a-widget")
+	assertWidgetState(t, state, "computed-id-a-widget", "a-widget")
 }
 
 func TestLaunch_HappyPath_V5(t *testing.T) {
@@ -105,13 +105,13 @@ func TestLaunch_HappyPath_V5(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadResource: %v", err)
 	}
-	assertWidgetState(t, state, "a-widget")
+	assertWidgetState(t, state, "computed-id-a-widget", "a-widget")
 }
 
 // assertWidgetState checks a ReadResource result against fakeprovider's
 // echoWidgetState behavior: name passed through unchanged, id computed
 // (was null on the way in), tags defaulted to {}.
-func assertWidgetState(t *testing.T, got json.RawMessage, wantName string) {
+func assertWidgetState(t *testing.T, got json.RawMessage, wantID, wantName string) {
 	t.Helper()
 	var decoded struct {
 		ID   string            `json:"id"`
@@ -124,8 +124,8 @@ func assertWidgetState(t *testing.T, got json.RawMessage, wantName string) {
 	if decoded.Name != wantName {
 		t.Fatalf("name = %q, want %q", decoded.Name, wantName)
 	}
-	if decoded.ID != "computed-id" {
-		t.Fatalf("id = %q, want %q (provider should have computed it)", decoded.ID, "computed-id")
+	if decoded.ID != wantID {
+		t.Fatalf("id = %q, want %q", decoded.ID, wantID)
 	}
 	if len(decoded.Tags) != 0 {
 		t.Fatalf("tags = %v, want empty", decoded.Tags)

@@ -143,12 +143,12 @@ var editedPlans = []edited{
 
 	{"destroy", "lookup", setLookup, []string{"its lookup differs"}, ""},
 	{"destroy", "hash", setHash, []string{"its observed_hash differs"}, ""},
-	{"destroy", "state", func(p *core.Proposal, o recordedAt) { p.Delta.Destroys[0].State = o.state }, []string{"its state differs at name, tags.token"}, ""},
+	{"destroy", "state", func(p *core.Proposal, o recordedAt) { p.Delta.Destroys[0].State = o.state }, []string{"its state differs at id, name, tags.token"}, ""},
 	{"destroy", "all of them", func(p *core.Proposal, o recordedAt) {
 		setLookup(p, o)
 		setHash(p, o)
 		p.Delta.Destroys[0].State = o.state
-	}, []string{"its lookup differs", "its observed_hash differs", "its state differs at name, tags.token"}, ""},
+	}, []string{"its lookup differs", "its observed_hash differs", "its state differs at id, name, tags.token"}, ""},
 	{"destroy", "a second input first", secondInput(true), []string{"its lookup differs", "its observed_hash differs"}, ""},
 	{"destroy", "a second input last", secondInput(false), []string{"its lookup differs", "its observed_hash differs"}, ""},
 	{"destroy", "not live", func(p *core.Proposal, _ recordedAt) {

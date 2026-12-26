@@ -377,6 +377,7 @@ func TestStats_StackFilter(t *testing.T) {
 	networking.Stack = "networking"
 	networking.Parent = payments.ID
 	networking.Intent.Summary = "networking change"
+	networking.Delta.Creates = []json.RawMessage{json.RawMessage(`{"stack":"networking","type":"aws_vpc","name":"main","config":{}}`)}
 	if _, err := Accept(l, networking); err != nil {
 		t.Fatalf("Accept (networking): %v", err)
 	}

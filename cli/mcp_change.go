@@ -85,7 +85,8 @@ func pendingLookup(served *servedStacks) approval.Lookup {
 // A plan that says something about a resource it changes or destroys, as
 // it is now, that the ledger does not is refused wherever a plan can be
 // accepted (UBI-345), and so is a change that creates what is already live
-// or states what it creates (UBI-346).
+// or states what it creates (UBI-346), or that has two entries for one
+// address (UBI-348).
 //
 // The page only gets plans this server made, and plan makes none that fails
 // the checks on the plan alone. They stay as a second line (ADR 0012).
@@ -128,19 +129,26 @@ type planJSON struct {
 	ProposalHash string           `json:"proposal_hash"`
 	ApprovalURL  string           `json:"approval_url"`
 	BlastRadius  core.BlastRadius `json:"blast_radius"`
-	Next         string           `json:"next"`
-	Render       string           `json:"render"`
+	// UnappliedCreates is the approved changes that create an address this
+	// plan creates too and that no apply has completed.
+	UnappliedCreates []core.UnappliedCreate `json:"unapplied_creates,omitempty"`
+	// DroppedPlans is the waiting plans that made room for this one.
+	DroppedPlans []string `json:"dropped_plans,omitempty"`
+	Next         string   `json:"next"`
+	Render       string   `json:"render"`
 }
 
 // planToolDescription is what the model knows about what plan does. Its
 // claims are listed, each with the test behind it, in
 // TestMCP_DescriptionClaimsAreTested (UBI-322).
-const planToolDescription = "Propose a change to a served stack. Resolves the intent against the stack's ledger and provider schema, " +
+var planToolDescription = "Propose a change to a served stack. Resolves the intent against the stack's ledger and provider schema, " +
 	"and keeps the result in this server's memory as a pending plan. It also writes a copy to the stack's .ubx/plans/ directory, named by its proposal_hash, " +
 	"for people and for `ubx ship`, and drops this stack's other pending plans and plan files that the ledger has moved past, because those can never be approved. " +
 	"It returns the proposal_hash and an approval_url. " +
 	"The approval page offers only plans this tool made in this running server, and never reads the plan files: changing or adding one there changes nothing on the page. " +
 	"A waiting plan is lost when this server stops, and then has to be planned again. A plan that was approved is in the ledger and is not lost. " +
+	fmt.Sprintf("At most %d plans of a stack wait at once: one more drops the oldest from the approval page, and dropped_plans and next name it. ", maxWaitingPlans) +
+	"If a change that was approved and not applied yet already creates an address this plan creates, unapplied_creates and next name that proposal. The plan is made all the same, and once one of the two is applied the other is refused. " +
 	"A plan changes the named stack only: a destroy or override naming another stack's address is refused, whether or not that stack is served. " +
 	"No infrastructure is changed, nothing is added to the ledger, and no acceptance is created: a human has to open approval_url " +
 	"in a browser on the machine running this server and approve it there. You cannot approve it, and no tool can. " +
@@ -148,13 +156,17 @@ const planToolDescription = "Propose a change to a served stack. Resolves the in
 
 // planNext is the next string plan returns: what happened, then what the
 // agent asks the human to do.
-func planNext(stack, approvalURL string, pruned int) string {
+func planNext(stack, approvalURL string, pruned int, dropped []string, unapplied []core.UnappliedCreate) string {
 	removed := ""
 	if pruned > 0 {
 		removed = fmt.Sprintf(" and %d older plan file(s) for this stack that the ledger had moved past were deleted", pruned)
 	}
+	noRoom := ""
+	if len(dropped) > 0 {
+		noRoom = fmt.Sprintf("No more than %d plans of a stack wait at once, so the oldest was dropped and can no longer be approved: %s. ", maxWaitingPlans, strings.Join(dropped, ", "))
+	}
 	return "The plan is waiting for approval in this server, and is lost if the server stops before then. A copy was saved as a file in the stack's .ubx/plans/" + removed +
-		". No infrastructure has been changed and nothing has been approved. Ask the human to open " + approvalURL + " in a browser on the machine running ubx, " +
+		". " + noRoom + unappliedCreatesNext(unapplied) + "No infrastructure has been changed and nothing has been approved. Ask the human to open " + approvalURL + " in a browser on the machine running ubx, " +
 		"read the change, and approve it there if it is right. You cannot approve it yourself. When they say they have, " +
 		"call apply with stack " + stack + " and this proposal_hash."
 }
@@ -237,7 +249,12 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 		if head, err := ledger.Head(); err == nil {
 			st.plans.prune(head, hash)
 		}
+		dropped := st.plans.dropOldest(maxWaitingPlans)
 
+		unapplied, err := ledger.UnappliedCreates(p)
+		if err != nil {
+			return nil, nil, fmt.Errorf("plan: %w", err)
+		}
 		render, err := core.RenderProposal(p)
 		if err != nil {
 			return nil, nil, fmt.Errorf("plan: %w", err)
@@ -247,13 +264,15 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 			return nil, nil, fmt.Errorf("plan: %w", err)
 		}
 		return nil, planJSON{
-			Format:       jsonFormatVersion,
-			Stack:        st.Name,
-			ProposalHash: hash,
-			ApprovalURL:  handle.URL,
-			BlastRadius:  p.BlastRadius,
-			Next:         planNext(st.Name, handle.URL, pruned),
-			Render:       string(render),
+			Format:           jsonFormatVersion,
+			Stack:            st.Name,
+			ProposalHash:     hash,
+			ApprovalURL:      handle.URL,
+			BlastRadius:      p.BlastRadius,
+			UnappliedCreates: unapplied,
+			DroppedPlans:     dropped,
+			Next:             planNext(st.Name, handle.URL, pruned, dropped, unapplied),
+			Render:           string(render),
 		}, nil
 	})
 }
@@ -320,8 +339,8 @@ const applyToolDescription = "Apply a planned change that a human has already ap
 	"an acceptance for exactly this proposal_hash; the refusal says what the human has to do. " +
 	"A proposal_hash that is another stack's is refused before any provider is started, in the same words as one that does not exist. " +
 	"Before starting the provider it also checks the ledger, and refuses with nothing changed if any check fails: " +
-	"every resource it creates, modifies or destroys is in the named stack; " +
-	"nothing it creates is at an address the ledger held as live when the change was planned, and no create states what the resource is, which only an adoption does; " +
+	"every resource it creates, modifies or destroys is in the named stack, and has one entry in the change; " +
+	"nothing it creates is at an address the ledger held as live when the change was planned, or that another proposal has made live since, in which case the refusal names that proposal; no create states what the resource is, which only an adoption does; " +
 	"every proposal the change builds on, this one included, still hashes to its own id, so none was edited after it was written; " +
 	"the acceptance method is loopback (the approval page) or local (`ubx accept` or `ubx ship`), never a removed or unknown method; " +
 	"for a loopback acceptance, the stored page the human was shown still hashes to the acceptance's rendered_hash; " +
@@ -469,7 +488,7 @@ func driftedDestroys(rec *core.ApplyRecord) []string {
 func notApprovedError(st *servedStack, channel approval.Channel, hash string) error {
 	if _, ok, err := st.plans.get(hash); err != nil || !ok {
 		return fmt.Errorf("stack %s has no plan %s, approved or pending. Only plans made by this running server's plan tool are pending here: "+
-			"a waiting plan is lost when the server stops, and one the stack has moved past is removed. Call plan again to propose the change", st.Name, hash)
+			"a waiting plan is lost when the server stops, and one the stack has moved past, or that enough newer plans have followed, is dropped. Call plan again to propose the change", st.Name, hash)
 	}
 	handle, err := channel.Request(st.Name, hash)
 	if err != nil {

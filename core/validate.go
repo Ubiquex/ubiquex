@@ -28,7 +28,10 @@ var ErrInvalidProposal = errors.New("invalid proposal")
 //     record-only against the cloud (all-zero blast_radius, no destroys) but
 //     — unlike adoption — is expected to carry delta.modifies, since its
 //     whole point is recording an already-happened change (see core/scan.go,
-//     GenerateProposal).
+//     GenerateProposal);
+//   - every address in the delta is in the proposal's own stack
+//     (CheckOwnStack), and has one entry that says one thing
+//     (CheckEntries).
 //
 // Accept calls Validate before hashing: a proposal that fails validation
 // must never make it into the ledger, and shouldn't spend a hash on
@@ -45,6 +48,12 @@ func Validate(p *Proposal) error {
 	}
 	if err := validateSourceFields(p); err != nil {
 		return fmt.Errorf("%w: %v", ErrInvalidProposal, err)
+	}
+	if err := p.CheckOwnStack(); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidProposal, err)
+	}
+	if err := p.CheckEntries(); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidProposal, err)
 	}
 	return nil
 }

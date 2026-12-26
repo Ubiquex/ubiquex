@@ -823,6 +823,7 @@ func echoAppliedState(msgpackBytes []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	markExists(vals["id"].AsString())
 	if name := vals["name"]; !name.IsNull() && name.IsKnown() && name.AsString() != "" {
 		if err := persistWidgetState(name.AsString(), out); err != nil {
 			return nil, err
@@ -862,12 +863,9 @@ func fakeProviderStateDir() string {
 	return os.Getenv("FAKEPROVIDER_STATE_DIR")
 }
 
-// persistedStatePath is keyed by the widget's own "name", not "id" --
-// fake_widget's schema-Computed "id" is deterministically the SAME literal
-// "computed-id" for every instance (see decodeWidgetState), so it can never
-// disambiguate between two different fake_widget resources; "name" is the
-// one attribute this fixture's own callers always supply distinctly per
-// resource (its own address name), and -- for this exact reason -- is
+// persistedStatePath is keyed by the widget's own "name", not "id": "name"
+// is the one attribute this fixture's own callers always supply distinctly
+// per resource, a read may come without an "id", and it is
 // already what a real ship's own Lookup carries alongside "id" for this
 // type (fake_widget's schema marks "name" Required, so
 // cli/stateadapter.go's own required-attr computation already includes it;
@@ -940,12 +938,24 @@ func decodeWidgetState(msgpackBytes []byte) (map[string]cty.Value, error) {
 	}
 	vals := val.AsValueMap()
 	if id := vals["id"]; id.IsNull() || !id.IsKnown() {
-		vals["id"] = cty.StringVal("computed-id")
+		vals["id"] = cty.StringVal(computedID(vals["name"]))
 	}
 	if tags := vals["tags"]; tags.IsNull() || !tags.IsKnown() {
 		vals["tags"] = cty.MapValEmpty(cty.String)
 	}
 	return vals, nil
+}
+
+// computedID is the id a widget named name gets when it is created. Each
+// name has its own, as a real provider's resources do: with one id for all,
+// destroying a widget made every other one read as gone for the rest of the
+// process (UBI-348). It is a function of the name because a read has nothing
+// else to go by. A later rename keeps the id.
+func computedID(name cty.Value) string {
+	if name.IsNull() || !name.IsKnown() {
+		return "computed-id"
+	}
+	return "computed-id-" + name.AsString()
 }
 
 // destroyedIDs tracks fake_widget ids ApplyResourceChange has destroyed
@@ -967,15 +977,22 @@ func markDestroyed(id string) {
 	destroyedIDs[id] = true
 }
 
+// markExists undoes markDestroyed: a widget created again under a name that
+// was destroyed has the id the old one had.
+func markExists(id string) {
+	destroyedMu.Lock()
+	defer destroyedMu.Unlock()
+	delete(destroyedIDs, id)
+}
+
 func isDestroyed(id string) bool {
 	destroyedMu.Lock()
 	defer destroyedMu.Unlock()
 	return destroyedIDs[id]
 }
 
-// failCreateAttempts tracks, per fake_widget "name" (UBI-92: "id" can't
-// disambiguate -- see decodeWidgetState, every instance computes the same
-// literal "computed-id"), how many times FAKEPROVIDER_APPLY_MODE=
+// failCreateAttempts tracks, per fake_widget "name" (UBI-92: a create has
+// no "id" yet), how many times FAKEPROVIDER_APPLY_MODE=
 // fail-create-not-found has already failed that name's own create --
 // this process's own lifetime only, mirroring destroyedIDs' own convention.
 var (

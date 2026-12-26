@@ -329,6 +329,9 @@ type foldResult struct {
 	State           json.RawMessage
 	Sources         []IntentSource
 	LastContributor *Proposal
+	// CreatedBy is the applied create or the adoption that put the live
+	// resource there.
+	CreatedBy *Proposal
 	// SourcesFrom is the proposal whose entry Sources was read from. It
 	// differs from LastContributor when a later entry moved state without
 	// restating the declaration (a drift record; see restatesDeclaration).
@@ -534,6 +537,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 		sources     []IntentSource
 		sourcesFrom *Proposal
 		last        *Proposal
+		createdBy   *Proposal
 		provider    string
 		found       bool
 	)
@@ -555,6 +559,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 				sources = createNodeSources(raw)
 				sourcesFrom = p
 				last = p
+				createdBy = p
 				found = true
 				continue
 			}
@@ -576,6 +581,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 					sources = createNodeSources(raw)
 					sourcesFrom = p
 					last = p
+					createdBy = p
 					found = true
 				}
 				// Not yet shipped (or never applied successfully): leave
@@ -660,6 +666,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 				sources = nil
 				sourcesFrom = nil
 				last = nil
+				createdBy = nil
 				found = false
 			}
 			// Not yet shipped: leave current/found exactly as they were --
@@ -675,7 +682,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 	if err != nil {
 		return foldResult{}, fmt.Errorf("fold state: %w", err)
 	}
-	return foldResult{State: b, Sources: sources, LastContributor: last, SourcesFrom: sourcesFrom, Found: true, ProviderSource: provider}, nil
+	return foldResult{State: b, Sources: sources, LastContributor: last, CreatedBy: createdBy, SourcesFrom: sourcesFrom, Found: true, ProviderSource: provider}, nil
 }
 
 // dotSet applies a dot-notation path update onto a generic decoded-JSON

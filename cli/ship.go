@@ -404,6 +404,9 @@ func resolveAndValidatePlan(ledger *core.Ledger, ledgerDir, hash string, confirm
 	// --propose`/`ubx terminate` printed as their own short "next: ubx
 	// ship <shorthash>" handoff, not just plan.go's own full-hash output.
 	fullHash, draft, err = resolvePlanHash(ledgerDir, hash)
+	if errors.Is(err, core.ErrAmbiguousKeys) {
+		return nil, "", err
+	}
 	if err != nil {
 		return nil, "", fmt.Errorf("no accepted proposal %s in this stack's ledger, and no plan file matching it in .ubx/plans/: %w", hash, err)
 	}
