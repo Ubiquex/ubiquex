@@ -1,7 +1,6 @@
 package core
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 )
@@ -12,7 +11,8 @@ var ErrOutsideStack = errors.New("a stack's proposal may only change that stack'
 
 // CheckOwnStack refuses p if anything in its delta is outside p.Stack.
 // Nothing that resolves an intent makes such a proposal, but a plan file
-// can be written by hand (UBI-331).
+// can be written by hand (UBI-331). Validate calls it, so it holds wherever
+// a proposal is accepted.
 //
 // A create is decoded as the executor decodes it, so what is checked here
 // is the address that would be created.
@@ -24,15 +24,11 @@ func (p *Proposal) CheckOwnStack() error {
 		return fmt.Errorf("it %s %s, which is not in stack %q: %w", verb, addr, p.Stack, ErrOutsideStack)
 	}
 	for _, raw := range p.Delta.Creates {
-		var create struct {
-			Stack string `json:"stack"`
-			Type  string `json:"type"`
-			Name  string `json:"name"`
+		addr, err := createdAddress(raw)
+		if err != nil {
+			return err
 		}
-		if err := json.Unmarshal(raw, &create); err != nil {
-			return fmt.Errorf("decode create: %w", err)
-		}
-		if err := check("creates", Address(create)); err != nil {
+		if err := check("creates", addr); err != nil {
 			return err
 		}
 	}
@@ -43,6 +39,15 @@ func (p *Proposal) CheckOwnStack() error {
 	}
 	for _, d := range p.Delta.Destroys {
 		if err := check("destroys", d.Address); err != nil {
+			return err
+		}
+	}
+	adopted, err := p.AdoptedLookups()
+	if err != nil {
+		return err
+	}
+	for _, a := range adopted {
+		if err := check("records how to find", a.Address); err != nil {
 			return err
 		}
 	}

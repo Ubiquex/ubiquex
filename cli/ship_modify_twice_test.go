@@ -20,11 +20,10 @@ import (
 // (core/fleet.go) never consulted a modify's own apply record for a
 // refreshed one even when one existed.
 //
-// fake_widget's own "id" is a documented, deliberate constant
-// ("computed-id", identical for every instance -- see
-// provider/internal/fakeprovider/main.go's own persistedStatePath doc
-// comment), which forces its "name" (mutable, Required) into the
-// disambiguating lookup role -- this is what makes the gap observable
+// fake_widget's lookup carries its "name" beside its "id", because the
+// schema marks "name" Required, and a modify can change "name"
+// (provider/internal/fakeprovider/main.go's own persistedStatePath doc
+// comment) -- this is what makes the gap observable
 // here at all; ubiquex-knowledge/records/retired/architecture.md's own "Lookup keys must be derivable
 // from immutable attributes" note (added alongside this fix) has the
 // full account of why ordinary real infrastructure (an immutable id/ARN

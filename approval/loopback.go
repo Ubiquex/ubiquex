@@ -306,7 +306,7 @@ func (l *Loopback) page(w http.ResponseWriter, status int, d pageData) {
 func (l *Loopback) noSuchPlan(w http.ResponseWriter, stack, hash string) {
 	l.fail(w, http.StatusNotFound, "No such plan",
 		"Stack "+stack+" has no plan "+hash+" waiting for approval on this page. The page offers only plans that this running server made. "+
-			"A waiting plan is lost when the server stops, so a restart causes this too, and so does a change to the stack since the plan was made. Ask the agent to plan the change again.")
+			"A waiting plan is lost when the server stops, so a restart causes this too, and so does a change to the stack since the plan was made, or enough newer plans for it. Ask the agent to plan the change again.")
 }
 
 func (l *Loopback) fail(w http.ResponseWriter, status int, title, message string) {

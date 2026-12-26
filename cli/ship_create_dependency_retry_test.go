@@ -44,10 +44,8 @@ func TestShip_CreateFailsNotFoundReferencingShippedDependency_RealFakeProvider(t
 				"op":   "create",
 				"config": map[string]interface{}{
 					// A distinct "name" of its own (fakeprovider's own
-					// FAKEPROVIDER_FAIL_CREATE_TARGET keys off "name" --
-					// see decodeWidgetState's own doc comment on why "id"
-					// can't disambiguate, every fake_widget instance
-					// computes the identical literal "computed-id"); the
+					// FAKEPROVIDER_FAIL_CREATE_TARGET keys off "name",
+					// because a create has no "id" yet); the
 					// $ref lives in "tags" instead, still giving attach a
 					// real depends_on edge onto role (core/resolver/refs.go
 					// scans $ref anywhere in config, not just top-level

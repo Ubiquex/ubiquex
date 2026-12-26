@@ -83,7 +83,7 @@ func TestConfirmAndAccept_StalePlanRefusedBeforeAnythingRenders(t *testing.T) {
 		Kind:          core.KindChange,
 		Intent:        core.Intent{Summary: "the ledger moved"},
 		BlastRadius:   core.BlastRadius{Creates: 1},
-		Delta:         core.Delta{Creates: []json.RawMessage{json.RawMessage(`{"type":"fake_widget","name":"seed","op":"create","config":{"name":"seed"}}`)}},
+		Delta:         core.Delta{Creates: []json.RawMessage{json.RawMessage(`{"stack":"payments","type":"fake_widget","name":"seed","op":"create","config":{"name":"seed"}}`)}},
 	}
 	if _, err := core.Accept(ledger, seed); err != nil {
 		t.Fatalf("seed the ledger: %v", err)
@@ -96,7 +96,7 @@ func TestConfirmAndAccept_StalePlanRefusedBeforeAnythingRenders(t *testing.T) {
 		Parent:        "", // resolved against the empty ledger, before seed
 		Intent:        core.Intent{Summary: "a plan that cannot ship"},
 		BlastRadius:   core.BlastRadius{Creates: 1},
-		Delta:         core.Delta{Creates: []json.RawMessage{json.RawMessage(`{"type":"fake_widget","name":"one","op":"create","config":{"name":"one"}}`)}},
+		Delta:         core.Delta{Creates: []json.RawMessage{json.RawMessage(`{"stack":"payments","type":"fake_widget","name":"one","op":"create","config":{"name":"one"}}`)}},
 	}
 
 	var out bytes.Buffer
@@ -138,7 +138,7 @@ func TestPruneUnshippablePlans(t *testing.T) {
 		Kind:          core.KindChange,
 		Intent:        core.Intent{Summary: "the ledger moved"},
 		BlastRadius:   core.BlastRadius{Creates: 1},
-		Delta:         core.Delta{Creates: []json.RawMessage{json.RawMessage(`{"type":"fake_widget","name":"seed","op":"create","config":{"name":"seed"}}`)}},
+		Delta:         core.Delta{Creates: []json.RawMessage{json.RawMessage(`{"stack":"payments","type":"fake_widget","name":"seed","op":"create","config":{"name":"seed"}}`)}},
 	}
 	accepted, err := core.Accept(ledger, seed)
 	if err != nil {

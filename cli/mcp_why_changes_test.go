@@ -267,9 +267,7 @@ func TestNeverCreated_OnlyTheNamedStacksProposals(t *testing.T) {
 	root := t.TempDir()
 	p := stackChange("billing", "", "x")
 	p.Delta.Creates = []json.RawMessage{widgetNode("a", `{"name":"a"}`)}
-	if _, err := core.Accept(core.Open(root), p); err != nil {
-		t.Fatal(err)
-	}
+	acceptedUnchecked(t, core.Open(root), p)
 	for stack, want := range map[string]bool{"payments": false, "billing": true} {
 		err := neverCreated(core.Open(root), &servedStack{Name: stack}, paymentsAddr("fake_widget", "a"))
 		if (err != nil) != want {

@@ -38,6 +38,20 @@ var ErrDisagreesWithLedger = errors.New("this proposal disagrees with the ledger
 // resource's current state from the moment it is accepted, which is what an
 // adoption is for. No verb makes either (UBI-346).
 //
+// Nor may it create at an address that another proposal has made live since
+// it was planned, by an applied create or an adoption. Two plans can both
+// create an address if both are approved before either is applied. Applying
+// the second would make a second resource, and the ledger would hold only
+// one of them (UBI-348). This is the one check that reads the ledger as it
+// is now, and what p itself has created does not count (madeLiveSince).
+//
+// An adoption, or a drift_adopt, may not record a lookup that another live
+// resource of the same type in the stack has: the two addresses would be one
+// resource, and destroying either would destroy it (ErrAlreadyManaged).
+//
+// CheckOwnStack and CheckEntries are part of it, because a proposal may have
+// been accepted before Validate made those two checks.
+//
 // Every resolution input about the target is compared, so two that
 // disagree with each other are refused.
 //
@@ -50,10 +64,23 @@ var ErrDisagreesWithLedger = errors.New("this proposal disagrees with the ledger
 // source. If it does not declare the recorded one, another may take the
 // resource over. nil counts every source as declared.
 //
-// The ledger is read up to p's parent, which is what p was planned on, so
-// this works for a draft and for an accepted proposal alike. A target p
+// The rest reads the ledger up to p's parent, which is what p was planned on,
+// so this works for a draft and for an accepted proposal alike. A target p
 // has already applied is passed over: nothing more will be done to it.
 func (l *Ledger) VerifyPlan(p *Proposal, declared func(source string) bool) error {
+	if err := p.CheckOwnStack(); err != nil {
+		return err
+	}
+	if err := p.CheckEntries(); err != nil {
+		return err
+	}
+	if err := l.checkAgainstLedger(p, declared); err != nil {
+		return err
+	}
+	return l.checkAdoptedLookups(p)
+}
+
+func (l *Ledger) checkAgainstLedger(p *Proposal, declared func(source string) bool) error {
 	var creates []json.RawMessage
 	if p.Kind == KindChange {
 		creates = p.Delta.Creates
@@ -71,8 +98,19 @@ func (l *Ledger) VerifyPlan(p *Proposal, declared func(source string) bool) erro
 		return fmt.Errorf("verify plan: %w", err)
 	}
 
+	now := chain
+	if len(creates) > 0 {
+		if now, err = l.Chain(); err != nil {
+			return fmt.Errorf("verify plan: %w", err)
+		}
+	}
+
 	var wrong []string
-	report := func(addr Address, says []string, applied func() (bool, error)) error {
+	check := func(t planTarget, applied func() (bool, error)) error {
+		says, err := l.disagreements(chain, p, t, declared)
+		if err != nil {
+			return fmt.Errorf("verify plan: %w", err)
+		}
 		if len(says) == 0 {
 			return nil
 		}
@@ -81,27 +119,26 @@ func (l *Ledger) VerifyPlan(p *Proposal, declared func(source string) bool) erro
 			return fmt.Errorf("verify plan: %w", err)
 		}
 		if !done {
-			wrong = append(wrong, addr.String()+": "+strings.Join(says, ", "))
+			wrong = append(wrong, t.addr.String()+": "+strings.Join(says, ", "))
 		}
 		return nil
 	}
-	check := func(t planTarget, applied func() (bool, error)) error {
-		says, err := l.disagreements(chain, p, t, declared)
-		if err != nil {
-			return fmt.Errorf("verify plan: %w", err)
-		}
-		return report(t.addr, says, applied)
-	}
 	for _, raw := range creates {
-		addr, says, err := l.createDisagreements(chain, raw)
+		addr, err := createdAddress(raw)
 		if err != nil {
 			return fmt.Errorf("verify plan: %w", err)
 		}
-		if err := report(addr, says, func() (bool, error) {
-			_, _, _, done, err := l.shippedCreateFold(id, addr)
-			return done, err
-		}); err != nil {
-			return err
+		if _, _, _, done, err := l.shippedCreateFold(id, addr); err != nil {
+			return fmt.Errorf("verify plan: %w", err)
+		} else if done {
+			continue
+		}
+		says, err := l.createDisagreements(chain, now, id, p.Parent, addr, raw)
+		if err != nil {
+			return fmt.Errorf("verify plan: %w", err)
+		}
+		if len(says) > 0 {
+			wrong = append(wrong, addr.String()+": "+strings.Join(says, ", "))
 		}
 	}
 	for i := range p.Delta.Modifies {
@@ -151,33 +188,79 @@ func (l *Ledger) chainUpTo(parent string) ([]*Proposal, error) {
 	return chain, nil
 }
 
-// createDisagreements is what is wrong with one create of a change. It is
-// decoded as the executor decodes it, so the address checked is the one that
-// would be created, and a "state" key counts however it is capitalized and
-// whatever it holds.
-func (l *Ledger) createDisagreements(chain []*Proposal, raw json.RawMessage) (Address, []string, error) {
+// createDisagreements is what is wrong with one create of a change, whose
+// hash is id, given the ledger as the change was planned on it, on parent,
+// and as it is now. A "state" key is looked for as the executor decodes a
+// create, so it counts however it is capitalized and whatever it holds.
+func (l *Ledger) createDisagreements(planned, now []*Proposal, id, parent string, addr Address, raw json.RawMessage) ([]string, error) {
 	var create struct {
-		Stack string          `json:"stack"`
-		Type  string          `json:"type"`
-		Name  string          `json:"name"`
 		State json.RawMessage `json:"state"`
 	}
 	if err := json.Unmarshal(raw, &create); err != nil {
-		return Address{}, nil, fmt.Errorf("decode create: %w", err)
-	}
-	addr := Address{Stack: create.Stack, Type: create.Type, Name: create.Name}
-	fold, err := l.foldStateOverChain(chain, addr)
-	if err != nil {
-		return addr, nil, err
+		return nil, fmt.Errorf("decode create: %w", err)
 	}
 	var says []string
+	fold, err := l.foldStateOverChain(planned, addr)
+	if err != nil {
+		return nil, err
+	}
 	if fold.Found {
-		says = append(says, "it creates the resource, and the ledger already holds a live one there")
+		says = append(says, fmt.Sprintf("it creates the resource, and the ledger already holds a live one there, from proposal %s", fold.CreatedBy.ID))
+	} else if by, live, err := l.madeLiveSince(now, id, parent, addr); err != nil {
+		return nil, err
+	} else if live {
+		says = append(says, fmt.Sprintf("it creates the resource, and proposal %s has made one live there since, so this would be a second one", by.ID))
+	} else if by != nil {
+		says = append(says, fmt.Sprintf("it creates the resource, and proposal %s has made one live there since, which was destroyed again, so the ledger would not hold what this older change creates", by.ID))
 	}
 	if len(create.State) > 0 {
 		says = append(says, "it creates the resource and states what it is, which only an adoption does")
 	}
-	return addr, says, nil
+	return says, nil
+}
+
+// madeLiveSince is the proposal that made addr live since the change with
+// hash id was planned on parent, or nil if none did. live is whether addr
+// still is.
+//
+// It matters if it is not, too. The ledger is read in the order proposals
+// were accepted, not applied, so a create that runs after a later proposal's
+// destroy still counts as before it, and what it made would not be there.
+func (l *Ledger) madeLiveSince(chain []*Proposal, id, parent string, addr Address) (by *Proposal, live bool, err error) {
+	fold, err := l.foldStateOverChain(chain, addr)
+	if err != nil {
+		return nil, false, err
+	}
+	if fold.Found {
+		return fold.CreatedBy, true, nil
+	}
+	later, since := parent == "", false
+	for _, q := range chain {
+		if q.ID != id {
+			made, err := l.foldStateOverChain([]*Proposal{q}, addr)
+			if err != nil {
+				return nil, false, err
+			}
+			if made.Found {
+				by, since = q, since || later
+			}
+			for i := range q.Delta.Destroys {
+				if q.Delta.Destroys[i].Address != addr {
+					continue
+				}
+				_, destroyed, err := l.shippedDestroyFold(q.ID, addr)
+				if err != nil {
+					return nil, false, err
+				}
+				since = since || later && destroyed
+			}
+		}
+		later = later || q.ID == parent
+	}
+	if !since {
+		return nil, false, nil
+	}
+	return by, false, nil
 }
 
 // planTarget is one resource a proposal modifies or destroys.

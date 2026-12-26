@@ -1,10 +1,12 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"time"
@@ -127,6 +129,19 @@ func newAcceptCmd() *cobra.Command {
 				return &ExitCodeError{Code: acceptErrorCode(err), Err: fmt.Errorf("accept: %w", err)}
 			}
 
+			// What is about to be recorded, before it is (UBI-348). A file
+			// can say anything, and nobody need have seen it as a plan.
+			diverged, err := divergencesInPlan(ledger, p)
+			if err != nil {
+				fmt.Fprintf(cmd.ErrOrStderr(), "note: could not check whether this changes anything that was set deliberately: %v\n", err)
+			}
+			st := newStyler(cmd)
+			renderPlanReceipt(cmd.OutOrStdout(), st, p, fmt.Sprintf("Accept  %s · %s", p.Stack, p.Kind), true, func(w io.Writer) {
+				writeDivergenceNote(w, st, diverged)
+				writeAdoptedNote(w, st, p)
+			})
+			fmt.Fprintln(cmd.OutOrStdout())
+
 			accepted, err := core.Accept(ledger, p)
 			if err != nil {
 				return &ExitCodeError{Code: acceptErrorCode(err), Err: err}
@@ -157,6 +172,46 @@ func newAcceptCmd() *cobra.Command {
 	cmd.Flags().DurationVar(&timeout, "timeout", 60*time.Second, "timeout for the reverify provider round trip")
 	cmd.Flags().BoolVar(&confirmDestroys, "confirm-destroys", false, "required to accept any proposal with blast_radius.destroys > 0 -- this project's first hardcoded acceptance-time friction invariant (ubiquex-knowledge/docs/engine/schema.md)")
 	return cmd
+}
+
+// writeAdoptedNote says what an adoption or a drift_adopt records about each
+// resource and renderPlanReceipt does not show: the lookup that finds it from
+// now on, and for an adoption its state. The lookup decides which resource a
+// later change or destroy of the address reaches, whatever the state says.
+func writeAdoptedNote(w io.Writer, st *styler, p *core.Proposal) {
+	adopted, err := p.AdoptedLookups()
+	if err != nil || len(adopted) == 0 {
+		return // Validate refuses what cannot be decoded
+	}
+	states := map[string]map[string]json.RawMessage{}
+	for _, raw := range p.Delta.Creates {
+		var node struct {
+			Stack string                     `json:"stack"`
+			Type  string                     `json:"type"`
+			Name  string                     `json:"name"`
+			State map[string]json.RawMessage `json:"state"`
+		}
+		if err := json.Unmarshal(raw, &node); err == nil {
+			states[core.Address{Stack: node.Stack, Type: node.Type, Name: node.Name}.String()] = node.State
+		}
+	}
+	fmt.Fprintln(w, "  "+st.Bold("recorded as live, and found from now on with this lookup:"))
+	for _, a := range adopted {
+		lookup := "none"
+		if a.Lookup != nil {
+			var compact bytes.Buffer
+			if err := json.Compact(&compact, a.Lookup); err != nil {
+				compact.Write(a.Lookup)
+			}
+			lookup = compact.String()
+		}
+		fmt.Fprintf(w, "    %s  %s\n", a.Address, st.Attr("lookup", lookup))
+		state := states[a.Address.String()]
+		for _, k := range sortedRawKeys(state) {
+			renderConfigAttr(w, st, "        ", k, state[k])
+		}
+	}
+	fmt.Fprintln(w)
 }
 
 // ErrDestroysNotConfirmed means a proposal with blast_radius.destroys > 0
@@ -203,17 +258,20 @@ func checkDestroysConfirmed(p *core.Proposal, confirmed bool) error {
 func readProposalArg(ledgerDir, ref string) (p *core.Proposal, planHash string, err error) {
 	data, fileErr := os.ReadFile(ref)
 	if fileErr == nil {
-		var fileP core.Proposal
-		if err := json.Unmarshal(data, &fileP); err != nil {
+		fileP, err := core.DecodeProposal(data)
+		if err != nil {
 			return nil, "", fmt.Errorf("parse proposal: %w", err)
 		}
-		return &fileP, "", nil
+		return fileP, "", nil
 	}
 	if !os.IsNotExist(fileErr) {
 		return nil, "", fileErr
 	}
 
 	fullHash, planP, planErr := resolvePlanHash(ledgerDir, ref)
+	if errors.Is(planErr, core.ErrAmbiguousKeys) {
+		return nil, "", planErr
+	}
 	if planErr != nil {
 		return nil, "", fmt.Errorf("no such file %q, and no matching plan in %s: %w -- "+
 			"pass a path to a hand-authored proposal file, or a hash printed by `ubx plan`/`ubx scan --propose`/`ubx terminate`",
@@ -239,14 +297,15 @@ func readProposalArg(ledgerDir, ref string) (p *core.Proposal, planHash string, 
 // different reason -- not staleness, but a human needing to explicitly
 // acknowledge a destructive proposal before it's accepted -- still exactly
 // as actionable (add --confirm-destroys and re-run) as any of the above.
-// So is core.ErrDisagreesWithLedger (UBI-345): the proposal has to be made
+// So are core.ErrDisagreesWithLedger (UBI-345) and core.ErrAlreadyManaged
+// (UBI-348): the ledger holds something else, and the proposal has to be made
 // again.
 // Anything else (a malformed proposal, a double-accept attempt, ledger
 // I/O) is a genuine error (exit 2).
 func acceptErrorCode(err error) int {
 	if errors.Is(err, core.ErrStaleObservation) || errors.Is(err, core.ErrParentMismatch) ||
 		errors.Is(err, resolver.ErrCrossStackPinStale) || errors.Is(err, ErrDestroysNotConfirmed) ||
-		errors.Is(err, core.ErrDisagreesWithLedger) {
+		errors.Is(err, core.ErrDisagreesWithLedger) || errors.Is(err, core.ErrAlreadyManaged) {
 		return 1
 	}
 	return 2

@@ -3,6 +3,8 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"sync"
 
@@ -19,24 +21,50 @@ import (
 //
 // A plan is kept as the bytes plan wrote, and decoded anew for each reader,
 // because accepting a proposal writes to it.
+//
+// At most maxWaitingPlans are kept (UBI-348).
 type madePlans struct {
 	mu     sync.Mutex
 	byHash map[string]madePlan
+	made   int // how many keep has added, which orders them
 }
 
 type madePlan struct {
 	parent string
 	data   []byte
+	order  int
 }
 
-// keep adds the plan p, whose hash is hash and whose encoding is data.
+// maxWaitingPlans is how many plans of one stack can wait for approval.
+// They are all made on the same ledger head, and approving one drops the
+// others, so at most one is ever used and the rest are earlier attempts at
+// it. 20 is more attempts than a person will go back through, and keeps the
+// memory a stack can take to 20 proposals however often an agent plans.
+const maxWaitingPlans = 20
+
+// keep adds the plan p, whose hash is hash and whose encoding is data, as
+// the newest. It is that too if p was there already.
 func (m *madePlans) keep(hash string, p *core.Proposal, data []byte) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.byHash == nil {
 		m.byHash = map[string]madePlan{}
 	}
-	m.byHash[hash] = madePlan{parent: p.Parent, data: append([]byte(nil), data...)}
+	m.made++
+	m.byHash[hash] = madePlan{parent: p.Parent, data: append([]byte(nil), data...), order: m.made}
+}
+
+// dropOldest drops plans until max are left, and returns the hashes of those
+// it dropped, oldest first.
+func (m *madePlans) dropOldest(max int) []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	hashes := slices.SortedFunc(maps.Keys(m.byHash), func(a, b string) int { return m.byHash[a].order - m.byHash[b].order })
+	dropped := hashes[:len(hashes)-min(max, len(hashes))]
+	for _, h := range dropped {
+		delete(m.byHash, h)
+	}
+	return dropped
 }
 
 // get is the plan with that hash. ok is false if this server made none, or

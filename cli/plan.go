@@ -275,8 +275,15 @@ record the approval on its own and "ubx ship <hash>" later.`,
 			if derr != nil {
 				fmt.Fprintf(cmd.ErrOrStderr(), "note: could not check whether this plan changes anything that was set deliberately: %v\n", derr)
 			}
+			unapplied, uerr := ledger.UnappliedCreates(p)
+			if uerr != nil {
+				fmt.Fprintf(cmd.ErrOrStderr(), "note: could not check whether an approved change already creates any of this: %v\n", uerr)
+			}
 			renderPlanReceipt(outWriter, st, p, planReceiptHeader(st, p.Stack, sourceLabel), showDefaults,
-				func(w io.Writer) { writeDivergenceNote(w, st, diverged) },
+				func(w io.Writer) {
+					writeDivergenceNote(w, st, diverged)
+					writeUnappliedCreatesNote(w, st, unapplied)
+				},
 				omittedAttributesNote(generated, len(p.Delta.Modifies)))
 			// UBI-49 polish: the hash IS the reference (
 			// ubiquex-knowledge/records/retired/cli-output-spec.md principle 3) -- the plan file's own path on disk is
@@ -588,11 +595,11 @@ func readPlanFile(ledgerDir, hash string) (*core.Proposal, error) {
 	if err != nil {
 		return nil, err
 	}
-	var p core.Proposal
-	if err := json.Unmarshal(data, &p); err != nil {
+	p, err := core.DecodeProposal(data)
+	if err != nil {
 		return nil, fmt.Errorf("parse plan file: %w", err)
 	}
-	return &p, nil
+	return p, nil
 }
 
 // ErrPlanNotFound and ErrPlanAmbiguous are resolvePlanHash's own sentinel

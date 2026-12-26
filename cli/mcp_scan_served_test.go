@@ -188,7 +188,7 @@ func TestMCPScan_WritesOnlyTheSalt(t *testing.T) {
 		t.Fatalf("got %s", text)
 	}
 	var state map[string]any
-	if err := json.Unmarshal(out.Resources[0].State, &state); err != nil || state["name"] != "found-widget" || state["id"] != "computed-id" {
+	if err := json.Unmarshal(out.Resources[0].State, &state); err != nil || state["name"] != "found-widget" || state["id"] != "computed-id-found-widget" {
 		t.Errorf("state: %s", out.Resources[0].State)
 	}
 	if strings.Contains(text, "proposal") || out.Resources[0].Diff != nil || out.Resources[0].Attribution != nil {

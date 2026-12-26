@@ -177,6 +177,7 @@ func TestValidate_DriftAdoptWithModifiesPasses(t *testing.T) {
 	p.Kind = KindDriftAdopt
 	p.BlastRadius = BlastRadius{}
 	addr := Address{Stack: "payments", Type: "aws_db_instance", Name: "payments-db"}
+	p.Delta.Creates = nil
 	p.Delta.Modifies = []Modification{modificationFor(addr)}
 	p.Resolution.Inputs = []ResolutionInput{
 		{Kind: "live_state", Resource: addr.String(), ObservedHash: "sha256:abc123"},
