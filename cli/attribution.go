@@ -41,9 +41,9 @@ func attributeDrift(ctx context.Context, ledger *core.Ledger, addr core.Address,
 	proposal.Intent.Sources = append(proposal.Intent.Sources, driftSources(ctx, ledger, addr, res.Observed, until, providerConfig, providerSource, k8sAudit)...)
 }
 
-// driftSources is the attribution itself, for a caller with no proposal to
-// attach it to: the MCP scan tool, which creates none (UBI-308).
-func driftSources(ctx context.Context, ledger *core.Ledger, addr core.Address, observed json.RawMessage, until time.Time, providerConfig json.RawMessage, providerSource string, k8sAudit K8sAuditConfig) []core.IntentSource {
+// driftSince is when to look for the cause of drift at addr from: the
+// ledger's last observation of it.
+func driftSince(ledger *core.Ledger, addr core.Address, until time.Time) time.Time {
 	since, found, err := ledger.LastObservationTime(addr)
 	if err != nil || !found {
 		// Drift implies a prior observation exists (RunScan only classifies
@@ -51,8 +51,15 @@ func driftSources(ctx context.Context, ledger *core.Ledger, addr core.Address, o
 		// shouldn't happen -- but best-effort means never blocking on it.
 		// Fall back to a conservative 90-day window (CloudTrail's own
 		// default retention) rather than skipping attribution outright.
-		since = time.Now().UTC().Add(-90 * 24 * time.Hour)
+		return until.Add(-90 * 24 * time.Hour)
 	}
+	return since
+}
+
+// driftSources is the attribution as a proposal records it. The scan tool,
+// which records nothing, says it in its own words (driftAttribution).
+func driftSources(ctx context.Context, ledger *core.Ledger, addr core.Address, observed json.RawMessage, until time.Time, providerConfig json.RawMessage, providerSource string, k8sAudit K8sAuditConfig) []core.IntentSource {
+	since := driftSince(ledger, addr, time.Now().UTC())
 
 	lookup, backend, closeFn, err := newAttributionBackend(ctx, providerSource, providerConfig, k8sAudit)
 	if err != nil {

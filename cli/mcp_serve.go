@@ -468,7 +468,8 @@ type stateJSON struct {
 func registerStateTool(server *mcp.Server, served *servedStacks) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "state",
-		Description: "Report what a served stack holds now, from its ledger: every live resource, the proposal that last changed it, and when. " +
+		Description: "Report what a served stack holds now, from its ledger: every live resource, with the last proposal that took effect on it (kind and proposal_id) and when that one was approved (accepted_at). " +
+			"One that was approved and not applied, or whose apply failed or was refused, changed nothing, so it is not the one named here; history lists it. " +
 			"Pass address to also get that one resource's full recorded state (every attribute's current value), which is what a modify " +
 			"in plan has to be written against. summary.proposals_total counts every proposal the stack has recorded, so a stack with no live " +
 			"resources can still have a history: if it has proposals and no resources, call history to see what happened. Reads the ledger only; it never contacts a provider, so it cannot say whether live " +

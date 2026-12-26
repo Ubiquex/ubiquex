@@ -19,7 +19,22 @@ import (
 // them. Any change to RenderProposal's output, however small, changes this
 // line: two renders carrying the same version line must have come from the
 // same rules.
-const RendererVersion = "ubx-render proposal/v1"
+//
+// The rules a version line names stay here for as long as the ledger can
+// hold bytes they made: VerifyLoopbackAcceptance re-renders a recorded
+// approval by the rules its own bytes name, so an approval does not stop
+// checking out because the page was improved after it.
+const RendererVersion = rendererV2
+
+const (
+	rendererV1 = "ubx-render proposal/v1"
+	// rendererV2 says under a destroy that no other stack was checked for
+	// anything that depends on it, and says that no cost was worked out
+	// where v1 showed the placeholder 0 (UBI-349).
+	rendererV2 = "ubx-render proposal/v2"
+)
+
+func knownRenderer(version string) bool { return version == rendererV1 || version == rendererV2 }
 
 // RenderProposal renders a proposal for a human deciding whether to accept
 // it (UBI-296). Once an acceptance records the hash of these bytes
@@ -38,7 +53,9 @@ const RendererVersion = "ubx-render proposal/v1"
 //     have a human approving a summary while the record holds the real
 //     thing. Fields this renderer has no layout for still render, in the
 //     last section, so a field added to the proposal later can never be
-//     silently missing from what an approver saw.
+//     silently missing from what an approver saw. The one value not
+//     shown as it is stored is the cost of a change nothing priced: that
+//     is stored as 0, and reads "not worked out".
 //   - The change itself comes first and reads on its own. The author's
 //     account (intent) comes after it, labelled as the author's and
 //     unchecked, because the author writes it and can write anything there.
@@ -51,7 +68,9 @@ const RendererVersion = "ubx-render proposal/v1"
 //
 // The result runs through DoubleRun: two runs that disagree byte for byte
 // are a hard failure, never a render.
-func RenderProposal(p *Proposal) ([]byte, error) {
+func RenderProposal(p *Proposal) ([]byte, error) { return renderProposalAs(p, RendererVersion) }
+
+func renderProposalAs(p *Proposal, version string) ([]byte, error) {
 	if p == nil {
 		return nil, errors.New("render: nil proposal")
 	}
@@ -60,7 +79,7 @@ func RenderProposal(p *Proposal) ([]byte, error) {
 		return nil, fmt.Errorf("render: %w", err)
 	}
 	out, err := DoubleRun(func() ([]byte, error) {
-		return renderProposalOnce(p, hash)
+		return renderProposalOnce(p, hash, version)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("render: %w", err)
@@ -68,7 +87,7 @@ func RenderProposal(p *Proposal) ([]byte, error) {
 	return out, nil
 }
 
-func renderProposalOnce(p *Proposal, hash string) ([]byte, error) {
+func renderProposalOnce(p *Proposal, hash, version string) ([]byte, error) {
 	canon, err := canonicalProposalBytes(p)
 	if err != nil {
 		return nil, err
@@ -81,7 +100,7 @@ func renderProposalOnce(p *Proposal, hash string) ([]byte, error) {
 	}
 
 	var r renderBuf
-	r.line(RendererVersion)
+	r.line(version)
 	r.blank()
 
 	r.line("proposal        " + hash)
@@ -126,11 +145,12 @@ func renderProposalOnce(p *Proposal, hash string) ([]byte, error) {
 		}
 	}
 	if len(destroys) > 0 {
+		checked := checkedForDependents(doc)
 		r.blank()
 		r.line(fmt.Sprintf("== DESTROY (%d) ==", len(destroys)))
 		for _, el := range destroys {
 			r.blank()
-			renderDestroy(&r, el)
+			renderDestroy(&r, el, version != rendererV1 && !checked[destroyAddress(el)])
 		}
 	}
 
@@ -147,10 +167,14 @@ func renderProposalOnce(p *Proposal, hash string) ([]byte, error) {
 		}
 	}
 
-	if len(doc) > 0 {
+	noCost := version != rendererV1 && takeUnpricedCost(doc)
+	if len(doc) > 0 || noCost {
 		r.blank()
 		r.line("== EVERYTHING ELSE IN THE PROPOSAL ==")
 		r.blank()
+		if noCost {
+			r.line("cost_delta: not worked out. Nothing priced this change.")
+		}
 		for _, k := range sortedKeys(doc) {
 			for _, l := range flatten(pathSegment("", k), doc[k]) {
 				r.line(l)
@@ -211,7 +235,59 @@ func renderModify(r *renderBuf, el interface{}) {
 	r.indented(flattenObject(obj))
 }
 
-func renderDestroy(r *renderBuf, el interface{}) {
+// uncheckedDestroy is what an approver reads under a destroy whose
+// dependents in other stacks nobody looked for. The proposal records that
+// only as a resolution.inputs status, far below.
+const uncheckedDestroy = "No other stack was checked for anything that depends on this resource. If one does, this destroy breaks it."
+
+// checkedForDependents is the destroy targets, by canonical address, that
+// were looked for in at least one other stack's ledger.
+func checkedForDependents(doc map[string]interface{}) map[string]bool {
+	checked := map[string]bool{}
+	resolution, _ := doc["resolution"].(map[string]interface{})
+	inputs, _ := resolution["inputs"].([]interface{})
+	for _, el := range inputs {
+		in, _ := el.(map[string]interface{})
+		dirs, _ := in["checked_ledger_dirs"].([]interface{})
+		resource, _ := in["resource"].(string)
+		if in["kind"] == "cross_stack_orphan_check" && in["status"] == "checked_clear" && len(dirs) > 0 {
+			checked[resource] = true
+		}
+	}
+	return checked
+}
+
+func destroyAddress(el interface{}) string {
+	obj, _ := el.(map[string]interface{})
+	addr, _ := obj["address"].(map[string]interface{})
+	stack, _ := addr["stack"].(string)
+	typ, _ := addr["type"].(string)
+	name, _ := addr["name"].(string)
+	return Address{Stack: stack, Type: typ, Name: name}.String()
+}
+
+// takeUnpricedCost removes doc's cost_delta, and reports true, if it says
+// nothing but the placeholder. Every writer records 0 when nothing priced
+// the change, and nothing prices one today.
+func takeUnpricedCost(doc map[string]interface{}) bool {
+	cost, ok := doc["cost_delta"].(map[string]interface{})
+	if !ok || len(cost) > 1 {
+		return false
+	}
+	if v, ok := cost["monthly_usd"]; ok {
+		switch renderValue(v) {
+		case "0", `"0"`, `""`, "null":
+		default:
+			return false
+		}
+	} else if len(cost) == 1 {
+		return false
+	}
+	delete(doc, "cost_delta")
+	return true
+}
+
+func renderDestroy(r *renderBuf, el interface{}, unchecked bool) {
 	obj, ok := el.(map[string]interface{})
 	if !ok {
 		r.line("- destroy (an element that is not an object)")
@@ -219,6 +295,9 @@ func renderDestroy(r *renderBuf, el interface{}) {
 		return
 	}
 	r.line("- destroy " + takeAddress(obj, "address"))
+	if unchecked {
+		r.line("    " + uncheckedDestroy)
+	}
 	r.indented(flattenObject(obj))
 }
 

@@ -15,21 +15,11 @@ import (
 
 // Ops name what the proposal asks for, in the words plan takes, and not
 // what happened: a record can be approved and never applied. What
-// happened is the outcome beside each one.
+// happened is the outcome beside each one (mcp_outcomes.go).
 const (
 	changeOpCreate  = "create"
 	changeOpModify  = "modify"
 	changeOpDestroy = "destroy"
-)
-
-// Outcomes a change has besides the apply record's own resource states
-// (applied, failed, in_flight, still_unknown and the rest).
-const (
-	// changeNotApplied: approved, and no apply has recorded this resource.
-	changeNotApplied = "not_applied"
-	// changeRecorded: an adoption or adopted drift. The infrastructure was
-	// already so; the proposal records it and there is nothing to apply.
-	changeRecorded = "recorded"
 )
 
 // An answer goes into a model's context, so what grows without bound is
@@ -38,6 +28,11 @@ const (
 	// whyMaxValueBytes is how much of one answer the changes' attributes
 	// may take, as JSON.
 	whyMaxValueBytes = 48 << 10
+	// whyMaxStepBytes is the same for the steps and errors of its applies.
+	whyMaxStepBytes = 24 << 10
+	// whyMaxErrorBytes is how much of an error a change repeats beside its
+	// outcome. The whole of it is among the steps.
+	whyMaxErrorBytes = 600
 	// whyMaxRecords is how many of an address's records are returned,
 	// newest first, besides the ones set_by and destroyed_by point to.
 	whyMaxRecords = 50
@@ -47,9 +42,12 @@ const (
 )
 
 type whyServedChange struct {
-	Address    string                `json:"address"`
-	Op         string                `json:"op"`
-	Outcome    string                `json:"outcome"`
+	Address string `json:"address"`
+	Op      string `json:"op"`
+	Outcome string `json:"outcome"`
+	// Error is the last error its applies recorded, when it did not take
+	// effect.
+	Error      string                `json:"error,omitempty"`
 	Attributes []whyServedAttrChange `json:"attributes,omitempty"`
 	// AttributesOmitted is how many attributes changed when their values
 	// did not fit in the answer. Attributes is then empty, never partial.
@@ -80,7 +78,9 @@ func servedChanges(p *core.Proposal, addr *core.Address, attempts []*core.ApplyR
 		if err != nil {
 			return fmt.Errorf("%s %s in proposal %s: %w", op, a, p.ID, err)
 		}
-		changes = append(changes, whyServedChange{Address: a.String(), Op: op, Outcome: changeOutcome(p.Kind, attempts, a), Attributes: attrs})
+		outcome := changeOutcome(p.Kind, attempts, a)
+		changes = append(changes, whyServedChange{Address: a.String(), Op: op, Outcome: outcome,
+			Error: lastError(attempts, a, outcome, whyMaxErrorBytes), Attributes: attrs})
 		return nil
 	}
 
@@ -121,29 +121,6 @@ func servedChanges(p *core.Proposal, addr *core.Address, attempts []*core.ApplyR
 		}
 	}
 	return changes, len(other), nil
-}
-
-// changeOutcome is what became of p's change to addr. The apply record
-// keeps a state per resource, and the latest one across attempts is the
-// answer, the same rule core's own fold uses to decide whether a change
-// took effect. The proposal's overall outcome cannot stand in for it:
-// partially_applied does not say which resources were.
-func changeOutcome(kind core.ProposalKind, attempts []*core.ApplyRecord, addr core.Address) string {
-	if kind == core.KindAdoption || kind == core.KindDriftAdopt {
-		return changeRecorded
-	}
-	outcome := changeNotApplied
-	for _, a := range attempts {
-		for _, ra := range a.Resources {
-			if ra.Address != addr {
-				continue
-			}
-			if st, ok := ra.LastState(); ok {
-				outcome = string(st)
-			}
-		}
-	}
-	return outcome
 }
 
 // attrChanges pairs before and after by leaf path, sorted.

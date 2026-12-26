@@ -16,6 +16,7 @@ import (
 	"github.com/ubiquex/ubiquex/approval"
 	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/core/resolver"
+	"github.com/ubiquex/ubiquex/provider"
 )
 
 // The served why tool (UBI-307; ADR 0005, design in
@@ -69,7 +70,7 @@ type whyServedInput struct {
 	Stack     string `json:"stack" jsonschema:"a stack name, as the stacks tool lists it"`
 	Subject   string `json:"subject" jsonschema:"what to explain: a resource address (<stack>.<type>.<name>), or a proposal id or a unique prefix of one (at least 4 hex characters). Aliases are not accepted"`
 	Attribute string `json:"attribute,omitempty" jsonschema:"address subjects only: one attribute path, as attributes lists it (for example tags.env). A leading config. is accepted. The verdict is then for the record that set this attribute"`
-	Address   string `json:"address,omitempty" jsonschema:"proposal id subjects only: one resource address the proposal changes. The record then holds only that resource's changes, with every value however long. Use it for a change that came back with attributes_omitted"`
+	Address   string `json:"address,omitempty" jsonschema:"proposal id subjects only: one resource address the proposal changes. The record then holds only that resource's changes and apply steps, with every value, step and error however long. Use it for a change that came back with attributes_omitted, or an apply with steps_omitted"`
 }
 
 type whyServedSubject struct {
@@ -78,12 +79,14 @@ type whyServedSubject struct {
 }
 
 type whyServedJSON struct {
-	Format      int                `json:"format"`
-	Stack       string             `json:"stack"`
-	Subject     whyServedSubject   `json:"subject"`
-	Attribute   string             `json:"attribute,omitempty"`
-	Verdict     string             `json:"verdict"`
-	VerdictWhy  string             `json:"verdict_detail"`
+	Format     int              `json:"format"`
+	Stack      string           `json:"stack"`
+	Subject    whyServedSubject `json:"subject"`
+	Attribute  string           `json:"attribute,omitempty"`
+	Verdict    string           `json:"verdict"`
+	VerdictWhy string           `json:"verdict_detail"`
+	// Words explains the words below that are not plain on their own.
+	Words       words              `json:"words,omitempty"`
 	ChainIntact bool               `json:"chain_intact"`
 	Findings    []chainFindingJSON `json:"chain_findings,omitempty"`
 	ApprovalURL string             `json:"approval_url,omitempty"`
@@ -93,6 +96,16 @@ type whyServedJSON struct {
 	RecordsOmitted []string             `json:"records_omitted,omitempty"`
 	Attributes     []whyServedAttribute `json:"attributes,omitempty"`
 	DestroyedBy    *int                 `json:"destroyed_by,omitempty"`
+}
+
+// whyServedPin is one ledger a proposal read a value from through a
+// $cross, or that one of those had read from in turn.
+type whyServedPin struct {
+	Resource    string `json:"resource"`
+	Ledger      string `json:"ledger"`
+	PinnedHead  string `json:"pinned_head"`
+	CurrentHead string `json:"current_head"`
+	Moved       bool   `json:"moved"`
 }
 
 type whyServedRecord struct {
@@ -112,6 +125,8 @@ type whyServedRecord struct {
 	// OtherResources is set when Changes holds one resource only: how many
 	// more the proposal names.
 	OtherResources *int               `json:"other_resources,omitempty"`
+	Pins           []whyServedPin     `json:"cross_stack_pins,omitempty"`
+	PinsUnread     string             `json:"cross_stack_pins_unread,omitempty"` // why Pins is missing
 	Dialogue       *whyServedDialogue `json:"dialogue,omitempty"`
 }
 
@@ -144,14 +159,36 @@ type whyCarriedForward struct {
 
 type whyServedAttrib struct {
 	Actors             []string `json:"actors,omitempty"`
-	UnattributedReason string   `json:"unattributed_reason,omitempty"`
+	UnattributedReason string   `json:"unattributed_reason,omitempty"` // as recorded; Words explains it
 	Backend            string   `json:"backend,omitempty"`
 }
 
 type whyServedApplied struct {
+	Outcome    string           `json:"outcome"`
+	FinishedAt string           `json:"finished_at,omitempty"`
+	Attempts   int              `json:"attempts"`
+	Runs       []whyServedRun   `json:"runs,omitempty"`
+	Steps      []whyServedSteps `json:"steps,omitempty"`
+	// StepsOmitted is how many of those entries did not fit in the answer.
+	StepsOmitted int `json:"steps_omitted,omitempty"`
+}
+
+// whyServedRun is one attempt, newest first: what became of the resources
+// it recorded, and when it ended. One that was interrupted has no end.
+type whyServedRun struct {
+	Attempt    int64  `json:"attempt"`
 	Outcome    string `json:"outcome"`
 	FinishedAt string `json:"finished_at,omitempty"`
-	Attempts   int    `json:"attempts"`
+}
+
+// whyServedSteps is what one attempt recorded about one resource, as
+// recorded: the states it went through, what ubx read back, and the errors.
+type whyServedSteps struct {
+	Attempt   int64                        `json:"attempt"`
+	Address   string                       `json:"address"`
+	Steps     []core.Transition            `json:"states,omitempty"`
+	ReadBacks []core.ReconciliationAttempt `json:"read_backs,omitempty"`
+	Errors    []core.ErrorRecord           `json:"errors,omitempty"`
 }
 
 type whyServedDialogue struct {
@@ -188,16 +225,21 @@ const whyServedToolDescription = "Answer \"is this what someone approved, and wh
 	"where one that is missing was not recorded. For an address, a record holds that resource's changes only, and other_resources counts the other resources the proposal changes; " +
 	"a proposal that only read a data source with that address is not among the records. " +
 	"An address whose create has not taken effect is refused, and the refusal gives the id and outcome of the newest proposal that creates it: ask for that id. " +
-	"An approved change may never have happened: before saying one did, read the record's applied and the change's own outcome. " +
-	"outcome is applied if the last apply of that resource succeeded, not_applied if no apply has recorded it, and otherwise the state the apply left it in, such as failed. " +
+	"An approved change may never have happened: before saying one did, read the change's own outcome. " +
+	"outcome is applied if the last apply of that resource succeeded, not_applied if no apply has recorded it, refused if ubx stopped before asking the provider for it, " +
+	"failed if the provider was asked and it was not done, and unknown if ubx cannot tell whether it was done. For one that did not take effect, error is the last error recorded for it. " +
 	"recorded is for an adoption or adopted drift: the infrastructure was already so, and a create there made nothing. " +
+	"applied is about the whole proposal: its outcome, the outcome of each attempt (runs), and steps, what each attempt recorded for each resource: the states it went through, what ubx read back, and every error in full. " +
+	"words explains each word in the answer that is not plain, such as unknown_post_timeout, which does not mean that anything timed out. " +
+	"In an error the provider returned, a sensitive value that ubx had sent it or read from it is replaced by " + provider.SecretMark + ". One the provider changed, shortened or made up itself can remain, and so can any in an error recorded before ubx did this. " +
 	"A create lists what was asked for, not what the provider computed; a value taken from a resource created in the same proposal is a $computed reference. " +
 	"A sensitive value recorded as a fingerprint is returned as that fingerprint. One the ledger holds in the clear, such as one recorded before the provider marked its attribute sensitive, is returned as stored. " +
 	"Long answers are limited, and say so: attributes_omitted on a change is how many attributes were left out because the values did not fit; " +
-	"to get them, pass that record's proposal id as subject with the resource as address. records_omitted lists the ids of an address's older records that were left out; pass one the same way. " +
+	"steps_omitted on applied is the same for its steps; to get either, pass that record's proposal id as subject with the resource as address. records_omitted lists the ids of an address's older records that were left out; pass one the same way. " +
 	"For an address, attributes lists every current attribute with set_by, the index of the record that set it. " +
 	"It reads the stack's ledger, the pending plans in this server's memory, and any dialogue file a record names; for a pending plan with a cross-stack pin, " +
 	"it also opens the ledger that pin names if the pinned stack is served and that is its own ledger, and otherwise reports the plan unapproved without opening it. " +
+	"For a proposal id, cross_stack_pins lists the ledgers the change read through a $cross, and those they read in turn, and whether each has moved since; under the same rule, or cross_stack_pins_unread says why not. " +
 	"It never contacts a provider and writes nothing."
 
 func registerServedWhyTool(server *mcp.Server, served *servedStacks, channel approval.Channel) {
@@ -263,9 +305,10 @@ func computeServedWhy(ctx context.Context, st *servedStack, channel approval.Cha
 			return nil, err
 		}
 		limitRecords(out, whyMaxRecords)
-		if err := limitValues(out.Records, whyMaxValueBytes); err != nil {
+		if err := limitAnswer(out.Records); err != nil {
 			return nil, fmt.Errorf("why: %w", err)
 		}
+		out.Words = whyWords(out.Records)
 		return out, nil
 	}
 	if in.Attribute != "" {
@@ -327,12 +370,16 @@ func computeServedWhy(ctx context.Context, st *servedStack, channel approval.Cha
 	if only != nil && len(rec.Changes) == 0 {
 		return nil, fmt.Errorf("proposal %s changes nothing on %s. Ask without address to get every resource it changes", id, only)
 	}
+	if only == nil {
+		rec.Pins, rec.PinsUnread = servedPins(ctx, st, p)
+	}
 	out.Records = append(out.Records, rec)
 	if only == nil {
-		if err := limitValues(out.Records, whyMaxValueBytes); err != nil {
+		if err := limitAnswer(out.Records); err != nil {
 			return nil, fmt.Errorf("why: %w", err)
 		}
 	}
+	out.Words = whyWords(out.Records)
 	out.Verdict, out.VerdictWhy = verdictOfRecord(rec)
 	return out, nil
 }
@@ -429,10 +476,17 @@ func neverCreated(ledger *core.Ledger, st *servedStack, addr core.Address) error
 		return fmt.Errorf("why: %w", err)
 	}
 	outcome := changeOutcome(newest.Kind, attempts, addr)
-	if n == 1 {
-		return fmt.Errorf("%s has not been created, so there is no verdict on it. Proposal %s creates it, and that create has not taken effect: its outcome is %s. Call why with that id as the subject", addr, newest.ID, outcome)
+	explained := outcome
+	if meaning := wordMeanings[outcome]; meaning != "" {
+		explained += " (" + meaning + ")"
 	}
-	return fmt.Errorf("%s has not been created, so there is no verdict on it. %d proposals create it, and none of those creates has taken effect. The newest is %s, where its outcome is %s. Call why with that id as the subject", addr, n, newest.ID, outcome)
+	if msg := lastError(attempts, addr, outcome, whyMaxErrorBytes); msg != "" {
+		explained += ". The error: " + msg
+	}
+	if n == 1 {
+		return fmt.Errorf("%s is not known to have been created, so there is no verdict on it. Proposal %s creates it, and that create has not taken effect: its outcome is %s. Call why with that id as the subject", addr, newest.ID, explained)
+	}
+	return fmt.Errorf("%s is not known to have been created, so there is no verdict on it. %d proposals create it, and none of those creates has taken effect. The newest is %s, where its outcome is %s. Call why with that id as the subject", addr, n, newest.ID, explained)
 }
 
 func whyAddress(ledger *core.Ledger, st *servedStack, addr core.Address, attribute string, out *whyServedJSON) error {
@@ -606,10 +660,8 @@ func buildServedRecord(ledger *core.Ledger, st *servedStack, p *core.Proposal, a
 			return rec, fmt.Errorf("why: %w", err)
 		}
 		if len(attempts) > 0 {
-			last := attempts[len(attempts)-1]
-			rec.Applied = &whyServedApplied{Outcome: "in_progress", Attempts: len(attempts)}
-			if last.Summary != nil {
-				rec.Applied.Outcome = last.Summary.Outcome
+			rec.Applied = &whyServedApplied{Outcome: proposalOutcome(p, attempts), Attempts: len(attempts), Runs: servedRuns(p, attempts), Steps: servedSteps(attempts, addr)}
+			if last := attempts[len(attempts)-1]; last.Summary != nil {
 				rec.Applied.FinishedAt = last.Summary.FinishedAt
 			}
 		}

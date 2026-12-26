@@ -74,14 +74,15 @@ func writeStacksLedger(t *testing.T, stacks ...string) (root string, payments, b
 // calls it, for a ledger MCP does not serve.
 func historyOf(t *testing.T, root, stack string) func(args map[string]any) (*historyJSON, error) {
 	t.Helper()
-	chain, err := core.Open(root).Chain()
+	ledger := core.Open(root)
+	chain, err := ledger.Chain()
 	if err != nil {
 		t.Fatal(err)
 	}
 	return func(args map[string]any) (*historyJSON, error) {
 		before, _ := args["before"].(string)
 		limit, _ := args["limit"].(int)
-		return servedHistory(chain, stack, before, historyToolLimit(limit))
+		return servedHistory(ledger, chain, stack, before, historyToolLimit(limit))
 	}
 }
 
@@ -234,6 +235,18 @@ func TestMCPHistory_EntriesAreTheCLIs(t *testing.T) {
 		t.Fatalf("ubx history --json: %v\n%s", err, out)
 	}
 	served := callTool(t, h.session, "history", map[string]any{"stack": "payments"})
+	// What became of each entry is the tool's addition (UBI-349).
+	if m, ok := served.StructuredContent.(map[string]any); ok {
+		delete(m, "words")
+		for _, e := range m["entries"].([]any) {
+			for _, field := range []string{"outcome", "apply_finished_at", "resources"} {
+				if _, ok := e.(map[string]any)[field]; !ok {
+					t.Errorf("an entry has no %s: %v", field, e)
+				}
+				delete(e.(map[string]any), field)
+			}
+		}
+	}
 	if served.IsError || !reflect.DeepEqual(served.StructuredContent, cli) {
 		t.Fatalf("history            %s\nubx history --json %s", toolTextContent(t, served), out)
 	}

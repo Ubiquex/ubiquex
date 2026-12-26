@@ -70,7 +70,8 @@ func applied(out applyJSON, address string) *core.ResourceApply {
 
 func wantNothingDestroyed(t *testing.T, h *changeHarness, out applyJSON, named ...string) {
 	t.Helper()
-	if out.Outcome != "failed" || out.ApplyRecord.Summary.ResourcesApplied != 0 {
+	// The ledger's own word for it stays failed (UBI-349).
+	if out.Outcome != outcomeRefused || out.ApplyRecord.Summary.Outcome != "failed" || out.ApplyRecord.Summary.ResourcesApplied != 0 {
 		t.Errorf("outcome %s, %+v", out.Outcome, out.ApplyRecord.Summary)
 	}
 	for _, address := range []string{widgetBAddr, widgetCAddr} {

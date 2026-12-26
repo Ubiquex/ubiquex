@@ -47,12 +47,12 @@ type scanServedJSON struct {
 }
 
 type scanServedResource struct {
-	Address     string              `json:"address"`
-	Status      string              `json:"status"`
-	Reason      string              `json:"reason,omitempty"`      // unreadable, not_found: why
-	Diff        []scanServedChange  `json:"diff,omitempty"`        // drifted: what
-	Attribution []core.IntentSource `json:"attribution,omitempty"` // drifted: who, best effort
-	State       json.RawMessage     `json:"state,omitempty"`       // unmanaged: the live state
+	Address     string             `json:"address"`
+	Status      string             `json:"status"`
+	Reason      string             `json:"reason,omitempty"`      // unreadable, not_found: why
+	Diff        []scanServedChange `json:"diff,omitempty"`        // drifted: what
+	Attribution *scanAttribution   `json:"attribution,omitempty"` // drifted: who, best effort
+	State       json.RawMessage    `json:"state,omitempty"`       // unmanaged: the live state
 
 	// ManagedAs is set for what comes back unmanaged, a destroyed address
 	// or a lookup from the call: the stack's live resources of the same
@@ -90,8 +90,11 @@ const providerFromStackClaim = "The provider it launches, and that provider's co
 
 const scanToolDescription = "Compare a served stack with live infrastructure. With stack alone it reads every live resource the stack's ledger holds; with address, that one. " +
 	"Each comes back clean (live state matches the ledger); drifted, with diff (before is what the ledger holds, after is live) and attribution " +
-	"(who changed it, best effort, from the cloud's audit log, or why that is not known); not_found (the provider answered, and has no state for the lookup the ledger recorded); or unreadable, with the reason " +
+	"(who changed it, best effort); not_found (the provider answered, and has no state for the lookup the ledger recorded); or unreadable, with the reason " +
 	"(the provider failed, the scan ran out of time, or the ledger recorded no lookup). " +
+	"attribution.result is found (with events: who, what and when, from the provider's audit log), nothing_found (that log was read and holds nothing about the resource), " +
+	"not_read (it could not be read, and detail says why), or no_audit_log (ubx has none to read for this provider, so nothing was looked up). " +
+	"Only nothing_found means that a log was read and came back empty: do not say so for not_read or no_audit_log. " +
 	"not_found means the resource no longer exists, or the recorded lookup no longer finds it. The provider cannot tell the two apart, so do not report it as deleted. " +
 	"To check that a destroy worked, pass the address of the destroyed resource: not_found means the provider finds nothing there, and anything found is unmanaged, with its live state. " +
 	"If that one carries managed_as, the destroy did not fail: the stack has live resources of the same type, recorded with the same lookup, at the addresses listed there, and what was found is theirs. " +
@@ -269,7 +272,7 @@ func computeServedScan(ctx context.Context, st *servedStack, in scanServedInput)
 		case r.Status == scanDrifted:
 			i, target := len(out.Resources), target
 			attribute = append(attribute, func() {
-				out.Resources[i].Attribution = driftSources(limited, ledger, target.addr, observed, time.Now().UTC(), prov.Config, prov.Source, st.Cfg.K8sAudit)
+				out.Resources[i].Attribution = driftAttribution(limited, ledger, target.addr, observed, prov, st.Cfg)
 			})
 		}
 		if r.Status == scanUnmanaged {

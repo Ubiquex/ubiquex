@@ -31,6 +31,12 @@ type stateReaderAdapter struct {
 	salt   []byte
 	source string
 
+	// secrets is every sensitive value this provider was sent or gave back,
+	// for taking them out of its errors (provider.Secrets). Every error it
+	// returns passes through here on its way into an apply record or a
+	// tool's answer.
+	secrets *provider.Secrets
+
 	// identity is resource type -> the attribute names that identify one
 	// instance, when the provider was able to say. Populated from the
 	// snapshot's own identity.json for a dynamic provider; nil for a
@@ -43,7 +49,7 @@ type stateReaderAdapter struct {
 func (a stateReaderAdapter) Schema(ctx context.Context) (any, map[string]any, error) {
 	schemas, err := a.p.Schema(ctx)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, a.secrets.Clean(err)
 	}
 	resources := make(map[string]any, len(schemas.Resources))
 	for name, s := range schemas.Resources {
@@ -57,7 +63,8 @@ func (a stateReaderAdapter) Configure(ctx context.Context, providerSchema any, c
 	if !ok {
 		return fmt.Errorf("stateReaderAdapter: unexpected provider schema type %T", providerSchema)
 	}
-	return a.p.Configure(ctx, ps, config)
+	a.secrets.Learn(a.source, "", ps.Block, config)
+	return a.secrets.Clean(a.p.Configure(ctx, ps, config))
 }
 
 func (a stateReaderAdapter) ReadResource(ctx context.Context, resourceSchema any, typeName string, currentState json.RawMessage) (json.RawMessage, error) {
@@ -65,13 +72,15 @@ func (a stateReaderAdapter) ReadResource(ctx context.Context, resourceSchema any
 	if !ok {
 		return nil, fmt.Errorf("stateReaderAdapter: unexpected resource schema type %T", resourceSchema)
 	}
+	a.secrets.Learn(a.source, typeName, rs.Block, currentState)
 	observed, err := a.p.ReadResource(ctx, rs, typeName, currentState)
 	if err != nil {
-		return nil, err
+		return nil, a.secrets.Clean(err)
 	}
 	if len(observed) == 0 {
 		return observed, nil
 	}
+	a.secrets.Learn(a.source, typeName, rs.Block, observed)
 	return provider.Redact(a.source, typeName, rs.Block, a.salt, observed)
 }
 
@@ -103,8 +112,11 @@ func (a stateReaderAdapter) ApplyResourceChange(ctx context.Context, resourceSch
 	// separate "desired config" distinct from the value being restored to.
 	// plannedPrivate is threaded through unmodified -- required for a
 	// destroy (UBI-30), always nil for every other kind.
+	a.secrets.Learn(a.source, typeName, rs.Block, priorState)
+	a.secrets.Learn(a.source, typeName, rs.Block, plannedState)
 	result, err := a.p.ApplyResourceChange(ctx, rs, typeName, priorState, plannedState, plannedState, plannedPrivate)
 	if err != nil {
+		err = a.secrets.Clean(err)
 		var diag *provider.DiagnosticError
 		if errors.As(err, &diag) {
 			return nil, nil, &executor.TerminalError{Err: err}
@@ -114,6 +126,7 @@ func (a stateReaderAdapter) ApplyResourceChange(ctx context.Context, resourceSch
 	if len(result) == 0 {
 		return result, nil, nil
 	}
+	a.secrets.Learn(a.source, typeName, rs.Block, result)
 	redacted, err := provider.Redact(a.source, typeName, rs.Block, a.salt, result)
 	if err != nil {
 		return nil, nil, err
@@ -178,8 +191,11 @@ func (a stateReaderAdapter) PlanResourceChange(ctx context.Context, resourceSche
 	if !ok {
 		return nil, nil, fmt.Errorf("stateReaderAdapter: unexpected resource schema type %T", resourceSchema)
 	}
+	a.secrets.Learn(a.source, typeName, rs.Block, priorState)
+	a.secrets.Learn(a.source, typeName, rs.Block, proposedNewState)
 	plannedState, plannedPrivate, err := a.p.PlanResourceChange(ctx, rs, typeName, priorState, proposedNewState)
 	if err != nil {
+		err = a.secrets.Clean(err)
 		var diag *provider.DiagnosticError
 		if errors.As(err, &diag) {
 			return nil, nil, &executor.TerminalError{Err: err}
@@ -194,7 +210,7 @@ func (a stateReaderAdapter) PlanResourceChange(ctx context.Context, resourceSche
 // provider's registry source (e.g. "hashicorp/aws"), empty for a raw
 // --provider path -- see stateReaderAdapter's own doc comment.
 func newStateReader(p provider.Provider, salt []byte, source string) core.StateReader {
-	return stateReaderAdapter{p: p, salt: salt, source: source}
+	return stateReaderAdapter{p: p, salt: salt, source: source, secrets: &provider.Secrets{}}
 }
 
 // newApplier wraps a provider.Provider as an executor.Applier (UBI-26) --
@@ -202,14 +218,14 @@ func newStateReader(p provider.Provider, salt []byte, source string) core.StateR
 // implements ApplyResourceChange too. Returned as executor.Applier so
 // ship.go's own call site never needs to know the concrete adapter type.
 func newApplier(p provider.Provider, salt []byte, source string) executor.Applier {
-	return stateReaderAdapter{p: p, salt: salt, source: source}
+	return stateReaderAdapter{p: p, salt: salt, source: source, secrets: &provider.Secrets{}}
 }
 
 // newApplierWithIdentity is newApplier for a provider that publishes its
 // own identity map. Only the dynamic launch path has one; see
 // stateReaderAdapter.identity and ApplyResourceChange.
 func newApplierWithIdentity(p provider.Provider, salt []byte, source string, identity map[string][]string) executor.Applier {
-	return stateReaderAdapter{p: p, salt: salt, source: source, identity: identity}
+	return stateReaderAdapter{p: p, salt: salt, source: source, secrets: &provider.Secrets{}, identity: identity}
 }
 
 // IdentityAttributes implements core.ResourceIdentityPublisher (UBI-270).

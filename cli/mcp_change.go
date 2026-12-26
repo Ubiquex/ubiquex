@@ -329,6 +329,27 @@ type applyJSON struct {
 	ApplyRecord  *core.ApplyRecord   `json:"apply_record,omitempty"`
 	Applies      []*core.ApplyRecord `json:"applies,omitempty"`
 	Note         string              `json:"note,omitempty"`
+	// Words explains the recorded words above that are not plain.
+	Words words `json:"words,omitempty"`
+}
+
+// describeApply says what became of the change, as history and why do, and
+// explains the words of the records out holds.
+func (out *applyJSON) describeApply(p *core.Proposal, attempts []*core.ApplyRecord) {
+	out.Words = words{}
+	if out.Outcome != "already_applied" {
+		out.Outcome = proposalOutcome(p, attempts)
+	}
+	out.Words.add(out.Outcome)
+	records := out.Applies
+	if out.ApplyRecord != nil {
+		records = append(records, out.ApplyRecord)
+	}
+	for _, rec := range records {
+		for _, ra := range rec.Resources {
+			out.Words.addRecord(ra)
+		}
+	}
 }
 
 // applyToolDescription is everything the model knows about what apply
@@ -357,7 +378,9 @@ const applyToolDescription = "Apply a planned change that a human has already ap
 	"Someone else's change to it in that time cannot be told apart, so if you see present_differs_excused, tell the human which attributes it names. " +
 	"A local acceptance carries no record of what was shown, so the apply record's acceptance_tier says \"convenience\" for it, and \"loopback_render_checked\" otherwise. " +
 	"Safe to call again: a change already applied is reported, not applied twice. " +
-	"Returns the acceptance (who approved, how, and the hash of what they were shown) and the apply record."
+	"Returns the acceptance (who approved, how, and the hash of what they were shown), the outcome, and the apply record. " +
+	"outcome is applied, partially_applied, failed (the provider was asked and nothing is known to have changed) or refused (ubx stopped before changing anything). The apply record is as the ledger keeps it, and its own summary says failed for a refused one too. " +
+	"words explains each word in the answer that is not plain, such as unknown_post_timeout, which does not mean that anything timed out."
 
 func registerApplyTool(server *mcp.Server, served *servedStacks, channel approval.Channel) {
 	mcp.AddTool(server, &mcp.Tool{
@@ -449,14 +472,19 @@ func registerApplyTool(server *mcp.Server, served *servedStacks, channel approva
 			}
 			out.Outcome = "already_applied"
 			out.Applies = attempts
+			out.describeApply(p, attempts)
 			out.Note = "this change was applied before; nothing was done this time"
 			return nil, out, nil
 		}
 		if err != nil {
 			return nil, nil, fmt.Errorf("apply: %w", err)
 		}
-		out.Outcome = sealed.Summary.Outcome
 		out.ApplyRecord = sealed
+		attempts, err := ledger.ApplyAttempts(p.ID)
+		if err != nil {
+			return nil, nil, fmt.Errorf("apply: the change ran, and its record could not be read back: %w", err)
+		}
+		out.describeApply(p, attempts)
 		if out.Outcome != "applied" {
 			out.Note = "the change did not fully apply; the apply record says which resources failed and why. Calling apply again retries what did not apply"
 			if drifted := driftedDestroys(sealed); len(drifted) > 0 {

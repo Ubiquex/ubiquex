@@ -51,7 +51,7 @@ func (l *Ledger) AddressesAt(headID string, stack string, includeTombstoned bool
 }
 
 func (l *Ledger) addressesOverChain(chain []*Proposal, stack string, includeTombstoned bool) ([]AddressEntry, error) {
-	resources, err := l.resourcesOverChain(chain, stack, false)
+	resources, err := l.resourcesOverChain(chain, stack)
 	if err != nil {
 		return nil, fmt.Errorf("addresses: %w", err)
 	}
