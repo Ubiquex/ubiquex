@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -129,9 +130,9 @@ type planJSON struct {
 	ProposalHash string           `json:"proposal_hash"`
 	ApprovalURL  string           `json:"approval_url"`
 	BlastRadius  core.BlastRadius `json:"blast_radius"`
-	// UnappliedCreates is the approved changes that create an address this
-	// plan creates too and that no apply has completed.
-	UnappliedCreates []core.UnappliedCreate `json:"unapplied_creates,omitempty"`
+	// UnappliedChanges is the approved changes to an address this plan
+	// changes too, which no apply has completed.
+	UnappliedChanges []core.UnappliedChange `json:"unapplied_changes,omitempty"`
 	// DroppedPlans is the waiting plans that made room for this one.
 	DroppedPlans []string `json:"dropped_plans,omitempty"`
 	Next         string   `json:"next"`
@@ -148,7 +149,8 @@ var planToolDescription = "Propose a change to a served stack. Resolves the inte
 	"The approval page offers only plans this tool made in this running server, and never reads the plan files: changing or adding one there changes nothing on the page. " +
 	"A waiting plan is lost when this server stops, and then has to be planned again. A plan that was approved is in the ledger and is not lost. " +
 	fmt.Sprintf("At most %d plans of a stack wait at once: one more drops the oldest from the approval page, and dropped_plans and next name it. ", maxWaitingPlans) +
-	"If a change that was approved and not applied yet already creates an address this plan creates, unapplied_creates and next name that proposal. The plan is made all the same, and once one of the two is applied the other is refused. " +
+	"If a change that was approved and not applied yet creates, modifies or destroys a resource this plan touches too, unapplied_changes and next name that proposal and what it does. The plan is made all the same, and once one of the two is applied the other is refused. " +
+	"If an earlier create of an address this plan creates may have gone through, next and the approval page say so and name that proposal, because the human has to look for the resource before approving. " +
 	"A plan changes the named stack only: a destroy or override naming another stack's address is refused, whether or not that stack is served. " +
 	"No infrastructure is changed, nothing is added to the ledger, and no acceptance is created: a human has to open approval_url " +
 	"in a browser on the machine running this server and approve it there. You cannot approve it, and no tool can. " +
@@ -156,7 +158,7 @@ var planToolDescription = "Propose a change to a served stack. Resolves the inte
 
 // planNext is the next string plan returns: what happened, then what the
 // agent asks the human to do.
-func planNext(stack, approvalURL string, pruned int, dropped []string, unapplied []core.UnappliedCreate) string {
+func planNext(stack, approvalURL string, pruned int, dropped []string, unapplied []core.UnappliedChange, inputs []core.ResolutionInput) string {
 	removed := ""
 	if pruned > 0 {
 		removed = fmt.Sprintf(" and %d older plan file(s) for this stack that the ledger had moved past were deleted", pruned)
@@ -166,7 +168,7 @@ func planNext(stack, approvalURL string, pruned int, dropped []string, unapplied
 		noRoom = fmt.Sprintf("No more than %d plans of a stack wait at once, so the oldest was dropped and can no longer be approved: %s. ", maxWaitingPlans, strings.Join(dropped, ", "))
 	}
 	return "The plan is waiting for approval in this server, and is lost if the server stops before then. A copy was saved as a file in the stack's .ubx/plans/" + removed +
-		". " + noRoom + unappliedCreatesNext(unapplied) + "No infrastructure has been changed and nothing has been approved. Ask the human to open " + approvalURL + " in a browser on the machine running ubx, " +
+		". " + noRoom + unappliedNext(unapplied) + earlierCreatesNext(inputs) + "No infrastructure has been changed and nothing has been approved. Ask the human to open " + approvalURL + " in a browser on the machine running ubx, " +
 		"read the change, and approve it there if it is right. You cannot approve it yourself. When they say they have, " +
 		"call apply with stack " + stack + " and this proposal_hash."
 }
@@ -251,7 +253,7 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 		}
 		dropped := st.plans.dropOldest(maxWaitingPlans)
 
-		unapplied, err := ledger.UnappliedCreates(p)
+		unapplied, err := ledger.UnappliedChanges(p, st.declares())
 		if err != nil {
 			return nil, nil, fmt.Errorf("plan: %w", err)
 		}
@@ -269,9 +271,9 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 			ProposalHash:     hash,
 			ApprovalURL:      handle.URL,
 			BlastRadius:      p.BlastRadius,
-			UnappliedCreates: unapplied,
+			UnappliedChanges: unapplied,
 			DroppedPlans:     dropped,
-			Next:             planNext(st.Name, handle.URL, pruned, dropped, unapplied),
+			Next:             planNext(st.Name, handle.URL, pruned, dropped, unapplied, p.Resolution.Inputs),
 			Render:           string(render),
 		}, nil
 	})
@@ -361,7 +363,7 @@ const applyToolDescription = "Apply a planned change that a human has already ap
 	"A proposal_hash that is another stack's is refused before any provider is started, in the same words as one that does not exist. " +
 	"Before starting the provider it also checks the ledger, and refuses with nothing changed if any check fails: " +
 	"every resource it creates, modifies or destroys is in the named stack, and has one entry in the change; " +
-	"nothing it creates is at an address the ledger held as live when the change was planned, or that another proposal has made live since, in which case the refusal names that proposal; no create states what the resource is, which only an adoption does; " +
+	"nothing it creates is at an address the ledger held as live when the change was planned, or that another proposal has made live since, and nothing it modifies or destroys is something another proposal has changed since, by an apply, an adoption or a drift record; either way the refusal names that proposal; no create states what the resource is, which only an adoption does; " +
 	"every proposal the change builds on, this one included, still hashes to its own id, so none was edited after it was written; " +
 	"the acceptance method is loopback (the approval page) or local (`ubx accept` or `ubx ship`), never a removed or unknown method; " +
 	"for a loopback acceptance, the stored page the human was shown still hashes to the acceptance's rendered_hash; " +
@@ -377,9 +379,9 @@ const applyToolDescription = "Apply a planned change that a human has already ap
 	"A resource whose destroy an earlier call began without learning the result is only looked up, to find out whether it is gone. " +
 	"Someone else's change to it in that time cannot be told apart, so if you see present_differs_excused, tell the human which attributes it names. " +
 	"A local acceptance carries no record of what was shown, so the apply record's acceptance_tier says \"convenience\" for it, and \"loopback_render_checked\" otherwise. " +
-	"Safe to call again: a change already applied is reported, not applied twice. " +
-	"The one exception is a create whose result is unknown. The resource may exist, and calling apply again creates another, so note names it: the human has to check the provider first. " +
-	"If an earlier call was interrupted while creating a resource, this one does not create it, and reports it as such a create. " +
+	"One apply of a stack runs at a time, `ubx ship` included: a second one is refused at once, and changes nothing. That does not hold for a stack whose ledger is in a remote store, nor between two copies of the repository. " +
+	"Safe to call again: a change already applied is reported, not applied twice, and a change with a create whose result is unknown is refused before the provider is started, because the resource may exist and nothing can look it up. " +
+	"The refusal names the resource and says what the human has to find out and what to do then. note names it too, when a call leaves one behind. " +
 	"Returns the acceptance (who approved, how, and the hash of what they were shown), the outcome, and the apply record. " +
 	"outcome is applied, partially_applied, failed (the provider was asked and nothing is known to have changed) or refused (ubx stopped before changing anything). The apply record is as the ledger keeps it, and its own summary says failed for a refused one too. " +
 	"words explains each word in the answer that is not plain, such as unknown_post_timeout, which does not mean that anything timed out."
@@ -435,6 +437,16 @@ func registerApplyTool(server *mcp.Server, served *servedStacks, channel approva
 		if err := p.CheckOwnStack(); err != nil {
 			return nil, nil, fmt.Errorf("not applied: proposal %s cannot be applied: %w", p.ID, err)
 		}
+		// One apply of a stack at a time (UBI-353), and what follows is read
+		// with the lock held.
+		ledger, release, err := ledger.LockApply()
+		if errors.Is(err, core.ErrApplyRunning) {
+			return nil, nil, fmt.Errorf("not applied: %w. This call changed nothing. Call apply again with the same proposal_hash once that one has ended", err)
+		}
+		if err != nil {
+			return nil, nil, fmt.Errorf("not applied: %w", err)
+		}
+		defer release()
 		// ADR 0009, before a provider is started: the chain this change
 		// builds on hashes to its ids, and the acceptance is one that
 		// executes. executor.Ship runs the same gate again, so this is
@@ -445,6 +457,13 @@ func registerApplyTool(server *mcp.Server, served *servedStacks, channel approva
 		// Ship checks this again too. Here it is before a provider starts.
 		if err := ledger.VerifyPlan(p, st.declares()); err != nil {
 			return nil, nil, fmt.Errorf("not applied: proposal %s: %w", p.ID, err)
+		}
+		before, err := ledger.ApplyAttempts(p.ID)
+		if err != nil {
+			return nil, nil, fmt.Errorf("not applied: %w", err)
+		}
+		if unknown := core.UnknownCreates(p, before); len(unknown) > 0 {
+			return nil, nil, fmt.Errorf("not applied: proposal %s cannot be applied again, and this call changed nothing. %s", p.ID, unknownCreateAdvice(p, before, unknown))
 		}
 
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
@@ -489,7 +508,7 @@ func registerApplyTool(server *mcp.Server, served *servedStacks, channel approva
 		out.describeApply(p, attempts)
 		if out.Outcome != "applied" {
 			out.Note = "the change did not fully apply; the apply record says which resources failed and why"
-			unknown := unknownCreates(p, attempts)
+			unknown := core.UnknownCreates(p, attempts)
 			if len(unknown) == 0 {
 				out.Note += ". Calling apply again retries what did not apply"
 			}
@@ -498,13 +517,53 @@ func registerApplyTool(server *mcp.Server, served *servedStacks, channel approva
 					"Calling apply again does not help while it differs, and neither does planning again until the ledger has recorded what is there now. No tool here does that: a human runs `ubx scan`, then `ubx accept`. "+
 					"The apply record says what differs and what was applied", strings.Join(drifted, ", "))
 			}
+			if neither := neitherModifies(sealed); len(neither) > 0 {
+				out.Note += fmt.Sprintf(". Calling apply again does not help %s: it is neither as it was nor as this change asked for. "+
+					"A human has to look at it, and record what is there now with `ubx scan` and `ubx accept`. Then plan the change again if it is still wanted", strings.Join(neither, ", "))
+			}
 			if len(unknown) > 0 {
-				out.Note += fmt.Sprintf(". Do not call apply again yet: %s may exist, because nobody knows whether the create went through, and calling apply again creates another. "+
-					"Ask the human to look at the provider first. If it is not there, call apply again. If it is, they adopt it with `ubx scan --lookup`, and what is left of this change has to be planned again", strings.Join(unknown, ", "))
+				out.Note += ". Do not call apply again, it is refused. " + unknownCreateAdvice(p, attempts, unknown)
 			}
 		}
 		return nil, out, nil
 	})
+}
+
+// unknownCreateAdvice is what has to happen before anything more is done
+// about a change that may have created unknown (UBI-353). Only a person can
+// find out, so it is written for the agent to relay.
+func unknownCreateAdvice(p *core.Proposal, attempts []*core.ApplyRecord, unknown []core.Address) string {
+	var names, adopt, rest []string
+	for _, addr := range unknown {
+		names = append(names, addr.String())
+		adopt = append(adopt, fmt.Sprintf("`ubx scan --stack %s --type %s --name %s --lookup <what identifies it>`", addr.Stack, addr.Type, addr.Name))
+	}
+	for _, c := range proposalTargets(p) {
+		if !slices.Contains(unknown, c.addr) && changeOutcome(p.Kind, attempts, c.addr) != outcomeApplied {
+			rest = append(rest, c.addr.String())
+		}
+	}
+	advice := fmt.Sprintf("%s may exist: the provider was asked to create it, and nobody knows whether that went through. "+
+		"Ask the human to look at the provider and find out whether it is there. "+
+		"If it is not there, call plan with the create again, and have the human approve that plan. "+
+		"If it is there, a human adopts it with %s, then `ubx accept` on the proposal that writes. ",
+		strings.Join(names, ", "), strings.Join(adopt, " and "))
+	if len(rest) > 0 {
+		return advice + fmt.Sprintf("The rest of this change that was not applied is not applied by this proposal any more: put %s into the new plan too, or into one of its own. What was applied stays applied", strings.Join(rest, ", "))
+	}
+	return advice + "Everything else in this change was applied, and stays so"
+}
+
+// neitherModifies lists the resources rec found to be neither as they were
+// nor as asked for.
+func neitherModifies(rec *core.ApplyRecord) []string {
+	var out []string
+	for _, ra := range rec.Resources {
+		if n := len(ra.Reconciliation); n > 0 && ra.Reconciliation[n-1].Outcome == executor.OutcomeNeither {
+			out = append(out, ra.Address.String())
+		}
+	}
+	return out
 }
 
 // driftedDestroys lists the resources rec did not destroy because they are

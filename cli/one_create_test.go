@@ -98,32 +98,25 @@ func TestApprovedCreate_ResumesWhatItCreatedItself(t *testing.T) {
 			map[string]any{"type": "fake_widget", "name": "last", "op": "create", "config": map[string]any{"name": "last"}, "depends_on": []any{"payments.fake_widget.b"}},
 		},
 	})
-	blocker := filepath.Join(os.Getenv("FAKEPROVIDER_STATE_DIR"), "last.msgpack")
-	if err := os.MkdirAll(blocker, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	unblock := blockCreate(t, "last")
 	if out := g.apply(t, hash); out.Outcome != "partially_applied" {
 		t.Fatalf("fixture: outcome %q, want partially_applied: %+v", out.Outcome, out.ApplyRecord)
 	}
-	if err := os.Remove(blocker); err != nil {
-		t.Fatal(err)
-	}
+	unblock()
 	g.refusedEverywhere(t, other, 1, "payments.fake_widget.b", hash)
-	if out := g.apply(t, hash); out.Outcome != "applied" {
-		t.Errorf("outcome %q, want applied: %+v", out.Outcome, out.ApplyRecord)
-	}
+	ubx(t, "ship", hash, "--confirm-create-again", "payments.fake_widget.last", "--provider", g.providerPath(), "--ledger-dir", g.root)
 	if got := madeAtProvider(t); got != "b last" {
 		t.Errorf("the provider holds %q", got)
 	}
 }
 
-// TestPlan_NamesAnApprovedCreateNotApplied: plan tells, and does not refuse.
-func TestPlan_NamesAnApprovedCreateNotApplied(t *testing.T) {
+// TestPlan_NamesApprovedChangesNotApplied: plan tells, and does not refuse.
+func TestPlan_NamesApprovedChangesNotApplied(t *testing.T) {
 	h := newChangeHarness(t)
 	quiet := func(what string, p planJSON) {
 		t.Helper()
-		if len(p.UnappliedCreates) != 0 || strings.Contains(p.Next, "already creates") {
-			t.Errorf("%s: %v, %s", what, p.UnappliedCreates, p.Next)
+		if len(p.UnappliedChanges) != 0 || strings.Contains(p.Next, "have not been applied yet") {
+			t.Errorf("%s: %v, %s", what, p.UnappliedChanges, p.Next)
 		}
 	}
 	quiet("nothing approved", h.plan(t, createB("b-waiting")))
@@ -131,9 +124,9 @@ func TestPlan_NamesAnApprovedCreateNotApplied(t *testing.T) {
 	quiet("another address", h.plan(t, createWidget("c")))
 
 	second := h.plan(t, createB("b-two"))
-	want := core.UnappliedCreate{Address: "payments.fake_widget.b", ProposalID: first}
-	if !slices.Equal(second.UnappliedCreates, []core.UnappliedCreate{want}) || !strings.Contains(second.Next, "payments.fake_widget.b by proposal "+first) {
-		t.Errorf("got %v\n%s", second.UnappliedCreates, second.Next)
+	want := core.UnappliedChange{Address: "payments.fake_widget.b", Op: core.OpCreate, ProposalID: first}
+	if !slices.Equal(second.UnappliedChanges, []core.UnappliedChange{want}) || !strings.Contains(second.Next, "proposal "+first+" is to create payments.fake_widget.b") {
+		t.Errorf("got %v\n%s", second.UnappliedChanges, second.Next)
 	}
 	if status, _ := getPage(t, second.ApprovalURL); status != http.StatusOK {
 		t.Errorf("the page does not offer it: status %d", status)
@@ -142,9 +135,21 @@ func TestPlan_NamesAnApprovedCreateNotApplied(t *testing.T) {
 	intent := filepath.Join(t.TempDir(), "intent.json")
 	writeFile(t, intent, strings.Replace(intentDoc("create", "b-three", "prod"), `"name":"a"`, `"name":"b"`, 1))
 	out := ubx(t, "plan", intent, "--provider", fakeProviderBinary, "--full-hashes", "--ledger-dir", h.root)
-	if !strings.Contains(out, "already approved, and not applied yet:\n    payments.fake_widget.b is created by proposal "+first+" too") {
+	if !strings.Contains(out, "already approved, and not applied yet:\n    payments.fake_widget.b: proposal "+first+" is to create it") {
 		t.Errorf("ubx plan:\n%s", out)
 	}
+
+	// The same for what is there already.
+	adopt(t, h.root, paymentsAddr("fake_widget", "d"), `{"id":"d","name":"d","tags":{}}`, `{"id":"d","name":"d"}`)
+	rename := h.planApproved(t, renameWidget("d", "renamed"))
+	remove := map[string]any{"intent": map[string]any{"summary": "remove d"}, "destroys": []any{"payments.fake_widget.d"}}
+	destroy := h.planApproved(t, remove)
+	third := h.plan(t, remove)
+	both := []core.UnappliedChange{{Address: "payments.fake_widget.d", Op: core.OpModify, ProposalID: rename}, {Address: "payments.fake_widget.d", Op: core.OpDestroy, ProposalID: destroy}}
+	if !slices.Equal(third.UnappliedChanges, both) {
+		t.Errorf("got %+v", third.UnappliedChanges)
+	}
+	saysAll(t, "next", third.Next, []string{"proposal " + rename + " is to modify payments.fake_widget.d", "proposal " + destroy + " is to destroy payments.fake_widget.d"})
 }
 
 // twoEntries is every kind of proposal with two entries for one address,

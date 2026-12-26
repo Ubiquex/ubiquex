@@ -35,6 +35,10 @@ const (
 	// OutcomeGoneCauseUnknown: it is gone, and ubx asked for its destroy,
 	// but nothing shows that ubx's call is what removed it (UBI-350).
 	OutcomeGoneCauseUnknown = "gone_cause_unknown"
+	// OutcomeNeither: a later attempt read back a modify whose result was
+	// never learned, and found neither the old value nor the new one
+	// (UBI-353). Detail names the attributes.
+	OutcomeNeither = "neither_old_nor_new"
 )
 
 // firstRead is what the first check of an attempt found at a destroy

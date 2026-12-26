@@ -1,51 +1,122 @@
 package core
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+)
 
-// UnappliedCreate is an approved create that no apply has completed.
-type UnappliedCreate struct {
+// The verbs of UnappliedChange.Op.
+const (
+	OpCreate  = "create"
+	OpModify  = "modify"
+	OpDestroy = "destroy"
+)
+
+// UnappliedChange is an approved change to one address that no apply has
+// completed.
+type UnappliedChange struct {
 	Address    string `json:"address"`
+	Op         string `json:"op"`
 	ProposalID string `json:"proposal_id"`
+	// ResultUnknown is whether it was tried and nobody knows what became of
+	// it. For a create, the resource may exist.
+	ResultUnknown bool `json:"result_unknown,omitempty"`
 }
 
-// UnappliedCreates lists the proposals in the ledger that create an address
-// p creates too and whose create has not been applied, oldest first. Whichever
-// is applied first stops the other (VerifyPlan). One whose apply failed is
-// listed as well: it can be applied again, and its resource may exist. One
-// that something else has stopped already is not.
-func (l *Ledger) UnappliedCreates(p *Proposal) ([]UnappliedCreate, error) {
-	if p.Kind != KindChange || len(p.Delta.Creates) == 0 {
+// UnappliedChanges lists what approved changes would still do to an address
+// p changes too, oldest first for each address. Once one of the two is
+// applied the other is refused (VerifyPlan). One whose apply failed is
+// listed: it can be applied again. One that VerifyPlan refuses by now is
+// not, because it can't. declared is as for VerifyPlan.
+//
+// An approved drift_revert is not listed. It is the ledger's word from the
+// moment it is accepted, applied or not, so p was planned on it.
+func (l *Ledger) UnappliedChanges(p *Proposal, declared func(source string) bool) ([]UnappliedChange, error) {
+	if p.Kind != KindChange {
 		return nil, nil
 	}
 	chain, err := l.Chain()
 	if err != nil {
-		return nil, fmt.Errorf("unapplied creates: %w", err)
+		return nil, fmt.Errorf("unapplied changes: %w", err)
 	}
-	var out []UnappliedCreate
-	for _, raw := range p.Delta.Creates {
-		addr, err := createdAddress(raw)
-		if err != nil {
-			return nil, err
-		}
+	// Of each earlier change that touches one of p's addresses.
+	canApply := map[string]bool{}
+	var out []UnappliedChange
+	for _, addr := range changedAddresses(p) {
 		for _, earlier := range chain {
-			if earlier.Kind != KindChange || !earlier.SetsOutToCreate(addr) {
+			op := earlier.opOn(addr)
+			if earlier.Kind != KindChange || op == "" {
 				continue
 			}
-			_, _, _, applied, err := l.shippedCreateFold(earlier.ID, addr)
+			attempts, err := l.ApplyAttempts(earlier.ID)
 			if err != nil {
-				return nil, fmt.Errorf("unapplied creates: %w", err)
+				return nil, fmt.Errorf("unapplied changes: %w", err)
 			}
-			if applied {
+			last := lastCall(attempts, addr)
+			if last == ResourceApplied {
 				continue
 			}
-			stopped, _, err := l.madeLiveSince(chain, earlier.ID, earlier.Parent, addr)
-			if err != nil {
-				return nil, fmt.Errorf("unapplied creates: %w", err)
+			can, checked := canApply[earlier.ID]
+			if !checked {
+				err := l.VerifyPlan(earlier, declared)
+				if err != nil && !refusesPlan(err) {
+					return nil, fmt.Errorf("unapplied changes: %w", err)
+				}
+				can = err == nil
+				canApply[earlier.ID] = can
 			}
-			if stopped == nil {
-				out = append(out, UnappliedCreate{Address: addr.String(), ProposalID: earlier.ID})
+			if can {
+				out = append(out, UnappliedChange{Address: addr.String(), Op: op, ProposalID: earlier.ID, ResultUnknown: resultUnknown(last)})
 			}
 		}
 	}
 	return out, nil
+}
+
+// refusesPlan tells what VerifyPlan says of a proposal from a ledger it
+// could not read.
+func refusesPlan(err error) bool {
+	for _, refusal := range []error{ErrDisagreesWithLedger, ErrAlreadyManaged, ErrOutsideStack, ErrTwoEntries, ErrAmbiguousKeys, ErrMisspelledKey} {
+		if errors.Is(err, refusal) {
+			return true
+		}
+	}
+	return false
+}
+
+// changedAddresses is every address p has an entry for.
+func changedAddresses(p *Proposal) []Address {
+	var out []Address
+	for _, raw := range p.Delta.Creates {
+		if addr, err := createdAddress(raw); err == nil {
+			out = append(out, addr)
+		}
+	}
+	for i := range p.Delta.Modifies {
+		out = append(out, p.Delta.Modifies[i].Target)
+	}
+	for i := range p.Delta.Destroys {
+		out = append(out, p.Delta.Destroys[i].Address)
+	}
+	return out
+}
+
+// opOn is what p's entry for addr does to it, or "" if it has none.
+func (p *Proposal) opOn(addr Address) string {
+	for _, raw := range p.Delta.Creates {
+		if at, err := createdAddress(raw); err == nil && at == addr {
+			return OpCreate
+		}
+	}
+	for i := range p.Delta.Modifies {
+		if p.Delta.Modifies[i].Target == addr {
+			return OpModify
+		}
+	}
+	for i := range p.Delta.Destroys {
+		if p.Delta.Destroys[i].Address == addr {
+			return OpDestroy
+		}
+	}
+	return ""
 }

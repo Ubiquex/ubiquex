@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -207,11 +208,14 @@ func TestLastLookup_PassesOverPlansThatCopiedADataSource(t *testing.T) {
 	read(`{"id":"moved"}`)
 	verify("the same object", change(KindChange, `{"id":"moved"}`), false)
 
-	// What came after a proposal's parent does not count against it.
+	// What came after a proposal's parent does not count against its lookup.
+	// It is refused because the resource was changed since (UBI-353).
 	early := change(KindChange, `{"id":"moved"}`)
 	acceptForTest(t, l, change(KindDriftAdopt, `{"id":"again"}`))
 	read(`{"id":"later"}`)
-	verify("a plan the ledger has moved on from", early, false)
+	if err := l.VerifyPlan(early, nil); !errors.Is(err, ErrDisagreesWithLedger) || strings.Contains(err.Error(), "lookup") {
+		t.Errorf("a plan the ledger has moved on from: %v", err)
+	}
 
 	// The data source is in the proposal itself.
 	both := change(KindChange, `{"id":"here"}`, input("data_source", `{"id":"here"}`))

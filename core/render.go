@@ -24,7 +24,7 @@ import (
 // hold bytes they made: VerifyLoopbackAcceptance re-renders a recorded
 // approval by the rules its own bytes name, so an approval does not stop
 // checking out because the page was improved after it.
-const RendererVersion = rendererV2
+const RendererVersion = rendererV3
 
 const (
 	rendererV1 = "ubx-render proposal/v1"
@@ -32,9 +32,14 @@ const (
 	// anything that depends on it, and says that no cost was worked out
 	// where v1 showed the placeholder 0 (UBI-349).
 	rendererV2 = "ubx-render proposal/v2"
+	// rendererV3 says under a create that an earlier create of the address
+	// may have gone through, and which proposal it was (UBI-353).
+	rendererV3 = "ubx-render proposal/v3"
 )
 
-func knownRenderer(version string) bool { return version == rendererV1 || version == rendererV2 }
+func knownRenderer(version string) bool {
+	return version == rendererV1 || version == rendererV2 || version == rendererV3
+}
 
 // RenderProposal renders a proposal for a human deciding whether to accept
 // it (UBI-296). Once an acceptance records the hash of these bytes
@@ -129,11 +134,15 @@ func renderProposalOnce(p *Proposal, hash, version string) ([]byte, error) {
 		len(creates), len(modifies), len(destroys)))
 
 	if len(creates) > 0 {
+		var earlier map[string][]string
+		if version != rendererV1 && version != rendererV2 {
+			earlier = earlierCreates(doc)
+		}
 		r.blank()
 		r.line(fmt.Sprintf("== CREATE (%d) ==", len(creates)))
 		for _, el := range creates {
 			r.blank()
-			renderCreate(&r, el)
+			renderCreate(&r, el, earlier)
 		}
 	}
 	if len(modifies) > 0 {
@@ -184,14 +193,40 @@ func renderProposalOnce(p *Proposal, hash, version string) ([]byte, error) {
 	return r.buf.Bytes(), nil
 }
 
-func renderCreate(r *renderBuf, el interface{}) {
+// maybeThere is what an approver reads under a create of something that an
+// earlier change may have created already.
+const maybeThere = "The resource may be there already: proposal %s asked for it to be created, and nobody knows whether that went through. " +
+	"Look for it at the provider before you approve. If it is there, approving this makes a second one."
+
+// earlierCreates is the proposals that may have created each address, by
+// canonical address. The proposal records them only as resolution.inputs,
+// far below.
+func earlierCreates(doc map[string]interface{}) map[string][]string {
+	out := map[string][]string{}
+	resolution, _ := doc["resolution"].(map[string]interface{})
+	inputs, _ := resolution["inputs"].([]interface{})
+	for _, el := range inputs {
+		in, _ := el.(map[string]interface{})
+		resource, _ := in["resource"].(string)
+		if from, ok := in["from"].(string); ok && in["kind"] == inputKindEarlierCreate {
+			out[resource] = append(out[resource], from)
+		}
+	}
+	return out
+}
+
+func renderCreate(r *renderBuf, el interface{}, earlier map[string][]string) {
 	obj, ok := el.(map[string]interface{})
 	if !ok {
 		r.line("+ create (an element that is not an object)")
 		r.indented(flatten("element", el))
 		return
 	}
+	at := addressOf(obj)
 	r.line("+ create " + takeAddress(obj, ""))
+	for _, by := range earlier[at] {
+		r.line("    " + fmt.Sprintf(maybeThere, renderHeaderValue(by)))
+	}
 	r.indented(flattenObject(obj))
 }
 
@@ -260,6 +295,12 @@ func checkedForDependents(doc map[string]interface{}) map[string]bool {
 func destroyAddress(el interface{}) string {
 	obj, _ := el.(map[string]interface{})
 	addr, _ := obj["address"].(map[string]interface{})
+	return addressOf(addr)
+}
+
+// addressOf is the canonical address of an object with a stack, a type and a
+// name.
+func addressOf(addr map[string]interface{}) string {
 	stack, _ := addr["stack"].(string)
 	typ, _ := addr["type"].(string)
 	name, _ := addr["name"].(string)

@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -60,6 +61,7 @@ func newShipCmd() *cobra.Command {
 		confirmTerminate bool
 		yes              bool
 		fullHashes       bool
+		createAgain      []string
 	)
 
 	cmd := &cobra.Command{
@@ -95,9 +97,16 @@ Safe to re-run: ubx ship is idempotent by contract (ubiquex-knowledge/docs/engin
 prior attempt is skipped -- including, for a change proposal, recovering its real shipped output from
 the ledger so a still-pending dependent can proceed correctly even after a crash between the two; a
 resource left in an unresolved state (a crash, a timeout) is reconciled against live reality before
-anything new is attempted where a lookup key exists; a resource whose restore target is itself a
+anything new is attempted where a lookup key exists; a resource whose create may have gone through
+cannot be looked up, so ubx asks you whether to create it again, or refuses without a terminal unless
+--confirm-create-again names it; a resource whose restore target is itself a
 redacted ($redacted) value is declined every time -- ubx never ships from a salted
 hash, use "ubx revert-plan" for that resource's manual reconciliation steps instead.
+
+One apply of a stack runs at a time, "ubx ship" and the MCP apply tool alike: a second one is refused
+at once and changes nothing. Reading is never blocked. A process that dies leaves no lock behind. This
+holds for every process that uses the same directory on one machine. It does not hold for a remote
+ledger store, nor between two clones of a repository: there, make sure yourself that only one runs.
 
 Freshness is re-verified for every modified resource, immediately before its own attempt -- not just
 once at the start -- so reality moving mid-run is refused, never bulldozed. Every resource a change
@@ -218,6 +227,16 @@ consistency shows its own work instead of sitting silent.`,
 				if gerr := executor.ValidateChangeGraph(draft); gerr != nil {
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: %w", gerr)}
 				}
+				// Nor is anyone asked to sign while another apply runs. It
+				// can still begin during the question, and then the change
+				// is accepted and this command says so below.
+				if !isRecordOnlyKind(draft.Kind) {
+					_, release, lerr := ledger.LockApply()
+					if lerr != nil {
+						return &ExitCodeError{Code: acceptErrorCode(lerr), Err: fmt.Errorf("ship: nothing was accepted or applied: %w", lerr)}
+					}
+					release()
+				}
 				accepted, cerr := confirmAndAccept(cmd, ledger, st, draft, declares, yes)
 				if errors.Is(cerr, errShipDeclined) {
 					return nil
@@ -257,6 +276,14 @@ consistency shows its own work instead of sitting silent.`,
 				}
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: proposal %s is kind %q -- ship only executes drift_revert or change proposals", p.ID, p.Kind)}
 			}
+			// One apply of a stack at a time (UBI-353). Everything the ship is
+			// decided on is read after this, and so is what the person is asked
+			// about below, so no other apply can change it before it is used.
+			ledger, release, err := ledger.LockApply()
+			if err != nil {
+				return &ExitCodeError{Code: acceptErrorCode(err), Err: fmt.Errorf("ship: nothing was applied: %w. The change stays accepted: once that has ended, run `ubx ship %s`", err, p.ID)}
+			}
+			defer release()
 			// ADR 0009's gate, before a provider is launched. executor.Ship
 			// runs it again authoritatively; this is the early exit.
 			if _, _, err := ledger.ReadForExecution(p.ID); err != nil {
@@ -264,6 +291,14 @@ consistency shows its own work instead of sitting silent.`,
 			}
 			if err := ledger.VerifyPlan(p, declares); err != nil {
 				return &ExitCodeError{Code: acceptErrorCode(err), Err: fmt.Errorf("ship: nothing was applied: %w", err)}
+			}
+
+			again, err := confirmCreateAgain(cmd, ledger, st, p, createAgain)
+			if errors.Is(err, errShipDeclined) {
+				return nil
+			}
+			if err != nil {
+				return &ExitCodeError{Code: 1, Err: fmt.Errorf("ship: nothing was applied: %w", err)}
 			}
 
 			ctx, cancel := context.WithTimeout(cmd.Context(), timeout)
@@ -314,7 +349,7 @@ consistency shows its own work instead of sitting silent.`,
 				ctx = executor.WithProgress(ctx, progressFn)
 			}
 
-			sealed, err := executor.Ship(ctx, ledger, pool, source, p)
+			sealed, err := executor.Ship(ctx, ledger, pool, source, p, executor.CreateAgain(again...))
 			// UBI-83: finish unconditionally, before ANY subsequent write --
 			// success, ErrAlreadyApplied, a real error, all alike -- so a
 			// still-open in-place-redrawn row (the run ending mid-phase,
@@ -356,6 +391,7 @@ consistency shows its own work instead of sitting silent.`,
 	cmd.Flags().BoolVar(&confirmDestroys, "confirm-destroys", false, "required for inline local-tier acceptance of any plan with blast_radius.destroys > 0 (ubiquex-knowledge/docs/engine/schema.md); unused when <hash> is already an accepted proposal, since that confirmation already happened at its own accept time -- --confirm-terminate is the identical flag under \"ubx terminate\"'s own human-facing name, either spelling satisfies the other")
 	cmd.Flags().BoolVar(&confirmTerminate, "confirm-terminate", false, "alias for --confirm-destroys -- the name \"ubx terminate\"'s own \"next:\" hint shows, since that's the verb a human actually typed; sets the identical requirement, either flag satisfies both")
 	cmd.Flags().BoolVar(&yes, "yes", false, "skip the interactive \"type yes\" confirmation for inline local-tier acceptance (for CI/scripts) -- the receipt still renders; required on a non-TTY, which never prompts")
+	cmd.Flags().StringArrayVar(&createAgain, "confirm-create-again", nil, "address of a resource to create although an earlier attempt may have created it already: it says that you looked at the provider and it is not there. Repeat it for each. --yes does not cover this")
 	cmd.Flags().BoolVar(&fullHashes, "full-hashes", false, "render every hash in full instead of the default 12-char short form")
 
 	return cmd
@@ -404,7 +440,7 @@ func resolveAndValidatePlan(ledger *core.Ledger, ledgerDir, hash string, confirm
 	// --propose`/`ubx terminate` printed as their own short "next: ubx
 	// ship <shorthash>" handoff, not just plan.go's own full-hash output.
 	fullHash, draft, err = resolvePlanHash(ledgerDir, hash)
-	if errors.Is(err, core.ErrAmbiguousKeys) {
+	if errors.Is(err, core.ErrAmbiguousKeys) || errors.Is(err, core.ErrMisspelledKey) {
 		return nil, "", err
 	}
 	if err != nil {
@@ -511,6 +547,7 @@ func confirmAndAccept(cmd *cobra.Command, ledger *core.Ledger, st *styler, draft
 	// by the time it is shipped, and the person shipping is not always
 	// the person who planned.
 	renderOrphanCheck(out, st, draft.Resolution.Inputs)
+	renderEarlierCreates(out, st, draft.Resolution.Inputs)
 
 	if !yes {
 		if !isTerminal(cmd.InOrStdin()) {
@@ -532,6 +569,45 @@ func confirmAndAccept(cmd *cobra.Command, ledger *core.Ledger, st *styler, draft
 		return nil, staleplanError(ledger, draft)
 	}
 	return accepted, err
+}
+
+// confirmCreateAgain asks about every resource p creates that an earlier
+// attempt may have created already, and returns those to create (UBI-353).
+// Nothing can look such a resource up, so ubx cannot tell, and a second
+// create would make a second resource. confirmed is what
+// --confirm-create-again named; the person is asked about the rest.
+func confirmCreateAgain(cmd *cobra.Command, ledger *core.Ledger, st *styler, p *core.Proposal, confirmed []string) ([]core.Address, error) {
+	attempts, err := ledger.ApplyAttempts(p.ID)
+	if err != nil {
+		return nil, err
+	}
+	unknown := core.UnknownCreates(p, attempts)
+	var ask []string
+	for _, addr := range unknown {
+		if !slices.Contains(confirmed, addr.String()) {
+			ask = append(ask, addr.String())
+		}
+	}
+	if len(ask) == 0 {
+		return unknown, nil
+	}
+	out := cmd.OutOrStdout()
+	said := fmt.Sprintf("an earlier attempt asked for %s to be created, and nobody knows whether that went through. Look at the provider", strings.Join(ask, ", "))
+	adopt := "If it is there, adopt it with `ubx scan --lookup` and `ubx accept`, and plan whatever else this change did not apply again"
+	if !isTerminal(cmd.InOrStdin()) {
+		return nil, fmt.Errorf("%s. If it is not there, pass --confirm-create-again %s. %s", said, strings.Join(ask, " --confirm-create-again "), adopt)
+	}
+	fmt.Fprintf(out, "%s %s. %s. If you create it again while it is there, there will be two\n", st.Yellow("warning:"), said, adopt)
+	fmt.Fprint(out, "\nIs it not there, and should it be created? Only 'yes' accepted: ")
+	typed := ""
+	if scanner := bufio.NewScanner(cmd.InOrStdin()); scanner.Scan() {
+		typed = scanner.Text()
+	}
+	if typed != "yes" {
+		fmt.Fprintln(out, "ship aborted -- nothing applied")
+		return nil, errShipDeclined
+	}
+	return unknown, nil
 }
 
 // staleplanError turns a parent mismatch into the one thing the person

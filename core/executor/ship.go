@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -477,17 +478,39 @@ func parseDebugDelay(envVar string) time.Duration {
 // longer exists as a Ship-level parameter -- it comes exclusively from
 // the pool now, per provider, never a single value assumed correct for
 // every node.
-func Ship(ctx context.Context, l *core.Ledger, pool ApplierPool, providerSource string, p *core.Proposal) (*core.ApplyRecord, error) {
+//
+// One apply of a stack runs at a time. Ship takes the stack's apply lock
+// before it checks anything, or uses the one l holds already
+// (core.Ledger.LockApply), and returns core.ErrApplyRunning if another apply
+// has it (UBI-353).
+//
+// It refuses a change with a create whose result is unknown
+// (core.UnknownCreates), because running it again would make a second
+// resource if the first create went through, and nothing can look that up.
+// CreateAgain says that a person has.
+func Ship(ctx context.Context, l *core.Ledger, pool ApplierPool, providerSource string, p *core.Proposal, opts ...ShipOption) (*core.ApplyRecord, error) {
 	switch p.Kind {
 	case core.KindDriftRevert, core.KindChange:
 	default:
 		return nil, fmt.Errorf("%w: got %s", ErrUnsupportedKind, p.Kind)
 	}
+	var o shipOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
+	l, release, err := l.LockApply()
+	if err != nil {
+		return nil, fmt.Errorf("ship: nothing was applied: %w", err)
+	}
+	defer release()
 	tier, err := checkExecutable(l, p)
 	if err != nil {
 		return nil, err
 	}
 	if err := l.VerifyPlan(p, declaredBy(pool, providerSource)); err != nil {
+		return nil, fmt.Errorf("ship: nothing was applied: %w", err)
+	}
+	if err := o.checkUnknownCreates(l, p); err != nil {
 		return nil, fmt.Errorf("ship: nothing was applied: %w", err)
 	}
 	switch p.Kind {
@@ -502,6 +525,37 @@ func Ship(ctx context.Context, l *core.Ledger, pool ApplierPool, providerSource 
 	default:
 		return nil, fmt.Errorf("%w: got %s", ErrUnsupportedKind, p.Kind)
 	}
+}
+
+// ErrCreateResultUnknown refuses a change that would repeat a create which
+// may have gone through.
+var ErrCreateResultUnknown = errors.New("may exist already: an earlier attempt asked for it to be created, and nobody knows whether that went through")
+
+// ShipOption is one of Ship's options.
+type ShipOption func(*shipOptions)
+
+type shipOptions struct {
+	createAgain []core.Address
+}
+
+// CreateAgain lets Ship create resources whose earlier create has an unknown
+// result. Pass it only what a person has looked for at the provider and not
+// found.
+func CreateAgain(addrs ...core.Address) ShipOption {
+	return func(o *shipOptions) { o.createAgain = append(o.createAgain, addrs...) }
+}
+
+func (o *shipOptions) checkUnknownCreates(l *core.Ledger, p *core.Proposal) error {
+	attempts, err := l.ApplyAttempts(p.ID)
+	if err != nil {
+		return err
+	}
+	for _, addr := range core.UnknownCreates(p, attempts) {
+		if !slices.Contains(o.createAgain, addr) {
+			return fmt.Errorf("%s %w", addr, ErrCreateResultUnknown)
+		}
+	}
+	return nil
 }
 
 // checkExecutable is ADR 0009's gate, run before any provider is reached
@@ -624,7 +678,7 @@ func shipDriftRevert(ctx context.Context, l *core.Ledger, app Applier, providerS
 				}
 				continue
 			}
-			outcome := reconcileLoop(ctx, app, m.Target, lookup, m, providerSource, providerConfig, rcd, ra)
+			outcome := reconcileLoop(ctx, app, m.Target, lookup, m, providerSource, providerConfig, rcd, ra, true)
 			rcd.tally(outcome)
 			if err := rcd.persist(); err != nil {
 				return nil, err
@@ -746,7 +800,7 @@ func shipDriftRevert(ctx context.Context, l *core.Ledger, app Applier, providerS
 		if err := rcd.persist(); err != nil {
 			return nil, err
 		}
-		outcome := reconcileLoop(ctx, app, m.Target, lookup, m, providerSource, providerConfig, rcd, ra)
+		outcome := reconcileLoop(ctx, app, m.Target, lookup, m, providerSource, providerConfig, rcd, ra, false)
 		rcd.tally(outcome)
 		if err := rcd.persist(); err != nil {
 			return nil, err
@@ -793,7 +847,12 @@ func sealOutcome(l *core.Ledger, rec *core.ApplyRecord, startedAt string, resour
 // answer resolves still_unknown. Every attempt -- conclusive or not -- is
 // appended to ra.Reconciliation; the final transition is always recorded
 // before returning.
-func reconcileLoop(ctx context.Context, app Applier, addr core.Address, lookup json.RawMessage, mod core.Modification, providerSource string, providerConfig json.RawMessage, rcd *recorder, ra *core.ResourceApply) core.ResourceState {
+//
+// later says that the change was asked for by an earlier attempt. If what is
+// there now is neither the old value nor the new one, reading it again in yet
+// another attempt will hardly settle it, and the change would never finish.
+// It ends as failed, with OutcomeNeither, for a person to look at (UBI-353).
+func reconcileLoop(ctx context.Context, app Applier, addr core.Address, lookup json.RawMessage, mod core.Modification, providerSource string, providerConfig json.RawMessage, rcd *recorder, ra *core.ResourceApply, later bool) core.ResourceState {
 	for attempt := 0; attempt < maxReconcileAttempts; attempt++ {
 		emitProgress(ctx, ProgressEvent{
 			Address: addr.String(), Kind: "reconcile_attempt",
@@ -818,11 +877,20 @@ func reconcileLoop(ctx context.Context, app Applier, addr core.Address, lookup j
 			time.Sleep(reconcileRetryInterval)
 			continue
 		}
+		detail := ""
+		if verdict == "inconclusive" && later && attempt == maxReconcileAttempts-1 {
+			verdict, detail = OutcomeNeither, "neither what it was nor what this change asked for: "+nameAttributes(notAsAsked(observed, mod))
+		}
 		rcd.mutate(ra, func(ra *core.ResourceApply) {
-			ra.Reconciliation = append(ra.Reconciliation, core.ReconciliationAttempt{At: at, Outcome: verdict})
+			ra.Reconciliation = append(ra.Reconciliation, core.ReconciliationAttempt{At: at, Outcome: verdict, Detail: detail})
 		})
 
 		switch verdict {
+		case OutcomeNeither:
+			rcd.recordErr(ctx, ra, "an earlier attempt asked for this change and never learned the result. The resource is now "+detail+
+				". Somebody has to look at it: record what is there now (`ubx scan`, then `ubx accept` on the proposal it writes), and plan the change again if it is still wanted", core.ErrorTerminal)
+			rcd.transition(ctx, ra, core.ResourceFailed, "it is neither as it was nor as asked for")
+			return core.ResourceFailed
 		case "applied":
 			rcd.transition(ctx, ra, core.ResourceApplied, "confirmed by reconciliation")
 			return core.ResourceApplied
@@ -834,6 +902,30 @@ func reconcileLoop(ctx context.Context, app Applier, addr core.Address, lookup j
 	}
 	rcd.transition(ctx, ra, core.ResourceStillUnknown, "reconciliation exhausted its retry budget without a conclusive answer")
 	return core.ResourceStillUnknown
+}
+
+// notAsAsked names the attributes mod changes that do not have the value it
+// asked for in observed.
+func notAsAsked(observed json.RawMessage, mod core.Modification) []string {
+	var state map[string]interface{}
+	_ = json.Unmarshal(observed, &state) // reconciliationVerdict has decoded it
+	var out []string
+	for path, raw := range mod.After {
+		var want interface{}
+		if got, ok := dotGet(state, path); json.Unmarshal(raw, &want) != nil || !ok || !reflect.DeepEqual(got, want) {
+			out = append(out, path)
+		}
+	}
+	for path := range mod.Before {
+		if _, changes := mod.After[path]; changes {
+			continue
+		}
+		if _, present := dotGet(state, path); present {
+			out = append(out, path)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // reconciliationVerdict compares a freshly observed resource state against
@@ -962,12 +1054,6 @@ type resourceHistory struct {
 	// unknown_post_timeout transition says in its Detail. An attempt that
 	// resumes after a crash needs it to record the right outcome.
 	lastApplyClaimedSuccess bool
-
-	// interrupted is whether the last attempt that asked for a change to
-	// this address recorded nothing after asking: the process died, and so
-	// said nothing to anyone (UBI-350). Later attempts that could not look
-	// into it leave it so.
-	interrupted bool
 }
 
 // unresolved reports whether the provider was asked for a change to this
@@ -1015,11 +1101,9 @@ func foldResourceHistory(attempts []*core.ApplyRecord, addr core.Address) resour
 				switch t.State {
 				case core.ResourceInFlight:
 					asked = true
-					h.interrupted, h.lastApplyClaimedSuccess = true, false
+					h.lastApplyClaimedSuccess = false
 				case core.ResourceUnknownPostTimeout:
-					h.interrupted, h.lastApplyClaimedSuccess = false, t.Detail != ""
-				case core.ResourceApplied, core.ResourceFailed:
-					h.interrupted = false
+					h.lastApplyClaimedSuccess = t.Detail != ""
 				}
 			}
 			if asked {
@@ -2077,18 +2161,10 @@ func retryCreateOnDependencyNotVisible(ctx context.Context, app Applier, addr co
 // (VerifyFreshness and ReadAndFingerprint each call it again), confirmed
 // safe there against a real provider across UBI-26's own live sessions.
 //
-// An earlier attempt that died while it was creating is not followed by a
-// second create (UBI-350). Nothing can be looked up, so the resource stays
-// unknown, and this attempt says what that one could not: that it may
-// exist. An attempt after this one creates it, as it does after any create
-// whose result is unknown.
+// It creates whatever an earlier attempt did. Ship has refused by now if
+// that may have made the resource and no person has looked (CreateAgain).
 func shipCreate(ctx context.Context, app Applier, providerConfig json.RawMessage, cn *createNode, ra *core.ResourceApply, resultsByAddr map[string]json.RawMessage, hist resourceHistory, rcd *recorder) error {
 	rcd.transition(ctx, ra, core.ResourcePending, "")
-
-	if hist.interrupted {
-		return unknownCreate(ctx, ra, rcd, "an earlier attempt was interrupted while creating this", errors.New(
-			"an earlier attempt was interrupted while it was creating this resource, and recorded no answer from the provider, so the resource may exist. This attempt did not create it again. Check the provider before applying again"))
-	}
 
 	if hist.attemptsInFlight >= maxApplyAttemptsPerResource {
 		return rcd.stopped(ctx, ra, hist, fmt.Sprintf("retry budget exhausted after %d attempt(s)", hist.attemptsInFlight), core.ErrorTerminal)
@@ -2208,14 +2284,8 @@ func shipCreate(ctx context.Context, app Applier, providerConfig json.RawMessage
 	// with no lookup key recorded, a wrongly-definite failure does not just
 	// mis-record the resource, it removes it from ubx's world entirely, and
 	// the next ship creates a second one.
-	return unknownCreate(ctx, ra, rcd, "", applyErr)
-}
-
-// unknownCreate records that a create was asked for and may have gone
-// through, and says so to whoever is watching.
-func unknownCreate(ctx context.Context, ra *core.ResourceApply, rcd *recorder, detail string, why error) error {
-	rcd.recordErr(ctx, ra, why.Error(), applyErrorClassification(why))
-	rcd.transition(ctx, ra, core.ResourceUnknownPostTimeout, detail)
+	rcd.recordErr(ctx, ra, applyErr.Error(), applyErrorClassification(applyErr))
+	rcd.transition(ctx, ra, core.ResourceUnknownPostTimeout, "")
 	rcd.tally(core.ResourceStillUnknown)
 
 	// Said out loud, because nothing else will say it. Every other path
@@ -2238,11 +2308,11 @@ func unknownCreate(ctx context.Context, ra *core.ResourceApply, rcd *recorder, d
 		Address: ra.Address.String(),
 		Kind:    "unverified",
 		Detail: fmt.Sprintf(`Nobody knows whether this create went through, so this resource
-may exist in the provider. Nothing is recorded for it, which means a
-re-ship would try to create it again.
+may exist in the provider. The ledger does not hold it.
 
-Check the provider. If it is not there, re-ship normally. If it is,
-adopt it and no second create happens:
+Look for it at the provider. If it is not there, ship this change again
+and confirm that it is to be created. If it is, adopt it, and plan
+whatever else this change did not apply again:
 
   ubx scan --stack %s --type %s --name %s --lookup '<identifying attributes>'
 
@@ -2278,7 +2348,7 @@ func shipModifyNode(ctx context.Context, app Applier, providerSource string, pro
 		if err != nil {
 			return rcd.stopped(ctx, ra, hist, fmt.Sprintf("resolve dependency output: %v", err), core.ErrorTerminal)
 		}
-		outcome := reconcileLoop(ctx, app, m.Target, lookup, substitutedMod, providerSource, providerConfig, rcd, ra)
+		outcome := reconcileLoop(ctx, app, m.Target, lookup, substitutedMod, providerSource, providerConfig, rcd, ra, true)
 		rcd.tally(outcome)
 		return rcd.persist()
 	}
@@ -2388,7 +2458,7 @@ func shipModifyNode(ctx context.Context, app Applier, providerSource string, pro
 	if err := rcd.persist(); err != nil {
 		return err
 	}
-	outcome := reconcileLoop(ctx, app, m.Target, lookup, substitutedMod, providerSource, providerConfig, rcd, ra)
+	outcome := reconcileLoop(ctx, app, m.Target, lookup, substitutedMod, providerSource, providerConfig, rcd, ra, false)
 	rcd.tally(outcome)
 	return rcd.persist()
 }

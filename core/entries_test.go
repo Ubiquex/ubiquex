@@ -1,8 +1,11 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -32,14 +35,13 @@ func TestValidate_OneEntryPerAddress(t *testing.T) {
 		delta Delta
 		says  string
 	}{
-		"different addresses":       {widgetDelta(names("a"), names("b"), names("c")), ""},
-		"two creates":               {widgetDelta(names("a", "b", "a"), nil, nil), "two entries for payments.fake_widget.a, one that creates it and one that creates it"},
-		"two modifies":              {widgetDelta(nil, names("a", "a"), nil), "two entries for payments.fake_widget.a, one that modifies it and one that modifies it"},
-		"two destroys":              {widgetDelta(nil, nil, names("a", "a")), "two entries for payments.fake_widget.a, one that destroys it and one that destroys it"},
-		"a modify and a destroy":    {widgetDelta(nil, names("a"), names("a")), "two entries for payments.fake_widget.a, one that modifies it and one that destroys it"},
-		"a create and a destroy":    {widgetDelta(names("a"), nil, names("a")), "two entries for payments.fake_widget.a, one that creates it and one that destroys it"},
-		"a create and a modify":     {widgetDelta(names("a"), names("a"), nil), "two entries for payments.fake_widget.a, one that creates it and one that modifies it"},
-		"one named in another case": {Delta{Creates: []json.RawMessage{json.RawMessage(`{"stack":"payments","type":"fake_widget","name":"a"}`), json.RawMessage(`{"stack":"payments","type":"fake_widget","Name":"a"}`)}}, "two entries for payments.fake_widget.a, one that creates it and one that creates it"},
+		"different addresses":    {widgetDelta(names("a"), names("b"), names("c")), ""},
+		"two creates":            {widgetDelta(names("a", "b", "a"), nil, nil), "two entries for payments.fake_widget.a, one that creates it and one that creates it"},
+		"two modifies":           {widgetDelta(nil, names("a", "a"), nil), "two entries for payments.fake_widget.a, one that modifies it and one that modifies it"},
+		"two destroys":           {widgetDelta(nil, nil, names("a", "a")), "two entries for payments.fake_widget.a, one that destroys it and one that destroys it"},
+		"a modify and a destroy": {widgetDelta(nil, names("a"), names("a")), "two entries for payments.fake_widget.a, one that modifies it and one that destroys it"},
+		"a create and a destroy": {widgetDelta(names("a"), nil, names("a")), "two entries for payments.fake_widget.a, one that creates it and one that destroys it"},
+		"a create and a modify":  {widgetDelta(names("a"), names("a"), nil), "two entries for payments.fake_widget.a, one that creates it and one that modifies it"},
 	} {
 		p := sampleProposal()
 		p.Delta = c.delta
@@ -187,7 +189,7 @@ func TestVerifyPlan_CreateMadeLiveSince(t *testing.T) {
 			if err := l.VerifyPlan(again, nil); err != nil {
 				t.Errorf("a create planned after the destroy: %v", err)
 			}
-			if got, err := l.UnappliedCreates(again); err != nil || len(got) != 0 {
+			if got, err := l.UnappliedChanges(again, nil); err != nil || len(got) != 0 {
 				t.Errorf("one that can never be applied is listed: %v, %v", got, err)
 			}
 			applyWithLookupForTest(t, l, other.ID, a, `{"id":"2"}`)
@@ -198,7 +200,64 @@ func TestVerifyPlan_CreateMadeLiveSince(t *testing.T) {
 	})
 }
 
-func TestUnappliedCreates(t *testing.T) {
+// TestCreate_MisspelledKeyIsRefused: a create's key in another case than the
+// field's is refused wherever a proposal is checked, because the executor
+// reads it and the fold does not (UBI-353). Reading a ledger that has one
+// goes on as before. What is inside config is not ubx's to spell.
+func TestCreate_MisspelledKeyIsRefused(t *testing.T) {
+	const good = `{"stack":"payments","type":"fake_widget","name":"a","config":{"Name":"x"},"provider":{"source":"s","version":"1"}}`
+	l := Open(t.TempDir())
+	propose := func(node string) *Proposal {
+		p := inputForTest(t, l, KindChange, "2026-12-26T00:00:00Z", Delta{Creates: []json.RawMessage{json.RawMessage(node)}})
+		p.BlastRadius.Creates = 1
+		return p
+	}
+	for _, key := range []string{"stack", "type", "name", "config", "provider", "source", "version"} {
+		wrong := strings.ToUpper(key[:1]) + key[1:]
+		p := propose(strings.Replace(good, `"`+key+`":`, `"`+wrong+`":`, 1))
+		want := fmt.Sprintf("has %q, which has to be %q", wrong, key)
+		for name, err := range map[string]error{"Validate": Validate(p), "VerifyPlan": l.VerifyPlan(p, nil)} {
+			if !errors.Is(err, ErrMisspelledKey) || !strings.Contains(err.Error(), want) {
+				t.Errorf("%s: %v, want %q", name, err, want)
+			}
+		}
+		if _, err := Accept(l, p); !errors.Is(err, ErrMisspelledKey) {
+			t.Errorf("Accept, %s: %v", wrong, err)
+		}
+	}
+	if err := l.VerifyPlan(propose(strings.Replace(good, `"config"`, `"Config":1,"config"`, 1)), nil); !errors.Is(err, ErrAmbiguousKeys) {
+		t.Errorf("both spellings: %v", err)
+	}
+	if err := Validate(propose(good)); err != nil {
+		t.Error(err)
+	}
+
+	// One that is in a ledger already, as an older ubx accepted it.
+	old := propose(strings.Replace(good, `"config":`, `"Config":`, 1))
+	var err error
+	if old.ID, err = Hash(old); err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := l.store.WriteProposalIfAbsent(ctx, old.ID, data); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.store.AdvanceHead(ctx, "", old.ID); err != nil {
+		t.Fatal(err)
+	}
+	if chain, err := l.Chain(); err != nil || len(chain) != 1 || string(chain[0].Delta.Creates[0]) != string(old.Delta.Creates[0]) {
+		t.Errorf("reading it back: %d entries, %v", len(chain), err)
+	}
+	if err := l.VerifyPlan(old, nil); !errors.Is(err, ErrMisspelledKey) {
+		t.Errorf("applying it: %v", err)
+	}
+}
+
+func TestUnappliedChanges(t *testing.T) {
 	l := Open(t.TempDir())
 	approve := func(at string, names ...string) *Proposal {
 		t.Helper()
@@ -208,7 +267,7 @@ func TestUnappliedCreates(t *testing.T) {
 	}
 	ids := func(names ...string) string {
 		t.Helper()
-		got, err := l.UnappliedCreates(inputForTest(t, l, KindChange, "2026-12-26T00:00:00Z", widgetDelta(names, nil, nil)))
+		got, err := l.UnappliedChanges(inputForTest(t, l, KindChange, "2026-12-26T00:00:00Z", widgetDelta(names, nil, nil)), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -231,6 +290,41 @@ func TestUnappliedCreates(t *testing.T) {
 	applyWithLookupForTest(t, l, one.ID, Address{Stack: "payments", Type: "fake_widget", Name: "a"}, `{"id":"1"}`)
 	if got, want := ids("a", "b"), "payments.fake_widget.b "+one.ID; got != want {
 		t.Errorf("half of one applied, which stopped the other: got\n%s\nwant\n%s", got, want)
+	}
+
+	// Modifies and destroys, listed for each other.
+	a := Address{Stack: "payments", Type: "fake_widget", Name: "a"}
+	modify, destroy := acceptForTest(t, l, planOn(t, l, KindChange, a, false, nil)), acceptForTest(t, l, planOn(t, l, KindChange, a, true, nil))
+	unapplied := func() []UnappliedChange {
+		t.Helper()
+		got, err := l.UnappliedChanges(planOn(t, l, KindChange, a, false, nil), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	both := []UnappliedChange{{Address: a.String(), Op: OpModify, ProposalID: modify.ID}, {Address: a.String(), Op: OpDestroy, ProposalID: destroy.ID}}
+	if got := unapplied(); !slices.Equal(got, both) {
+		t.Errorf("got %+v", got)
+	}
+	rec, err := l.BeginApply(modify.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec.Resources = []*ResourceApply{{Address: a, Transitions: []Transition{{State: ResourcePending}, {State: ResourceInFlight}}}}
+	if err := l.SaveApplyProgress(rec); err != nil {
+		t.Fatal(err)
+	}
+	// The destroy was planned after the modify, which has now been tried.
+	// Nothing says yet that it did anything, so both can still be applied.
+	both[0].ResultUnknown = true
+	if got := unapplied(); !slices.Equal(got, both) {
+		t.Errorf("once one was tried: %+v", got)
+	}
+	applyWithLookupForTest(t, l, destroy.ID, a, "")
+	again := inputForTest(t, l, KindChange, "2026-12-26T00:00:01Z", widgetDelta([]string{"a"}, nil, nil))
+	if got, err := l.UnappliedChanges(again, nil); err != nil || len(got) != 0 {
+		t.Errorf("changes to what was destroyed can't be applied: %+v, %v", got, err)
 	}
 }
 

@@ -38,12 +38,20 @@ var ErrDisagreesWithLedger = errors.New("this proposal disagrees with the ledger
 // resource's current state from the moment it is accepted, which is what an
 // adoption is for. No verb makes either (UBI-346).
 //
-// Nor may it create at an address that another proposal has made live since
-// it was planned, by an applied create or an adoption. Two plans can both
-// create an address if both are approved before either is applied. Applying
-// the second would make a second resource, and the ledger would hold only
-// one of them (UBI-348). This is the one check that reads the ledger as it
-// is now, and what p itself has created does not count (madeLiveSince).
+// Nothing may touch an address that another proposal has changed since p was
+// planned: by an apply, an adoption or a drift record. The ledger is read in
+// the order proposals were accepted, so applying p after a newer change of
+// the same resource would leave the provider with p's values and the ledger
+// with the newer ones. And a resource that was destroyed and made again can
+// look exactly like the one p was planned on (UBI-353). For a create it is
+// enough that another proposal has made the address live, because applying
+// this one would make a second resource (UBI-348). These checks read the
+// ledger as it is now, and what p itself has done does not count
+// (changedSince, madeLiveSince).
+//
+// A create also has to name every earlier create of its address that may
+// have gone through (UnknownCreates). Whoever approved one that does not was
+// not told that there may be a resource there already.
 //
 // An adoption, or a drift_adopt, may not record a lookup that another live
 // resource of the same type in the stack has: the two addresses would be one
@@ -64,9 +72,13 @@ var ErrDisagreesWithLedger = errors.New("this proposal disagrees with the ledger
 // source. If it does not declare the recorded one, another may take the
 // resource over. nil counts every source as declared.
 //
-// The rest reads the ledger up to p's parent, which is what p was planned on,
-// so this works for a draft and for an accepted proposal alike. A target p
+// The rest reads the ledger up to p's parent, which is what p was planned on.
+// All of it works for a draft and for an accepted proposal alike. A target p
 // has already applied is passed over: nothing more will be done to it.
+//
+// An apply that runs at the same time could still change the ledger after
+// this has read it. executor.Ship calls it with the stack's apply lock held
+// (LockApply).
 func (l *Ledger) VerifyPlan(p *Proposal, declared func(source string) bool) error {
 	if err := p.CheckOwnStack(); err != nil {
 		return err
@@ -98,11 +110,9 @@ func (l *Ledger) checkAgainstLedger(p *Proposal, declared func(source string) bo
 		return fmt.Errorf("verify plan: %w", err)
 	}
 
-	now := chain
-	if len(creates) > 0 {
-		if now, err = l.Chain(); err != nil {
-			return fmt.Errorf("verify plan: %w", err)
-		}
+	now, err := l.Chain()
+	if err != nil {
+		return fmt.Errorf("verify plan: %w", err)
 	}
 
 	var wrong []string
@@ -110,6 +120,13 @@ func (l *Ledger) checkAgainstLedger(p *Proposal, declared func(source string) bo
 		says, err := l.disagreements(chain, p, t, declared)
 		if err != nil {
 			return fmt.Errorf("verify plan: %w", err)
+		}
+		by, how, err := l.changedSince(now, id, p.Parent, t.addr)
+		if err != nil {
+			return fmt.Errorf("verify plan: %w", err)
+		}
+		if by != nil {
+			says = append(says, fmt.Sprintf("proposal %s %s it since this change was planned", by.ID, how))
 		}
 		if len(says) == 0 {
 			return nil
@@ -133,7 +150,7 @@ func (l *Ledger) checkAgainstLedger(p *Proposal, declared func(source string) bo
 		} else if done {
 			continue
 		}
-		says, err := l.createDisagreements(chain, now, id, p.Parent, addr, raw)
+		says, err := l.createDisagreements(chain, now, id, p, addr, raw)
 		if err != nil {
 			return fmt.Errorf("verify plan: %w", err)
 		}
@@ -188,11 +205,10 @@ func (l *Ledger) chainUpTo(parent string) ([]*Proposal, error) {
 	return chain, nil
 }
 
-// createDisagreements is what is wrong with one create of a change, whose
-// hash is id, given the ledger as the change was planned on it, on parent,
-// and as it is now. A "state" key is looked for as the executor decodes a
-// create, so it counts however it is capitalized and whatever it holds.
-func (l *Ledger) createDisagreements(planned, now []*Proposal, id, parent string, addr Address, raw json.RawMessage) ([]string, error) {
+// createDisagreements is what is wrong with one create of p, whose hash is
+// id, given the ledger as p was planned on it and as it is now. A "state"
+// key counts whatever it holds.
+func (l *Ledger) createDisagreements(planned, now []*Proposal, id string, p *Proposal, addr Address, raw json.RawMessage) ([]string, error) {
 	var create struct {
 		State json.RawMessage `json:"state"`
 	}
@@ -206,12 +222,21 @@ func (l *Ledger) createDisagreements(planned, now []*Proposal, id, parent string
 	}
 	if fold.Found {
 		says = append(says, fmt.Sprintf("it creates the resource, and the ledger already holds a live one there, from proposal %s", fold.CreatedBy.ID))
-	} else if by, live, err := l.madeLiveSince(now, id, parent, addr); err != nil {
+	} else if by, live, err := l.madeLiveSince(now, id, p.Parent, addr); err != nil {
 		return nil, err
 	} else if live {
 		says = append(says, fmt.Sprintf("it creates the resource, and proposal %s has made one live there since, so this would be a second one", by.ID))
 	} else if by != nil {
 		says = append(says, fmt.Sprintf("it creates the resource, and proposal %s has made one live there since, which was destroyed again, so the ledger would not hold what this older change creates", by.ID))
+	}
+	unknown, err := l.unknownCreatesOver(now, id, addr)
+	if err != nil {
+		return nil, err
+	}
+	for _, by := range unknown {
+		if !p.namesEarlierCreate(addr, by) {
+			says = append(says, fmt.Sprintf("it creates the resource, and nobody knows whether proposal %s has created it already, which this change does not say", by))
+		}
 	}
 	if len(create.State) > 0 {
 		says = append(says, "it creates the resource and states what it is, which only an adoption does")
@@ -261,6 +286,57 @@ func (l *Ledger) madeLiveSince(chain []*Proposal, id, parent string, addr Addres
 		return nil, false, nil
 	}
 	return by, false, nil
+}
+
+// changedSince is the last proposal that changed addr since the one with
+// hash id was planned on parent, and what it did, or nil if none has. Only
+// what the ledger counts as a change does: an applied create, modify or
+// destroy, and an adoption or a drift record once it is accepted.
+//
+// One whose call to the provider has no known result may have changed it.
+// It counts, unless another has for certain.
+func (l *Ledger) changedSince(chain []*Proposal, id, parent string, addr Address) (by *Proposal, how string, err error) {
+	since, certain := parent == "", false
+	for _, q := range chain {
+		if since && q.ID != id {
+			did, sure, err := l.changeTo(q, addr)
+			if err != nil {
+				return nil, "", err
+			}
+			if did != "" && (sure || !certain) {
+				by, how, certain = q, did, sure
+			}
+		}
+		since = since || q.ID == parent
+	}
+	return by, how, nil
+}
+
+// changeTo is what q has done to addr, in words that go between its id and
+// the resource, or "" for nothing. sure is false if it may not have.
+func (l *Ledger) changeTo(q *Proposal, addr Address) (did string, sure bool, err error) {
+	op := q.opOn(addr)
+	switch {
+	case op == "":
+		return "", false, nil
+	case q.Kind == KindAdoption:
+		return "has adopted", true, nil
+	case q.Kind == KindDriftAdopt || q.Kind == KindDriftRevert:
+		// The fold takes both from the moment they are accepted.
+		return "has recorded a drift of", true, nil
+	}
+	attempts, err := l.ApplyAttempts(q.ID)
+	if err != nil {
+		return "", false, err
+	}
+	verb := map[string]string{OpCreate: "created", OpModify: "modified", OpDestroy: "destroyed"}[op]
+	switch last := lastCall(attempts, addr); {
+	case last == ResourceApplied:
+		return "has " + verb, true, nil
+	case resultUnknown(last):
+		return "may have " + verb, false, nil
+	}
+	return "", false, nil
 }
 
 // planTarget is one resource a proposal modifies or destroys.

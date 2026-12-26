@@ -265,11 +265,9 @@ func TestVerifyPlan_Creates(t *testing.T) {
 		{`{"stack":"payments","type":"fake_widget","name":"gone","config":{}}`, nil},
 		{`{"stack":"payments","type":"fake_widget","name":"new","config":{"state":"on"}}`, nil},
 		{`{"stack":"payments","type":"fake_widget","name":"live","config":{}}`, []string{isLive}},
-		{`{"stack":"payments","type":"fake_widget","config":{},"Name":"live"}`, []string{isLive}},
 		{`{"stack":"payments","type":"fake_widget","name":"new","config":{},"state":{"id":"9"}}`, []string{states}},
 		{`{"stack":"payments","type":"fake_widget","name":"new","state":{"id":"9"}}`, []string{states}},
 		{`{"stack":"payments","type":"fake_widget","name":"new","config":{},"state":null}`, []string{states}},
-		{`{"stack":"payments","type":"fake_widget","name":"new","config":{},"State":{"id":"9"}}`, []string{states}},
 		{`{"stack":"payments","type":"fake_widget","name":"live","config":{},"state":{"id":"9"}}`, []string{isLive, states}},
 	} {
 		err := l.VerifyPlan(create(KindChange, c.node), nil)

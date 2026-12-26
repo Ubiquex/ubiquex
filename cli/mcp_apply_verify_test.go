@@ -322,8 +322,9 @@ func TestMCPApply_DescriptionClaimsAreTested(t *testing.T) {
 		{`acceptance_tier says "convenience"`, "TestMCPApply_LocalStillApplies_RecordsConvenienceTier"},
 		{`"loopback_render_checked" otherwise`, "TestMCPApply_LoopbackStillApplies"},
 		{"a change already applied is reported, not applied twice", "TestMCPChange_PlanRefuseApproveApply"},
-		{"calling apply again creates another, so note names it", "TestMCPApply_UnknownCreateIsNotToBeRepeated"},
-		{"If an earlier call was interrupted while creating a resource, this one does not create it", "TestMCPApply_UnknownCreateIsNotToBeRepeated"},
+		{"a change with a create whose result is unknown is refused before the provider is started", "TestMCPApply_UnknownCreateIsNotToBeRepeated"},
+		{"The refusal names the resource and says what the human has to find out and what to do then. note names it too", "TestMCPApply_UnknownCreateIsNotToBeRepeated"},
+		{"One apply of a stack runs at a time, `ubx ship` included: a second one is refused at once, and changes nothing", "TestApply_OneAtATime"},
 	}
 
 	session := connectMCPTestClient(t)
@@ -341,7 +342,7 @@ func TestMCPApply_DescriptionClaimsAreTested(t *testing.T) {
 		t.Fatal("apply is not listed")
 	}
 	var sources strings.Builder
-	for _, f := range []string{"mcp_apply_verify_test.go", "mcp_change_test.go", "mcp_one_stack_test.go", "datasource_lookup_test.go", "plan_agrees_test.go", "interrupted_apply_test.go"} {
+	for _, f := range []string{"mcp_apply_verify_test.go", "mcp_change_test.go", "mcp_one_stack_test.go", "datasource_lookup_test.go", "plan_agrees_test.go", "interrupted_apply_test.go", "apply_in_order_test.go"} {
 		b, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)

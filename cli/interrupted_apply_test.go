@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"html"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -41,51 +44,172 @@ func TestMCPApply_ValueThatCannotBeSent(t *testing.T) {
 	}
 }
 
-// TestMCPApply_UnknownCreateIsNotToBeRepeated: apply does not repeat a
-// create that was interrupted, and says that calling it again would.
+// TestMCPApply_UnknownCreateIsNotToBeRepeated: apply never repeats a create
+// that may have gone through, because it cannot tell whether a person has
+// looked (UBI-353). It says what the person has to find out and what
+// happens to the rest of the change. Once the create is planned again, the
+// person reads on the page that the resource may be there.
 func TestMCPApply_UnknownCreateIsNotToBeRepeated(t *testing.T) {
-	h, hash, out := afterInterruptedCreate(t)
-	if st, _ := out.ApplyRecord.Resources[0].LastState(); st != core.ResourceUnknownPostTimeout {
-		t.Errorf("the create was recorded as %s", st)
+	g := newApplyGate(t)
+	hash := g.planApproved(t, map[string]any{
+		"intent": map[string]any{"summary": "a, then b, then c"},
+		"resources": []any{
+			map[string]any{"type": "fake_widget", "name": "a", "op": "create", "config": map[string]any{"name": "a"}},
+			map[string]any{"type": "fake_widget", "name": "b", "op": "create", "config": map[string]any{"name": "b"}, "depends_on": []any{"payments.fake_widget.a"}},
+			map[string]any{"type": "fake_widget", "name": "c", "op": "create", "config": map[string]any{"name": "c"}, "depends_on": []any{widgetBAddr}},
+		},
+	})
+	unblock := blockCreate(t, "b")
+	out := g.apply(t, hash)
+	unblock()
+	advice := []string{widgetBAddr + " may exist", "look at the provider and find out whether it is there", "If it is not there, call plan with the create again, and have the human approve that plan",
+		"ubx scan --stack payments --type fake_widget --name b --lookup", "ubx accept", "put payments.fake_widget.c into the new plan too", "What was applied stays applied"}
+	saysAll(t, "the note", out.Note, append(advice, "Do not call apply again, it is refused"))
+	if strings.Contains(out.Note, "Calling apply again retries") || strings.Contains(out.Note, "put payments.fake_widget.a") {
+		t.Errorf("the note: %s", out.Note)
 	}
-	for _, want := range []string{"Do not call apply again yet: " + widgetBAddr + " may exist", "calling apply again creates another", "ubx scan --lookup"} {
-		if !strings.Contains(out.Note, want) {
-			t.Errorf("the note does not say %q: %s", want, out.Note)
+	g.resetLaunches(t)
+	msg := callToolError(t, g.session, "apply", map[string]any{"stack": "payments", "proposal_hash": hash})
+	saysAll(t, "the refusal", msg, append(advice, "not applied", hash))
+	if n := g.launches(t); n != 0 {
+		t.Errorf("the provider was started %d time(s)", n)
+	}
+	if attempts, err := core.Open(g.root).ApplyAttempts(hash); err != nil || len(attempts) != 1 {
+		t.Errorf("%d attempts, %v", len(attempts), err)
+	}
+	if got := madeAtProvider(t); got != "a" {
+		t.Errorf("the provider holds %q", got)
+	}
+
+	// The human looked, and it is not there.
+	again := g.plan(t, map[string]any{
+		"intent": map[string]any{"summary": "b, then c"},
+		"resources": []any{
+			map[string]any{"type": "fake_widget", "name": "b", "op": "create", "config": map[string]any{"name": "b"}},
+			map[string]any{"type": "fake_widget", "name": "c", "op": "create", "config": map[string]any{"name": "c"}, "depends_on": []any{widgetBAddr}},
+		},
+	})
+	if want := (core.UnappliedChange{Address: widgetBAddr, Op: core.OpCreate, ProposalID: hash, ResultUnknown: true}); !slices.Contains(again.UnappliedChanges, want) {
+		t.Errorf("unapplied_changes: %+v", again.UnappliedChanges)
+	}
+	saysAll(t, "next", again.Next, []string{widgetBAddr + " (proposal " + hash + ")", "look for it at the provider before they approve"})
+	_, page := getPage(t, again.ApprovalURL)
+	for what, text := range map[string]string{"render": again.Render, "the page": html.UnescapeString(page)} {
+		_, under, _ := strings.Cut(text, "+ create "+widgetBAddr+"\n")
+		line, _, _ := strings.Cut(under, "\n")
+		saysAll(t, "under the create, "+what, line, []string{"may be there already", hash})
+		if strings.Count(text, "may be there already") != 1 {
+			t.Errorf("%s says it of something else too", what)
 		}
 	}
-	if strings.Contains(out.Note, "Calling apply again retries") {
-		t.Errorf("the note says to call apply again: %s", out.Note)
-	}
-	// The human looked, and it is not there.
-	if out = h.apply(t, hash); out.Outcome != outcomeApplied {
+	g.changeHarness.approve(t, again.ApprovalURL)
+	if out := g.apply(t, again.ProposalHash); out.Outcome != outcomeApplied {
 		t.Errorf("%+v", out)
+	}
+	if got := madeAtProvider(t); got != "a b c" {
+		t.Errorf("the provider holds %q", got)
+	}
+	g.refusedNow(t, hash, again.ProposalHash, "Plan the change again")
+}
+
+// TestShip_UnknownCreateAsksAPerson: `ubx ship` is run by a person, so it
+// asks about the create, naming it. Without a terminal it refuses and names
+// the flag that answers. --yes, which is about signing a plan, is no answer.
+func TestShip_UnknownCreateAsksAPerson(t *testing.T) {
+	for name, tt := range map[string]struct {
+		terminal bool
+		typed    string
+		args     []string
+		code     int
+		says     string
+		creates  bool
+	}{
+		"no terminal":             {says: "pass --confirm-create-again " + widgetBAddr, code: 1},
+		"no terminal, --yes":      {args: []string{"--yes"}, says: "pass --confirm-create-again " + widgetBAddr, code: 1},
+		"no terminal, another":    {args: []string{"--confirm-create-again", widgetCAddr}, says: "pass --confirm-create-again " + widgetBAddr, code: 1},
+		"no terminal, confirmed":  {args: []string{"--confirm-create-again", widgetBAddr}, creates: true},
+		"a terminal, yes":         {terminal: true, typed: "yes\n", says: "asked for " + widgetBAddr + " to be created", creates: true},
+		"a terminal, y":           {terminal: true, typed: "y\n", says: "nothing applied"},
+		"a terminal, --yes":       {terminal: true, args: []string{"--yes"}, says: "Is it not there"},
+		"a terminal, told before": {terminal: true, args: []string{"--confirm-create-again", widgetBAddr}, creates: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g, hash := afterInterruptedCreate(t)
+			withTerminal(t, tt.terminal)
+			args := append([]string{"ship", hash, "--provider", g.providerPath(), "--ledger-dir", g.root}, tt.args...)
+			var printed string
+			var err error
+			if tt.terminal {
+				printed, err = runUbxTTY(t, tt.typed, nil, args...)
+			} else {
+				printed, err = runUbx(t, nil, args...)
+			}
+			if exitCode(err) != tt.code || !strings.Contains(printed+errText(err), tt.says) {
+				t.Errorf("exit code %d, want %d, and %q\n%s\n%v", exitCode(err), tt.code, tt.says, printed, err)
+			}
+			if asked := strings.Contains(printed, "Is it not there"); asked != (tt.terminal && len(tt.args) == 0 || name == "a terminal, --yes") {
+				t.Errorf("asked: %v\n%s", asked, printed)
+			}
+			if got, launched := madeAtProvider(t), g.launches(t) > 0; (got == "widget-b") != tt.creates || launched != tt.creates {
+				t.Errorf("the provider was started: %v, and holds %q", launched, got)
+			}
+		})
 	}
 }
 
 // TestMCPApply_AdoptedAfterUnknownCreate: the human found it and adopted
-// it, as the note says. The change can't create it again after that.
+// it, as the refusal says. The change can't create it again after that.
 func TestMCPApply_AdoptedAfterUnknownCreate(t *testing.T) {
-	h, hash, _ := afterInterruptedCreate(t)
+	g, hash := afterInterruptedCreate(t)
 	found := filepath.Join(t.TempDir(), "found.json")
 	if printed, err := runUbx(t, nil, "scan", "--provider", fakeProviderBinary, "--stack", "payments", "--type", "fake_widget", "--name", "b",
-		"--lookup", `{"id":"fake-id","name":"widget-b"}`, "--ledger-dir", h.root, "--out", found); !strings.Contains(printed, "New resource found") {
+		"--lookup", `{"id":"fake-id","name":"widget-b"}`, "--ledger-dir", g.root, "--out", found); !strings.Contains(printed, "New resource found") {
 		t.Fatalf("ubx scan: %v\n%s", err, printed)
 	}
-	if printed, err := runUbx(t, nil, "accept", found, "--ledger-dir", h.root); err != nil {
+	if printed, err := runUbx(t, nil, "accept", found, "--ledger-dir", g.root); err != nil {
 		t.Fatalf("ubx accept: %v\n%s", err, printed)
 	}
-	if msg := callToolError(t, h.session, "apply", map[string]any{"stack": "payments", "proposal_hash": hash}); !strings.Contains(msg, widgetBAddr) {
-		t.Errorf("refused with: %s", msg)
+	g.refusedNow(t, hash, widgetBAddr, ledgerHead(t, g.root))
+}
+
+// refusedNow is refusedEverywhere for a change that was tried before.
+func (g *applyGate) refusedNow(t *testing.T, id string, wants ...string) {
+	t.Helper()
+	g.resetLaunches(t)
+	saysAll(t, "apply", callToolError(t, g.session, "apply", map[string]any{"stack": "payments", "proposal_hash": id}), wants)
+	_, err := runUbx(t, nil, "ship", id, "--confirm-create-again", widgetBAddr, "--provider", g.providerPath(), "--ledger-dir", g.root)
+	if exitCode(err) != 1 {
+		t.Errorf("ubx ship: %v", err)
+	}
+	saysAll(t, "ubx ship", errText(err), wants)
+	if n := g.launches(t); n != 0 {
+		t.Errorf("the provider was started %d time(s)", n)
 	}
 }
 
-// afterInterruptedCreate is what apply returns for a create that an earlier
-// attempt was making when it died.
-func afterInterruptedCreate(t *testing.T) (h *changeHarness, hash string, out applyJSON) {
+// blockCreate makes the provider answer the create of name with an error,
+// until it is undone. Any error leaves the result of a create unknown.
+func blockCreate(t *testing.T, name string) (undo func()) {
 	t.Helper()
-	h = newChangeHarness(t)
-	hash = h.planApproved(t, createWidgetB)
-	l := core.Open(h.root)
+	blocker := filepath.Join(os.Getenv("FAKEPROVIDER_STATE_DIR"), name+".msgpack")
+	if err := os.MkdirAll(blocker, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		t.Helper()
+		if err := os.Remove(blocker); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// afterInterruptedCreate is a ledger with an approved create of widget b
+// that an earlier attempt was making when it died.
+func afterInterruptedCreate(t *testing.T) (g *applyGate, hash string) {
+	t.Helper()
+	g = newApplyGate(t)
+	hash = g.planApproved(t, createWidgetB)
+	l := core.Open(g.root)
 	rec, err := l.BeginApply(hash)
 	if err != nil {
 		t.Fatal(err)
@@ -94,7 +218,37 @@ func afterInterruptedCreate(t *testing.T) (h *changeHarness, hash string, out ap
 	if err := l.SaveApplyProgress(rec); err != nil {
 		t.Fatal(err)
 	}
-	return h, hash, h.apply(t, hash)
+	g.resetLaunches(t)
+	return g, hash
+}
+
+// TestMCPApply_NeitherOldNorNewIsForAPerson: an interrupted modify whose
+// value is now a third one ends as failed, and the agent is told that
+// calling apply again does not help.
+func TestMCPApply_NeitherOldNorNewIsForAPerson(t *testing.T) {
+	g := twoWidgets(t)
+	hash := g.planApproved(t, map[string]any{
+		"intent":    map[string]any{"summary": "tag mine"},
+		"resources": []any{map[string]any{"type": "fake_widget", "name": "mine", "op": "modify", "config": map[string]any{"name": "mine", "tags": map[string]any{"env": "asked-for"}}}},
+	})
+	l := core.Open(g.root)
+	rec, err := l.BeginApply(hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec.Resources = []*core.ResourceApply{{Address: paymentsAddr("fake_widget", "mine"), Transitions: []core.Transition{{State: core.ResourcePending}, {State: core.ResourceInFlight}}}}
+	if err := l.SaveApplyProgress(rec); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FAKEPROVIDER_EXTRA_TAG", "env=somebody-elses")
+	out := g.apply(t, hash)
+	if out.Outcome != outcomeFailed || out.Words[executor.OutcomeNeither] == "" {
+		t.Errorf("%s, words %v", out.Outcome, out.Words)
+	}
+	saysAll(t, "the note", out.Note, []string{"Calling apply again does not help payments.fake_widget.mine", "A human has to look at it", "ubx scan"})
+	if msg := lastError([]*core.ApplyRecord{out.ApplyRecord}, paymentsAddr("fake_widget", "mine"), out.Outcome, 2000); !strings.Contains(msg, "asked for: tags.env") || strings.Contains(msg, "somebody-elses") {
+		t.Errorf("the error: %s", msg)
+	}
 }
 
 // TestWhy_DestroyGoneByAnUnknownCause: both forms of why say what is known

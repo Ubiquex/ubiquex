@@ -1408,15 +1408,16 @@ func TestShip_ConcurrentInvocations_NeverCollideOnAttemptNumber(t *testing.T) {
 	}
 	wg.Wait()
 
-	// One of the two either applied it (attempt 1) or found it already
-	// applied (ErrAlreadyApplied, ordinary idempotency); either way,
+	// One of the two either applied it (attempt 1), found it already
+	// applied (ErrAlreadyApplied, ordinary idempotency) or was kept out while
+	// the other ran (core.ErrApplyRunning); whichever,
 	// neither ever collides on the same attempt number, and every attempt
 	// file left on disk parses cleanly.
 	oks := 0
 	for i, err := range errs {
 		if err == nil {
 			oks++
-		} else if !errors.Is(err, ErrAlreadyApplied) {
+		} else if !errors.Is(err, ErrAlreadyApplied) && !errors.Is(err, core.ErrApplyRunning) {
 			t.Fatalf("goroutine %d: unexpected error: %v", i, err)
 		}
 	}
