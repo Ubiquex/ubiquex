@@ -53,13 +53,17 @@ type Ledger struct {
 	// applying is set on the view LockApply returns: this operation holds
 	// the stack's apply lock.
 	applying bool
+
+	// clear is shared by every view: what is known of the values the files
+	// hold in clear, which Read and ApplyAttempts hide.
+	clear *clearPlaces
 }
 
 // Open returns a Ledger backed by the git-directory reference
 // implementation, rooted at dir. dir need not exist yet; it (and the
 // ledger/proposals and .ubx subdirectories) are created on first Append.
 func Open(dir string) *Ledger {
-	return &Ledger{dir: dir, store: newGitLedgerStore(dir)}
+	return &Ledger{dir: dir, store: newGitLedgerStore(dir), clear: &clearPlaces{}}
 }
 
 // OpenStore returns a Ledger backed by an arbitrary LedgerStore -- the
@@ -68,7 +72,7 @@ func Open(dir string) *Ledger {
 // OpenStoreForStack when $cross's own "stack" resolution needs to work
 // against this ledger.
 func OpenStore(store LedgerStore) *Ledger {
-	return &Ledger{store: store}
+	return &Ledger{store: store, clear: &clearPlaces{}}
 }
 
 // OpenStoreForStack is OpenStore's richer sibling: base is this ledger's
@@ -80,7 +84,7 @@ func OpenStore(store LedgerStore) *Ledger {
 // <stack>/ rule) or honor an explicit external override, without
 // core/resolver needing to read .ubx/config itself.
 func OpenStoreForStack(store LedgerStore, base string, external map[string]string) *Ledger {
-	return &Ledger{store: store, baseStore: base, externalStacks: external}
+	return &Ledger{store: store, baseStore: base, externalStacks: external, clear: &clearPlaces{}}
 }
 
 // BaseStore returns the store address l was opened against (via
@@ -278,19 +282,21 @@ func (l *Ledger) Append(p *Proposal) error {
 // On a Ledger returned by Operation, an entry whose bytes are exactly the
 // ones that already passed this check during the operation is not hashed
 // again (UBI-325). Any other bytes are checked in full.
+//
+// What it returns has a fingerprint for each sensitive value that the file is
+// known to hold in clear (clear.go).
 func (l *Ledger) Read(id string) (*Proposal, error) {
 	p, raw, err := l.readUnverified(id)
 	if err != nil {
 		return nil, err
 	}
-	if l.verified.holds(id, raw) {
-		return p, nil
+	if !l.verified.holds(id, raw) {
+		if err := l.checkFiledUnder(p, raw, id); err != nil {
+			return nil, err
+		}
+		l.verified.add(id, raw)
 	}
-	if err := l.checkFiledUnder(p, raw, id); err != nil {
-		return nil, err
-	}
-	l.verified.add(id, raw)
-	return p, nil
+	return l.mask(p)
 }
 
 // readUnverified is Read without the content-hash check. It has exactly

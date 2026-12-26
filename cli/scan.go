@@ -180,6 +180,7 @@ func newScanCmd() *cobra.Command {
 					warnIfLegacyProviderFlagsGiven(cmd, cfg)
 				}
 				st := newStylerFull(cmd, fullHashes)
+				defer warnRecordedInClear(cmd.ErrOrStderr(), ledger)
 				return runScanFleet(ctx, cmd.OutOrStdout(), st, ledger, ledgerDir, stack, propose, noAttribution, cfg, providerPath, source, providerVersion, providerConfig)
 			}
 			if resourceType == "" || resourceName == "" {
@@ -310,6 +311,8 @@ func newScanCmd() *cobra.Command {
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: err}
 			}
+
+			warnRecordedInClear(cmd.ErrOrStderr(), ledger)
 
 			out2 := cmd.OutOrStdout()
 			if res.Outcome == core.ScanUnchanged {

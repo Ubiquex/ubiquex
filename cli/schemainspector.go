@@ -13,11 +13,12 @@ import (
 // established for core.StateReader/executor.Applier (UBI-23/26): core and
 // core/resolver stay provider-import-free; only cli bridges them.
 type schemaInspectorAdapter struct {
+	source  string // the provider's, for provider.SensitivityOf
 	schemas *provider.Schemas
 }
 
-func newSchemaInspector(schemas *provider.Schemas) resolver.SchemaInspector {
-	return schemaInspectorAdapter{schemas: schemas}
+func newSchemaInspector(source string, schemas *provider.Schemas) resolver.SchemaInspector {
+	return schemaInspectorAdapter{source: source, schemas: schemas}
 }
 
 func (s schemaInspectorAdapter) HasType(typeName string) bool {
@@ -51,8 +52,16 @@ func (s schemaInspectorAdapter) IsSensitive(typeName, attrPath string) bool {
 	if !ok {
 		return false
 	}
-	a, ok := attributeAt(rs.Block, attrPath)
-	return ok && a.Sensitive
+	return provider.SensitivityOf(s.source, typeName, rs.Block).At(attrPath)
+}
+
+// SensitivePlaces satisfies resolver.SensitivePlacer.
+func (s schemaInspectorAdapter) SensitivePlaces(typeName string) ([]string, bool) {
+	rs, ok := s.schemas.Resources[typeName]
+	if !ok {
+		return nil, false
+	}
+	return provider.SensitivityOf(s.source, typeName, rs.Block).Places(), true
 }
 
 // UnknownConfigKeys delegates to provider.UnknownConfigKeys (UBI-66)

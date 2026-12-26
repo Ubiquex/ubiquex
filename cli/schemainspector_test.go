@@ -131,7 +131,7 @@ func TestSchemaInspectorAdapter_IsSensitive_SubPathIntoMapAttribute(t *testing.T
 			},
 		},
 	}
-	insp := newSchemaInspector(schemas)
+	insp := newSchemaInspector("", schemas)
 
 	if !insp.IsSensitive("kubernetes_secret_v1", "data.DB_PASSWORD") {
 		t.Fatalf("IsSensitive(kubernetes_secret_v1, data.DB_PASSWORD): expected true, matching the real live hashicorp/kubernetes@2.31.0 schema's own Sensitive=true on \"data\"")

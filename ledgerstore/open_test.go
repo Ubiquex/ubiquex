@@ -92,6 +92,18 @@ func TestOpen_RealBucket(t *testing.T) {
 	if string(b) != "0123456789012345678901234567890a" {
 		t.Fatalf("got %q, want the written salt back", b)
 	}
+
+	if _, found, err := store.ReadSensitivePlaces(ctx); err != nil || found {
+		t.Fatalf("ReadSensitivePlaces of a new store: found=%v err=%v", found, err)
+	}
+	for _, places := range []string{`{"types":{}}`, `{"types":{"a":["b"]}}`} {
+		if err := store.WriteSensitivePlaces(ctx, []byte(places)); err != nil {
+			t.Fatalf("WriteSensitivePlaces: %v", err)
+		}
+		if b, found, err := store.ReadSensitivePlaces(ctx); err != nil || !found || string(b) != places {
+			t.Fatalf("ReadSensitivePlaces: %q, found=%v err=%v; want %q", b, found, err, places)
+		}
+	}
 }
 
 // TestOpen_UnrelatedUnregisteredScheme_NoMisleadingHint confirms the hint

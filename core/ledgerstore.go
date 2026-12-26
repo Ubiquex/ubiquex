@@ -117,6 +117,13 @@ type LedgerStore interface {
 	// racing one; the caller re-reads via ReadSalt to get the winner's
 	// bytes, see core.Ledger.Salt).
 	WriteSaltIfAbsent(ctx context.Context, salt []byte) error
+
+	// ReadSensitivePlaces returns the list of the sensitive attributes whose
+	// values this ledger holds in clear (clear.go), and whether there is one.
+	ReadSensitivePlaces(ctx context.Context) ([]byte, bool, error)
+
+	// WriteSensitivePlaces replaces that list, in one step.
+	WriteSensitivePlaces(ctx context.Context, data []byte) error
 }
 
 var (

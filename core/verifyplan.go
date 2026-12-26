@@ -88,6 +88,11 @@ func (l *Ledger) VerifyPlan(p *Proposal, declared func(source string) bool) erro
 	if err := p.CheckEntries(); err != nil {
 		return err
 	}
+	// Compared as the ledger is read: with no value in clear.
+	p, err := l.mask(p)
+	if err != nil {
+		return fmt.Errorf("verify plan: %w", err)
+	}
 	if err := l.checkAgainstLedger(p, declared); err != nil {
 		return err
 	}

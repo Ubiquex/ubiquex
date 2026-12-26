@@ -233,7 +233,7 @@ const whyServedToolDescription = "Answer \"is this what someone approved, and wh
 	"words explains each word in the answer that is not plain, such as unknown_post_timeout, which does not mean that anything timed out. " +
 	"In an error the provider returned, a sensitive value that ubx had sent it or read from it is replaced by " + provider.SecretMark + ". One the provider changed, shortened or made up itself can remain, and so can any in an error recorded before ubx did this. " +
 	"A create lists what was asked for, not what the provider computed; a value taken from a resource created in the same proposal is a $computed reference. " +
-	"A sensitive value recorded as a fingerprint is returned as that fingerprint. One the ledger holds in the clear, such as one recorded before the provider marked its attribute sensitive, is returned as stored. " +
+	"A sensitive value is returned as a fingerprint. That includes one an older ubx recorded in the clear, once a scan or plan of this stack has found it; until then it is returned as stored. " +
 	"Long answers are limited, and say so: attributes_omitted on a change is how many attributes were left out because the values did not fit; " +
 	"steps_omitted on applied is the same for its steps; to get either, pass that record's proposal id as subject with the resource as address. records_omitted lists the ids of an address's older records that were left out; pass one the same way. " +
 	"For an address, attributes lists every current attribute with set_by, the index of the record that set it. " +

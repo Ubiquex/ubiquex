@@ -188,7 +188,7 @@ func DeriveLookupFromResult(result json.RawMessage, requiredAttrNames []string) 
 // exactly what keeps a half-created resource from being surfaced as
 // discoverable before it's actually done.
 func (l *Ledger) shippedCreateFold(proposalID string, addr Address) (result, lookup json.RawMessage, appliedAt string, found bool, err error) {
-	attempts, err := l.ApplyAttempts(proposalID)
+	attempts, err := l.applyAttempts(proposalID)
 	if err != nil {
 		return nil, nil, "", false, fmt.Errorf("shipped create fold: %w", err)
 	}
@@ -246,7 +246,7 @@ func (l *Ledger) shippedCreateFold(proposalID string, addr Address) (result, loo
 // alongside purely so a caller that wants to render WHICH of them
 // actually happened (`ubx why`) doesn't need its own separate fold.
 func (l *Ledger) shippedDestroyFold(proposalID string, addr Address) (outcome string, found bool, err error) {
-	attempts, err := l.ApplyAttempts(proposalID)
+	attempts, err := l.applyAttempts(proposalID)
 	if err != nil {
 		return "", false, fmt.Errorf("shipped destroy fold: %w", err)
 	}
@@ -306,7 +306,7 @@ func (l *Ledger) shippedDestroyFold(proposalID string, addr Address) (outcome st
 // UBI-238 (an apply record that predates the Lookup-on-modify fix) --
 // LastLookup's own caller already falls back correctly either way.
 func (l *Ledger) shippedModifyFold(proposalID string, addr Address) (lookup json.RawMessage, found bool, err error) {
-	attempts, err := l.ApplyAttempts(proposalID)
+	attempts, err := l.applyAttempts(proposalID)
 	if err != nil {
 		return nil, false, fmt.Errorf("shipped modify fold: %w", err)
 	}
@@ -478,7 +478,18 @@ var (
 // malformed attempt file is a hard error (ErrCorruptApplyRecord), never
 // silently skipped -- guessing at what a corrupt record might have said is
 // exactly what ubiquex-knowledge/records/executor-adversarial.md's row 9 forbids.
+//
+// Like Read, it hides the sensitive values that the files hold in clear.
 func (l *Ledger) ApplyAttempts(proposalID string) ([]*ApplyRecord, error) {
+	records, err := l.applyAttempts(proposalID)
+	if err != nil {
+		return nil, err
+	}
+	return l.maskAttempts(records)
+}
+
+// applyAttempts is ApplyAttempts as the files have it.
+func (l *Ledger) applyAttempts(proposalID string) ([]*ApplyRecord, error) {
 	ctx := context.Background()
 	attempts, err := l.store.ListApplyAttempts(ctx, proposalID)
 	if err != nil {
@@ -514,7 +525,11 @@ func (l *Ledger) ReadApply(proposalID string, attempt int64) (*ApplyRecord, erro
 	if err := json.Unmarshal(b, &r); err != nil {
 		return nil, fmt.Errorf("apply %s attempt %d: %w: %v", proposalID, attempt, ErrCorruptApplyRecord, err)
 	}
-	return &r, nil
+	masked, err := l.maskAttempts([]*ApplyRecord{&r})
+	if err != nil {
+		return nil, fmt.Errorf("read apply %s attempt %d: %w", proposalID, attempt, err)
+	}
+	return masked[0], nil
 }
 
 // BeginApply starts a new apply attempt for proposalID: under the same

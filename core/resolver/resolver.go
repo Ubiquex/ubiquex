@@ -904,10 +904,9 @@ func (c *dataSourceReadCache) get(ctx context.Context, reader core.StateReader, 
 type ResolveOption func(*resolveOptions)
 
 type resolveOptions struct {
-	inferOp     bool
-	scope       LedgerScope
-	secrets     []string
-	refuseTyped bool
+	inferOp bool
+	scope   LedgerScope
+	secrets []string
 }
 
 // WithInferredOp derives each resource's op from whether the ledger
@@ -980,6 +979,12 @@ func Resolve(l *core.Ledger, providers []DeclaredProvider, intent *IntentFile, k
 	// resolved or any ledger but l is opened (WithLedgerScope).
 	if err := checkCrossScope(l, intent, o.scope); err != nil {
 		return nil, err
+	}
+	if err := LearnSensitive(l, providers); err != nil {
+		return nil, err
+	}
+	if o.scope != nil {
+		o.scope = hidingScope{o.scope, providers}
 	}
 	_, err := core.DoubleRun(func() ([]byte, error) {
 		p, err := resolveOnce(l, providers, intent, knownDependents, resolvedAt, dsCache, o)

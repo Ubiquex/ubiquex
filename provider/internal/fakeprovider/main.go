@@ -21,6 +21,8 @@
 //	                    encode/decode is bound to one cty type across 204 call sites,
 //	                    and refactoring that to test the fixture's own echo behaviour
 //	                    would be a large change for something that is not ubx's code.
+//	vault-v6            a resource type with sensitive attributes of every kind, whose reads
+//	                    leave what the API never returns as it was sent. See vault.go.
 //	ok-v5               valid v5 handshake, serves a real schema + ReadResource over gRPC
 //	conformance-v6      valid v6 handshake, serves a schema/ReadResource shaped by the
 //	                    FAKEPROVIDER_RESOURCE_TYPE/FAKEPROVIDER_ATTRS env vars below —
@@ -222,14 +224,16 @@ func main() {
 
 	switch mode {
 	case "ok-v6":
-		serveV6()
+		serveV6(&fakeProviderServerV6{})
+	case "vault-v6":
+		serveV6(vaultServerV6{})
 	case "strict-v6":
 		// UBI-252. Everything else about the v6 server is shared: the
 		// ONLY difference is the schema it serves, so a path that works
 		// here and not there is a real narrowness problem rather than a
 		// second fixture behaving differently for unrelated reasons.
 		strictSchema = true
-		serveV6()
+		serveV6(&fakeProviderServerV6{})
 	case "ok-v5":
 		serveV5()
 	case "conformance-v6":
@@ -279,7 +283,7 @@ func socketPath() string {
 	return path
 }
 
-func serveV6() {
+func serveV6(server tfplugin6.ProviderServer) {
 	lis, err := net.Listen("unix", socketPath())
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "fakeprovider: listen: %v\n", err)
@@ -287,7 +291,7 @@ func serveV6() {
 	}
 
 	srv := grpc.NewServer()
-	tfplugin6.RegisterProviderServer(srv, &fakeProviderServerV6{})
+	tfplugin6.RegisterProviderServer(srv, server)
 
 	fmt.Printf("1|6|unix|%s|grpc\n", lis.Addr().String())
 

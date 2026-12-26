@@ -131,7 +131,11 @@ func VerifyChain(l *Ledger) (*VerifyResult, error) {
 	tainted := false
 	for _, s := range steps {
 		result.ProposalsChecked++
-		result.Proposals = append(result.Proposals, s.p)
+		shown, err := l.mask(s.p)
+		if err != nil {
+			return nil, fmt.Errorf("verify: %w", err)
+		}
+		result.Proposals = append(result.Proposals, shown)
 
 		recomputed, herr := Hash(s.p)
 		hashOK := herr == nil && recomputed == s.id
@@ -187,7 +191,7 @@ func VerifyChain(l *Ledger) (*VerifyResult, error) {
 // never itself a valid parent, so a legitimate crash-and-retry sequence
 // must not be flagged as a broken chain.
 func verifyApplyChain(l *Ledger, proposalID string) ([]ChainFinding, error) {
-	attempts, err := l.ApplyAttempts(proposalID)
+	attempts, err := l.applyAttempts(proposalID)
 	if err != nil {
 		if errors.Is(err, ErrCorruptApplyRecord) {
 			return nil, err

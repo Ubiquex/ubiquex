@@ -38,6 +38,10 @@ type Proposal struct {
 	InvariantsChecked []InvariantCheck `json:"invariants_checked,omitempty"`
 	Acceptance        *Acceptance      `json:"acceptance,omitempty"`
 	Status            Status           `json:"status"`
+
+	// unmasked is what the ledger's files hold, if this has fingerprints in
+	// the place of sensitive values that are there in clear (clear.go).
+	unmasked *Proposal
 }
 
 // ProposalKind is Proposal.Kind.

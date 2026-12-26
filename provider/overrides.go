@@ -13,9 +13,9 @@ package provider
 // attribute like helm_release's own metadata, structurally CAN'T) mark
 // Sensitive, so there's no Attribute.Sensitive field to point at. If a
 // path segment along the way is a JSON array (a NestingList/NestingSet
-// block, or a compound list(object(...))-typed attribute -- Redact's own
-// path-walker doesn't distinguish the two, see redactOverridePaths),
-// the remaining path is applied to every element.
+// block, or a compound list(object(...))-typed attribute -- Sensitivity
+// doesn't distinguish the two), the remaining path is applied to every
+// element.
 type SensitiveOverride struct {
 	Source string // e.g. "hashicorp/helm" -- matches conformance.Registry/core/lookuphints' own keying (UBI-21)
 	Type   string // e.g. "helm_release"

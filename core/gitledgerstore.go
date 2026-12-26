@@ -47,7 +47,10 @@ func (g *gitLedgerStore) lockFilePath() string { return filepath.Join(g.dir, ".u
 func (g *gitLedgerStore) applyLockPath() string {
 	return filepath.Join(g.dir, ".ubx", "apply.lock")
 }
-func (g *gitLedgerStore) saltPath() string   { return filepath.Join(g.dir, ".ubx", "salt") }
+func (g *gitLedgerStore) saltPath() string { return filepath.Join(g.dir, ".ubx", "salt") }
+func (g *gitLedgerStore) sensitivePlacesPath() string {
+	return filepath.Join(g.dir, ".ubx", "sensitive.json")
+}
 func (g *gitLedgerStore) appliesDir() string { return filepath.Join(g.dir, "ledger", "applies") }
 func (g *gitLedgerStore) applyPath(proposalID string, attempt int64) string {
 	return filepath.Join(g.appliesDir(), fmt.Sprintf("%s.attempt-%d.apply.json", proposalID, attempt))
@@ -365,4 +368,29 @@ func (g *gitLedgerStore) WriteSaltIfAbsent(ctx context.Context, salt []byte) err
 		return err
 	}
 	return ensureGitignored(g.dir, ".ubx/salt")
+}
+
+func (g *gitLedgerStore) ReadSensitivePlaces(ctx context.Context) ([]byte, bool, error) {
+	b, err := os.ReadFile(g.sensitivePlacesPath())
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, false, nil
+	}
+	return b, err == nil, err
+}
+
+func (g *gitLedgerStore) WriteSensitivePlaces(ctx context.Context, data []byte) error {
+	path := g.sensitivePlacesPath()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".sensitive-*.tmp")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	_, err = tmp.Write(data)
+	if err := errors.Join(err, tmp.Chmod(0o644), tmp.Close()); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }

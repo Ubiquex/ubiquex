@@ -161,24 +161,21 @@ func TestResolve_JSONEmbeddedRef_ToComputedSibling_PersistsAsTemplate(t *testing
 // refusal survives the deferred-materialization amendment above --
 // unlike $computed, a $secret marker has no defined redaction path once
 // buried inside a JSON-encoded string attribute, so it stays a hard
-// resolve-time error regardless. "policy" is deliberately flagged
-// Sensitive in this test's own fake schema (a real provider's schema
-// essentially never would be, for a JSON-embedding attribute like this
-// -- but the check must still hold even in the case where IsSensitive
-// alone wouldn't already have refused it, proving unsafeToEmbedSecret
-// itself, not just the earlier IsSensitive gate, is doing real work).
+// resolve-time error, whatever the attribute: one that is not sensitive takes
+// no secret, and in one that is, the string is a typed value (UBI-355).
 func TestResolve_JSONEmbeddedSecret_StillRefused(t *testing.T) {
-	l := core.Open(t.TempDir())
-	schema := newFakeSchema()
-	schema.sensitive["aws_db_instance.policy"] = true
-	policy := `{"policy":"{\"$secret\":{\"name\":\"db_password\"}}"}`
-	intent := intentFile("payments",
-		ri("aws_db_instance", "db", OpCreate, policy),
-	)
+	for sensitive, want := range map[bool]error{false: ErrSecretNotSensitive, true: ErrTypedSecret} {
+		schema := newFakeSchema()
+		schema.sensitive["aws_db_instance.policy"] = sensitive
+		policy := `{"policy":"{\"$secret\":{\"name\":\"db_password\"}}"}`
+		intent := intentFile("payments",
+			ri("aws_db_instance", "db", OpCreate, policy),
+		)
 
-	_, err := Resolve(l, singleProvider(schema), intent, nil)
-	if !errors.Is(err, ErrSecretEmbeddedInString) {
-		t.Fatalf("err = %v, want ErrSecretEmbeddedInString", err)
+		_, err := Resolve(core.Open(t.TempDir()), singleProvider(schema), intent, nil)
+		if !errors.Is(err, want) {
+			t.Errorf("sensitive %v: err = %v, want %v", sensitive, err, want)
+		}
 	}
 }
 

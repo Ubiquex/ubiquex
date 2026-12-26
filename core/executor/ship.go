@@ -522,6 +522,17 @@ func Ship(ctx context.Context, l *core.Ledger, pool ApplierPool, providerSource 
 	if err := o.checkUnknownCreates(l, p); err != nil {
 		return nil, fmt.Errorf("ship: nothing was applied: %w", err)
 	}
+	// With the provider's schema at hand the ledger can turn out to hold a
+	// value in clear, which a plan made by an older ubx repeats. Such a plan
+	// no longer says what the ledger does.
+	if learned, err := learnSensitive(ctx, l, pool, providerSource, p); err != nil {
+		return nil, fmt.Errorf("ship: nothing was applied: %w", err)
+	} else if learned {
+		if err := l.VerifyPlan(p, declaredBy(pool, providerSource)); err != nil {
+			return nil, fmt.Errorf("ship: nothing was applied: %w", err)
+		}
+	}
+	p = p.InFiles() // what was approved, with a value it has in clear
 	if err := o.checkSecrets(l, p); err != nil {
 		return nil, fmt.Errorf("ship: nothing was applied: %w", err)
 	}
@@ -537,6 +548,45 @@ func Ship(ctx context.Context, l *core.Ledger, pool ApplierPool, providerSource 
 	default:
 		return nil, fmt.Errorf("%w: got %s", ErrUnsupportedKind, p.Kind)
 	}
+}
+
+// learnSensitive tells l what is sensitive in the resources p changes or
+// destroys, and reports whether l now hides more than before. A provider that
+// can't be started is left for the resources that need it to report.
+func learnSensitive(ctx context.Context, l *core.Ledger, pool ApplierPool, providerSource string, p *core.Proposal) (learned bool, err error) {
+	before, err := l.RecordedInClear()
+	if err != nil {
+		return false, err
+	}
+	byType := map[string][]string{}
+	learn := func(addr core.Address, ref *core.ProviderRef) {
+		if byType[addr.Type] != nil {
+			return
+		}
+		source, version := (&changeNode{provider: ref}).providerOr(providerSource)
+		app, _, err := pool.Get(ctx, source, version)
+		if err != nil {
+			return
+		}
+		sp, ok := app.(core.SensitivePlacer)
+		if !ok {
+			return
+		}
+		if _, schemas, err := app.Schema(ctx); err == nil {
+			byType[addr.Type], _ = sp.SensitivePlaces(schemas[addr.Type], addr.Type)
+		}
+	}
+	for _, m := range p.Delta.Modifies {
+		learn(m.Target, m.Provider)
+	}
+	for _, d := range p.Delta.Destroys {
+		learn(d.Address, d.Provider)
+	}
+	if err := l.LearnSensitive(byType); err != nil {
+		return false, err
+	}
+	after, err := l.RecordedInClear()
+	return len(after) > len(before), err
 }
 
 // ErrCreateResultUnknown refuses a change that would repeat a create which

@@ -473,7 +473,8 @@ func registerStateTool(server *mcp.Server, served *servedStacks) {
 			"Pass address to also get that one resource's full recorded state (every attribute's current value), which is what a modify " +
 			"in plan has to be written against. summary.proposals_total counts every proposal the stack has recorded, so a stack with no live " +
 			"resources can still have a history: if it has proposals and no resources, call history to see what happened. Reads the ledger only; it never contacts a provider, so it cannot say whether live " +
-			"infrastructure still matches. For that, call scan.",
+			"infrastructure still matches. For that, call scan. " +
+			"A sensitive value is returned as a fingerprint. That includes one an older ubx recorded in the clear, once a scan or plan of this stack has found it; until then it is returned as stored.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in stateToolInput) (*mcp.CallToolResult, any, error) {
 		st, err := served.get(in.Stack)
 		if err != nil {
@@ -551,14 +552,17 @@ type schemaBlockJSON struct {
 }
 
 type schemaAttrJSON struct {
-	Name        string           `json:"name"`
-	Type        json.RawMessage  `json:"type,omitempty"`
-	Required    bool             `json:"required,omitempty"`
-	Optional    bool             `json:"optional,omitempty"`
-	Computed    bool             `json:"computed,omitempty"`
-	Sensitive   bool             `json:"sensitive,omitempty"`
-	Description string           `json:"description,omitempty"`
-	Nested      []schemaAttrJSON `json:"nested,omitempty"`
+	Name      string          `json:"name"`
+	Type      json.RawMessage `json:"type,omitempty"`
+	Required  bool            `json:"required,omitempty"`
+	Optional  bool            `json:"optional,omitempty"`
+	Computed  bool            `json:"computed,omitempty"`
+	Sensitive bool            `json:"sensitive,omitempty"`
+	// SensitiveParts are the parts of a value that are sensitive when all of
+	// it is not and type has no room to say so, by their paths in it.
+	SensitiveParts []string         `json:"sensitive_parts,omitempty"`
+	Description    string           `json:"description,omitempty"`
+	Nested         []schemaAttrJSON `json:"nested,omitempty"`
 }
 
 type schemaNestedJSON struct {
@@ -573,7 +577,8 @@ func registerSchemaTool(server *mcp.Server, served *servedStacks) {
 		Name: "schema",
 		Description: "Describe what a served stack's providers accept. With no type: every resource and data source type, per provider. " +
 			"With type: that resource type's attributes, each marked required, optional, computed (the provider may set it) and sensitive, " +
-			"with nested blocks. A sensitive attribute is never given its value in a plan. Write exactly {\"$secret\": {\"name\": \"<name>\"}} in its place, " +
+			"with nested blocks. sensitive_parts lists the parts of a value that are sensitive when all of it is not, by their paths in it. " +
+			"A sensitive attribute, or part, is never given its value in a plan. Write exactly {\"$secret\": {\"name\": \"<name>\"}} in its place, " +
 			"or as an element of it if it is a map or a list, with a name from secrets, which lists what this stack's .ubx/config declares. " +
 			"Where a value comes from is not shown here, and only a person can add a name. Read this before writing a plan, so " +
 			"the config you propose matches what the provider takes.",
@@ -626,12 +631,13 @@ func registerSchemaTool(server *mcp.Server, served *servedStacks) {
 			return nil, nil, fmt.Errorf("resource type %q is offered by more than one provider of stack %s (%s). Pass provider to choose", in.Type, st.Name, strings.Join(sources, ", "))
 		}
 		m := matches[0]
+		block := m.Schemas.Resources[in.Type].Block
 		return nil, schemaTypeJSON{
 			Format:   jsonFormatVersion,
 			Stack:    st.Name,
 			Provider: m.Source,
 			Type:     in.Type,
-			Block:    schemaBlockToJSON(m.Schemas.Resources[in.Type].Block),
+			Block:    schemaBlockToJSON(provider.SensitivityOf(m.Source, in.Type, block), block),
 			Secrets:  secretNames(st.Cfg),
 		}, nil
 	})
@@ -646,31 +652,35 @@ func sortedSchemaKeys(m map[string]*provider.Schema) []string {
 	return keys
 }
 
-func schemaBlockToJSON(b provider.Block) schemaBlockJSON {
-	out := schemaBlockJSON{Attributes: schemaAttrsToJSON(b.Attributes)}
+func schemaBlockToJSON(sensitive provider.Sensitivity, b provider.Block) schemaBlockJSON {
+	out := schemaBlockJSON{Attributes: schemaAttrsToJSON(sensitive, b.Attributes)}
 	for _, nb := range b.NestedBlocks {
+		inBlock, _, _ := sensitive.In(nb.TypeName)
 		out.Blocks = append(out.Blocks, schemaNestedJSON{
 			Name:     nb.TypeName,
 			Nesting:  nestingName(nb.Nesting),
 			MaxItems: nb.MaxItems,
-			Block:    schemaBlockToJSON(nb.Block),
+			Block:    schemaBlockToJSON(inBlock, nb.Block),
 		})
 	}
 	return out
 }
 
-func schemaAttrsToJSON(attrs []provider.Attribute) []schemaAttrJSON {
+func schemaAttrsToJSON(sensitive provider.Sensitivity, attrs []provider.Attribute) []schemaAttrJSON {
 	out := make([]schemaAttrJSON, 0, len(attrs))
 	for _, a := range attrs {
+		inAttr, whole, parts := sensitive.In(a.Name)
 		out = append(out, schemaAttrJSON{
 			Name:        a.Name,
 			Type:        a.Type,
 			Required:    a.Required,
 			Optional:    a.Optional,
 			Computed:    a.Computed,
-			Sensitive:   a.Sensitive,
+			Sensitive:   whole,
 			Description: a.Description,
-			Nested:      schemaAttrsToJSON(a.NestedAttributes),
+			Nested:      schemaAttrsToJSON(inAttr, a.NestedAttributes),
+
+			SensitiveParts: parts,
 		})
 	}
 	return out

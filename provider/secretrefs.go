@@ -51,9 +51,9 @@ func (s *Secrets) Declare(name, value string) {
 
 // Fill is state, an object shaped by block, with every reference to a
 // declared secret replaced by the secret's value. uses has the attributes
-// it set, by dot-path. A reference anywhere but in an attribute that block
-// flags Sensitive is an error: Redact would leave the value in the ledger.
-func (s *Secrets) Fill(block Block, salt []byte, state json.RawMessage) (filled json.RawMessage, uses map[string]SecretUse, err error) {
+// it set, by dot-path. A reference anywhere but in a sensitive attribute
+// (SensitivityOf) is an error: Redact would leave the value in the ledger.
+func (s *Secrets) Fill(source, typeName string, block Block, salt []byte, state json.RawMessage) (filled json.RawMessage, uses map[string]SecretUse, err error) {
 	if !strings.Contains(string(state), secretMarkerKey) {
 		return state, nil, nil
 	}
@@ -66,7 +66,7 @@ func (s *Secrets) Fill(block Block, salt []byte, state json.RawMessage) (filled 
 		return state, nil, nil
 	}
 	uses = map[string]SecretUse{}
-	if err := eachSensitive(block, m, "", func(holder map[string]any, name, path string) error {
+	if err := SensitivityOf(source, typeName, block).Each(m, func(holder map[string]any, name, path string) error {
 		planned := holder[name]
 		if !holdsSecret(planned) {
 			return nil
@@ -92,7 +92,7 @@ func (s *Secrets) Fill(block Block, salt []byte, state json.RawMessage) (filled 
 		return nil, nil, err
 	}
 	if path, ok := findSecret(planned{m, uses}, ""); ok {
-		return nil, nil, fmt.Errorf("%s refers to a secret, and the provider's schema does not say that it is sensitive", path)
+		return nil, nil, fmt.Errorf("%s refers to a secret, and nothing says that it is sensitive: not the provider's schema, and not ubx's own list", path)
 	}
 	filled, err = json.Marshal(m)
 	return filled, uses, err

@@ -1,10 +1,12 @@
 package cli
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"html"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -588,4 +590,60 @@ func TestCLI_SecretsBeforeSigning(t *testing.T) {
 	if out, err := runUbx(t, nil, "ship", ledgerHead(t, h.root), "--ledger-dir", h.root); err != nil || !strings.Contains(atProvider(t, "b"), otherValue) {
 		t.Errorf("ubx ship: %v\n%s", err, out)
 	}
+}
+
+// TestCLI_RefusesTypedSecrets: every command that makes a plan from an intent
+// refuses a value typed into a sensitive attribute, does not repeat it, and
+// leaves nothing on disk. An SDK program is refused in the same way, and one
+// that names a declared secret is planned.
+func TestCLI_RefusesTypedSecrets(t *testing.T) {
+	const typed = "Typed-made-up-1"
+	programs, err := filepath.Abs("testdata/sdk_resolve")
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused := func(t *testing.T, h *changeHarness, args ...string) {
+		t.Helper()
+		withConfigSearchDir(t, h.root)
+		before := snapshot(t, h.root)
+		out, err := runUbx(t, nil, append(args, "--provider", fakeProviderBinary)...)
+		if err == nil {
+			t.Fatalf("ubx %s took it:\n%s", args[0], out)
+		}
+		saysAll(t, "ubx "+args[0], err.Error(), []string{"a value is written into a sensitive attribute", ": password: ", `{"$secret": {"name": "db_password"}}`})
+		if strings.Contains(out+err.Error(), "Typed") {
+			t.Errorf("ubx %s repeats it: %v\n%s", args[0], err, out)
+		}
+		if after := snapshot(t, h.root); !maps.Equal(before, after) {
+			t.Errorf("ubx %s left something on disk", args[0])
+		}
+	}
+	for _, cmd := range []string{"plan", "resolve"} {
+		t.Run(cmd, func(t *testing.T) {
+			h := secretStack(t)
+			intent := filepath.Join(t.TempDir(), "intent.json")
+			writeFile(t, intent, `{"schema_version":1,"kind":"ubx:intent/v1","stack":"payments","intent":{"summary":"add b"},"resources":[`+
+				`{"type":"fake_widget","name":"b","op":"create","config":{"name":"b","password":"`+typed+`"}}]}`)
+			refused(t, h, cmd, intent, "--ledger-dir", h.root)
+		})
+		t.Run(cmd+", SDK program", func(t *testing.T) {
+			requireDeno(t)
+			h := secretStack(t)
+			refused(t, h, cmd, filepath.Join(programs, "password_widget.ts"), "--ledger-dir", h.root)
+			if out, err := runUbx(t, nil, cmd, filepath.Join(programs, "secret_widget.ts"), "--ledger-dir", h.root, "--provider", fakeProviderBinary); err != nil {
+				t.Errorf("a declared secret: %v\n%s", err, out)
+			}
+		})
+	}
+	t.Run("promote", func(t *testing.T) {
+		requireDeno(t)
+		h, source := secretStack(t), t.TempDir()
+		program := filepath.Join(programs, "password_widget.ts")
+		b, err := os.ReadFile(program)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := appendAcceptedProposal(t, source, "payments", []core.IntentSource{{Kind: "document", Ref: program, ContentHash: fmt.Sprintf("sha256:%x", sha256.Sum256(b))}}).ID
+		refused(t, h, "promote", id, "--ledger-dir", source, "--to", h.root)
+	})
 }
