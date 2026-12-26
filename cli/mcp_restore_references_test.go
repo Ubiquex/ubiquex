@@ -1,11 +1,14 @@
 package cli
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ubiquex/ubiquex/core"
 )
 
 // UBI-358. A resource that a restore creates again gets a new id, so what
@@ -69,6 +72,44 @@ func TestPlanRestore_ReferencesInOneChange(t *testing.T) {
 	}
 }
 
+// goneBefore records that name is gone, although something still refers to it,
+// as an ubx before UBI-361 did if the last change of that did not name it.
+func goneBefore(t *testing.T, h *changeHarness, name string) {
+	t.Helper()
+	removeInAPI(t, name)
+	l := core.Open(h.root)
+	addr := core.Address{Stack: "payments", Type: "fake_vault", Name: name}
+	state, _, err := l.FoldState(addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash, err := core.ObservedHash(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lookup, _, err := l.LastLookup(addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, err := l.Head()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := core.Accept(l, &core.Proposal{
+		SchemaVersion: core.SchemaVersion, Stack: "payments", Parent: head, Kind: core.KindChange, Status: core.StatusDraft, Intent: core.Intent{Summary: "it is gone"},
+		Delta: core.Delta{Destroys: []core.DestroyEntry{{Address: addr, State: state, Provider: &core.ProviderRef{}}}},
+		Resolution: core.Resolution{ResolvedAt: "2026-12-26T00:00:00Z", Inputs: []core.ResolutionInput{{Kind: "destroy_target", Resource: addr.String(), ObservedHash: hash, Lookup: lookup},
+			{Kind: "cross_stack_orphan_check", Resource: addr.String(), Status: "not_performed"}}},
+		CostDelta: core.CostDelta{MonthlyUSD: json.RawMessage(`0`)}, BlastRadius: core.BlastRadius{Destroys: 1},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := h.apply(t, p.ID); out.Outcome != outcomeApplied {
+		t.Fatalf("%s: %+v", out.Outcome, out.ApplyRecord)
+	}
+}
+
 // goneOutside records that name is gone, which somebody deleted by hand.
 func goneOutside(t *testing.T, h *changeHarness, name string) {
 	t.Helper()
@@ -123,9 +164,7 @@ func TestPlanRestore_StillThere(t *testing.T) {
 				vaultApplied(t, h, change("off a", vault("modify", obj{"note": "none", "zone": "z"})))
 				vaultApplied(t, h, destroyed("a"))
 			} else {
-				// This takes the depends_on of b away, and not the reference.
-				vaultApplied(t, h, change("b", vault("modify", obj{"note": idOf(t, "a"), "zone": "z", "skip_snapshot": true})))
-				goneOutside(t, h, "a")
+				goneBefore(t, h, "a")
 			}
 			seen := 0
 			did(t, &seen)
@@ -183,14 +222,15 @@ func TestPlanRestore_CreatedAgainSince(t *testing.T) {
 }
 
 // TestPlanRestore_OldValues: nothing in the ledger says that b's note came
-// from a, because a was there already when b was planned. The old id is sent,
-// or stays, and the page and next name both.
+// from a, because somebody typed a's id. An ubx before UBI-361 made the same
+// plan for a $ref to a, which was there already. The old id is sent, or stays,
+// and the page and next name both.
 func TestPlanRestore_OldValues(t *testing.T) {
 	const why = "The ledger does not say where these values came from"
 	both := func(t *testing.T) (h *changeHarness, to string) {
 		h = referenceStack(t)
 		vaultApplied(t, h, change("a", vaultAs("a", "create", nil)))
-		return h, vaultApplied(t, h, change("b", vault("create", obj{"note": from("a.id"), "tags": obj{"k": "unrelated"}})))
+		return h, vaultApplied(t, h, change("b", vault("create", obj{"note": idOf(t, "a"), "tags": obj{"k": "unrelated"}})))
 	}
 	t.Run("sent", func(t *testing.T) {
 		h, to := both(t)

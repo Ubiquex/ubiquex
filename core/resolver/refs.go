@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/ubiquex/ubiquex/core"
@@ -547,6 +550,11 @@ func resolveRef(inner map[string]interface{}, batch map[string]*batchEntry, dest
 		// one of its attributes is already a real, concrete, observed
 		// value, never something to defer.
 		if target.di == nil && target.provider.Schema.IsComputed(target.ri.Type, attrPath) {
+			// An apply would decline it, once the target is created (UBI-361).
+			if holdsSensitive(target.provider.Schema, target.ri.Type, attrPath) {
+				return nil, nil, fmt.Errorf("%w: %s.%s. ubx keeps no value of a sensitive attribute, so it can't give one to another resource. "+
+					"Set both from a secret that the stack's .ubx/config declares: {\"$secret\": {\"name\": \"...\"}}", ErrRefToSensitive, addrStr, attrPath)
+			}
 			return map[string]interface{}{
 				markerComputed: map[string]interface{}{"from": addrStr + "." + attrPath},
 			}, nil, nil
@@ -578,6 +586,73 @@ func resolveRef(inner map[string]interface{}, batch map[string]*batchEntry, dest
 		return nil, nil, fmt.Errorf("resolve ref %s: %w", to, err)
 	}
 	return decoded, nil, nil
+}
+
+// referencesIn is each $ref in e's config that became a value, from what the
+// ledger recorded or from what this change sets itself. One that is not known
+// yet is a $computed marker, which says where it comes from by itself.
+//
+// A data source is no resource, so nothing refers to it once it was read.
+func referencesIn(e *batchEntry, batch map[string]*batchEntry) ([]core.Reference, error) {
+	var raw interface{}
+	if err := json.Unmarshal(e.rawValue(), &raw); err != nil {
+		return nil, err
+	}
+	var out []core.Reference
+	var walk func(v interface{}, path string) error
+	walk = func(v interface{}, path string) error {
+		switch t := v.(type) {
+		case map[string]interface{}:
+			if inner, ok := asMarker(t, markerRef); ok {
+				to, _ := inner["to"].(string)
+				addr, attr, err := splitRefTarget(to)
+				if err != nil {
+					return err
+				}
+				if from := batch[addr]; from == nil || !from.isDataSource() {
+					out = append(out, core.Reference{Resource: e.addr, Path: path, From: addr + "." + attr})
+				}
+				return nil
+			}
+			if isAnyMarkerShape(t) {
+				return nil
+			}
+			for _, k := range slices.Sorted(maps.Keys(t)) {
+				if err := walk(t[k], attrpath.Join(path, k)); err != nil {
+					return err
+				}
+			}
+		case []interface{}:
+			for i, el := range t {
+				if err := walk(el, attrpath.Join(path, strconv.Itoa(i))); err != nil {
+					return err
+				}
+			}
+		case string:
+			var doc interface{}
+			if json.Unmarshal([]byte(t), &doc) == nil && containsMarker(doc) {
+				return walk(doc, path)
+			}
+		}
+		return nil
+	}
+	return out, walk(raw, "")
+}
+
+// holdsSensitive reports whether what typeName has at path is sensitive, is in
+// something sensitive, or has something sensitive in it.
+func holdsSensitive(schema SchemaInspector, typeName, path string) bool {
+	if schema.IsSensitive(typeName, path) {
+		return true
+	}
+	sp, ok := schema.(SensitivePlacer)
+	if !ok {
+		return false
+	}
+	places, _ := sp.SensitivePlaces(typeName)
+	return slices.ContainsFunc(places, func(place string) bool {
+		return attrpath.Within(place, path) || attrpath.Within(path, place)
+	})
 }
 
 // resolveCross resolves one $cross marker's inner

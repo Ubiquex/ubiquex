@@ -22,6 +22,13 @@ func appliedForTest(t *testing.T, l *Ledger, delta Delta, results map[string]str
 	}
 	p.BlastRadius = BlastRadius{Creates: int64(len(delta.Creates)), Modifies: int64(len(delta.Modifies)), Destroys: int64(len(delta.Destroys))}
 	p = acceptForTest(t, l, p)
+	applyForTest(t, l, p, results)
+	return p
+}
+
+// applyForTest seals an apply of p that made results, by name.
+func applyForTest(t *testing.T, l *Ledger, p *Proposal, results map[string]string) {
+	t.Helper()
 	rec, err := l.BeginApply(p.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -40,7 +47,6 @@ func appliedForTest(t *testing.T, l *Ledger, delta Delta, results map[string]str
 	if _, err := l.SealApply(rec, ApplySummary{Outcome: "applied", StartedAt: at, FinishedAt: at, ResourcesApplied: int64(len(results))}); err != nil {
 		t.Fatal(err)
 	}
-	return p
 }
 
 func createForTest(name, config string, after ...string) json.RawMessage {
@@ -90,8 +96,9 @@ func TestReferencesAt(t *testing.T) {
 		// has another zone.
 		"b": `{"id":"2","note":"1","zone":"other","groups":["3","x","1"],"policy":"{ \"to\": \"1\" }"}`})
 	policy := `"{\"to\":{\"$computed\":{\"from\":\"payments.fake_widget.a.id\"}}}"`
-	d := []string{"payments.fake_widget.d"}
-	check("created", `{"id":"2","note":"1","zone":"other","groups":["3","x","1"],"policy":"{ \"to\": \"1\" }"}`, d,
+	// zone is c's id as the provider has it, so c is still needed.
+	c1, d := "payments.fake_widget.c", []string{"payments.fake_widget.d"}
+	check("created", `{"id":"2","note":"1","zone":"other","groups":["3","x","1"],"policy":"{ \"to\": \"1\" }"}`, []string{c1, d[0]},
 		map[string]string{"note": a, "groups.0": c, "groups.2": a, "policy": policy})
 
 	appliedForTest(t, l, Delta{Creates: []json.RawMessage{createForTest("e", `{}`)}, Modifies: []Modification{{Target: addr,

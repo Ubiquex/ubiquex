@@ -104,8 +104,11 @@ func Restore(l *core.Ledger, providers []DeclaredProvider, target *core.Proposal
 	if p, err = Resolve(l, providers, intent, knownDependents, opts...); err != nil {
 		return nil, nil, restoreCycle(err)
 	}
+	if err := l.AddReferences(p, r.used); err != nil {
+		return nil, nil, err
+	}
 	if err := r.order(p); err != nil {
-		return nil, nil, restoreCycle(err)
+		return nil, nil, err
 	}
 	about, err := l.RestoreTarget(target)
 	if err != nil {
@@ -126,6 +129,7 @@ type restorer struct {
 
 	creates map[core.Address]bool // what was there then and is not now
 	done    map[core.Address]*restored
+	used    []core.Reference // to what is there already
 
 	left       []core.ResolutionInput
 	unsettled  []string

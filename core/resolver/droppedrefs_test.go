@@ -2,6 +2,7 @@ package resolver
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -185,5 +186,68 @@ func TestResolutionInputs_OrderIsUnchangedByTheRefactor(t *testing.T) {
 		if got[i] != want[i] {
 			t.Fatalf("live_state inputs are out of order:\n  got:  %v\n  want: %v", got, want)
 		}
+	}
+}
+
+// TestDroppedRef_IsRecorded: a generated document has every resource, also
+// those that stay as they are. The value of one is recorded as taken from it,
+// and what a program does not change either, but still names, keeps what it
+// refers to from being destroyed (UBI-361).
+func TestDroppedRef_IsRecorded(t *testing.T) {
+	l, intent := dlqAndQueue(t)
+	p, err := Resolve(l, singleProvider(newFakeSchema()), intent, nil, WithInferredOp())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var refs []core.ResolutionInput
+	for _, in := range p.Resolution.Inputs {
+		if in.Kind == "recorded_reference" {
+			refs = append(refs, in)
+		}
+	}
+	want := core.ResolutionInput{Kind: "recorded_reference", Resource: "payments.aws_db_instance.queue", From: "replicate_source_db", Status: "payments.aws_db_instance.dlq.id"}
+	if len(refs) != 1 || refs[0].Resource != want.Resource || refs[0].From != want.From || refs[0].Status != want.Status {
+		t.Fatalf("%+v", refs)
+	}
+	queue, dlq := core.Address{Stack: "payments", Type: "aws_db_instance", Name: "queue"}, core.Address{Stack: "payments", Type: "aws_db_instance", Name: "dlq"}
+	accepted, err := core.Accept(l, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	applied(t, l, accepted, map[core.Address]json.RawMessage{queue: json.RawMessage(`{"id":"q-1","instance_class":"db.t3.large","replicate_source_db":"dlq-1"}`)})
+
+	// The program has the old id typed in now, and dlq is not in it any more.
+	left := intentFile("payments", ri("aws_db_instance", "queue", OpCreate, `{"instance_class":"db.t3.large","replicate_source_db":"dlq-1"}`))
+	left.Destroys = []string{dlq.String()}
+	if _, err := Resolve(l, singleProvider(newFakeSchema()), left, nil, WithInferredOp()); !errors.Is(err, ErrDestroyOrphaned) || !strings.Contains(err.Error(), "queue (replicate_source_db)") {
+		t.Fatalf("got %v, want ErrDestroyOrphaned", err)
+	}
+	// And here it has another one.
+	left.Resources[0].Config = json.RawMessage(`{"instance_class":"db.t3.large","replicate_source_db":"other"}`)
+	p, err = Resolve(l, singleProvider(newFakeSchema()), left, nil, WithInferredOp())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Delta.Destroys[0].DependsOn; len(got) != 1 || got[0] != queue.String() {
+		t.Errorf("dlq waits for %v", got)
+	}
+}
+
+// TestDroppedModify_OnlyDependsOn: a program that does not name main any more
+// has let go of it, although nothing else about db changes.
+func TestDroppedModify_OnlyDependsOn(t *testing.T) {
+	l := core.Open(t.TempDir())
+	mainAddr, db := core.Address{Stack: "payments", Type: "aws_vpc", Name: "main"}, core.Address{Stack: "payments", Type: "aws_db_instance", Name: "db"}
+	seedLedger(t, l, mainAddr, `{"id":"vpc-1"}`)
+	seedLedger(t, l, db, `{"id":"db-1","instance_class":"db.t3.large"}`)
+	recordHistoricalDependsOn(t, l, db, mainAddr, "")
+	intent := intentFile("payments", ri("aws_db_instance", "db", OpCreate, `{"instance_class":"db.t3.large"}`))
+	intent.Destroys = []string{mainAddr.String()}
+	p, err := Resolve(l, singleProvider(newFakeSchema()), intent, nil, WithInferredOp())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Delta.Destroys; len(got) != 1 || len(got[0].DependsOn) != 0 {
+		t.Errorf("%+v", got)
 	}
 }

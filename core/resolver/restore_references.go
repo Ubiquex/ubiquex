@@ -38,6 +38,13 @@ func (o *old) refer() (err error) {
 			values[from] = v
 			changed = changed || other
 		}
+		// What another resource has already is sent as a value, and where it
+		// came from goes with it (UBI-361).
+		core.EachReference(marker, path, func(at, from string) {
+			if values[from] != nil && len(core.ComputedFrom(values[from])) == 0 {
+				o.used = append(o.used, core.Reference{Resource: o.addr, Path: at, From: from})
+			}
+		})
 		if !changed {
 			continue
 		}
@@ -293,124 +300,60 @@ func leaves(v any) map[string][]any {
 
 // restoreCycle says what to do about a cycle.
 func restoreCycle(err error) error {
-	if !errors.Is(err, ErrCycleDetected) {
+	if !errors.Is(err, ErrCycleDetected) || errors.Is(err, errDestroyCycle) {
 		return err
 	}
 	return fmt.Errorf("%w. Each of these has to wait for the next one, so no order works. "+
 		"Create or change one of them first, in a change of its own that does not refer to the next, and then restore", err)
 }
 
-// order has each destroy of p wait for the destroy or modify of what refers to
-// it, and each create for the destroys of its type, because what is destroyed
-// can have the same name, or something else that only one can have. A destroy
-// that has to wait for the create goes after it.
+// order has each create of p wait for the destroys of its type, because what is
+// destroyed can have the same name, or something else that only one can have. A
+// destroy that has to wait for the create goes after it.
 func (r *restorer) order(p *core.Proposal) error {
 	if len(p.Delta.Destroys) == 0 {
 		return nil
 	}
-	head, err := r.l.Head()
-	if err != nil {
-		return err
-	}
 	after := map[string][]string{} // what each has to wait for
+	for _, d := range p.Delta.Destroys {
+		after[d.Address.String()] = d.DependsOn
+	}
+	for _, m := range p.Delta.Modifies {
+		after[m.Target.String()] = m.DependsOn
+	}
 	creates := make([]map[string]json.RawMessage, len(p.Delta.Creates))
 	created := make([]core.Address, len(creates))
-	isCreate := map[string]bool{}
 	for i, raw := range p.Delta.Creates {
-		if err := json.Unmarshal(raw, &creates[i]); err != nil {
-			return err
+		var deps struct {
+			After []string `json:"depends_on"`
 		}
-		if err := json.Unmarshal(raw, &created[i]); err != nil {
-			return err
-		}
-		var deps []string
-		if d := creates[i]["depends_on"]; d != nil {
-			if err := json.Unmarshal(d, &deps); err != nil {
+		for _, into := range []any{&creates[i], &created[i], &deps} {
+			if err := json.Unmarshal(raw, into); err != nil {
 				return err
 			}
 		}
-		after[created[i].String()] = deps
-		isCreate[created[i].String()] = true
+		after[created[i].String()] = deps.After
 	}
-	touched := map[string]core.Address{} // what is there now and is changed or destroyed
-	for _, m := range p.Delta.Modifies {
-		touched[m.Target.String()] = m.Target
-		after[m.Target.String()] = m.DependsOn
-	}
-	destroys := map[string]bool{}
-	for _, d := range p.Delta.Destroys {
-		touched[d.Address.String()] = d.Address
-		destroys[d.Address.String()] = true
-		// What is created was not there to refer to it.
-		after[d.Address.String()] = slices.DeleteFunc(slices.Clone(d.DependsOn), func(a string) bool { return isCreate[a] })
-	}
-	waits := func(a, b string) bool {
-		seen := map[string]bool{}
-		var walk func(string) bool
-		walk = func(at string) bool {
-			if at == b {
-				return true
+	for i, addr := range created {
+		deps := after[addr.String()]
+		for _, d := range p.Delta.Destroys {
+			if gone := d.Address.String(); d.Address.Type == addr.Type && !reaches(after, gone, addr.String()) {
+				deps = append(deps, gone)
 			}
-			if seen[at] {
-				return false
-			}
-			seen[at] = true
-			return slices.ContainsFunc(after[at], walk)
 		}
-		return walk(a)
-	}
-	first := func(a, b string) { // a before b
-		if !slices.Contains(after[b], a) {
-			after[b] = append(after[b], a)
-			slices.Sort(after[b])
+		if len(deps) == 0 {
+			continue
 		}
-	}
-	names := slices.Sorted(maps.Keys(touched))
-	needs := map[string][]string{}
-	for _, name := range names {
-		refs, _, err := r.l.ReferencesAt(head, touched[name])
+		slices.Sort(deps)
+		after[addr.String()] = deps
+		raw, err := json.Marshal(deps)
 		if err != nil {
 			return err
 		}
-		for _, path := range slices.Sorted(maps.Keys(refs.Computed)) {
-			for _, from := range core.ComputedFrom(refs.Computed[path]) {
-				if to, _, err := splitRefTarget(from); err == nil && to != name && destroys[to] {
-					first(name, to)
-				}
-			}
+		creates[i]["depends_on"] = raw
+		if p.Delta.Creates[i], err = json.Marshal(creates[i]); err != nil {
+			return err
 		}
-		needs[name] = refs.Needs
-	}
-	if _, err := topoSort(slices.Sorted(maps.Keys(after)), func(a string) []string { return after[a] }); err != nil {
-		return err
-	}
-	// These are left out where they would make a cycle.
-	for _, name := range names {
-		for _, to := range needs[name] {
-			if destroys[to] && !waits(name, to) {
-				first(name, to)
-			}
-		}
-	}
-	for i, addr := range created {
-		for _, d := range p.Delta.Destroys {
-			if d.Address.Type == addr.Type && !waits(d.Address.String(), addr.String()) {
-				first(d.Address.String(), addr.String())
-			}
-		}
-		if deps := after[addr.String()]; len(deps) > 0 {
-			raw, err := json.Marshal(deps)
-			if err != nil {
-				return err
-			}
-			creates[i]["depends_on"] = raw
-			if p.Delta.Creates[i], err = json.Marshal(creates[i]); err != nil {
-				return err
-			}
-		}
-	}
-	for i := range p.Delta.Destroys {
-		p.Delta.Destroys[i].DependsOn = after[p.Delta.Destroys[i].Address.String()]
 	}
 	return nil
 }

@@ -58,14 +58,17 @@ func seedLedgerWithLookup(t *testing.T, l *core.Ledger, addr core.Address, state
 // names dependeeAddr -- the same "hand-build via Accept directly" fixture
 // convention core/ubi29_test.go already established for core package tests
 // needing a specific ledger shape without going through the full resolve/
-// ship pipeline. Deliberately NOT built via a real create-with-$ref
-// resolve: a change-proposal CREATE is only foldable by FoldState once it
-// has actually shipped (UBI-29), which these tests have no need to
-// exercise -- Delta.Modifies carries no such gating, so recording the edge
-// directly here tests resolveDestroys' own depends_on walk in isolation,
-// not the unrelated shipped-create discovery mechanism.
-func recordHistoricalDependsOn(t *testing.T, l *core.Ledger, dependerAddr, dependeeAddr core.Address) {
+// ship pipeline. The change is recorded as applied, because one that never
+// took effect says nothing about what is there (UBI-361).
+//
+// attr is the attribute that the change set from dependee's id, or "" for a
+// depends_on alone.
+func recordHistoricalDependsOn(t *testing.T, l *core.Ledger, dependerAddr, dependeeAddr core.Address, attr string) {
 	t.Helper()
+	mod := core.Modification{Target: dependerAddr, DependsOn: []string{dependeeAddr.String()}}
+	if attr != "" {
+		mod.After = map[string]json.RawMessage{attr: json.RawMessage(`{"$computed":{"from":"` + dependeeAddr.String() + `.id"}}`)}
+	}
 	current, found, err := l.FoldState(dependerAddr)
 	if err != nil || !found {
 		t.Fatalf("recordHistoricalDependsOn: %s must already be seeded: found=%v err=%v", dependerAddr, found, err)
@@ -85,10 +88,7 @@ func recordHistoricalDependsOn(t *testing.T, l *core.Ledger, dependerAddr, depen
 		Kind:          core.KindChange,
 		Intent:        core.Intent{Summary: "record depends_on " + dependerAddr.String() + " -> " + dependeeAddr.String()},
 		Delta: core.Delta{
-			Modifies: []core.Modification{{
-				Target:    dependerAddr,
-				DependsOn: []string{dependeeAddr.String()},
-			}},
+			Modifies: []core.Modification{mod},
 		},
 		Resolution: core.Resolution{
 			ResolvedAt: time.Now().UTC().Format(time.RFC3339),
@@ -100,8 +100,41 @@ func recordHistoricalDependsOn(t *testing.T, l *core.Ledger, dependerAddr, depen
 		BlastRadius: core.BlastRadius{Modifies: 1},
 		Status:      core.StatusDraft,
 	}
-	if _, err := core.Accept(l, p); err != nil {
-		t.Fatalf("recordHistoricalDependsOn: accept: %v", err)
+	acceptApplied(t, l, p, dependerAddr, dependeeAddr)
+}
+
+// acceptApplied records p as accepted and applied, with what each of addrs had
+// already as what the provider answered for it.
+func acceptApplied(t *testing.T, l *core.Ledger, p *core.Proposal, addrs ...core.Address) {
+	t.Helper()
+	results := map[core.Address]json.RawMessage{}
+	for _, addr := range addrs {
+		state, _, err := l.FoldState(addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		results[addr] = state
+	}
+	accepted, err := core.Accept(l, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	applied(t, l, accepted, results)
+}
+
+// applied seals an apply of p with what the provider answered.
+func applied(t *testing.T, l *core.Ledger, p *core.Proposal, results map[core.Address]json.RawMessage) {
+	t.Helper()
+	rec, err := l.BeginApply(p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const at = "2026-12-26T00:00:00Z"
+	for addr, result := range results {
+		rec.Resources = append(rec.Resources, &core.ResourceApply{Address: addr, Transitions: []core.Transition{{State: core.ResourceApplied, At: at}}, ProviderResult: result})
+	}
+	if _, err := l.SealApply(rec, core.ApplySummary{Outcome: "applied", StartedAt: at, FinishedAt: at, ResourcesApplied: 1}); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -180,7 +213,7 @@ func TestResolve_DestroyMutualBatch_ReversedOrder(t *testing.T) {
 	seedLedgerWithLookup(t, l, dbAddr, `{"id":"db-1","vpc_ref":"vpc-123"}`, `{"id":"db-1"}`)
 	// db historically depends on main -- a real recorded depends_on edge,
 	// exactly the shape a same-batch $ref would have produced.
-	recordHistoricalDependsOn(t, l, dbAddr, mainAddr)
+	recordHistoricalDependsOn(t, l, dbAddr, mainAddr, "")
 
 	// Now destroy BOTH main and db together -- a mutual destroy, not an
 	// orphan: db must be destroyed before main (it still historically
@@ -216,7 +249,7 @@ func TestResolve_DestroyHandledBySameBatchModify_NotOrphaned(t *testing.T) {
 	dbAddr := core.Address{Stack: "payments", Type: "aws_db_instance", Name: "db"}
 	seedLedgerWithLookup(t, l, mainAddr, `{"id":"vpc-123"}`, `{"id":"vpc-123"}`)
 	seedLedger(t, l, dbAddr, `{"id":"db-1","instance_class":"db.t3.medium","vpc_ref":"vpc-123"}`)
-	recordHistoricalDependsOn(t, l, dbAddr, mainAddr)
+	recordHistoricalDependsOn(t, l, dbAddr, mainAddr, "")
 
 	// This batch modifies "db" (the historical dependent) but does not
 	// destroy it -- "handled," not orphaned: main's destroy must simply wait
@@ -246,8 +279,8 @@ func TestResolve_DestroyHandledBySameBatchModify_NotOrphaned(t *testing.T) {
 // even after its one-time dependent had genuinely been repointed away by a
 // later, separate modify -- exactly the case "handled" (the same-batch
 // variant) exists to allow, just split across two proposals instead of
-// one. Fixed by tracking each address's own MOST RECENTLY recorded
-// depends_on only.
+// one. The attribute that had the reference is what counts, so the modify that
+// changes it ends it, and one that changes something else does not (UBI-361).
 func TestResolve_DestroyNoLongerOrphaned_AfterDependentRepointed(t *testing.T) {
 	l := core.Open(t.TempDir())
 	schema := newFakeSchema()
@@ -256,13 +289,24 @@ func TestResolve_DestroyNoLongerOrphaned_AfterDependentRepointed(t *testing.T) {
 	dbAddr := core.Address{Stack: "payments", Type: "aws_db_instance", Name: "db"}
 	seedLedgerWithLookup(t, l, mainAddr, `{"id":"vpc-123"}`, `{"id":"vpc-123"}`)
 	seedLedger(t, l, dbAddr, `{"id":"db-1","vpc_ref":"vpc-123"}`)
-	recordHistoricalDependsOn(t, l, dbAddr, mainAddr)
+	recordHistoricalDependsOn(t, l, dbAddr, mainAddr, "vpc_ref")
 
 	// Confirmed refused first, matching TestResolve_DestroyOrphaned_Rejected.
 	destroyIntent := intentFile("payments")
 	destroyIntent.Destroys = []string{"payments.aws_vpc.main"}
 	if _, err := Resolve(l, singleProvider(schema), destroyIntent, nil); !errors.Is(err, ErrDestroyOrphaned) {
 		t.Fatalf("got %v, want ErrDestroyOrphaned before repointing", err)
+	}
+
+	// Something else about db changes, which says nothing about main.
+	other, err := Resolve(l, singleProvider(schema), intentFile("payments",
+		ri("aws_db_instance", "db", OpModify, `{"vpc_ref":"vpc-123","instance_class":"db.t3.large"}`)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	acceptApplied(t, l, other, dbAddr)
+	if _, err := Resolve(l, singleProvider(schema), destroyIntent, nil); !errors.Is(err, ErrDestroyOrphaned) || !strings.Contains(err.Error(), "payments.aws_db_instance.db (vpc_ref)") {
+		t.Fatalf("got %v, want ErrDestroyOrphaned after an unrelated change", err)
 	}
 
 	// db is repointed away, in its OWN separate proposal -- a real modify
@@ -277,13 +321,13 @@ func TestResolve_DestroyNoLongerOrphaned_AfterDependentRepointed(t *testing.T) {
 	if len(repointResolved.Delta.Modifies[0].DependsOn) != 0 {
 		t.Fatalf("repoint depends_on = %v, want none", repointResolved.Delta.Modifies[0].DependsOn)
 	}
-	if _, err := core.Accept(l, repointResolved); err != nil {
-		t.Fatalf("accept repoint: %v", err)
+	if _, err := Resolve(l, singleProvider(schema), destroyIntent, nil); !errors.Is(err, ErrDestroyOrphaned) {
+		t.Fatalf("got %v, want ErrDestroyOrphaned for as long as the repoint is not applied", err)
 	}
+	acceptApplied(t, l, repointResolved, dbAddr)
 
-	// Now the destroy must succeed -- db's own MOST RECENT depends_on (from
-	// the repoint proposal) no longer names main, even though an OLDER
-	// proposal once recorded that it did.
+	// Now the destroy must succeed: the attribute that had main's id has
+	// another value.
 	if _, err := Resolve(l, singleProvider(schema), destroyIntent, nil); err != nil {
 		t.Fatalf("resolve destroy after repoint: %v, want success", err)
 	}
@@ -470,7 +514,7 @@ func TestResolve_DestroyOrphaned_SurvivesInterveningDriftAdopt(t *testing.T) {
 	dbAddr := core.Address{Stack: "payments", Type: "aws_db_instance", Name: "db"}
 	seedLedgerWithLookup(t, l, mainAddr, `{"id":"vpc-123"}`, `{"id":"vpc-123"}`)
 	seedLedger(t, l, dbAddr, `{"id":"db-1","vpc_ref":"vpc-123"}`)
-	recordHistoricalDependsOn(t, l, dbAddr, mainAddr)
+	recordHistoricalDependsOn(t, l, dbAddr, mainAddr, "")
 
 	// An unrelated out-of-band correction to db, recorded well after the
 	// real dependency above -- must not erase it.
@@ -493,7 +537,7 @@ func TestResolve_DestroyOrphaned_Rejected(t *testing.T) {
 	seedLedger(t, l, dbAddr, `{"id":"db-1","vpc_ref":"vpc-123"}`)
 	// "db" historically depends on "main" -- a real recorded depends_on
 	// edge, exactly like the mutual-batch test above.
-	recordHistoricalDependsOn(t, l, dbAddr, mainAddr)
+	recordHistoricalDependsOn(t, l, dbAddr, mainAddr, "")
 
 	// Destroying "main" alone, touching nothing else: "db" still exists and
 	// still (historically) depends on it -- refused, not silently allowed.
