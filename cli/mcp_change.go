@@ -120,16 +120,21 @@ func checkPendingPlan(ledger *core.Ledger, draft *core.Proposal, st *servedStack
 // --- plan ---
 
 type planToolInput struct {
-	Stack  string         `json:"stack" jsonschema:"a stack name, as the stacks tool lists it"`
-	Intent map[string]any `json:"intent" jsonschema:"the change, as an ubx:intent/v1 document: {\"intent\": {\"summary\": \"...\"}, \"resources\": [{\"type\": \"<type>\", \"name\": \"<name>\", \"op\": \"create\"|\"modify\", \"config\": {...}}], \"destroys\": [\"<stack>.<type>.<name>\"], \"overrides\": [{\"address\": \"<stack>.<type>.<name>\", \"config\": {...}}]}; an override replaces top-level config attributes of a resource this same intent names, and is applied before anything resolves. stack, kind and schema_version are filled in. Use the schema tool for what config a type takes, and state for a modify's current values"`
+	Stack   string            `json:"stack" jsonschema:"a stack name, as the stacks tool lists it"`
+	Summary string            `json:"summary" jsonschema:"what the change does and why, in a sentence. The human reads it as your account of the change, which nothing checks"`
+	Change  map[string]any    `json:"change,omitempty" jsonschema:"a change that you write out: {\"resources\": [{\"type\": \"<type>\", \"name\": \"<name>\", \"op\": \"create\"|\"modify\", \"config\": {...}}], \"destroys\": [\"<stack>.<type>.<name>\"], \"overrides\": [{\"address\": \"<stack>.<type>.<name>\", \"config\": {...}}]}; an override replaces top-level config attributes of a resource this same change names, and is applied before anything resolves. It is an ubx:intent/v1 document without its summary; stack, kind and schema_version are filled in. Use the schema tool for what config a type takes, and state for a modify's current values. Give this or restore, not both"`
+	Restore *planRestoreInput `json:"restore,omitempty" jsonschema:"takes the stack back to what its ledger had at an earlier proposal. Give this or change, not both"`
 }
 
 type planJSON struct {
-	Format       int              `json:"format"`
-	Stack        string           `json:"stack"`
-	ProposalHash string           `json:"proposal_hash"`
-	ApprovalURL  string           `json:"approval_url"`
-	BlastRadius  core.BlastRadius `json:"blast_radius"`
+	Format       int    `json:"format"`
+	Stack        string `json:"stack"`
+	ProposalHash string `json:"proposal_hash"`
+	// Kind is the proposal's, as the ledger has it. It is not the member of
+	// the input: a restore is a change.
+	Kind        core.ProposalKind `json:"kind"`
+	ApprovalURL string            `json:"approval_url"`
+	BlastRadius core.BlastRadius  `json:"blast_radius"`
 	// UnappliedChanges is the approved changes to an address this plan
 	// changes too, which no apply has completed.
 	UnappliedChanges []core.UnappliedChange `json:"unapplied_changes,omitempty"`
@@ -148,8 +153,9 @@ type planJSON struct {
 // planToolDescription is what the model knows about what plan does. Its
 // claims are listed, each with the test behind it, in
 // TestMCP_DescriptionClaimsAreTested (UBI-322).
-var planToolDescription = "Propose a change to a served stack. Resolves the intent against the stack's ledger and provider schema, " +
-	"and keeps the result in this server's memory as a pending plan. It also writes a copy to the stack's .ubx/plans/ directory, named by its proposal_hash, " +
+var planToolDescription = "Propose a change to a served stack. This is the one place to propose anything. Give exactly one of change, which you write out, and restore, which goes back to an earlier proposal. " +
+	"It is resolved against the stack's ledger and provider schema, " +
+	"and the tool keeps the result in this server's memory as a pending plan. It also writes a copy to the stack's .ubx/plans/ directory, named by its proposal_hash, " +
 	"for people and for `ubx ship`, and drops this stack's other pending plans and plan files that the ledger has moved past, because those can never be approved. " +
 	"It returns the proposal_hash and an approval_url. " +
 	"The approval page offers only plans this tool made in this running server, and never reads the plan files: changing or adding one there changes nothing on the page. " +
@@ -163,6 +169,16 @@ var planToolDescription = "Propose a change to a served stack. Resolves the inte
 	"A sensitive attribute that a modify leaves as it is may have to be sent again, because some providers never return it and would clear it. render says under the modify which secret that is, and the human approves it. " +
 	"If one of those has no value here, secrets_not_set_maybe_needed and next say so. Apply then refuses only a resource that turns out to need it. " +
 	"If an attribute keeps its secret's name and only the value behind the name has changed, the plan cannot see that and has no change for it. " +
+	"restore takes the stack back to what its ledger had at restore.to: what was there then and is gone is created, what differs is modified, and what was added since is destroyed. " +
+	"restore.to is one of this stack's own proposals, by its id or a unique prefix of it. Aliases are not accepted, and another stack's id is refused in the same words as one that does not exist. " +
+	"What the stack had then counts only changes that took effect: one that failed or was never applied has no part in it. The ledger's order counts, which is the order of approval: a change approved before restore.to is part of it even if it was applied later. " +
+	"A restore needs a declared secret for every sensitive attribute it has to set, because the ledger keeps the name it was set from and never the value. " +
+	"If the ledger has no name for all of one, or the stack no longer declares it, the restore is refused and lists every such attribute. The value sent is the one the name has now, which may not be the one it had then. " +
+	"A restore is also refused if the ledger does not say what an attribute of a resource it touches was then, or is now ($unsettled). " +
+	"A value that the provider chose itself, which no change set, is not put back. render and next list the attributes for which that makes a difference. " +
+	"A value that came from another resource, such as its id, is sent as it was then, even if this restore creates that resource again and it gets another one, and nothing makes the one wait for the other. " +
+	"restore does not read live state: it goes from what the ledger has now to what it had then. If a resource was changed by hand, plan does not notice, and apply refuses to touch that one, as for any change. Call scan to find out before. " +
+	"A restore that changes nothing says so, with nothing_to_plan, and makes no plan. " +
 	"A plan changes the named stack only: a destroy or override naming another stack's address is refused, whether or not that stack is served. " +
 	"No infrastructure is changed, nothing is added to the ledger, and no acceptance is created: a human has to open approval_url " +
 	"in a browser on the machine running this server and approve it there. You cannot approve it, and no tool can. " +
@@ -188,12 +204,13 @@ func planNext(stack, approvalURL string, pruned int, dropped []string, unapplied
 		secrets += fmt.Sprintf("Tell the human before they approve: this server has no value for %s. %s. ", nameSecrets(maybe), maybeNeeded)
 	}
 	return "The plan is waiting for approval in this server, and is lost if the server stops before then. A copy was saved as a file in the stack's .ubx/plans/" + removed +
-		". " + noRoom + secrets + unappliedNext(unapplied) + earlierCreatesNext(inputs) + "No infrastructure has been changed and nothing has been approved. Ask the human to open " + approvalURL + " in a browser on the machine running ubx, " +
+		". " + noRoom + secrets + unappliedNext(unapplied) + earlierCreatesNext(inputs) + notRestoredNext(inputs) + "No infrastructure has been changed and nothing has been approved. Ask the human to open " + approvalURL + " in a browser on the machine running ubx, " +
 		"read the change, and approve it there if it is right. You cannot approve it yourself. When they say they have, " +
 		"call apply with stack " + stack + " and this proposal_hash."
 }
 
 func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval.Channel) {
+	server.AddReceivingMiddleware(refuseOldPlanInput)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "plan",
 		Description: planToolDescription,
@@ -205,23 +222,9 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 		if err != nil {
 			return nil, nil, err
 		}
-		if in.Intent == nil {
-			return nil, nil, errors.New("intent is required: an ubx:intent/v1 document describing the change")
-		}
-		intent, err := intentFromTool(in.Intent, st.Name)
+		workOut, err := in.kind(st)
 		if err != nil {
 			return nil, nil, err
-		}
-		// The call `ubx plan`, `ubx resolve` and `ubx promote` make before
-		// Resolve (UBI-329). Resolve does not read Overrides, so without
-		// this an agent's override was decoded and dropped, and the human
-		// approved a proposal without it. It runs before Resolve's
-		// WithLedgerScope pre-pass, which reads only the resources' merged
-		// config, so a $cross an override brings in is checked against
-		// the served set like any other. An override naming another
-		// stack, or a resource the intent does not name, is refused.
-		if err := resolver.ApplyOverrides(intent); err != nil {
-			return nil, nil, fmt.Errorf("plan: %w", err)
 		}
 
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
@@ -242,10 +245,10 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 			providers = append(providers, resolver.DeclaredProvider{Source: l.Source, Version: l.Version, Schema: newSchemaInspector(l.Source, l.Schemas)})
 		}
 
-		p, err := resolver.Resolve(ledger, providers, intent, knownDependentsFor(st.Cfg, nil), resolver.WithLedgerScope(st.set.ledgerScope()),
-			resolveSecrets(st.Cfg))
-		if errors.Is(err, resolver.ErrDestroyOutsideStack) {
-			return nil, nil, fmt.Errorf("plan: %w. Served stacks: %s. To destroy a served stack's resource, call plan with that stack", err, strings.Join(served.names(), ", "))
+		p, err := workOut(ledger, providers, in.Summary, resolver.WithLedgerScope(st.set.ledgerScope()), resolveSecrets(st.Cfg))
+		var nothing *errNothingToRestore
+		if errors.As(err, &nothing) {
+			return nil, nothingToRestore(st.Name, nothing), nil
 		}
 		if err != nil {
 			return nil, nil, fmt.Errorf("plan: %w", err)
@@ -296,6 +299,7 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 			Format:           jsonFormatVersion,
 			Stack:            st.Name,
 			ProposalHash:     hash,
+			Kind:             p.Kind,
 			ApprovalURL:      handle.URL,
 			BlastRadius:      p.BlastRadius,
 			UnappliedChanges: unapplied,
@@ -309,32 +313,47 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 	})
 }
 
-// intentFromTool turns the plan tool's intent object into an
+// intentFromTool turns the plan tool's change object into an
 // ubx:intent/v1 document for stack. Unknown fields are refused rather
 // than dropped, so a misspelled key is an error the agent sees and not a
 // silently different change. Blueprint content is refused by name
 // before the strict decode (resolver.RefuseBlueprintContent), so an agent
 // that still sends blueprint_calls hears that blueprints were removed,
 // not that a field is unknown.
+//
+// why and history say that a proposal with a restore source was a restore, so
+// a change that was written out can't have one.
 func intentFromTool(raw map[string]any, stack string) (*resolver.IntentFile, error) {
 	b, err := json.Marshal(raw)
 	if err != nil {
-		return nil, fmt.Errorf("intent: %w", err)
+		return nil, fmt.Errorf("change: %w", err)
 	}
 	if err := resolver.RefuseBlueprintContent(b); err != nil {
-		return nil, fmt.Errorf("intent: %w", err)
+		return nil, fmt.Errorf("change: %w", err)
 	}
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
 	var intent resolver.IntentFile
 	if err := dec.Decode(&intent); err != nil {
-		return nil, fmt.Errorf("intent is not a valid ubx:intent/v1 document: %w", err)
+		return nil, fmt.Errorf("change is not a valid ubx:intent/v1 document: %w", err)
+	}
+	if intent.Intent.Summary != "" {
+		return nil, errors.New("change has a summary in intent, and it goes beside stack. The call is " + planInputShape)
+	}
+	sources := intent.Intent.Sources
+	for _, r := range intent.Resources {
+		sources = append(sources[:len(sources):len(sources)], r.Sources...)
+	}
+	for _, s := range sources {
+		if s.Kind == core.IntentSourceRestore {
+			return nil, errors.New("change has a source of kind restore, which only a restore has. To restore, the call is " + planInputShape)
+		}
 	}
 	if intent.Stack == "" {
 		intent.Stack = stack
 	}
 	if intent.Stack != stack {
-		return nil, fmt.Errorf("intent names stack %q but the call is for stack %q", intent.Stack, stack)
+		return nil, fmt.Errorf("change names stack %q but the call is for stack %q", intent.Stack, stack)
 	}
 	if intent.Kind == "" {
 		intent.Kind = "ubx:intent/v1"

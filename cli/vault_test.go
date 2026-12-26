@@ -120,7 +120,7 @@ func TestSecrets_EveryKind(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h := vaultStack(t)
 			before := snapshot(t, h.root)
-			msg := callToolError(t, h.session, "plan", map[string]any{"stack": "payments", "intent": change("add b", vault("create", sensitiveKinds(typed)[name].config))})
+			msg := callToolError(t, h.session, "plan", planArgs("payments", change("add b", vault("create", sensitiveKinds(typed)[name].config))))
 			saysAll(t, "a typed value", msg, []string{"a value is written into a sensitive attribute", vaultAddr + ": " + k.path})
 			if strings.Contains(msg, "Typed") {
 				t.Errorf("repeats what was typed: %s", msg)

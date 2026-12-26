@@ -75,7 +75,8 @@ change it proposed has been approved, and what has happened in the stack:
 
 The other two change a served stack, and neither can approve anything:
 
-  plan     an ubx:intent/v1 change -> a pending proposal, its hash, and an approval URL for a human
+  plan     a change written out, or a restore to an earlier proposal -> a pending proposal, its hash,
+           and an approval URL for a human
   apply    a proposal hash -> refused until a human has approved it; then shipped, idempotently
 
 There is no approve tool. Approval happens on a page this server serves on loopback

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"html"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -88,10 +89,29 @@ func newChangeHarnessForRoots(t *testing.T, roots ...string) *changeHarness {
 	return &changeHarness{root: roots[0], served: served, page: page, session: session}
 }
 
+// planArgs is the call to plan that proposes intent, an ubx:intent/v1 document
+// as `ubx plan` takes it. The tool has its summary beside the stack. Without
+// one it gets a summary here, so that a test of something else gets past that.
+func planArgs(stack string, intent map[string]any) map[string]any {
+	change := maps.Clone(intent)
+	account, _ := change["intent"].(map[string]any)
+	account = maps.Clone(account)
+	summary, ok := account["summary"]
+	if !ok {
+		summary = "a change"
+	}
+	delete(account, "summary")
+	delete(change, "intent")
+	if len(account) > 0 {
+		change["intent"] = account
+	}
+	return map[string]any{"stack": stack, "summary": summary, "change": change}
+}
+
 func (h *changeHarness) plan(t *testing.T, intent map[string]any) planJSON {
 	t.Helper()
 	var out planJSON
-	callToolJSON(t, h.session, "plan", map[string]any{"stack": "payments", "intent": intent}, &out)
+	callToolJSON(t, h.session, "plan", planArgs("payments", intent), &out)
 	return out
 }
 
@@ -413,7 +433,7 @@ func TestMCPChange_PlanRefusesBadIntent(t *testing.T) {
 		{map[string]any{"resources": []any{map[string]any{"type": "fake_widget", "name": "x", "op": "create", "config": map[string]any{"name": "x"},
 			"sources": []any{map[string]any{"kind": "blueprint", "declared_source": "./bp"}}}}}, "Remove the push_blueprint_source call"},
 	} {
-		msg := callToolError(t, h.session, "plan", map[string]any{"stack": "payments", "intent": c.intent})
+		msg := callToolError(t, h.session, "plan", planArgs("payments", c.intent))
 		if !strings.Contains(msg, c.want) {
 			t.Errorf("intent %v: want %q in %s", c.intent, c.want, msg)
 		}
@@ -423,7 +443,7 @@ func TestMCPChange_PlanRefusesBadIntent(t *testing.T) {
 func TestMCPChange_NothingServed(t *testing.T) {
 	session := connectMCPTestClient(t)
 	for tool, args := range map[string]map[string]any{
-		"plan":  {"stack": "payments", "intent": map[string]any{}},
+		"plan":  planArgs("payments", map[string]any{}),
 		"apply": {"stack": "payments", "proposal_hash": strings.Repeat("a", 64)},
 	} {
 		msg := callToolError(t, session, tool, args)

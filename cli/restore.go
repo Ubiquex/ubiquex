@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"sort"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -44,29 +43,8 @@ import (
 // why" can later explain that a change restored a specific earlier head
 // without inferring it from a gap in history.
 //
-// Target-shape reconstruction: AddressesAt(head) names every address the
-// target head's own shape actually contains; FoldStateAt(head, addr)
-// reconstructs each one's own resolved config exactly as it was then --
-// frozen literals, including any value that originally came from a
-// cross-stack $cross reference (ubiquex-knowledge/records/retired/architecture.md: "Cross-stack refs
-// -- pinned imports... never live pointers"). Restore does not re-resolve
-// those references against whatever the neighbor is now; it replays the
-// pin's own already-resolved value, the same as any other historical
-// attribute, and a stale-looking replayed value is visible in the diff
-// before anyone signs it, same as any other proposal review.
-//
-// Create vs modify is NOT inferred by the resolver from an intent's own
-// op:"create" -- confirmed live, not assumed: resolveOnce refuses
-// ErrCreateTargetExists outright when op:"create" names an address
-// FoldState already finds (the same reason an ordinary re-run of an SDK
-// program against an already-shipped resource fails today; the SDK has
-// no way to emit op:"modify" at all). So this command classifies each
-// target address itself, against CURRENT live ledger state (not the
-// target head's own), before building the synthetic intent -- this is
-// the real meaning of "resolved against current reality" for a restore:
-// the target's own attribute VALUES are frozen exactly as recorded, but
-// whether each becomes a create, a modify, or nothing changes is computed
-// fresh, against what is actually live right now.
+// What is restored is worked out by resolver.Restore, which the plan tool of
+// `ubx mcp` calls too (UBI-317).
 //
 // A restore of a restore needs no special handling: its own resulting
 // head is an ordinary head like any other, valid as a future restore
@@ -164,181 +142,11 @@ the result is saved as a hash-addressed plan file under .ubx/plans/, ready for
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("restore: %w", err)}
 			}
 
-			if err := resolver.LearnSensitive(ledger, providers); err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("restore: %w", err)}
-			}
-			targetEntries, err := ledger.AddressesAt(targetHead, restoreStack, false)
+			p, _, err := resolver.Restore(ledger, providers, targetProposal, fmt.Sprintf("restore %s to ledger head %s", restoreStack, displayHash(targetHead, false)),
+				knownDependentsFor(cfg, knownDependents), resolver.WithLedgerScope(allowAllLedgers{ledger}), resolveSecrets(cfg))
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("restore: %w", err)}
 			}
-			currentEntries, err := ledger.Addresses(restoreStack, false)
-			if err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("restore: %w", err)}
-			}
-
-			targetByAddr := make(map[core.Address]bool, len(targetEntries))
-			for _, e := range targetEntries {
-				targetByAddr[e.Address] = true
-			}
-
-			// Exact state: every currently-live address the target head's
-			// own shape does not have is destroyed, unconditionally --
-			// the "Decided 2026-08-30" reading, no softening.
-			var destroys []string
-			for _, e := range currentEntries {
-				if !targetByAddr[e.Address] {
-					destroys = append(destroys, e.Address.String())
-				}
-			}
-			sort.Strings(destroys)
-
-			resources := make([]resolver.ResourceIntent, 0, len(targetEntries))
-			for _, e := range targetEntries {
-				historical, found, err := ledger.FoldStateAt(targetHead, e.Address)
-				if err != nil {
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("restore: %s: %w", e.Address, err)}
-				}
-				if !found {
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("restore: %s: AddressesAt(%s) reported this address live but FoldStateAt found no state -- this should never happen; please report it", e.Address, targetHead)}
-				}
-
-				prov, err := resolver.InferProvider(providers, e.Address.Type, nil)
-				if err != nil {
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("restore: %s: %w", e.Address, err)}
-				}
-
-				// Provenance comes from the SAME head the config does, by
-				// the same fold. Restoring a resource's shape without its
-				// provenance would say the resource was declared by nothing,
-				// which is a claim rather than an absence: the fold treats a
-				// re-declaration that names no source as clearing the one
-				// recorded. The sources found here are whatever history
-				// recorded, including "blueprint" sources written before
-				// ADR 0008 removed blueprints, carried as recorded.
-				//
-				// Until this call existed, that is exactly what a restore
-				// did, to every resource it touched, silently. Unlike the
-				// config it rebuilds, provenance a restore blanks cannot be
-				// recovered afterwards from anything.
-				historicalSources, _, err := ledger.FoldSourcesAt(targetHead, e.Address)
-				if err != nil {
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("restore: %s: %w", e.Address, err)}
-				}
-
-				var historicalMap map[string]interface{}
-				if err := json.Unmarshal(historical, &historicalMap); err != nil {
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("restore: %s: decode historical state: %w", e.Address, err)}
-				}
-				// A schema-Computed attribute (id, arn, ...) is never
-				// something a submitted config sets, create or modify
-				// alike -- the resolver's own modify path already
-				// auto-fills any Computed key a drafted config omits
-				// from the ledger's own current value (core/resolver's
-				// own OpModify comment), so dropping them here rather
-				// than replaying the target head's own old computed
-				// value is both safe and the existing convention, never
-				// a new one invented for restore.
-				config := make(map[string]interface{}, len(historicalMap))
-				for k, v := range historicalMap {
-					if prov.Schema.IsComputed(e.Address.Type, k) {
-						continue
-					}
-					config[k] = v
-				}
-				configBytes, err := json.Marshal(config)
-				if err != nil {
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("restore: %s: %w", e.Address, err)}
-				}
-
-				// Create vs modify against CURRENT live ledger state, not
-				// the target head's own -- see this command's own doc
-				// comment for why the resolver can't infer this itself.
-				currentState, existsNow, err := ledger.FoldState(e.Address)
-				if err != nil {
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("restore: %s: %w", e.Address, err)}
-				}
-				if existsNow {
-					// resolver.Resolve's own OpModify path always appends
-					// a Modification for op:"modify", even when the
-					// diff is empty -- confirmed live, not assumed (an
-					// unconditional append inside that one case, no
-					// early return for "nothing actually changed").
-					// Skipping unchanged resources here, before they
-					// ever reach the resolver, is what makes "a resource
-					// present in both and unchanged is left alone" true
-					// rather than every existing resource showing a
-					// spurious no-op modify. currentState is filtered the
-					// SAME way configBytes already was -- comparing a
-					// filtered target against an unfiltered current
-					// state would make every schema-Computed attribute
-					// (id, ...) look like a real diff every single time,
-					// since it is present on one side and deliberately
-					// absent on the other.
-					var currentMap map[string]interface{}
-					if err := json.Unmarshal(currentState, &currentMap); err != nil {
-						return &ExitCodeError{Code: 2, Err: fmt.Errorf("restore: %s: decode current state: %w", e.Address, err)}
-					}
-					currentFiltered := make(map[string]interface{}, len(currentMap))
-					for k, v := range currentMap {
-						if prov.Schema.IsComputed(e.Address.Type, k) {
-							continue
-						}
-						currentFiltered[k] = v
-					}
-					currentFilteredBytes, err := json.Marshal(currentFiltered)
-					if err != nil {
-						return &ExitCodeError{Code: 2, Err: fmt.Errorf("restore: %s: %w", e.Address, err)}
-					}
-
-					before, after, diffErr := core.DiffAttributes(currentFilteredBytes, configBytes)
-					if diffErr != nil {
-						return &ExitCodeError{Code: 2, Err: fmt.Errorf("restore: %s: %w", e.Address, diffErr)}
-					}
-					if len(before) == 0 && len(after) == 0 {
-						continue
-					}
-					resources = append(resources, resolver.ResourceIntent{
-						Type:    e.Address.Type,
-						Name:    e.Address.Name,
-						Op:      resolver.OpModify,
-						Config:  configBytes,
-						Sources: historicalSources,
-					})
-					continue
-				}
-				resources = append(resources, resolver.ResourceIntent{
-					Type:    e.Address.Type,
-					Name:    e.Address.Name,
-					Op:      resolver.OpCreate,
-					Config:  configBytes,
-					Sources: historicalSources,
-				})
-			}
-
-			intent := &resolver.IntentFile{
-				SchemaVersion: 1,
-				Kind:          resolver.IntentFileKind,
-				Stack:         restoreStack,
-				Intent:        core.Intent{Summary: fmt.Sprintf("restore %s to ledger head %s", restoreStack, displayHash(targetHead, false))},
-				Resources:     resources,
-				Destroys:      destroys,
-			}
-
-			p, err := resolver.Resolve(ledger, providers, intent, knownDependentsFor(cfg, knownDependents), resolver.WithLedgerScope(allowAllLedgers{ledger}), resolveSecrets(cfg))
-			if err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("restore: %w", err)}
-			}
-
-			// The one thing that names WHY this proposal exists -- a
-			// provenance claim, never an equality claim, exactly like
-			// "promotion" (core/proposal.go's own doc comment): nothing
-			// in core.Validate or core/resolver ever reads this field,
-			// and the target head advancing or being restored again
-			// later never stales this proposal.
-			p.Intent.Sources = append(p.Intent.Sources, core.IntentSource{
-				Kind: "restore",
-				Ref:  targetHead,
-			})
 
 			hash, err := core.Hash(p)
 			if err != nil {

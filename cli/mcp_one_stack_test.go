@@ -205,9 +205,9 @@ func TestMCP_EveryToolRefusesASharedLedger(t *testing.T) {
 		"why": {{"stack": "payments", "subject": g.addr}, {"stack": "payments", "subject": approved}, {"stack": "payments", "subject": approved[:12]},
 			{"stack": "payments", "subject": pending.ProposalHash}, {"stack": "payments", "subject": billing}, {"stack": "payments", "subject": nobodysID}},
 		// The second is refused by the intent alone, before any fold.
-		"plan": {{"stack": "payments", "intent": createWidgetB}, {"stack": "payments", "intent": map[string]any{
+		"plan": {planArgs("payments", createWidgetB), planArgs("payments", map[string]any{
 			"intent":    map[string]any{"summary": "no such type"},
-			"resources": []any{map[string]any{"type": "no_such_type", "name": "x", "op": "create", "config": map[string]any{}}}}}},
+			"resources": []any{map[string]any{"type": "no_such_type", "name": "x", "op": "create", "config": map[string]any{}}}})},
 		"apply": {{"stack": "payments", "proposal_hash": approved}, {"stack": "payments", "proposal_hash": pending.ProposalHash},
 			{"stack": "payments", "proposal_hash": billing}, {"stack": "payments", "proposal_hash": nobodysID}},
 		"scan": {{"stack": "payments"}, {"stack": "payments", "address": g.addr}, {"stack": "payments", "address": "payments.fake_widget.nobody"},
@@ -282,7 +282,7 @@ func TestMCPPlan_RefToAnotherStackInASharedLedger(t *testing.T) {
 	h := newChangeHarness(t)
 	becomesShared(t, h.root)
 	refusedOnShared(t, h, "plan", func(name string) map[string]any {
-		return map[string]any{"stack": "payments", "intent": refExpr("billing.fake_widget." + name)}
+		return planArgs("payments", refExpr("billing.fake_widget."+name))
 	})
 }
 
@@ -290,11 +290,11 @@ func TestMCPPlan_DependsOnAnotherStackInASharedLedger(t *testing.T) {
 	h := newChangeHarness(t)
 	becomesShared(t, h.root)
 	refusedOnShared(t, h, "plan", func(name string) map[string]any {
-		return map[string]any{"stack": "payments", "intent": map[string]any{
+		return planArgs("payments", map[string]any{
 			"intent": map[string]any{"summary": "a widget after another stack's"},
 			"resources": []any{map[string]any{"type": "fake_widget", "name": "reader", "op": "create",
 				"config": map[string]any{"name": "reader"}, "depends_on": []any{"billing.fake_widget." + name}}},
-		}}
+		})
 	})
 }
 
@@ -498,7 +498,7 @@ func TestMCP_NeighbourWithASharedLedgerIsRefused(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newChangeHarnessForRoots(t, c.roots...)
-			crossing := map[string]any{"stack": c.stack, "intent": crossTo(c.cross)}
+			crossing := planArgs(c.stack, crossTo(c.cross))
 			var pinned planJSON
 			callToolJSON(t, h.session, "plan", crossing, &pinned)
 			if status, _ := getPage(t, pinned.ApprovalURL); status != http.StatusOK {
@@ -518,7 +518,7 @@ func TestMCP_NeighbourWithASharedLedgerIsRefused(t *testing.T) {
 			}
 
 			var own planJSON
-			callToolJSON(t, h.session, "plan", map[string]any{"stack": c.stack, "intent": createWidgetB}, &own)
+			callToolJSON(t, h.session, "plan", planArgs(c.stack, createWidgetB), &own)
 			if status, _ := getPage(t, own.ApprovalURL); status != http.StatusOK {
 				t.Errorf("a plan that reads no neighbour: status %d", status)
 			}
@@ -559,7 +559,7 @@ func TestMCP_AlteredEntryKeepsItsOwnError(t *testing.T) {
 				"state":   {"stack": "payments"},
 				"history": {"stack": "payments"},
 				"scan":    {"stack": "payments"},
-				"plan":    {"stack": "payments", "intent": createWidgetB},
+				"plan":    planArgs("payments", createWidgetB),
 				"apply":   {"stack": "payments", "proposal_hash": own},
 			} {
 				msg := callToolError(t, h.session, tool, args)

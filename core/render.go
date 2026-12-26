@@ -27,7 +27,7 @@ import (
 // hold bytes they made: VerifyLoopbackAcceptance re-renders a recorded
 // approval by the rules its own bytes name, so an approval does not stop
 // checking out because the page was improved after it.
-const RendererVersion = rendererV6
+const RendererVersion = rendererV7
 
 const (
 	rendererV1 = "ubx-render proposal/v1"
@@ -48,11 +48,14 @@ const (
 	// rendererV6 writes the paths of a modify as those of a create: a key
 	// that is not plain is quoted on its own, and not the whole path (UBI-357).
 	rendererV6 = "ubx-render proposal/v6"
+	// rendererV7 says of a restore which proposal it takes the stack back to,
+	// when that one took effect, and what is not put back (UBI-317).
+	rendererV7 = "ubx-render proposal/v7"
 )
 
 func knownRenderer(version string) bool {
 	switch version {
-	case rendererV1, rendererV2, rendererV3, rendererV4, rendererV5, rendererV6:
+	case rendererV1, rendererV2, rendererV3, rendererV4, rendererV5, rendererV6, rendererV7:
 		return true
 	}
 	return false
@@ -154,11 +157,15 @@ func renderProposalOnce(p *Proposal, hash, version string) ([]byte, error) {
 	}
 	r.line(fmt.Sprintf("This change creates %d, modifies %d and destroys %d resource(s).",
 		len(creates), len(modifies), len(destroys)))
+	restores := saysRestores(version) && renderRestore(&r, doc)
 	if namesSecrets(version) {
 		if names := secretsSet(creates, modifies); len(names) > 0 {
 			r.blank()
 			r.line("It sets something from " + strings.Join(names, ", ") + ", which the stack's config declares as secrets.")
 			r.line(namesNotValues)
+			if restores {
+				r.line(valueOfNow)
+			}
 		}
 	}
 
@@ -220,6 +227,83 @@ func renderProposalOnce(p *Proposal, hash, version string) ([]byte, error) {
 		}
 	}
 	return r.buf.Bytes(), nil
+}
+
+func saysRestores(version string) bool {
+	switch version {
+	case rendererV1, rendererV2, rendererV3, rendererV4, rendererV5, rendererV6:
+		return false
+	}
+	return true
+}
+
+// valueOfNow is what an approver reads if a restore sets something from a
+// declared secret (ADR 0013).
+const valueOfNow = "The value sent is the one that the name has now, which may not be the one that the resource had then."
+
+// renderRestore says what a restore takes the stack back to, and what it does
+// not put back. The proposal records that as resolution.inputs, which is also
+// what makes it ubx's own statement and not the author's. It reports whether
+// the proposal is a restore.
+func renderRestore(r *renderBuf, doc map[string]interface{}) bool {
+	resolution, _ := doc["resolution"].(map[string]interface{})
+	inputs, _ := resolution["inputs"].([]interface{})
+	restores := false
+	var left []string
+	for _, el := range inputs {
+		in, _ := el.(map[string]interface{})
+		status, _ := in["status"].(string)
+		switch in["kind"] {
+		case inputKindRestoreTarget:
+			restores = true
+			r.blank()
+			r.line("It is a restore: it takes the stack back to what the ledger had at proposal " + renderHeaderValue(in["from"]) + ".")
+			r.line(restoredEffect(status))
+			r.line("It goes from what the ledger has now to what it had then. Nothing was read from the provider to make it.")
+		case inputKindNotRestored:
+			path, _ := in["from"].(string)
+			left = append(left, "    "+renderHeaderValue(in["resource"])+": "+renderKeys(path)+": "+renderText(WhyNotRestored(status)))
+		}
+	}
+	if len(left) > 0 {
+		r.blank()
+		r.line("It does not put these attributes back to what they were:")
+		for _, l := range left {
+			r.line(l)
+		}
+	}
+	return restores
+}
+
+// restoredEffect is what became of the proposal that a restore goes back to,
+// from RestoreTarget's Status.
+func restoredEffect(status string) string {
+	what, at, timed := strings.Cut(status, " ")
+	when := ""
+	if timed {
+		when = " at " + renderHeaderValue(at)
+	}
+	switch what {
+	case effectAll:
+		return "That proposal took effect" + when + "."
+	case effectPart:
+		return "Only a part of that proposal took effect, the last of it" + when + ". What did not is no part of what is restored."
+	case effectNone:
+		return "That proposal never took effect. What is restored is what the changes before it had made."
+	case effectUnknown:
+		return "Nobody knows whether that proposal took effect. What is restored is what the changes before it had made."
+	}
+	return "What became of that proposal: " + renderValue(status) + "."
+}
+
+// renderText is s if it is plain text, and quoted if not.
+func renderText(s string) string {
+	for _, c := range s {
+		if c < ' ' || c > '~' {
+			return quoteForDisplay(s)
+		}
+	}
+	return s
 }
 
 // maybeThere is what an approver reads under a create of something that an

@@ -276,8 +276,8 @@ func TestOldLedger_Unsettled(t *testing.T) {
 		t.Errorf("a revert: %s %v", out, err)
 	}
 	for _, path := range []string{`keyed["x.y"].label`, `keyed["x.y"]`, "keyed.x", "keyed"} {
-		msg := callToolError(t, h.session, "plan", obj{"stack": "payments", "intent": change("read it",
-			obj{"type": "fake_vault", "name": "reader", "op": "create", "config": obj{"name": "vault-reader", "note": obj{"$ref": obj{"to": oldAddr("beside") + "." + path}}}})})
+		msg := callToolError(t, h.session, "plan", planArgs("payments", change("read it",
+			obj{"type": "fake_vault", "name": "reader", "op": "create", "config": obj{"name": "vault-reader", "note": obj{"$ref": obj{"to": oldAddr("beside") + "." + path}}}})))
 		if !strings.Contains(msg, says) {
 			t.Errorf("a $ref to %s: %s", path, msg)
 		}

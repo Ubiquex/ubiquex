@@ -242,7 +242,7 @@ func TestMCPPlan_RefusesTypedSecrets(t *testing.T) {
 	const typed = "Typed-made-up-1"
 	refuse := func(what string, intent map[string]any, says ...string) {
 		t.Helper()
-		msg := callToolError(t, h.session, "plan", map[string]any{"stack": "payments", "intent": intent})
+		msg := callToolError(t, h.session, "plan", planArgs("payments", intent))
 		saysAll(t, what, msg, append(says, "payments.fake_widget.b: password"))
 		if strings.Contains(msg, "Typed") || strings.Contains(msg, "VEhp") {
 			t.Errorf("%s: repeats what was typed: %s", what, msg)
@@ -258,7 +258,7 @@ func TestMCPPlan_RefusesTypedSecrets(t *testing.T) {
 	refuse("undeclared", change("add b", widget("create", "b", ref("Typed"))), "does not declare", "It declares: db_password, other")
 	refuse("the old shape", change("add b", widget("create", "b", map[string]any{"$secret": map[string]any{"backend": "x", "path": typed}})), "it has to be exactly "+right)
 	bad := change("add b", map[string]any{"type": "fake_widget", "name": "b", "op": "create", "config": map[string]any{"name": ref("db_password")}})
-	if msg := callToolError(t, h.session, "plan", map[string]any{"stack": "payments", "intent": bad}); !strings.Contains(msg, "does not flag Sensitive: fake_widget.name") {
+	if msg := callToolError(t, h.session, "plan", planArgs("payments", bad)); !strings.Contains(msg, "does not flag Sensitive: fake_widget.name") {
 		t.Errorf("not sensitive: %s", msg)
 	}
 	if after := snapshot(t, h.root); !reflect.DeepEqual(after, before) {

@@ -97,7 +97,7 @@ func mustRender(t *testing.T, p *Proposal) []byte {
 }
 
 // TestRenderProposal_Golden fixes the output format. A change to it shows
-// up as a diff to testdata/render/proposal.v6.golden, never as a silent
+// up as a diff to testdata/render/proposal.v7.golden, never as a silent
 // change to what approvers see. Regenerate deliberately with
 // UBX_UPDATE_GOLDEN=1, and bump RendererVersion in the same change. The
 // file of an older version is never regenerated: approvals hold its bytes.
@@ -107,8 +107,20 @@ func TestRenderProposal_Golden(t *testing.T) {
 	mod.After[`tags["app.kubernetes.io/name"]`] = json.RawMessage(`"api"`)
 	mod.After["tags.aws:owner"] = json.RawMessage(`"payments"`)
 	now.QuotesKeys()
+	v6, err := renderProposalAs(now, rendererV6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantGolden(t, filepath.Join("testdata", "render", "proposal.v6.golden"), v6)
+	replica := Address{Stack: "payments", Type: "aws_db_instance", Name: "payments-db-replica"}
+	now.Resolution.Inputs = append(now.Resolution.Inputs,
+		ResolutionInput{Kind: inputKindRestoreTarget, From: strings.Repeat("ab", 32), Status: effectAll + " 2026-11-01T09:30:00Z"},
+		NotRestored(replica, "master_user_secret.0.secret_arn", NotRestoredNewValue),
+		NotRestored(mod.Target, `tags_all["a.b"]`, NotRestoredProviderSets),
+		NotRestored(mod.Target, "password", NotRestoredNotReturned))
+	now.Delta.Creates[0] = json.RawMessage(strings.Replace(string(now.Delta.Creates[0]), `{"backend": "aws_secrets_manager", "path": "db-password"}`, `{"name": "db_password"}`, 1))
 	got := mustRender(t, now)
-	path := filepath.Join("testdata", "render", "proposal.v6.golden")
+	path := filepath.Join("testdata", "render", "proposal.v7.golden")
 	if os.Getenv("UBX_UPDATE_GOLDEN") == "1" {
 		if err := os.WriteFile(path, got, 0o644); err != nil {
 			t.Fatal(err)
