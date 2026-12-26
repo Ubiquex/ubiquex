@@ -84,9 +84,13 @@ func recordApply(t *testing.T, root, id, outcome string, states map[string]core.
 		if !ok {
 			continue
 		}
+		steps := []core.Transition{{State: core.ResourcePending, At: "2026-12-20T00:01:00Z"}}
+		if st != core.ResourceInFlight {
+			steps = append(steps, core.Transition{State: core.ResourceInFlight, At: "2026-12-20T00:01:00Z"})
+		}
 		rec.Resources = append(rec.Resources, &core.ResourceApply{
 			Address:        paymentsAddr("fake_widget", name),
-			Transitions:    []core.Transition{{State: core.ResourcePending, At: "2026-12-20T00:01:00Z"}, {State: st, At: "2026-12-20T00:01:01Z"}},
+			Transitions:    append(steps, core.Transition{State: st, At: "2026-12-20T00:01:01Z"}),
 			ProviderResult: json.RawMessage(`{"id":"` + name + `","name":"` + name + `"}`),
 		})
 	}

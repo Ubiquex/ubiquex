@@ -52,7 +52,12 @@ func changeOutcome(kind core.ProposalKind, attempts []*core.ApplyRecord, addr co
 			case core.ResourceApplied:
 				outcome, asked = outcomeApplied, false
 			case core.ResourceFailed:
-				outcome, asked = outcomeFailed, false
+				// One that ubx could not send says refused, like every
+				// other change that never reached the provider (UBI-350).
+				if outcome = outcomeFailed; !asked && neverAsked(ra) {
+					outcome = outcomeRefused
+				}
+				asked = false
 			case core.ResourceUnknownPostTimeout, core.ResourceStillUnknown:
 				outcome, asked = outcomeUnknown, true
 			case core.ResourceInFlight:
@@ -72,6 +77,26 @@ func changeOutcome(kind core.ProposalKind, attempts []*core.ApplyRecord, addr co
 		}
 	}
 	return outcome
+}
+
+// neverAsked reports whether ra went from pending to failed: ubx could not
+// send the change, so its attempt neither asked for it nor looked into what
+// became of an earlier call.
+func neverAsked(ra *core.ResourceApply) bool {
+	n := len(ra.Transitions)
+	return n == 2 && ra.Transitions[0].State == core.ResourcePending && ra.Transitions[1].State == core.ResourceFailed && len(ra.Reconciliation) == 0
+}
+
+// unknownCreates lists the resources p creates that may exist without the
+// ledger holding them.
+func unknownCreates(p *core.Proposal, attempts []*core.ApplyRecord) []string {
+	var out []string
+	for _, c := range proposalTargets(p) {
+		if c.op == changeOpCreate && changeOutcome(p.Kind, attempts, c.addr) == outcomeUnknown {
+			out = append(out, c.addr.String())
+		}
+	}
+	return out
 }
 
 // proposalOutcome is what became of p as a whole, out of what became of
@@ -156,7 +181,7 @@ func cutText(s string, max int) string {
 // wordMeanings explains the words that are not plain on their own: the
 // outcomes above, and the ones an apply record holds.
 var wordMeanings = map[string]string{
-	outcomeFailed:     "the provider was asked to make the change, and it was not made or is not known to have been; the error says what went wrong",
+	outcomeFailed:     "the change was not made, or is not known to have been; the error says what went wrong. As a step, the detail beside it says whether the provider was asked",
 	outcomeRefused:    "ubx stopped before asking the provider for the change, so this did not happen; the error says why",
 	outcomeUnknown:    "the provider was asked, and answered with an error or not at all; ubx does not know whether the change was made, so the resource may or may not be as asked. The error says what went wrong",
 	outcomeUnfinished: "an apply began and recorded no end: it is still running, or was interrupted",
@@ -169,8 +194,9 @@ var wordMeanings = map[string]string{
 	string(core.ResourceStillUnknown):       "ubx could still not tell whether the change was made",
 
 	"inconclusive":                          "among read-backs: this one did not settle whether the change was made",
-	"destroyed":                             "a read after the destroy found nothing there",
+	executor.OutcomeDestroyed:               "ubx asked for the destroy, and a read after that found nothing there",
 	executor.OutcomeAlreadyAbsent:           "it was gone before this change tried to destroy it",
+	executor.OutcomeGoneCauseUnknown:        "it is gone, and an earlier attempt had asked for its destroy without learning the result, so nobody can tell whether ubx or someone else removed it",
 	executor.OutcomePresentMatches:          "it was there, and as approved",
 	executor.OutcomePresentDrifted:          "it was there, but not as approved any more, so ubx did not destroy it",
 	executor.OutcomePresentDiffersExcused:   "it was there and not as approved; this change had already run something that depends on it and may have caused the difference, so ubx destroyed it all the same. The detail names what differed",

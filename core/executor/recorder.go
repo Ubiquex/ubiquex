@@ -3,6 +3,7 @@ package executor
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 
@@ -93,6 +94,35 @@ func (r *recorder) recordErr(ctx context.Context, ra *core.ResourceApply, messag
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	recordError(ctx, ra, message, class)
+}
+
+// stopped records that this attempt ends at ra without asking the provider
+// for anything, and why. If an earlier attempt did ask, and nobody knows
+// what became of that, ra stays unknown: ending it at pending would say
+// that nothing was asked, and the next attempt would believe it (UBI-350).
+// The caller has recorded pending, or, for neverSent, failed.
+func (r *recorder) stopped(ctx context.Context, ra *core.ResourceApply, hist resourceHistory, message string, class core.ErrorClassification) error {
+	r.recordErr(ctx, ra, message, class)
+	if hist.unresolved() {
+		r.transition(ctx, ra, core.ResourceStillUnknown, "an earlier attempt asked the provider for this change, and this one stopped before looking into what became of it")
+		r.tally(core.ResourceStillUnknown)
+	} else {
+		r.tally(core.ResourceFailed)
+	}
+	return r.persist()
+}
+
+// neverSent records a change that could not be sent to the provider, so
+// was not made: failed, unless an earlier attempt's call may have made it.
+func (r *recorder) neverSent(ctx context.Context, ra *core.ResourceApply, hist resourceHistory, why error) error {
+	if !hist.unresolved() {
+		r.transition(ctx, ra, core.ResourceFailed, "ubx could not send this to the provider, so nothing was changed")
+	}
+	class := core.ErrorTerminal
+	if errors.Is(why, context.Canceled) || errors.Is(why, context.DeadlineExceeded) {
+		class = core.ErrorRetryable
+	}
+	return r.stopped(ctx, ra, hist, why.Error(), class)
 }
 
 // mutate runs fn (an arbitrary direct write to ra's own fields --

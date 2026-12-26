@@ -53,6 +53,10 @@ func TestChangeOutcome(t *testing.T) {
 		{"an error with no answer about the change", []*core.ApplyRecord{attemptOn(1, false, "boom", pending, inFlight, noAnswer)}, outcomeUnknown},
 		{"found not to have landed", []*core.ApplyRecord{attemptOn(1, false, "boom", pending, inFlight, noAnswer, failed)}, outcomeFailed},
 		{"looked up and still not known", []*core.ApplyRecord{attemptOn(1, false, "boom", pending, inFlight, noAnswer, still)}, outcomeUnknown},
+		{"could not be sent", []*core.ApplyRecord{attemptOn(1, false, "boom", pending, failed)}, outcomeRefused},
+		{"found before it was sent that it could not be", []*core.ApplyRecord{attemptOn(1, false, "boom", pending, inFlight, failed)}, outcomeFailed},
+		{"no answer, then a retry that could not look", []*core.ApplyRecord{attemptOn(1, false, "boom", pending, inFlight, noAnswer), attemptOn(2, false, "boom", pending, still)}, outcomeUnknown},
+		{"no answer, then a retry that found it had not landed", []*core.ApplyRecord{attemptOn(1, false, "boom", pending, inFlight, noAnswer), attemptOn(2, false, "boom", pending, failed)}, outcomeFailed},
 		{"applied", []*core.ApplyRecord{attemptOn(1, false, "", pending, inFlight, applied)}, outcomeApplied},
 		{"applied after a refusal", []*core.ApplyRecord{refused(1), attemptOn(2, false, "", pending, inFlight, applied)}, outcomeApplied},
 		// A refusal says nothing about a call that went out before it.

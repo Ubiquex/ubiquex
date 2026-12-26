@@ -136,6 +136,51 @@ func diagnosticError[D any](diags []D, severity func(D) int32, errorSeverity int
 	return &DiagnosticError{Messages: msgs}
 }
 
+// NotSentError is an ApplyResourceChange error from before the request left
+// ubx, so the provider was not asked to change anything (UBI-350). Nothing
+// from the RPC itself is one, however it failed: a request may have arrived
+// even when its answer did not.
+type NotSentError struct{ Err error }
+
+func (e *NotSentError) Error() string { return e.Err.Error() }
+func (e *NotSentError) Unwrap() error { return e.Err }
+
+// CheckApply is everything ApplyResourceChange does before it asks the
+// provider, without asking it. A caller that records that a call is about to
+// be made can find out first that it can't be.
+func CheckApply(ctx context.Context, resourceSchema *Schema, priorState, plannedState, config json.RawMessage) error {
+	_, _, _, err := encodeApply(ctx, resourceSchema, priorState, plannedState, config)
+	return err
+}
+
+// encodeApply encodes the three values of an apply request. Its error is a
+// NotSentError.
+func encodeApply(ctx context.Context, resourceSchema *Schema, priorState, plannedState, config json.RawMessage) (prior, planned, conf []byte, err error) {
+	// priorState keeps the plain encoder: it either represents an
+	// already-observed, fully concrete resource (drift_revert; every
+	// attribute present) or a genuine from-scratch create, encoded as
+	// literal JSON "null" by the caller (core/executor) -- ctyjson's own
+	// null-token handling already produces the correct top-level
+	// cty.NullVal(ty) for that case, no unknown-awareness needed here.
+	// plannedState/config use the unknown-aware encoder (ctyvalue.go's
+	// UBI-27 fix): a $computed marker, or a schema-Computed attribute the
+	// resolved config never set at all, both need to reach the wire as a
+	// real cty.UnknownVal, not Null.
+	if prior, err = encodeDynamicValue(resourceSchema.Block, priorState); err != nil {
+		return nil, nil, nil, &NotSentError{fmt.Errorf("encode prior state: %w", err)}
+	}
+	if planned, err = encodeUnknownAwareDynamicValue(resourceSchema.Block, plannedState); err != nil {
+		return nil, nil, nil, &NotSentError{fmt.Errorf("encode planned state: %w", err)}
+	}
+	if conf, err = encodeUnknownAwareDynamicValue(resourceSchema.Block, config); err != nil {
+		return nil, nil, nil, &NotSentError{fmt.Errorf("encode config: %w", err)}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, nil, nil, &NotSentError{fmt.Errorf("stopped before asking the provider: %w", err)}
+	}
+	return prior, planned, conf, nil
+}
+
 type v6Provider struct {
 	client tfplugin6.ProviderClient
 }
@@ -203,27 +248,9 @@ func (p *v6Provider) ReadResource(ctx context.Context, resourceSchema *Schema, t
 }
 
 func (p *v6Provider) ApplyResourceChange(ctx context.Context, resourceSchema *Schema, typeName string, priorState, plannedState, config json.RawMessage, plannedPrivate []byte) (json.RawMessage, error) {
-	// priorState keeps the plain encoder: it either represents an
-	// already-observed, fully concrete resource (drift_revert; every
-	// attribute present) or a genuine from-scratch create, encoded as
-	// literal JSON "null" by the caller (core/executor) -- ctyjson's own
-	// null-token handling already produces the correct top-level
-	// cty.NullVal(ty) for that case, no unknown-awareness needed here.
-	// plannedState/config use the unknown-aware encoder (ctyvalue.go's
-	// UBI-27 fix): a $computed marker, or a schema-Computed attribute the
-	// resolved config never set at all, both need to reach the wire as a
-	// real cty.UnknownVal, not Null.
-	priorPayload, err := encodeDynamicValue(resourceSchema.Block, priorState)
+	priorPayload, plannedPayload, configPayload, err := encodeApply(ctx, resourceSchema, priorState, plannedState, config)
 	if err != nil {
-		return nil, fmt.Errorf("encode prior state: %w", err)
-	}
-	plannedPayload, err := encodeUnknownAwareDynamicValue(resourceSchema.Block, plannedState)
-	if err != nil {
-		return nil, fmt.Errorf("encode planned state: %w", err)
-	}
-	configPayload, err := encodeUnknownAwareDynamicValue(resourceSchema.Block, config)
-	if err != nil {
-		return nil, fmt.Errorf("encode config: %w", err)
+		return nil, err
 	}
 	resp, err := p.client.ApplyResourceChange(ctx, &tfplugin6.ApplyResourceChange_Request{
 		TypeName:       typeName,
@@ -337,19 +364,9 @@ func (p *v5Provider) ReadResource(ctx context.Context, resourceSchema *Schema, t
 }
 
 func (p *v5Provider) ApplyResourceChange(ctx context.Context, resourceSchema *Schema, typeName string, priorState, plannedState, config json.RawMessage, plannedPrivate []byte) (json.RawMessage, error) {
-	// See v6Provider.ApplyResourceChange's own comment: priorState stays
-	// on the plain encoder, plannedState/config use the unknown-aware one.
-	priorPayload, err := encodeDynamicValue(resourceSchema.Block, priorState)
+	priorPayload, plannedPayload, configPayload, err := encodeApply(ctx, resourceSchema, priorState, plannedState, config)
 	if err != nil {
-		return nil, fmt.Errorf("encode prior state: %w", err)
-	}
-	plannedPayload, err := encodeUnknownAwareDynamicValue(resourceSchema.Block, plannedState)
-	if err != nil {
-		return nil, fmt.Errorf("encode planned state: %w", err)
-	}
-	configPayload, err := encodeUnknownAwareDynamicValue(resourceSchema.Block, config)
-	if err != nil {
-		return nil, fmt.Errorf("encode config: %w", err)
+		return nil, err
 	}
 	resp, err := p.client.ApplyResourceChange(ctx, &tfplugin5.ApplyResourceChange_Request{
 		TypeName:       typeName,

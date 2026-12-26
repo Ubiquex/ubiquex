@@ -29,6 +29,12 @@ const (
 	OutcomePresentDiffersExcused = "present_differs_excused"
 	// OutcomeAlreadyAbsent: it was gone before its destroy was attempted.
 	OutcomeAlreadyAbsent = "already_absent"
+	// OutcomeDestroyed: ubx asked for the destroy, and a read since then
+	// found nothing there.
+	OutcomeDestroyed = "destroyed"
+	// OutcomeGoneCauseUnknown: it is gone, and ubx asked for its destroy,
+	// but nothing shows that ubx's call is what removed it (UBI-350).
+	OutcomeGoneCauseUnknown = "gone_cause_unknown"
 )
 
 // firstRead is what the first check of an attempt found at a destroy
@@ -69,7 +75,7 @@ func checkDestroyTargets(ctx context.Context, pool ApplierPool, providerSource s
 	for _, n := range nodes {
 		key := n.addr.String()
 		hist := hists[key]
-		if n.destroy == nil || hist.hasState && (hist.lastState == core.ResourceApplied || needsReconciliation(hist.lastState)) {
+		if n.destroy == nil || hist.unresolved() || hist.hasState && hist.lastState == core.ResourceApplied {
 			continue
 		}
 		wg.Add(1)
@@ -238,7 +244,7 @@ func refuseAttempt(ctx context.Context, rcd *recorder, nodes []*changeNode, hist
 		if hist.hasState && hist.lastState == core.ResourceApplied {
 			continue
 		}
-		if hist.hasState && needsReconciliation(hist.lastState) {
+		if hist.unresolved() {
 			// Kept unresolved, so the next attempt still finds out what
 			// happened before it tries again.
 			rcd.transition(ctx, ra, core.ResourceStillUnknown, "not looked into: "+stopped)
