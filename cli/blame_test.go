@@ -89,7 +89,7 @@ func TestBlame_CloudTrailActor(t *testing.T) {
 	writeFile(t, adoptPath, `{
 		"schema_version": 1, "stack": "conformance", "parent": "", "kind": "adoption",
 		"intent": {"summary": "adopt"},
-		"delta": {"creates": [{"stack": "conformance", "type": "aws_s3_bucket", "name": "ubx-states", "state": {"tags.env": "prod"}}]},
+		"delta": {"creates": [{"stack": "conformance", "type": "aws_s3_bucket", "name": "ubx-states", "state": {"tags": {"env": "prod"}}}]},
 		"resolution": {"resolved_at": "2026-07-10T21:00:00Z", "inputs": [
 			{"kind": "live_state", "resource": "conformance.aws_s3_bucket.ubx-states", "observed_hash": "sha256:abc"}
 		]},

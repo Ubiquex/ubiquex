@@ -1,6 +1,10 @@
 package provider
 
-import "sort"
+import (
+	"sort"
+
+	"github.com/ubiquex/ubiquex/internal/attrpath"
+)
 
 // ConfigKeyIssue is one config key that matches no real Attribute or
 // NestedBlock name in the schema Block it was found under (UBI-66).
@@ -100,10 +104,7 @@ func unknownConfigKeysAt(block Block, raw interface{}, prefix string) []ConfigKe
 
 	var issues []ConfigKeyIssue
 	for _, k := range keys {
-		path := k
-		if prefix != "" {
-			path = prefix + "." + k
-		}
+		path := attrpath.Join(prefix, k)
 		if !knownSet[k] {
 			issues = append(issues, ConfigKeyIssue{Path: path, Key: k, Suggestion: closestKey(k, known)})
 			continue
@@ -148,7 +149,7 @@ func unknownConfigKeysWithinNested(nb NestedBlock, raw interface{}, path string)
 		sort.Strings(keys)
 		var issues []ConfigKeyIssue
 		for _, k := range keys {
-			issues = append(issues, unknownConfigKeysAt(nb.Block, m[k], path+"."+k)...)
+			issues = append(issues, unknownConfigKeysAt(nb.Block, m[k], attrpath.Join(path, k))...)
 		}
 		return issues
 	default: // Single, Group
@@ -205,10 +206,7 @@ func missingRequiredKeysAt(block Block, raw interface{}, prefix string) []Requir
 		if _, present := m[a.Name]; present {
 			continue
 		}
-		path := a.Name
-		if prefix != "" {
-			path = prefix + "." + a.Name
-		}
+		path := attrpath.Join(prefix, a.Name)
 		issues = append(issues, RequiredAttributeIssue{Path: path, Key: a.Name})
 	}
 	for _, nb := range block.NestedBlocks {
@@ -216,10 +214,7 @@ func missingRequiredKeysAt(block Block, raw interface{}, prefix string) []Requir
 		if !present {
 			continue
 		}
-		path := nb.TypeName
-		if prefix != "" {
-			path = prefix + "." + nb.TypeName
-		}
+		path := attrpath.Join(prefix, nb.TypeName)
 		issues = append(issues, missingRequiredKeysWithinNested(nb, v, path)...)
 	}
 	return issues
@@ -252,7 +247,7 @@ func missingRequiredKeysWithinNested(nb NestedBlock, raw interface{}, path strin
 		sort.Strings(keys)
 		var issues []RequiredAttributeIssue
 		for _, k := range keys {
-			issues = append(issues, missingRequiredKeysAt(nb.Block, m[k], path+"."+k)...)
+			issues = append(issues, missingRequiredKeysAt(nb.Block, m[k], attrpath.Join(path, k))...)
 		}
 		return issues
 	default: // Single, Group

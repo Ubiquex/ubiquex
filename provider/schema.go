@@ -4,11 +4,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/zclconf/go-cty/cty"
 	ctyjson "github.com/zclconf/go-cty/cty/json"
 
+	"github.com/ubiquex/ubiquex/internal/attrpath"
 	"github.com/ubiquex/ubiquex/provider/tfplugin5"
 	"github.com/ubiquex/ubiquex/provider/tfplugin6"
 )
@@ -158,7 +158,7 @@ func (s *Schema) IsAttrProviderOwned(attrName string) bool {
 }
 
 // IsComputedAt reports whether the provider can decide the value at path, or of
-// an attribute that path is in. path is a dot-path in a resource's state, with
+// an attribute that path is in. path is an attribute's path in a resource's state, with
 // the index of a list element or the key of a map as a segment.
 func (s *Schema) IsComputedAt(path string) bool {
 	if s == nil {
@@ -166,7 +166,11 @@ func (s *Schema) IsComputedAt(path string) bool {
 	}
 	l := level{attrs: s.Block.Attributes, blocks: s.Block.NestedBlocks}
 	computed, isKey := false, false
-	for _, seg := range strings.Split(path, ".") {
+	keys, err := attrpath.Split(path)
+	if err != nil {
+		return false
+	}
+	for _, seg := range keys {
 		if isKey {
 			isKey = false
 			continue

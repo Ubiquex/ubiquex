@@ -3,7 +3,11 @@ package core
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
+
+	"github.com/ubiquex/ubiquex/internal/attrpath"
 )
 
 // BlameEntry is one dot-path attribute's own provenance -- ubx blame's
@@ -126,6 +130,15 @@ func Blame(l *Ledger, addr Address) (*BlameResult, error) {
 	destroyed := false
 	var destroyedBy *DestroyProvenance
 
+	chain, err := l.Chain()
+	if err != nil {
+		return nil, fmt.Errorf("blame: %w", err)
+	}
+	fold, err := l.foldStateOverChain(chain, addr)
+	if err != nil {
+		return nil, fmt.Errorf("blame: %w", err)
+	}
+
 	for _, p := range proposals {
 		for _, raw := range p.Delta.Creates {
 			a, ok := createNodeAddress(raw)
@@ -196,12 +209,16 @@ func Blame(l *Ledger, addr Address) (*BlameResult, error) {
 					continue
 				}
 			}
-			for path, raw := range mod.After {
-				var v interface{}
-				if err := json.Unmarshal(raw, &v); err != nil {
-					return nil, fmt.Errorf("blame: %s: bad after[%q]: %w", addr, path, err)
-				}
-				dotSet(current, path, v)
+			settled := fold.Modifies[p.ID].of(mod)
+			if err := settled.foldInto(current, p); err != nil {
+				return nil, fmt.Errorf("blame: %s: %w", addr, err)
+			}
+			set := slices.Collect(maps.Keys(settled.After))
+			for _, two := range settled.unsettled() {
+				set = append(set, two.Meant...)
+			}
+			for _, path := range set {
+				v, _ := valueAt(current, path)
 				stampPath(provenance, path, v, p, p.Resolution.ResolvedAt)
 			}
 			found = true
@@ -322,11 +339,9 @@ func flattenLeaves(v interface{}, prefix string, out map[string]interface{}) {
 		out[prefix] = v
 		return
 	}
-	if _, ok := m[RedactedMarkerKey]; ok && len(m) == 1 {
-		out[prefix] = v
-		return
-	}
-	if len(m) == 0 {
+	_, redacted := m[RedactedMarkerKey]
+	_, unsettled := m[UnsettledMarkerKey]
+	if len(m) == 0 || len(m) == 1 && (redacted || unsettled) {
 		out[prefix] = v
 		return
 	}
@@ -336,11 +351,7 @@ func flattenLeaves(v interface{}, prefix string, out map[string]interface{}) {
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
-		childPath := k
-		if prefix != "" {
-			childPath = prefix + "." + k
-		}
-		flattenLeaves(m[k], childPath, out)
+		flattenLeaves(m[k], attrpath.Join(prefix, k), out)
 	}
 }
 

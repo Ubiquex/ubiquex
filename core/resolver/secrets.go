@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/ubiquex/ubiquex/core"
+	"github.com/ubiquex/ubiquex/internal/attrpath"
 )
 
 // References to the secrets a stack's config declares (ADR 0013). Nothing
@@ -146,10 +147,7 @@ func checkSecrets(addr core.Address, typeName string, config interface{}, schema
 				return
 			}
 			for _, k := range sortedMapKeys(t) {
-				childPath, childShown := k, k
-				if path != "" {
-					childPath, childShown = path+"."+k, shown+"."+k
-				}
+				childPath, childShown := attrpath.Join(path, k), attrpath.Join(shown, k)
 				if checked {
 					childShown = shown // a key in a sensitive value is part of it
 				}
@@ -157,7 +155,7 @@ func checkSecrets(addr core.Address, typeName string, config interface{}, schema
 			}
 		case []interface{}:
 			for i, el := range t {
-				childShown := shown + "." + strconv.Itoa(i)
+				childShown := attrpath.Join(shown, strconv.Itoa(i))
 				if checked {
 					childShown = shown
 				}
@@ -240,11 +238,7 @@ func checkSecretPlaces(typeName string, v interface{}, path string, schema Schem
 			return nil
 		}
 		for _, k := range sortedMapKeys(t) {
-			childPath := k
-			if path != "" {
-				childPath = path + "." + k
-			}
-			if err := checkSecretPlaces(typeName, t[k], childPath, schema); err != nil {
+			if err := checkSecretPlaces(typeName, t[k], attrpath.Join(path, k), schema); err != nil {
 				return err
 			}
 		}

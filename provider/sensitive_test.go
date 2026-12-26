@@ -28,8 +28,8 @@ func TestSensitivity_Places(t *testing.T) {
 		t.Errorf("%q, want %q", got, want)
 	}
 	for path, want := range map[string]bool{
-		"password": true, "one.token": true, "keyed.k.token": true, "keyed.a.b.token": true, "login.0.token": true, "login.token": true, "by_key.k.token": true,
-		"note": false, "one": false, "one.label": false, "keyed.token": false, "login.0.label": false, "nothing": false, "nothing.token": false,
+		"password": true, "one.token": true, "keyed.k.token": true, `keyed["a.b"].token`: true, "login.0.token": true, "login.token": true, "by_key.k.token": true,
+		"note": false, "one": false, "one.label": false, "keyed.token": false, "keyed.a.b.token": false, "login.0.label": false, "nothing": false, "nothing.token": false,
 	} {
 		if s.At(path) != want {
 			t.Errorf("At(%s) is %v", path, !want)

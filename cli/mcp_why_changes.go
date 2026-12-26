@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/ubiquex/ubiquex/core"
+	"github.com/ubiquex/ubiquex/internal/attrpath"
 )
 
 // What each record why returns changed (UBI-337). The values are the
@@ -177,10 +178,7 @@ func recordedLeaves(path string, raw json.RawMessage, out map[string]json.RawMes
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
-		sub := k
-		if path != "" {
-			sub = path + "." + k
-		}
+		sub := attrpath.Join(path, k)
 		if err := recordedLeaves(sub, obj[k], out); err != nil {
 			return err
 		}

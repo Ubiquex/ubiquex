@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "id": "ba6ddefe72d5a31cb21f01f2590dec60f7b4d4225757117d34c894b21c2b3ef4",
+  "proposal": "dead599a8a8ee01cfe0f3c6bcf5f53c87035c7b45fcee1f7655652389082777a",
+  "parent": "",
+  "attempt": 1,
+  "acceptance_tier": "loopback_render_checked",
+  "resources": [
+    {
+      "address": {
+        "stack": "payments",
+        "type": "fake_vault",
+        "name": "changed"
+      },
+      "transitions": [
+        {
+          "state": "pending",
+          "at": "2026-12-26T15:11:31Z"
+        },
+        {
+          "state": "in_flight",
+          "at": "2026-12-26T15:11:31Z"
+        },
+        {
+          "state": "applied",
+          "at": "2026-12-26T15:11:31Z"
+        }
+      ],
+      "provider_result": {
+        "api_key": null,
+        "deep": null,
+        "id": "vault-vault-changed",
+        "keyed": {
+          "k": {
+            "label": "k",
+            "token": null
+          },
+          "x": {
+            "label": null,
+            "token": null
+          },
+          "x.y": {
+            "label": "a",
+            "token": null
+          }
+        },
+        "login": [],
+        "many": null,
+        "name": "vault-changed",
+        "note": null,
+        "one": null,
+        "password": null,
+        "report": null,
+        "settings": null,
+        "skip_snapshot": null,
+        "some": null
+      },
+      "lookup": {
+        "id": "vault-vault-changed",
+        "name": "vault-changed"
+      }
+    }
+  ],
+  "summary": {
+    "outcome": "applied",
+    "started_at": "2026-12-26T15:11:31Z",
+    "finished_at": "2026-12-26T15:11:31Z",
+    "resources_applied": 1,
+    "resources_failed": 0,
+    "resources_still_unknown": 0
+  }
+}

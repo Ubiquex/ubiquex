@@ -6,11 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf16"
+
+	"github.com/ubiquex/ubiquex/internal/attrpath"
 )
 
 // RendererVersion is the first line of every RenderProposal output. A
@@ -24,7 +27,7 @@ import (
 // hold bytes they made: VerifyLoopbackAcceptance re-renders a recorded
 // approval by the rules its own bytes name, so an approval does not stop
 // checking out because the page was improved after it.
-const RendererVersion = rendererV5
+const RendererVersion = rendererV6
 
 const (
 	rendererV1 = "ubx-render proposal/v1"
@@ -42,11 +45,14 @@ const (
 	// rendererV5 says under a modify which secrets may be sent again although
 	// it does not change what they are for, and why (UBI-355).
 	rendererV5 = "ubx-render proposal/v5"
+	// rendererV6 writes the paths of a modify as those of a create: a key
+	// that is not plain is quoted on its own, and not the whole path (UBI-357).
+	rendererV6 = "ubx-render proposal/v6"
 )
 
 func knownRenderer(version string) bool {
 	switch version {
-	case rendererV1, rendererV2, rendererV3, rendererV4, rendererV5:
+	case rendererV1, rendererV2, rendererV3, rendererV4, rendererV5, rendererV6:
 		return true
 	}
 	return false
@@ -129,7 +135,12 @@ func renderProposalOnce(p *Proposal, hash, version string) ([]byte, error) {
 	} else {
 		r.line("parent          " + renderHeaderValue(parent))
 	}
-	r.line("schema_version  " + renderHeaderValue(takeKey(doc, "schema_version")))
+	schema := takeKey(doc, "schema_version")
+	r.line("schema_version  " + renderHeaderValue(schema))
+	attrPath := renderAttrPath
+	if hasOneReading(version, schema) {
+		attrPath = renderKeys
+	}
 	r.blank()
 
 	var creates, modifies, destroys []interface{}
@@ -168,7 +179,7 @@ func renderProposalOnce(p *Proposal, hash, version string) ([]byte, error) {
 		r.line(fmt.Sprintf("== MODIFY (%d) ==", len(modifies)))
 		for _, el := range modifies {
 			r.blank()
-			renderModify(&r, el, version)
+			renderModify(&r, el, version, attrPath)
 		}
 	}
 	if len(destroys) > 0 {
@@ -271,7 +282,7 @@ func secretsSet(creates, modifies []interface{}) []string {
 	return names
 }
 
-func renderModify(r *renderBuf, el interface{}, version string) {
+func renderModify(r *renderBuf, el interface{}, version string, attrPath func(string) string) {
 	obj, ok := el.(map[string]interface{})
 	if !ok {
 		r.line("~ modify (an element that is not an object)")
@@ -284,6 +295,11 @@ func renderModify(r *renderBuf, el interface{}, version string) {
 	after, afterOK := obj["after"].(map[string]interface{})
 	_, beforePresent := obj["before"]
 	_, afterPresent := obj["after"]
+	var quotes []string
+	for _, k := range []string{"before_secrets", "unchanged_secrets"} {
+		refs, _ := obj[k].(map[string]interface{})
+		quotes = append(quotes, sortedKeys(refs)...)
+	}
 	// before/after are rendered as a diff only when each is either an
 	// object or absent. Anything else is malformed, and falls through to
 	// the plain flattening below so it still renders.
@@ -302,17 +318,21 @@ func renderModify(r *renderBuf, el interface{}, version string) {
 			names = append(names, k)
 		}
 		sort.Strings(names)
+		quotes = append(quotes, names...)
 		for _, k := range names {
-			r.line("    " + renderAttrPath(k))
+			r.line("    " + attrPath(k))
 			r.line("      before  " + renderSide(before, k))
 			if namesSecrets(version) {
-				renderBeforeSecrets(r, obj, k)
+				renderBeforeSecrets(r, obj, k, attrPath)
 			}
 			r.line("      after   " + renderSide(after, k))
 		}
 	}
 	if namesSecrets(version) && version != rendererV4 {
-		renderUnchangedSecrets(r, obj)
+		renderUnchangedSecrets(r, obj, attrPath)
+	}
+	if obj["quoted_keys"] == true && slices.ContainsFunc(quotes, attrpath.Quoted) && version != rendererV5 {
+		delete(obj, "quoted_keys") // it is for an older ubx, and says what the paths above show
 	}
 	r.indented(flattenObject(obj))
 }
@@ -326,21 +346,21 @@ func namesSecrets(version string) bool {
 const MaySendAgain = "These stay as they are. If the provider does not return one when this is applied, ubx sends its secret again, unchanged, " +
 	"because a provider that writes the whole resource would clear it otherwise. ubx does that only while the secret has the value that was sent before."
 
-func renderUnchangedSecrets(r *renderBuf, obj map[string]interface{}) {
+func renderUnchangedSecrets(r *renderBuf, obj map[string]interface{}, attrPath func(string) string) {
 	secrets, ok := obj["unchanged_secrets"].(map[string]interface{})
 	if !ok || len(secrets) == 0 {
 		return
 	}
 	r.line("    " + MaySendAgain)
 	for _, path := range sortedKeys(secrets) {
-		r.line("      " + renderAttrPath(path) + "  " + renderValue(secrets[path]))
+		r.line("      " + attrPath(path) + "  " + renderValue(secrets[path]))
 	}
 	delete(obj, "unchanged_secrets")
 }
 
 // renderBeforeSecrets says which declared secrets the attribute at k, or
 // what is in it, was set from before, and takes them out of obj.
-func renderBeforeSecrets(r *renderBuf, obj map[string]interface{}, k string) {
+func renderBeforeSecrets(r *renderBuf, obj map[string]interface{}, k string, attrPath func(string) string) {
 	secrets, ok := obj["before_secrets"].(map[string]interface{})
 	if !ok {
 		return
@@ -349,8 +369,8 @@ func renderBeforeSecrets(r *renderBuf, obj map[string]interface{}, k string) {
 		switch {
 		case path == k:
 			r.line("              set from " + renderValue(secrets[path]))
-		case strings.HasPrefix(path, k+"."), strings.HasPrefix(k, path+"."):
-			r.line("              " + renderAttrPath(path) + " set from " + renderValue(secrets[path]))
+		case attrpath.Within(path, k), attrpath.Within(k, path):
+			r.line("              " + attrPath(path) + " set from " + renderValue(secrets[path]))
 		default:
 			continue
 		}
@@ -548,6 +568,35 @@ func renderAttrPath(k string) string {
 		return k
 	}
 	return quoteForDisplay(k)
+}
+
+// hasOneReading reports whether the page can take the paths of a proposal with
+// this schema_version apart. One of an older ubx is shown as it is recorded:
+// it can have two readings, and VerifyPlan refuses to have that approved.
+func hasOneReading(version string, schema interface{}) bool {
+	switch version {
+	case rendererV1, rendererV2, rendererV3, rendererV4, rendererV5:
+		return false
+	}
+	n, ok := schema.(json.Number)
+	if !ok {
+		return false
+	}
+	v, err := n.Int64()
+	return err == nil && v >= onePathReading
+}
+
+// renderKeys renders an attribute's path key by key, as pathSegment does.
+func renderKeys(path string) string {
+	keys, err := attrpath.Split(path)
+	if err != nil {
+		return quoteForDisplay(path)
+	}
+	out := ""
+	for _, k := range keys {
+		out = pathSegment(out, k)
+	}
+	return out
 }
 
 func renderAddressPart(s string) string {

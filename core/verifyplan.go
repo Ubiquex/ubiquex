@@ -369,7 +369,19 @@ func (l *Ledger) disagreements(chain []*Proposal, p *Proposal, t planTarget, dec
 	if err != nil {
 		return nil, err
 	}
-	stateHash, err := ObservedHash(fold.State)
+	// What p was planned on. An older ubx took a dot in a key for a step, and
+	// so did its plans.
+	recorded := fold.State
+	if fold.then != nil && p.SchemaVersion < onePathReading {
+		raw, err := json.Marshal(fold.then)
+		if err != nil {
+			return nil, err
+		}
+		if recorded, err = l.maskState(t.addr.Type, raw); err != nil {
+			return nil, err
+		}
+	}
+	stateHash, err := ObservedHash(recorded)
 	if err != nil {
 		return nil, err
 	}
@@ -420,14 +432,35 @@ func (l *Ledger) disagreements(chain []*Proposal, p *Proposal, t planTarget, dec
 		}
 	}
 
+	var modify Modification
+	if t.modify != nil {
+		var then map[string]any
+		if err := json.Unmarshal(recorded, &then); err != nil {
+			return nil, err
+		}
+		settled, err := settle(p, t.modify, then)
+		if err != nil {
+			return nil, err
+		}
+		modify = settled.Modification
+		for _, two := range settled.twoReadings {
+			switch {
+			case len(two.Meant) != 1:
+				say(fmt.Sprintf("an older ubx planned it, and %s in it can be read as %s, which the ledger does not settle", two.Path, strings.Join(two.Meant, " or as ")))
+			case p.Acceptance == nil:
+				say(fmt.Sprintf("an older ubx planned it, and what it calls %s is %s, which whoever approves it would not see", two.Path, two.Meant[0]))
+			}
+		}
+	}
+
 	var paths []string
 	switch {
 	case t.destroy != nil:
-		paths = differingState(fold.State, t.destroy.State)
+		paths = differingState(recorded, t.destroy.State)
 	case p.Kind == KindDriftRevert:
-		paths, err = differingAttributes(fold.State, t.modify.After, t.modify.Before)
+		paths, err = differingAttributes(recorded, modify.After, modify.Before)
 	default:
-		paths, err = differingAttributes(fold.State, t.modify.Before, t.modify.After)
+		paths, err = differingAttributes(recorded, modify.Before, modify.After)
 	}
 	if err != nil {
 		return nil, err
@@ -444,14 +477,15 @@ func (l *Ledger) disagreements(chain []*Proposal, p *Proposal, t planTarget, dec
 
 	if t.modify != nil {
 		recorded := referencesOf(fold.Secrets)
+		beforeSecrets, unchangedSecrets := refsAsNow(p, t.modify.BeforeSecrets, fold.Secrets), refsAsNow(p, t.modify.UnchangedSecrets, fold.Secrets)
 		var paths []string
 		if p.Kind == KindChange {
-			paths = differingReferences(SecretsUnder(recorded, t.modify.Before, t.modify.After), t.modify.BeforeSecrets)
+			paths = differingReferences(SecretsUnder(recorded, modify.Before, modify.After), beforeSecrets)
 		}
 		// One that is missing here is not wrong: a plan made before UBI-355
 		// has none. Ship does not send what the plan does not name.
-		unchanged := UnchangedSecrets(recorded, t.modify.Before, t.modify.After)
-		for path, ref := range t.modify.UnchangedSecrets {
+		unchanged := UnchangedSecrets(recorded, modify.Before, modify.After)
+		for path, ref := range unchangedSecrets {
 			if !sameJSON(ref, unchanged[path]) {
 				paths = append(paths, path)
 			}
@@ -515,44 +549,21 @@ func differingAttributes(recorded json.RawMessage, says, other map[string]json.R
 	if err != nil {
 		return nil, err
 	}
-	held := map[string][]any{}
-	if attrs, ok := state.(map[string]any); ok {
-		pathsOf("", attrs, held)
-	}
-
 	differ := map[string]json.RawMessage{}
 	for path, raw := range says {
 		v, err := decodeAsWritten(raw)
-		agrees := false
-		for _, h := range held[path] {
-			agrees = agrees || err == nil && reflect.DeepEqual(h, v)
-		}
-		if !agrees {
+		if held, ok := valueAt(state, path); err != nil || !ok || !reflect.DeepEqual(held, v) {
 			differ[path] = nil
 		}
 	}
 	for path := range other {
-		if _, ok := says[path]; !ok && len(held[path]) > 0 {
-			differ[path] = nil
+		if _, ok := says[path]; !ok {
+			if _, held := valueAt(state, path); held {
+				differ[path] = nil
+			}
 		}
 	}
 	return sortedPaths(differ), nil
-}
-
-// pathsOf adds every value in m, at every depth, to held under the path
-// DiffAttributes gives it. A key may hold a dot itself, so one path can
-// name two values.
-func pathsOf(prefix string, m map[string]any, held map[string][]any) {
-	for k, v := range m {
-		path := k
-		if prefix != "" {
-			path = prefix + "." + k
-		}
-		held[path] = append(held[path], v)
-		if sub, ok := v.(map[string]any); ok {
-			pathsOf(path, sub, held)
-		}
-	}
 }
 
 func sortedPaths(sides ...map[string]json.RawMessage) []string {

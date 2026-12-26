@@ -1,0 +1,40 @@
+ubx-render proposal/v5
+
+proposal        2a9d7bc7f838a54d1917d77aaa84f73f279d40ab79160cb781e250dac945976b
+stack           payments
+kind            change
+parent          1b017a67ec806c3bec8386360613cc9a90bf2bf8c2fe04ce2c4551bcd907c99f
+schema_version  2
+
+This change creates 0, modifies 1 and destroys 0 resource(s).
+
+== MODIFY (1) ==
+
+~ modify payments.fake_vault.secret
+    note
+      before  "one"
+      after   "two"
+    These stay as they are. If the provider does not return one when this is applied, ubx sends its secret again, unchanged, because a provider that writes the whole resource would clear it otherwise. ubx does that only while the secret has the value that was sent before.
+      keyed.x.y.token  {"$secret":{"name":"db_password"}}
+    provider.source = ""
+    provider.version = ""
+
+== THE AUTHOR'S ACCOUNT, NOT CHECKED ==
+
+The author of this proposal wrote everything in this section.
+Nothing here was checked against the change above.
+
+intent.summary = "change the note"
+
+== EVERYTHING ELSE IN THE PROPOSAL ==
+
+cost_delta: not worked out. Nothing priced this change.
+blast_radius.creates = 0
+blast_radius.destroys = 0
+blast_radius.modifies = 1
+resolution.inputs[0].kind = "live_state"
+resolution.inputs[0].lookup.id = "vault-vault-secret"
+resolution.inputs[0].lookup.name = "vault-secret"
+resolution.inputs[0].observed_hash = "efa54ed713bacb8e96870a057058ef867ba757860f7b160fe396586e27e80c20"
+resolution.inputs[0].resource = "payments.fake_vault.secret"
+resolution.resolved_at = "2026-12-26T15:11:31Z"

@@ -1,0 +1,38 @@
+ubx-render proposal/v5
+
+proposal        edac653cee481474304aa4f4fdeb046baf1cc27604d1cf810cb6a99251a37b1e
+stack           payments
+kind            change
+parent          96609bb149de9248c131fad7330e5b5a1933c5bf58b618cb71d9a531d80114ce
+schema_version  2
+
+This change creates 0, modifies 1 and destroys 0 resource(s).
+
+== MODIFY (1) ==
+
+~ modify payments.fake_vault.beside
+    keyed.x.y
+      before  (not set)
+      after   {"label":"b"}
+    provider.source = ""
+    provider.version = ""
+
+== THE AUTHOR'S ACCOUNT, NOT CHECKED ==
+
+The author of this proposal wrote everything in this section.
+Nothing here was checked against the change above.
+
+intent.summary = "add x.y beside x"
+
+== EVERYTHING ELSE IN THE PROPOSAL ==
+
+cost_delta: not worked out. Nothing priced this change.
+blast_radius.creates = 0
+blast_radius.destroys = 0
+blast_radius.modifies = 1
+resolution.inputs[0].kind = "live_state"
+resolution.inputs[0].lookup.id = "vault-vault-beside"
+resolution.inputs[0].lookup.name = "vault-beside"
+resolution.inputs[0].observed_hash = "aae37afef9710827d235ee66497695844db5b79dabb56d40afe6bb58bceab101"
+resolution.inputs[0].resource = "payments.fake_vault.beside"
+resolution.resolved_at = "2026-12-26T15:11:31Z"

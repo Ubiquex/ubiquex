@@ -103,7 +103,8 @@ func sensitiveKinds(v any) map[string]struct {
 		"nested attribute, list":        {"many.0.token", map[string]any{"many": []any{in("a")}}},
 		"nested attribute, set":         {"some.0.token", map[string]any{"some": []any{in("a")}}},
 		"nested attribute, map":         {"keyed.k.token", map[string]any{"keyed": map[string]any{"k": in("a")}}},
-		"nested attribute, dotted key":  {"keyed.x.y.token", map[string]any{"keyed": map[string]any{"x.y": in("a")}}},
+		"nested attribute, dotted key":  {`keyed["x.y"].token`, map[string]any{"keyed": map[string]any{"x.y": in("a")}}},
+		"in a list, dotted key":         {`hosts.0.users["x.y"].token`, map[string]any{"hosts": []any{map[string]any{"label": "h", "tags": nil, "users": map[string]any{"x.y": in("a")}}}}},
 		"nested attribute, two levels":  {"deep.parts.0.token", map[string]any{"deep": map[string]any{"label": "d", "parts": []any{in("a")}}}},
 		"override":                      {"settings", map[string]any{"settings": map[string]any{"KEY": v}}},
 		"override in a list of objects": {"report.0.body", map[string]any{"report": []any{map[string]any{"title": "a", "body": v}}}},
@@ -146,11 +147,9 @@ func TestSecrets_EveryKind(t *testing.T) {
 			}
 			// The provider's error quotes the new value and the old one.
 			t.Setenv("FAKEPROVIDER_APPLY_MODE", "fail-quoting")
-			// A modify can't set what is under a map key with a dot in it, and
-			// is refused before anything is sent.
 			failed := h.planApproved(t, change("the other", vault("modify", sensitiveKinds(ref("other"))[name].config)))
 			answer := toolTextContent(t, callTool(t, h.session, "apply", map[string]any{"stack": "payments", "proposal_hash": failed}))
-			if !strings.Contains(answer, "bad request") && !strings.Contains(k.path, "x.y") || strings.Contains(answer, "ade-up") {
+			if !strings.Contains(answer, "bad request") || strings.Contains(answer, "ade-up") {
 				t.Errorf("the failed apply: %s", answer)
 			}
 			t.Setenv("FAKEPROVIDER_APPLY_MODE", "")
@@ -202,7 +201,7 @@ func TestMCPSchema_MarksEveryKind(t *testing.T) {
 	}
 	walk("", out.Block)
 	slices.Sort(got)
-	want := []string{"api_key", "deep.parts.token", "keyed.token", "login.token", "many.token", "one.token", "password", "report has body", "settings", "some.token"}
+	want := []string{"api_key", "deep.parts.token", "hosts.users.token", "keyed.token", "login.token", "many.token", "one.token", "password", "report has body", "settings", "some.token"}
 	if !slices.Equal(got, want) {
 		t.Errorf("%q, want %q", got, want)
 	}

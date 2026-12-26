@@ -64,6 +64,8 @@ var vaultBlock = &tfplugin6.Schema_Block{
 		attr("password", `"string"`, true),
 		{Name: "api_key", Type: []byte(`"string"`), Optional: true, Computed: true, Sensitive: true},
 		attr("settings", `["map","string"]`, false),
+		attr("tags", `["map","string"]`, false),
+		attr("groups", `["map",["map","string"]]`, false),
 		attr("report", `["list",["object",{"title":"string","body":"string"}]]`, false),
 		nestedAttr("one", tfplugin6.Schema_Object_SINGLE, labelAndToken()...),
 		nestedAttr("many", tfplugin6.Schema_Object_LIST, labelAndToken()...),
@@ -72,6 +74,10 @@ var vaultBlock = &tfplugin6.Schema_Block{
 		nestedAttr("deep", tfplugin6.Schema_Object_SINGLE,
 			attr("label", `"string"`, false),
 			nestedAttr("parts", tfplugin6.Schema_Object_LIST, labelAndToken()...)),
+		nestedAttr("hosts", tfplugin6.Schema_Object_LIST,
+			attr("label", `"string"`, false),
+			attr("tags", `["map","string"]`, false),
+			nestedAttr("users", tfplugin6.Schema_Object_MAP, labelAndToken()...)),
 	},
 	BlockTypes: []*tfplugin6.Schema_NestedBlock{{
 		TypeName: "login",
@@ -270,7 +276,7 @@ func asSent(held, sent any, path []string) {
 			return
 		}
 		inner := h[path[0]]
-		if keyed, ok := inner.(map[string]any); ok && path[0] == "keyed" {
+		if keyed, ok := inner.(map[string]any); ok && (path[0] == "keyed" || path[0] == "users") {
 			sentKeyed, _ := s[path[0]].(map[string]any)
 			for k, el := range keyed {
 				asSent(el, sentKeyed[k], path[1:])

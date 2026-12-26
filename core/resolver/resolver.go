@@ -1383,7 +1383,7 @@ func resolveOnce(l *core.Ledger, providers []DeclaredProvider, intent *IntentFil
 		return nil, fmt.Errorf("resolve: %w", err)
 	}
 
-	return &core.Proposal{
+	p := &core.Proposal{
 		SchemaVersion: core.SchemaVersion,
 		Stack:         intent.Stack,
 		Parent:        head,
@@ -1405,7 +1405,9 @@ func resolveOnce(l *core.Ledger, providers []DeclaredProvider, intent *IntentFil
 			Destroys: int64(len(destroys)),
 		},
 		Status: core.StatusDraft,
-	}, nil
+	}
+	p.QuotesKeys()
+	return p, nil
 }
 
 // currentAttrs decodes a ledger-recorded state into its attribute map,
@@ -1432,6 +1434,9 @@ func refuseRedactedConfig(addr core.Address, config map[string]interface{}) erro
 	if err != nil {
 		return fmt.Errorf("resolve %s: %w", addr, err)
 	}
+	if core.HoldsUnsettled(raw) {
+		return fmt.Errorf("resolve %s: %w", addr, core.ErrUnsettled)
+	}
 	return redactedError(addr, core.RedactedPaths(raw))
 }
 
@@ -1439,6 +1444,11 @@ func refuseRedactedConfig(addr core.Address, config map[string]interface{}) erro
 // values, keyed by dot-path as core.DiffAttributes gives them. It uses
 // core.RedactedPathsIn, as ship's own decline does.
 func refuseRedactedAfter(addr core.Address, after map[string]json.RawMessage) error {
+	for path, raw := range after {
+		if core.HoldsUnsettled(raw) {
+			return fmt.Errorf("resolve %s: %s: %w", addr, path, core.ErrUnsettled)
+		}
+	}
 	return redactedError(addr, core.RedactedPathsIn(after))
 }
 
@@ -1674,18 +1684,7 @@ func resolveDroppedComputed(l *core.Ledger, v interface{}, dropped map[string]bo
 			if !found {
 				return nil, fmt.Errorf("%w: %s", ErrRefNotFound, addr)
 			}
-			raw, ok, err := core.DotGet(state, attrPath)
-			if err != nil {
-				return nil, err
-			}
-			if !ok {
-				return nil, fmt.Errorf("%w: %s.%s", ErrRefNotFound, addr, attrPath)
-			}
-			var decoded interface{}
-			if err := json.Unmarshal(raw, &decoded); err != nil {
-				return nil, err
-			}
-			return decoded, nil
+			return recordedAttribute(state, addr, attrPath)
 		}
 		out := make(map[string]interface{}, len(t))
 		for k, sub := range t {

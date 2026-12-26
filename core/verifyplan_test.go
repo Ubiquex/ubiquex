@@ -57,8 +57,9 @@ func TestVerifyPlan_ValuesAreTheRecordedOnes(t *testing.T) {
 		says          string // "" if it agrees
 	}{
 		{"every kind of value", jsonMap("size", `1`, "none", `null`, "list", `[1,2]`, "secret", `{"$redacted":{"sha256":"x"}}`), nil, ""},
-		{"a key with a dot in it", jsonMap("tags.a.b", `"dotted"`), nil, ""},
-		{"the path it can be taken for", jsonMap("tags.a.b", `"nested"`), nil, ""},
+		{"a key with a dot in it", jsonMap(`tags["a.b"]`, `"dotted"`), nil, ""},
+		{"a key in a key", jsonMap("tags.a.b", `"nested"`), nil, ""},
+		{"the value of the other", jsonMap("tags.a.b", `"dotted"`), nil, "its before values differ at tags.a.b"},
 		{"a new attribute", nil, jsonMap("color", `"red"`), ""},
 		{"another value", jsonMap("size", `2`), jsonMap("size", `3`), "its before values differ at size"},
 		{"a number that is one more", jsonMap("big", `9007199254740993`), nil, "its before values differ at big"},

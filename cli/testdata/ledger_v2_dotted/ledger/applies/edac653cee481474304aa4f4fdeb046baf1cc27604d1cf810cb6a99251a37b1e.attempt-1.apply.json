@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "id": "38291a071f272e1d56700ac5e49827c5488c8492dd64b6e8e7f2c5e6ffb9a382",
+  "proposal": "edac653cee481474304aa4f4fdeb046baf1cc27604d1cf810cb6a99251a37b1e",
+  "parent": "",
+  "attempt": 1,
+  "acceptance_tier": "loopback_render_checked",
+  "resources": [
+    {
+      "address": {
+        "stack": "payments",
+        "type": "fake_vault",
+        "name": "beside"
+      },
+      "transitions": [
+        {
+          "state": "pending",
+          "at": "2026-12-26T15:11:31Z"
+        },
+        {
+          "state": "in_flight",
+          "at": "2026-12-26T15:11:31Z"
+        },
+        {
+          "state": "applied",
+          "at": "2026-12-26T15:11:31Z"
+        }
+      ],
+      "provider_result": {
+        "api_key": null,
+        "deep": null,
+        "id": "vault-vault-beside",
+        "keyed": {
+          "x": {
+            "label": "x",
+            "token": null
+          }
+        },
+        "login": [],
+        "many": null,
+        "name": "vault-beside",
+        "note": null,
+        "one": null,
+        "password": null,
+        "report": null,
+        "settings": null,
+        "skip_snapshot": null,
+        "some": null
+      },
+      "lookup": {
+        "id": "vault-vault-beside",
+        "name": "vault-beside"
+      }
+    }
+  ],
+  "summary": {
+    "outcome": "applied",
+    "started_at": "2026-12-26T15:11:31Z",
+    "finished_at": "2026-12-26T15:11:31Z",
+    "resources_applied": 1,
+    "resources_failed": 0,
+    "resources_still_unknown": 0
+  }
+}

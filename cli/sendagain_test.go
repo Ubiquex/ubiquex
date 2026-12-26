@@ -109,7 +109,7 @@ func editRecord(t *testing.T, root, id string, edit func(rec map[string]any)) {
 func TestSendAgain_EveryKind(t *testing.T) {
 	const why = "because a provider that writes the whole resource would clear it otherwise"
 	returned := map[string]string{"nested block": "login.token", "nested attribute, list": "many.token", "nested attribute, set": "some.token",
-		"nested attribute, map": "keyed.token", "nested attribute, dotted key": "keyed.token", "nested attribute, two levels": "deep.parts.token", "override in a list of objects": "report.body"}
+		"nested attribute, map": "keyed.token", "nested attribute, dotted key": "keyed.token", "in a list, dotted key": "hosts.users.token", "nested attribute, two levels": "deep.parts.token", "override in a list of objects": "report.body"}
 	for name, k := range sensitiveKinds(ref("db_password")) {
 		t.Run(name, func(t *testing.T) {
 			path := returned[name]

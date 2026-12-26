@@ -97,13 +97,18 @@ func mustRender(t *testing.T, p *Proposal) []byte {
 }
 
 // TestRenderProposal_Golden fixes the output format. A change to it shows
-// up as a diff to testdata/render/proposal.v5.golden, never as a silent
+// up as a diff to testdata/render/proposal.v6.golden, never as a silent
 // change to what approvers see. Regenerate deliberately with
 // UBX_UPDATE_GOLDEN=1, and bump RendererVersion in the same change. The
 // file of an older version is never regenerated: approvals hold its bytes.
 func TestRenderProposal_Golden(t *testing.T) {
-	got := mustRender(t, renderFixture())
-	path := filepath.Join("testdata", "render", "proposal.v5.golden")
+	now := renderFixture()
+	mod := &now.Delta.Modifies[0]
+	mod.After[`tags["app.kubernetes.io/name"]`] = json.RawMessage(`"api"`)
+	mod.After["tags.aws:owner"] = json.RawMessage(`"payments"`)
+	now.QuotesKeys()
+	got := mustRender(t, now)
+	path := filepath.Join("testdata", "render", "proposal.v6.golden")
 	if os.Getenv("UBX_UPDATE_GOLDEN") == "1" {
 		if err := os.WriteFile(path, got, 0o644); err != nil {
 			t.Fatal(err)
@@ -111,8 +116,10 @@ func TestRenderProposal_Golden(t *testing.T) {
 	}
 	wantGolden(t, path, got)
 
-	for version, file := range map[string]string{rendererV1: "proposal.v1.golden", rendererV2: "proposal.v2.golden", rendererV3: "proposal.v3.golden", rendererV4: "proposal.v4.golden"} {
-		old, err := renderProposalAs(renderFixture(), version)
+	for version, file := range map[string]string{rendererV1: "proposal.v1.golden", rendererV2: "proposal.v2.golden", rendererV3: "proposal.v3.golden", rendererV4: "proposal.v4.golden", rendererV5: "proposal.v5.golden"} {
+		p := renderFixture()
+		p.SchemaVersion = 2
+		old, err := renderProposalAs(p, version)
 		if err != nil {
 			t.Fatal(err)
 		}

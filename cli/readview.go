@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ubiquex/ubiquex/core"
+	"github.com/ubiquex/ubiquex/internal/attrpath"
 )
 
 // The shared shape every read command renders in.
@@ -167,11 +168,7 @@ func flattenAttrs(prefix string, v any, out map[string]string) {
 			return
 		}
 		for k, sub := range t {
-			key := k
-			if prefix != "" {
-				key = prefix + "." + k
-			}
-			flattenAttrs(key, sub, out)
+			flattenAttrs(attrpath.Join(prefix, k), sub, out)
 		}
 	case []any:
 		if len(t) == 0 {

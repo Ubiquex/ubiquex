@@ -1,9 +1,8 @@
 package cli
 
 import (
-	"strings"
-
 	"github.com/ubiquex/ubiquex/core/resolver"
+	"github.com/ubiquex/ubiquex/internal/attrpath"
 	"github.com/ubiquex/ubiquex/provider"
 )
 
@@ -150,7 +149,7 @@ func (s resourceTypeSchemaInspector) MissingRequiredKeys(typeName string, config
 	return nil
 }
 
-// attributeAt walks a dot-notation path into a schema Block, recursing
+// attributeAt walks an attribute's path into a schema Block, recursing
 // into NestedBlocks the same way provider.Redact/blockObjectType already
 // do. A NestedBlock's own bare name (nothing left of the path) has no
 // Computed/Sensitive flag of its own to report, so that case still
@@ -175,7 +174,15 @@ func (s resourceTypeSchemaInspector) MissingRequiredKeys(typeName string, config
 // at an attribute the provider schema does not flag Sensitive:
 // kubernetes_secret_v1.data.DB_PASSWORD".)
 func attributeAt(block provider.Block, path string) (provider.Attribute, bool) {
-	name, rest, hasRest := strings.Cut(path, ".")
+	keys, err := attrpath.Split(path)
+	if err != nil {
+		return provider.Attribute{}, false
+	}
+	return attributeAtKeys(block, keys)
+}
+
+func attributeAtKeys(block provider.Block, keys []string) (provider.Attribute, bool) {
+	name, rest := keys[0], keys[1:]
 	for _, a := range block.Attributes {
 		if a.Name == name {
 			return a, true
@@ -183,14 +190,13 @@ func attributeAt(block provider.Block, path string) (provider.Attribute, bool) {
 	}
 	for _, nb := range block.NestedBlocks {
 		if nb.TypeName == name {
-			if nb.Nesting == provider.NestingMap {
-				// The block's own key, which the schema doesn't describe.
-				_, rest, hasRest = strings.Cut(rest, ".")
+			if nb.Nesting == provider.NestingMap && len(rest) > 0 {
+				rest = rest[1:] // the block's own key, which the schema doesn't describe
 			}
-			if !hasRest {
+			if len(rest) == 0 {
 				return provider.Attribute{}, false
 			}
-			return attributeAt(nb.Block, rest)
+			return attributeAtKeys(nb.Block, rest)
 		}
 	}
 	return provider.Attribute{}, false

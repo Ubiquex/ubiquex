@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/ubiquex/ubiquex/core/lookuphints"
+
+	"github.com/ubiquex/ubiquex/internal/attrpath"
 )
 
 var (
@@ -355,9 +357,12 @@ func FilterNormalizationNoise(before, after map[string]json.RawMessage, resource
 func isNormalizationExplained(key string, before, after map[string]json.RawMessage, owned AttrOwnership) bool {
 	bRaw, bHas := before[key]
 	aRaw, aHas := after[key]
+	if HoldsUnsettled(bRaw) || HoldsUnsettled(aRaw) {
+		return false // what is there has to be recorded
+	}
 	topAttr := key
-	if i := strings.IndexByte(key, '.'); i >= 0 {
-		topAttr = key[:i]
+	if keys, err := attrpath.Split(key); err == nil {
+		topAttr = keys[0]
 	}
 	if bHas != aHas {
 		// UBI-88: a key entirely missing on one side is the SAME "no
@@ -651,6 +656,7 @@ func GenerateProposal(l *Ledger, stack string, res *ScanResult) (*Proposal, erro
 		p.Delta = Delta{Modifies: []Modification{{Target: res.Address, Before: before, After: after}}}
 	}
 
+	p.QuotesKeys()
 	return p, nil
 }
 
@@ -702,13 +708,18 @@ func GenerateRevertProposal(l *Ledger, stack string, res *ScanResult) (*Proposal
 	if len(before) == 0 && len(after) == 0 {
 		return nil, ErrNormalizationNoiseOnly
 	}
+	for _, path := range sortedPaths(after) {
+		if HoldsUnsettled(after[path]) {
+			return nil, fmt.Errorf("generate revert proposal: %s: %s: %w", res.Address, path, ErrUnsettled)
+		}
+	}
 	secrets, err := l.SecretReferences(res.Address)
 	if err != nil {
 		return nil, fmt.Errorf("generate revert proposal: %w", err)
 	}
 	modifies := []Modification{{Target: res.Address, Before: before, After: after, UnchangedSecrets: UnchangedSecrets(secrets, before, after)}}
 
-	return &Proposal{
+	p := &Proposal{
 		SchemaVersion: SchemaVersion,
 		Stack:         stack,
 		Parent:        head,
@@ -730,7 +741,9 @@ func GenerateRevertProposal(l *Ledger, stack string, res *ScanResult) (*Proposal
 		CostDelta:   CostDelta{MonthlyUSD: json.RawMessage(`0`)},
 		BlastRadius: BlastRadius{Modifies: int64(len(modifies))},
 		Status:      StatusDraft,
-	}, nil
+	}
+	p.QuotesKeys()
+	return p, nil
 }
 
 // VerifyFreshness re-reads addr's live state and confirms it still matches

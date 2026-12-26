@@ -7,11 +7,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
-	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/ubiquex/ubiquex/internal/attrpath"
 )
 
 // SecretMarkerKey is the key of a reference to a secret the stack's config
@@ -188,7 +191,9 @@ func referencesOf(uses map[string]SecretUse) map[string]json.RawMessage {
 // secretUsesOf is what proposalID's applies of addr sent, and the last state
 // the provider answered with. A later attempt that sent it again has the
 // last word on both.
-func (l *Ledger) secretUsesOf(proposalID string, addr Address) (map[string]SecretUse, json.RawMessage, error) {
+//
+// sent is what the proposal sets, as secretsSentBy takes it.
+func (l *Ledger) secretUsesOf(proposalID string, addr Address, sent map[string]json.RawMessage) (map[string]SecretUse, json.RawMessage, error) {
 	attempts, err := l.ApplyAttempts(proposalID)
 	if err != nil {
 		return nil, nil, err
@@ -201,7 +206,9 @@ func (l *Ledger) secretUsesOf(proposalID string, addr Address) (map[string]Secre
 				continue
 			}
 			if len(ra.Secrets) > 0 {
-				uses = ra.Secrets
+				if uses, err = secretsSentBy(a, ra, sent); err != nil {
+					return nil, nil, err
+				}
 			}
 			if len(ra.ProviderResult) > 0 {
 				result = ra.ProviderResult
@@ -214,13 +221,18 @@ func (l *Ledger) secretUsesOf(proposalID string, addr Address) (map[string]Secre
 // fingerprintAsRecorded is observed, a read of addr, with a fingerprint
 // wherever the ledger holds one. A provider can copy a password into an
 // attribute that its schema does not call sensitive. The apply that sent it
-// fingerprints the copy, and nothing else knows what it is.
+// fingerprints the copy, and nothing else knows what it is. A provider can
+// also go on returning what a change took away.
 func (l *Ledger) fingerprintAsRecorded(addr Address, observed json.RawMessage) (json.RawMessage, error) {
 	if l == nil {
 		return observed, nil
 	}
-	recorded, found, err := l.FoldState(addr)
-	if err != nil || !found || !strings.Contains(string(recorded), RedactedMarkerKey) {
+	chain, err := l.Chain()
+	if err != nil {
+		return nil, err
+	}
+	recorded, err := l.foldStateOverChain(chain, addr)
+	if err != nil || !recorded.Found || len(recorded.takenAway) == 0 && !strings.Contains(string(recorded.State), RedactedMarkerKey) {
 		return observed, err
 	}
 	var now, was any
@@ -229,8 +241,11 @@ func (l *Ledger) fingerprintAsRecorded(addr Address, observed json.RawMessage) (
 	if err := dec.Decode(&now); err != nil {
 		return nil, fmt.Errorf("decode observed state: %w", err)
 	}
-	if err := json.Unmarshal(recorded, &was); err != nil {
+	if err := json.Unmarshal(recorded.State, &was); err != nil {
 		return nil, fmt.Errorf("decode recorded state: %w", err)
+	}
+	for _, v := range slices.Backward(recorded.takenAway) {
+		was = withMissing(was, v)
 	}
 	salt, err := l.Salt()
 	if err != nil {
@@ -273,6 +288,23 @@ func (l *Ledger) fingerprintAsRecorded(addr Address, observed json.RawMessage) (
 		return observed, err
 	}
 	return json.Marshal(out)
+}
+
+// withMissing is v with what only had has.
+func withMissing(v, had any) any {
+	if v == nil {
+		return had
+	}
+	h, _ := had.(map[string]any)
+	in, ok := v.(map[string]any)
+	if !ok || isAtomic(in) {
+		return v
+	}
+	out := maps.Clone(in)
+	for k, el := range h {
+		out[k] = withMissing(in[k], el)
+	}
+	return out
 }
 
 // fingerprintOf is v as the provider package's Redact writes it.
@@ -402,7 +434,7 @@ func WithoutKeptSecrets(config map[string]any, state json.RawMessage, refs map[s
 		case map[string]any:
 			out := make(map[string]any, len(t))
 			for k, el := range t {
-				if el, keep := walk(joinRedactedPath(path, k), el); keep {
+				if el, keep := walk(attrpath.Join(path, k), el); keep {
 					out[k] = el
 				}
 			}
@@ -410,7 +442,7 @@ func WithoutKeptSecrets(config map[string]any, state json.RawMessage, refs map[s
 		case []any:
 			out := make([]any, len(t))
 			for i, el := range t {
-				out[i], _ = walk(joinRedactedPath(path, strconv.Itoa(i)), el)
+				out[i], _ = walk(attrpath.Join(path, strconv.Itoa(i)), el)
 			}
 			return out, true
 		}
@@ -440,7 +472,7 @@ func SecretsUnder(refs map[string]json.RawMessage, before, after map[string]json
 // what is at path, or what it is in.
 func removes(before, after map[string]json.RawMessage, path string) bool {
 	for k := range before {
-		if _, set := after[k]; !set && (k == path || strings.HasPrefix(path, k+".")) {
+		if _, set := after[k]; !set && attrpath.Within(path, k) {
 			return true
 		}
 	}
@@ -450,25 +482,31 @@ func removes(before, after map[string]json.RawMessage, path string) bool {
 // touches reports whether a key of side is path, or lies above or below it.
 func touches(side map[string]json.RawMessage, path string) bool {
 	for k := range side {
-		if k == path || strings.HasPrefix(path, k+".") || strings.HasPrefix(k, path+".") {
+		if attrpath.Within(path, k) || attrpath.Within(k, path) {
 			return true
 		}
 	}
 	return false
 }
 
-var indexSegment = regexp.MustCompile(`(^|\.)[0-9]+(\.|$)`)
-
-// pathShape is path with every list index in it replaced, so that the same
-// attribute of two elements has the same one.
+// pathShape is path with a * for every list index in it, so that the same
+// attribute of two elements has the same one. A * is a key that a map can
+// have too, but this is only used to compare one with another.
 func pathShape(path string) string {
-	for {
-		next := indexSegment.ReplaceAllString(path, "$1*$2")
-		if next == path {
-			return path
-		}
-		path = next
+	keys, err := attrpath.Split(path)
+	if err != nil {
+		return path
 	}
+	for i, k := range keys {
+		if isIndex(k) {
+			keys[i] = "*"
+		}
+	}
+	return attrpath.Of(keys...)
+}
+
+func isIndex(key string) bool {
+	return key != "" && strings.Trim(key, "0123456789") == ""
 }
 
 // eachValue calls visit for every value in v, with its dot-path, and goes
@@ -480,72 +518,13 @@ func eachValue(v any, path string, visit func(path string, v any) bool) {
 	switch t := v.(type) {
 	case map[string]any:
 		for k, el := range t {
-			eachValue(el, joinRedactedPath(path, k), visit)
+			eachValue(el, attrpath.Join(path, k), visit)
 		}
 	case []any:
 		for i, el := range t {
-			eachValue(el, joinRedactedPath(path, strconv.Itoa(i)), visit)
+			eachValue(el, attrpath.Join(path, strconv.Itoa(i)), visit)
 		}
 	}
-}
-
-// valueAt is the value at path in v. A segment is a list index where v has a
-// list, and a key may hold a dot itself.
-func valueAt(v any, path string) (any, bool) {
-	var found any
-	ok := atPath(v, path, func(get any, _ func(any)) { found = get })
-	return found, ok
-}
-
-// setValueAt sets what is at path in v, if there is something, or if only
-// the last key is missing.
-func setValueAt(v any, path string, to any) bool {
-	return atPath(v, path, func(_ any, set func(any)) { set(to) }) || addKeyAt(v, path, to)
-}
-
-func atPath(v any, path string, do func(get any, set func(any))) bool {
-	switch t := v.(type) {
-	case map[string]any:
-		if el, ok := t[path]; ok {
-			do(el, func(to any) { t[path] = to })
-			return true
-		}
-		for i, c := range path {
-			if c == '.' {
-				if el, ok := t[path[:i]]; ok && atPath(el, path[i+1:], do) {
-					return true
-				}
-			}
-		}
-	case []any:
-		seg, rest, more := strings.Cut(path, ".")
-		i, err := strconv.Atoi(seg)
-		if err != nil || i < 0 || i >= len(t) {
-			return false
-		}
-		if more {
-			return atPath(t[i], rest, do)
-		}
-		do(t[i], func(to any) { t[i] = to })
-		return true
-	}
-	return false
-}
-
-func addKeyAt(v any, path string, to any) bool {
-	i := strings.LastIndexByte(path, '.')
-	parent := v
-	if i >= 0 {
-		var ok bool
-		if parent, ok = valueAt(v, path[:i]); !ok {
-			return false
-		}
-	}
-	m, ok := parent.(map[string]any)
-	if ok {
-		m[path[i+1:]] = to
-	}
-	return ok
 }
 
 // AsSent is mod, a modify that sent uses, as a read of the resource can show
@@ -575,18 +554,23 @@ func AsSent(mod Modification, uses map[string]SecretUse, observed json.RawMessag
 		}
 	}
 	before, after := sides[0], sides[1]
+	set := func(side map[string]any, path string, v any) {
+		switch k, ok := oneIn(side, path); {
+		case ok && k == path:
+			side[k] = v
+		case ok:
+			setValueAt(side[k], attrpath.Rel(path, k), v)
+		}
+	}
 	for path, use := range uses {
-		setValueAt(after, path, redactedAs(use.SHA256))
+		set(after, path, redactedAs(use.SHA256))
 		if v, _ := valueAt(state, path); v != nil {
 			continue
 		}
 		unseen = append(unseen, path)
 		for _, side := range sides {
-			if _, whole := side[path]; whole {
-				delete(side, path)
-			} else if _, has := valueAt(side, path); has {
-				setValueAt(side, path, nil)
-			}
+			delete(side, path)
+			set(side, path, nil)
 		}
 	}
 	sort.Strings(unseen)

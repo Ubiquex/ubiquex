@@ -221,8 +221,8 @@ func probeSensitiveEcho(source, version, typeName string, block provider.Block) 
 // (ubiquex-knowledge/records/conformance-harness.md — "Drift-detectability (the
 // hashicorp/time class)"): a type whose entire schema — walked
 // recursively through nested blocks — has no Optional or Required
-// attribute anywhere is flagged Candidate undriftable. core.dotSet/
-// FoldState's own diff can only ever be meaningful where a user's own
+// attribute anywhere is flagged Candidate undriftable.
+// core.FoldState's own diff can only ever be meaningful where a user's own
 // declared config is compared against a live read; a type with nothing
 // a user could ever legitimately set has no config-vs-live comparison
 // to make in the first place, only two different snapshots of the

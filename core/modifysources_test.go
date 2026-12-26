@@ -109,7 +109,7 @@ func TestModificationSources_StrictDecodeSeesIt(t *testing.T) {
 	if err := json.Unmarshal(withField, &lenient); err != nil {
 		t.Fatal(err)
 	}
-	if lenient.SchemaVersion != SchemaVersion {
+	if lenient.SchemaVersion != 2 {
 		t.Fatalf("an additive field must not move SchemaVersion, got %d", lenient.SchemaVersion)
 	}
 

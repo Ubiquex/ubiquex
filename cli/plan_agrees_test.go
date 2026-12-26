@@ -410,6 +410,7 @@ func TestEverythingThatMakesAPlan_MakesOneThatAgrees(t *testing.T) {
 		},
 		"ubx restore": func(t *testing.T, dir, first string) {
 			change(t, dir, intentDoc("modify", "a-planned", "test"))
+			t.Setenv("FAKEPROVIDER_EXTRA_TAG", "") // the change took it away
 			ship(t, dir, ubx(t, "restore", first, "--ledger-dir", dir))
 		},
 		"ubx promote": func(t *testing.T, dir, _ string) {

@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"sort"
 	"strconv"
+
+	"github.com/ubiquex/ubiquex/internal/attrpath"
 )
 
 // RedactedMarkerKey is the JSON object key UBI-23's redaction convention
@@ -113,7 +115,7 @@ func RedactedPathsIn(values map[string]json.RawMessage) []string {
 	var paths []string
 	for key, raw := range values {
 		for _, inner := range RedactedPaths(raw) {
-			paths = append(paths, joinRedactedPath(key, inner))
+			paths = append(paths, attrpath.Concat(key, inner))
 		}
 	}
 	sort.Strings(paths)
@@ -128,11 +130,11 @@ func collectRedacted(v interface{}, path string, out *[]string) {
 			return
 		}
 		for k, vv := range t {
-			collectRedacted(vv, joinRedactedPath(path, k), out)
+			collectRedacted(vv, attrpath.Join(path, k), out)
 		}
 	case []interface{}:
 		for i, vv := range t {
-			collectRedacted(vv, joinRedactedPath(path, strconv.Itoa(i)), out)
+			collectRedacted(vv, attrpath.Join(path, strconv.Itoa(i)), out)
 		}
 	case string:
 		var inner interface{}
@@ -150,14 +152,4 @@ func collectRedacted(v interface{}, path string, out *[]string) {
 			}
 		}
 	}
-}
-
-func joinRedactedPath(prefix, seg string) string {
-	switch {
-	case prefix == "":
-		return seg
-	case seg == "":
-		return prefix
-	}
-	return prefix + "." + seg
 }

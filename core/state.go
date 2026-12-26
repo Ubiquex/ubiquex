@@ -5,8 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"strings"
 	"time"
+
+	"github.com/ubiquex/ubiquex/internal/attrpath"
 )
 
 // Chain returns every proposal in l, oldest (genesis) first, by walking
@@ -344,6 +345,17 @@ type foldResult struct {
 	// Secrets is what SecretReferences returns, each with the fingerprint of
 	// what was last sent from it.
 	Secrets map[string]SecretUse
+	// Modifies is each modify of the address, by the id of its proposal, with
+	// its paths as attrpath writes them, whether it counts or not.
+	Modifies map[string]settledModify
+
+	// takenAway is what applied changes took away that had a fingerprint in
+	// it, each in the objects it was in.
+	takenAway []map[string]any
+
+	// then is the state as every ubx up to UBI-357 folded it, or nil if that
+	// is State. It is what their proposals were planned on.
+	then map[string]any
 }
 
 // ProviderSource is the provider source the ledger recorded for the live
@@ -521,6 +533,15 @@ func createNodeSources(raw json.RawMessage) []IntentSource {
 	return carrier.Sources
 }
 
+// createdConfig is the config of a create.
+func createdConfig(raw json.RawMessage) json.RawMessage {
+	var node struct {
+		Config json.RawMessage `json:"config"`
+	}
+	_ = json.Unmarshal(raw, &node)
+	return node.Config
+}
+
 // foldStateOverChain is the one real fold both FoldState and FoldStateAt
 // share -- see FoldState's own doc comment for the full account of what
 // this actually computes and why it's an O(chain length) walk, not an
@@ -544,6 +565,9 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 		provider    string
 		found       bool
 		secrets     map[string]SecretUse
+		modifies    map[string]settledModify
+		then        map[string]interface{} // nil if it is current
+		takenAway   []map[string]interface{}
 	)
 	for _, p := range chain {
 		// The changes are folded as the files have them, and the result is
@@ -561,7 +585,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 				continue
 			}
 			if st, ok := node["state"].(map[string]interface{}); ok {
-				current = st
+				current, then, takenAway = st, nil, nil
 				secrets = nil
 				provider = ""
 				sources = createNodeSources(raw)
@@ -581,8 +605,8 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 					if err := json.Unmarshal(result, &seed); err != nil {
 						return foldResult{}, fmt.Errorf("fold state: %s: bad provider_result: %w", addr, err)
 					}
-					current = seed
-					uses, _, uerr := l.secretUsesOf(p.ID, addr)
+					current, then, takenAway = seed, nil, nil
+					uses, _, uerr := l.secretUsesOf(p.ID, addr, map[string]json.RawMessage{"": createdConfig(raw)})
 					if uerr != nil {
 						return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, uerr)
 					}
@@ -608,6 +632,18 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 			if mod.Target != addr || current == nil {
 				continue
 			}
+			asOf := then
+			if asOf == nil {
+				asOf = current
+			}
+			settled, serr := settle(p, &mod, asOf)
+			if serr != nil {
+				return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, serr)
+			}
+			if modifies == nil {
+				modifies = map[string]settledModify{}
+			}
+			modifies[p.ID] = settled
 			// UBI-89 P1: mirrors the create case's own "state" (trust
 			// immediately) vs "config" (gate on shippedCreateFold) split
 			// immediately above -- a drift_adopt's own Modifies entry is
@@ -650,14 +686,21 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 			for path := range secrets {
 				was[path], _ = valueAt(current, path)
 			}
-			for path, raw := range mod.After {
-				var v interface{}
-				if err := json.Unmarshal(raw, &v); err != nil {
-					return foldResult{}, fmt.Errorf("fold state: %s: bad after[%q]: %w", addr, path, err)
-				}
-				dotSet(current, path, v)
+			if then == nil && !settled.foldsAsThen() {
+				then = cloneValue(current).(map[string]interface{})
 			}
-			if err := l.foldSecrets(p, &mod, current, was, &secrets); err != nil {
+			if then != nil {
+				if err := foldAsThen(then, p, &mod); err != nil {
+					return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, err)
+				}
+			}
+			if p.Kind == KindChange {
+				takenAway = append(takenAway, settled.takesFingerprints(current)...)
+			}
+			if err := settled.foldInto(current, p); err != nil {
+				return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, err)
+			}
+			if err := l.foldSecrets(p, &settled.Modification, current, was, &secrets); err != nil {
 				return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, err)
 			}
 			if p.Kind == KindChange && mod.Provider != nil && mod.Provider.Source != "" {
@@ -684,7 +727,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 				return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, ferr)
 			}
 			if shipped {
-				current = nil
+				current, then, takenAway = nil, nil, nil
 				secrets = nil
 				provider = ""
 				sources = nil
@@ -700,7 +743,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 		}
 	}
 	if !found {
-		return foldResult{}, nil
+		return foldResult{Modifies: modifies}, nil
 	}
 	b, err := json.Marshal(current)
 	if err == nil {
@@ -709,7 +752,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 	if err != nil {
 		return foldResult{}, fmt.Errorf("fold state: %w", err)
 	}
-	return foldResult{State: b, Sources: sources, LastContributor: last, CreatedBy: createdBy, SourcesFrom: sourcesFrom, Found: true, ProviderSource: provider, Secrets: secrets}, nil
+	return foldResult{State: b, Sources: sources, LastContributor: last, CreatedBy: createdBy, SourcesFrom: sourcesFrom, Found: true, ProviderSource: provider, Secrets: secrets, Modifies: modifies, takenAway: takenAway, then: then}, nil
 }
 
 func withSecret(secrets map[string]SecretUse, path string, use SecretUse) map[string]SecretUse {
@@ -735,7 +778,7 @@ func (l *Ledger) foldSecrets(p *Proposal, mod *Modification, current, was map[st
 	if p.Kind != KindChange {
 		return nil
 	}
-	uses, raw, err := l.secretUsesOf(p.ID, mod.Target)
+	uses, raw, err := l.secretUsesOf(p.ID, mod.Target, mod.After)
 	if err != nil || len(uses) == 0 {
 		return err
 	}
@@ -761,58 +804,21 @@ func (l *Ledger) foldSecrets(p *Proposal, mod *Modification, current, was map[st
 	return nil
 }
 
-// dotSet applies a dot-notation path update onto a generic decoded-JSON
-// map, creating intermediate objects as needed (ubiquex-knowledge/docs/engine/schema.md — Delta
-// element shapes: Modification.Before/After are dot-notation keyed).
-func dotSet(m map[string]interface{}, path string, val interface{}) {
-	parts := strings.Split(path, ".")
-	for i, part := range parts {
-		if i == len(parts)-1 {
-			m[part] = val
-			return
-		}
-		next, ok := m[part].(map[string]interface{})
-		if !ok {
-			next = map[string]interface{}{}
-			m[part] = next
-		}
-		m = next
-	}
-}
-
-// dotDelete removes a dot-notation path from a generic decoded-JSON map --
-// dotSet's own inverse, for a path that must be REMOVED rather than set to
-// a new value. A missing intermediate object means the path doesn't exist
-// in m at all; a no-op, not an error (ApplyAfter, its only caller, already
-// knows the path existed in some prior observed state, not necessarily in
-// the specific state m it's being applied onto).
-func dotDelete(m map[string]interface{}, path string) {
-	parts := strings.Split(path, ".")
-	for i, part := range parts {
-		if i == len(parts)-1 {
-			delete(m, part)
-			return
-		}
-		next, ok := m[part].(map[string]interface{})
-		if !ok {
-			return
-		}
-		m = next
-	}
-}
-
-// DotGet reads the value at a dot-notation path out of a resource's
+// DotGet reads the value at an attribute's path out of a resource's
 // observed state, returned as its own canonical json.RawMessage — shared
 // by core/resolver (UBI-27, resolving a $ref/$cross marker to a concrete
-// literal from a sibling's or a neighbor ledger's already-known state) the
-// same way dotSet/dotDelete are already shared internally by ApplyAfter.
-// found is false if any segment of the path is missing.
+// literal from a sibling's or a neighbor ledger's already-known state) and
+// core/executor. found is false if any key on the way there is missing.
 func DotGet(state json.RawMessage, path string) (value json.RawMessage, found bool, err error) {
 	var m map[string]interface{}
 	if err := json.Unmarshal(state, &m); err != nil {
 		return nil, false, fmt.Errorf("dot get: decode state: %w", err)
 	}
-	v, ok := dotGetGeneric(m, path)
+	keys, err := attrpath.Split(path)
+	if err != nil {
+		return nil, false, fmt.Errorf("dot get: %w", err)
+	}
+	v, ok := objectValueAt(m, keys)
 	if !ok {
 		return nil, false, nil
 	}
@@ -823,19 +829,26 @@ func DotGet(state json.RawMessage, path string) (value json.RawMessage, found bo
 	return b, true, nil
 }
 
-func dotGetGeneric(m map[string]interface{}, path string) (interface{}, bool) {
-	parts := strings.Split(path, ".")
+// AttributeAt is the value at an attribute's path in state, a decoded one.
+func AttributeAt(state map[string]interface{}, path string) (interface{}, bool) {
+	keys, err := attrpath.Split(path)
+	if err != nil {
+		return nil, false
+	}
+	return objectValueAt(state, keys)
+}
+
+// objectValueAt is the value at keys in m, all of them the keys of objects.
+func objectValueAt(m map[string]interface{}, keys []string) (interface{}, bool) {
 	cur := interface{}(m)
-	for _, part := range parts {
+	for _, k := range keys {
 		mm, ok := cur.(map[string]interface{})
 		if !ok {
 			return nil, false
 		}
-		v, ok := mm[part]
-		if !ok {
+		if cur, ok = mm[k]; !ok {
 			return nil, false
 		}
-		cur = v
 	}
 	return cur, true
 }
@@ -844,7 +857,7 @@ func dotGetGeneric(m map[string]interface{}, path string) (interface{}, bool) {
 // resource states, restricted to attributes that actually changed —
 // ubiquex-knowledge/docs/engine/schema.md's pinned Modification shape ("before/after hold only the
 // attributes that changed, not full resource state"). Nested objects
-// recurse (producing dot-paths); arrays and scalars are compared as
+// recurse, and their keys make a path as internal/attrpath writes it; arrays and scalars are compared as
 // atomic values. Exported (2026-07-17, UBI-27) so core/resolver can reuse
 // it for a "modify" intent's before/after, the same mechanism
 // GenerateProposal/GenerateRevertProposal already use for drift -- one
@@ -867,7 +880,8 @@ func DiffAttributes(beforeState, afterState json.RawMessage) (before, after map[
 
 func isAtomic(v map[string]interface{}) bool {
 	_, isSecret := v[SecretMarkerKey]
-	return isSecret || isRedactedMarker(v)
+	_, isUnsettled := v[UnsettledMarkerKey]
+	return isSecret || isUnsettled || isRedactedMarker(v)
 }
 
 func diffObjects(prefix string, b, a map[string]interface{}, beforeOut, afterOut map[string]json.RawMessage) error {
@@ -879,10 +893,7 @@ func diffObjects(prefix string, b, a map[string]interface{}, beforeOut, afterOut
 		keys[k] = struct{}{}
 	}
 	for k := range keys {
-		path := k
-		if prefix != "" {
-			path = prefix + "." + k
-		}
+		path := attrpath.Join(prefix, k)
 		bv, bok := b[k]
 		av, aok := a[k]
 		bObj, bIsObj := bv.(map[string]interface{})
