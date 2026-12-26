@@ -287,6 +287,12 @@ func historicalReverseDependents(l *core.Ledger) (map[string][]string, error) {
 	}
 	latestDependsOn := map[string][]string{}
 	for _, p := range chain {
+		// A create of a restore can wait for a destroy of the same restore. It
+		// does not refer to what that takes away (UBI-358).
+		destroyed := map[string]bool{}
+		for _, d := range p.Delta.Destroys {
+			destroyed[d.Address.String()] = true
+		}
 		if p.Kind == core.KindChange {
 			for _, raw := range p.Delta.Creates {
 				var node map[string]interface{}
@@ -306,7 +312,7 @@ func historicalReverseDependents(l *core.Ledger) (map[string][]string, error) {
 				var deps []string
 				if raw, ok := node["depends_on"].([]interface{}); ok {
 					for _, d := range raw {
-						if s, ok := d.(string); ok {
+						if s, ok := d.(string); ok && !destroyed[s] {
 							deps = append(deps, s)
 						}
 					}

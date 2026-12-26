@@ -27,7 +27,7 @@ import (
 // hold bytes they made: VerifyLoopbackAcceptance re-renders a recorded
 // approval by the rules its own bytes name, so an approval does not stop
 // checking out because the page was improved after it.
-const RendererVersion = rendererV9
+const RendererVersion = rendererV10
 
 const (
 	rendererV1 = "ubx-render proposal/v1"
@@ -59,11 +59,14 @@ const (
 	// rendererV9 says of a plan that records a resource as gone what its
 	// blast radius counts, and what it tells an older ubx (UBI-359).
 	rendererV9 = "ubx-render proposal/v9"
+	// rendererV10 says of a restore which old values of other resources it
+	// sends or leaves, and why a create waits for a destroy (UBI-358).
+	rendererV10 = "ubx-render proposal/v10"
 )
 
 func knownRenderer(version string) bool {
 	switch version {
-	case rendererV1, rendererV2, rendererV3, rendererV4, rendererV5, rendererV6, rendererV7, rendererV8, rendererV9:
+	case rendererV1, rendererV2, rendererV3, rendererV4, rendererV5, rendererV6, rendererV7, rendererV8, rendererV9, rendererV10:
 		return true
 	}
 	return false
@@ -181,7 +184,7 @@ func renderProposalOnce(p *Proposal, hash, version string) ([]byte, error) {
 		r.line(fmt.Sprintf("This change creates %d, modifies %d and destroys %d resource(s).",
 			len(creates), len(modifies), len(destroys)))
 	}
-	restores := saysRestores(version) && renderRestore(&r, doc)
+	restores := saysRestores(version) && renderRestore(&r, doc, version, creates, destroys)
 	if namesSecrets(version) {
 		if names := secretsSet(creates, modifies); len(names) > 0 {
 			r.blank()
@@ -290,6 +293,25 @@ func saysRestores(version string) bool {
 	return true
 }
 
+func saysOldValues(version string) bool { return explainsGone(version) && version != rendererV9 }
+
+func createWaitsForDestroy(creates, destroys []interface{}) bool {
+	gone := map[interface{}]bool{}
+	for _, el := range destroys {
+		gone[destroyAddress(el)] = true
+	}
+	for _, el := range creates {
+		obj, _ := el.(map[string]interface{})
+		deps, _ := obj["depends_on"].([]interface{})
+		for _, d := range deps {
+			if s, ok := d.(string); ok && gone[s] {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // valueOfNow is what an approver reads if a restore sets something from a
 // declared secret (ADR 0013).
 const valueOfNow = "The value sent is the one that the name has now, which may not be the one that the resource had then."
@@ -298,11 +320,11 @@ const valueOfNow = "The value sent is the one that the name has now, which may n
 // not put back. The proposal records that as resolution.inputs, which is also
 // what makes it ubx's own statement and not the author's. It reports whether
 // the proposal is a restore.
-func renderRestore(r *renderBuf, doc map[string]interface{}) bool {
+func renderRestore(r *renderBuf, doc map[string]interface{}, version string, creates, destroys []interface{}) bool {
 	resolution, _ := doc["resolution"].(map[string]interface{})
 	inputs, _ := resolution["inputs"].([]interface{})
 	restores := false
-	var left []string
+	var left, old []string
 	for _, el := range inputs {
 		in, _ := el.(map[string]interface{})
 		status, _ := in["status"].(string)
@@ -316,7 +338,21 @@ func renderRestore(r *renderBuf, doc map[string]interface{}) bool {
 		case inputKindNotRestored:
 			path, _ := in["from"].(string)
 			left = append(left, "    "+renderHeaderValue(in["resource"])+": "+renderKeys(path)+": "+renderText(WhyNotRestored(status)))
+		case inputKindOldValue:
+			path, _ := in["from"].(string)
+			old = append(old, "    "+renderHeaderValue(in["resource"])+": "+renderKeys(path)+": "+renderText(oldValueSays(status)))
 		}
+	}
+	if len(old) > 0 && saysOldValues(version) {
+		r.blank()
+		r.line(WhyOldValue + ":")
+		for _, l := range old {
+			r.line(l)
+		}
+	}
+	if restores && saysOldValues(version) && createWaitsForDestroy(creates, destroys) {
+		r.blank()
+		r.line("A create that depends on something this destroys waits until that is gone, because the two can have the same name.")
 	}
 	if len(left) > 0 {
 		r.blank()

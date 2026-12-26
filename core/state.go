@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"time"
 
@@ -377,6 +378,10 @@ type foldResult struct {
 	// then is the state as every ubx up to UBI-357 folded it, or nil if that
 	// is State. It is what their proposals were planned on.
 	then map[string]any
+
+	// computed and needs are what References has.
+	computed map[string]any
+	needs    []string
 }
 
 // ProviderSource is the provider source the ledger recorded for the live
@@ -588,6 +593,8 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 		modifies    map[string]settledModify
 		then        map[string]interface{} // nil if it is current
 		takenAway   []map[string]interface{}
+		computed    map[string]interface{}
+		needs       []string
 	)
 	for _, p := range chain {
 		// The changes are folded as the files have them, and the result is
@@ -606,7 +613,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 			}
 			if st, ok := node["state"].(map[string]interface{}); ok {
 				current, then, takenAway = st, nil, nil
-				secrets = nil
+				secrets, computed, needs = nil, nil, nil
 				provider = ""
 				sources = createNodeSources(raw)
 				sourcesFrom = p
@@ -633,6 +640,9 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 					secrets = nil
 					for from, at := range placeUses(current, uses) {
 						secrets = withSecret(secrets, at, uses[from])
+					}
+					if computed, needs, ferr = l.createdFrom(p, node, current); ferr != nil {
+						return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, ferr)
 					}
 					provider = ""
 					if ref := createNodeProvider(raw); ref != nil {
@@ -687,6 +697,18 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 			for path := range secrets {
 				was[path], _ = valueAt(current, path)
 			}
+			hadComputed := make(map[string]interface{}, len(computed))
+			for path := range computed {
+				hadComputed[path], _ = valueAt(current, path)
+			}
+			// The resource has what a $computed marker was sent as, and not the
+			// marker (UBI-358).
+			var markers map[string]interface{}
+			if p.Kind.NeedsApply() {
+				if settled, markers, serr = l.sentValues(p, settled); serr != nil {
+					return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, serr)
+				}
+			}
 			if then == nil && !settled.foldsAsThen() {
 				then = cloneValue(current).(map[string]interface{})
 			}
@@ -703,6 +725,15 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 			}
 			if err := l.foldSecrets(p, &settled.Modification, current, was, &secrets); err != nil {
 				return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, err)
+			}
+			computed = stillComputed(computed, &settled.Modification, hadComputed, current)
+			more, err := l.placeComputed(p, markers, current)
+			if err != nil {
+				return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, err)
+			}
+			maps.Copy(computed, more)
+			if p.Kind == KindChange {
+				needs = appendNew(needs, needsOf(p, mod.DependsOn, markers)...)
 			}
 			if p.Kind == KindChange && mod.Provider != nil && mod.Provider.Source != "" {
 				provider = mod.Provider.Source
@@ -729,7 +760,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 			}
 			if shipped {
 				current, then, takenAway = nil, nil, nil
-				secrets = nil
+				secrets, computed, needs = nil, nil, nil
 				provider = ""
 				sources = nil
 				sourcesFrom = nil
@@ -753,7 +784,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 	if err != nil {
 		return foldResult{}, fmt.Errorf("fold state: %w", err)
 	}
-	return foldResult{State: b, Sources: sources, LastContributor: last, CreatedBy: createdBy, SourcesFrom: sourcesFrom, Found: true, ProviderSource: provider, Secrets: secrets, Modifies: modifies, takenAway: takenAway, then: then}, nil
+	return foldResult{State: b, Sources: sources, LastContributor: last, CreatedBy: createdBy, SourcesFrom: sourcesFrom, Found: true, ProviderSource: provider, Secrets: secrets, Modifies: modifies, takenAway: takenAway, then: then, computed: computed, needs: needs}, nil
 }
 
 func withSecret(secrets map[string]SecretUse, path string, use SecretUse) map[string]SecretUse {

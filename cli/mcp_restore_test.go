@@ -655,24 +655,6 @@ func TestPlanRestore_NotReturned(t *testing.T) {
 	})
 }
 
-// TestPlanRestore_ValuesFromOtherResources: the ledger has the value that a
-// reference gave, and not what it referred to. A restore sends that value,
-// and doesn't know which resource has to come first.
-func TestPlanRestore_ValuesFromOtherResources(t *testing.T) {
-	h := vaultStack(t)
-	reads := vault("create", obj{"note": obj{"$ref": obj{"to": "payments.fake_vault.a.id"}}})
-	p := h.plan(t, change("both", vaultAs("a", "create", nil), reads))
-	if !strings.Contains(p.Render, `depends_on[0] = "payments.fake_vault.a"`) {
-		t.Fatalf("%s", p.Render)
-	}
-	created := vaultApplied(t, h, change("both", vaultAs("a", "create", nil), reads))
-	vaultApplied(t, h, destroyed("a", "b"))
-	p = h.planRestore(t, created)
-	if !strings.Contains(p.Render, `config.note = "vault-vault-a"`) || strings.Contains(p.Render, "depends_on") {
-		t.Errorf("%s", p.Render)
-	}
-}
-
 // TestPlanRestore_UnsettledIsRefused: what the ledger does not say, then or
 // now, of a resource that the restore touches.
 func TestPlanRestore_UnsettledIsRefused(t *testing.T) {
@@ -838,6 +820,16 @@ func TestRestore_CLIMakesTheSameChange(t *testing.T) {
 	vaultApplied(t, h, destroyed("c"))
 	vaultApplied(t, h, change("add d", vaultAs("d", "create", nil)))
 	withConfigSearchDir(t, h.root)
+	tool := sameByCLI(t, h, to)
+	if want := [3]int64{1, 1, 1}; [3]int64{tool.BlastRadius.Creates, tool.BlastRadius.Modifies, tool.BlastRadius.Destroys} != want || len(tool.Intent.Sources) != 1 || tool.Kind != core.KindChange {
+		t.Errorf("%+v", tool)
+	}
+}
+
+// sameByCLI is the restore to to, which `ubx restore` and plan have to make the
+// same.
+func sameByCLI(t *testing.T, h *changeHarness, to string) *core.Proposal {
+	t.Helper()
 	out := ubx(t, "restore", to, "--ledger-dir", h.root)
 	saysAll(t, "ubx restore", out, []string{"restoring payments -> ledger head " + to[:12], "\nplan: ", "\nubx-proposal: ", "\nnext: "})
 	byCLI, err := readPlanFile(h.root, mustExtractPlanHash(t, h.root, out))
@@ -857,7 +849,5 @@ func TestRestore_CLIMakesTheSameChange(t *testing.T) {
 	if string(a) != string(b) {
 		t.Errorf("ubx restore:\n%s\nplan:\n%s", a, b)
 	}
-	if want := [3]int64{1, 1, 1}; [3]int64{tool.BlastRadius.Creates, tool.BlastRadius.Modifies, tool.BlastRadius.Destroys} != want || len(tool.Intent.Sources) != 1 || tool.Kind != core.KindChange {
-		t.Errorf("%s", b)
-	}
+	return tool
 }

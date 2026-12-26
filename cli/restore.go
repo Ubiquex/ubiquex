@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -77,7 +78,8 @@ func newRestoreCmd() *cobra.Command {
 real candidates -- or an alias assigned via "ubx alias set", UBI-228) and reconstructs
 the stack's own exact shape as it existed at that head:
 every resource the target head's own chain actually contains, with its own resolved
-config frozen exactly as it was recorded then.
+config as it was recorded then. A value that the ledger records as taken from another
+resource, such as its id, is taken from that one again if the restore creates it again.
 
 The result is resolved against CURRENT reality, not copied: a resource the target head
 had but current live state does not is a create; one both have, with a different value,
@@ -142,7 +144,7 @@ the result is saved as a hash-addressed plan file under .ubx/plans/, ready for
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("restore: %w", err)}
 			}
 
-			p, _, err := resolver.Restore(ledger, providers, targetProposal, fmt.Sprintf("restore %s to ledger head %s", restoreStack, displayHash(targetHead, false)),
+			p, left, err := resolver.Restore(ledger, providers, targetProposal, fmt.Sprintf("restore %s to ledger head %s", restoreStack, displayHash(targetHead, false)),
 				knownDependentsFor(cfg, knownDependents), resolver.WithLedgerScope(allowAllLedgers{ledger}), resolveSecrets(cfg))
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("restore: %w", err)}
@@ -170,6 +172,9 @@ the result is saved as a hash-addressed plan file under .ubx/plans/, ready for
 			st := newStyler(cmd)
 			fmt.Fprintf(outWriter, "restoring %s -> ledger head %s\n", restoreStack, st.Hash(targetHead))
 			renderPlanReceipt(outWriter, st, p, planReceiptHeader(st, p.Stack, ""), true, nil)
+			if old := oldValues(left); len(old) > 0 {
+				fmt.Fprintf(outWriter, "\nwarning: %s:\n  %s\n", core.WhyOldValue, strings.Join(old, "\n  "))
+			}
 			fmt.Fprintf(outWriter, "\nplan: %s\nubx-proposal: %s\nnext: %s\n", planPath, st.Blue(hash), nextShipHint([]string{hash}, p.BlastRadius.Destroys > 0))
 			return nil
 		},
