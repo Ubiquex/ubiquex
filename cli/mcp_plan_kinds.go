@@ -1,0 +1,188 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/ubiquex/ubiquex/core"
+	"github.com/ubiquex/ubiquex/core/resolver"
+)
+
+// The kinds of the plan tool (UBI-317, ADR 0005). A kind is the one member of
+// the input that says how the change is worked out: change has it written
+// out, and restore takes it from the ledger. What comes after that, from the
+// hash to apply, is the same for all of them.
+
+// planInputShape is the input in the words a refusal shows it.
+const planInputShape = `{"stack": "<stack>", "summary": "<what the change does>", "change": {"resources": [...], "destroys": [...]}}, ` +
+	`or, to take the stack back to what it was at an earlier proposal, {"stack": "<stack>", "summary": "<why>", "restore": {"to": "<proposal id>"}}`
+
+type planRestoreInput struct {
+	To string `json:"to" jsonschema:"the id of one of this stack's own proposals, or a unique prefix of at least 4 hex characters, as history lists them. Aliases are not accepted"`
+}
+
+// planKind works out the change of one call to plan.
+type planKind func(l *core.Ledger, providers []resolver.DeclaredProvider, summary string, opts ...resolver.ResolveOption) (*core.Proposal, error)
+
+// kind is the one that in has a member for.
+func (in *planToolInput) kind(st *servedStack) (planKind, error) {
+	if strings.TrimSpace(in.Summary) == "" {
+		return nil, errors.New("summary is required: say in a sentence what this does and why. The human reads it as your account of the change")
+	}
+	var kinds []planKind
+	var given []string
+	if in.Change != nil {
+		given = append(given, "change")
+		kinds = append(kinds, func(l *core.Ledger, providers []resolver.DeclaredProvider, summary string, opts ...resolver.ResolveOption) (*core.Proposal, error) {
+			return planChange(l, st, providers, in.Change, summary, opts...)
+		})
+	}
+	if in.Restore != nil {
+		given = append(given, "restore")
+		kinds = append(kinds, func(l *core.Ledger, providers []resolver.DeclaredProvider, summary string, opts ...resolver.ResolveOption) (*core.Proposal, error) {
+			return planRestore(l, st, providers, in.Restore.To, summary, opts...)
+		})
+	}
+	switch len(given) {
+	case 1:
+		return kinds[0], nil
+	case 0:
+		return nil, errors.New("nothing says what to plan: give exactly one of change and restore. The call is " + planInputShape)
+	}
+	return nil, fmt.Errorf("%s were given, and a plan is only one of them. The call is %s", strings.Join(given, " and "), planInputShape)
+}
+
+// refuseOldPlanInput answers a call that still has plan's input from before
+// UBI-317 with the new one. Without it, the tool's schema would refuse the
+// call first, and only say what is missing.
+func refuseOldPlanInput(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+		params, ok := req.GetParams().(*mcp.CallToolParamsRaw)
+		if method != "tools/call" || !ok || params.Name != "plan" {
+			return next(ctx, method, req)
+		}
+		var args map[string]json.RawMessage
+		if err := json.Unmarshal(params.Arguments, &args); err != nil || args["intent"] == nil {
+			return next(ctx, method, req)
+		}
+		var res mcp.CallToolResult
+		res.SetError(errors.New("plan does not take intent any more. What was in intent goes into change, and its summary goes beside stack. The call is " + planInputShape))
+		return &res, nil
+	}
+}
+
+// planChange is the kind that has the change written out.
+func planChange(l *core.Ledger, st *servedStack, providers []resolver.DeclaredProvider, change map[string]any, summary string, opts ...resolver.ResolveOption) (*core.Proposal, error) {
+	intent, err := intentFromTool(change, st.Name)
+	if err != nil {
+		return nil, err
+	}
+	intent.Intent.Summary = summary
+	// The call `ubx plan`, `ubx resolve` and `ubx promote` make before
+	// Resolve (UBI-329). Resolve does not read Overrides, so without
+	// this an agent's override was decoded and dropped, and the human
+	// approved a proposal without it. It runs before Resolve's
+	// WithLedgerScope pre-pass, which reads only the resources' merged
+	// config, so a $cross an override brings in is checked against
+	// the served set like any other. An override naming another
+	// stack, or a resource the change does not name, is refused.
+	if err := resolver.ApplyOverrides(intent); err != nil {
+		return nil, err
+	}
+	p, err := resolver.Resolve(l, providers, intent, knownDependentsFor(st.Cfg, nil), opts...)
+	if errors.Is(err, resolver.ErrDestroyOutsideStack) {
+		return nil, fmt.Errorf("%w. Served stacks: %s. To destroy a served stack's resource, call plan with that stack", err, strings.Join(st.set.names(), ", "))
+	}
+	return p, err
+}
+
+// errNothingToRestore means that the stack already is what it was.
+type errNothingToRestore struct {
+	to   string
+	left []core.ResolutionInput
+}
+
+func (e *errNothingToRestore) Error() string { return "nothing to restore" }
+
+// planRestore is the kind that takes the stack back to what it was.
+func planRestore(l *core.Ledger, st *servedStack, providers []resolver.DeclaredProvider, to, summary string, opts ...resolver.ResolveOption) (*core.Proposal, error) {
+	target, err := restoreTarget(l, st.Name, to)
+	if err != nil {
+		return nil, err
+	}
+	p, left, err := resolver.Restore(l, providers, target, summary, knownDependentsFor(st.Cfg, nil), opts...)
+	if err != nil {
+		return nil, fmt.Errorf("restore to %s: %w", target.ID, err)
+	}
+	if len(p.Delta.Creates)+len(p.Delta.Modifies)+len(p.Delta.Destroys) == 0 {
+		return nil, &errNothingToRestore{target.ID, left}
+	}
+	return p, nil
+}
+
+// restoreTarget is the proposal of stack that to names. One that is another
+// stack's and one that is nobody's get the same answer, and an alias, which
+// is another word for a proposal of any stack, is never looked up.
+func restoreTarget(l *core.Ledger, stack, to string) (*core.Proposal, error) {
+	ref := strings.ToLower(strings.TrimSpace(to))
+	const takes = "restore.to is the id of a proposal in this stack's ledger, or a unique prefix of one, as history lists them. Aliases are not accepted"
+	if len(ref) < minRefLen {
+		return nil, fmt.Errorf("%w: %q has fewer than %d characters. %s", ErrRefTooShort, to, minRefLen, takes)
+	}
+	chain, err := l.Chain()
+	if err != nil {
+		return nil, err
+	}
+	var found []*core.Proposal
+	for _, p := range ownProposals(chain, stack) {
+		if strings.HasPrefix(p.ID, ref) {
+			found = append(found, p)
+		}
+	}
+	switch len(found) {
+	case 1:
+		return found[0], nil
+	case 0:
+		return nil, fmt.Errorf("%w: stack %s has no proposal %s. %s", ErrRefNotFound, stack, to, takes)
+	}
+	ids := make([]string, len(found))
+	for i, p := range found {
+		ids[i] = p.ID
+	}
+	slices.Sort(ids)
+	return nil, fmt.Errorf("%w: %q matches %d proposals (%s). Give more characters", ErrRefAmbiguous, to, len(ids), strings.Join(ids, ", "))
+}
+
+// planNothingJSON is plan's answer when there is nothing to plan.
+type planNothingJSON struct {
+	Format        int    `json:"format"`
+	Stack         string `json:"stack"`
+	NothingToPlan bool   `json:"nothing_to_plan"`
+	Next          string `json:"next"`
+}
+
+func nothingToRestore(stack string, e *errNothingToRestore) planNothingJSON {
+	return planNothingJSON{Format: jsonFormatVersion, Stack: stack, NothingToPlan: true,
+		Next: "No plan was made: by its ledger, stack " + stack + " is already what it was at proposal " + e.to + ", so there is nothing to approve or apply. " +
+			notRestoredNext(e.left) + "This is what the ledger says. To find out whether somebody has changed the infrastructure by hand, call scan."}
+}
+
+// notRestoredNext tells the agent what a restore does not put back.
+func notRestoredNext(inputs []core.ResolutionInput) string {
+	var each []string
+	for _, in := range inputs {
+		if in.IsNotRestored() {
+			each = append(each, in.Resource+": "+in.From+" ("+core.WhyNotRestored(in.Status)+")")
+		}
+	}
+	if len(each) == 0 {
+		return ""
+	}
+	return "Tell the human that these attributes are not put back to what they were: " + strings.Join(each, "; ") + ". "
+}

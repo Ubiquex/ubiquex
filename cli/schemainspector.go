@@ -46,6 +46,11 @@ func (s schemaInspectorAdapter) IsProviderOwned(typeName, attrPath string) bool 
 	return ok && a.Computed && !a.Optional
 }
 
+// IsComputedAt satisfies resolver.ComputedPlacer.
+func (s schemaInspectorAdapter) IsComputedAt(typeName, path string) bool {
+	return s.schemas.Resources[typeName].IsComputedAt(path)
+}
+
 func (s schemaInspectorAdapter) IsSensitive(typeName, attrPath string) bool {
 	rs, ok := s.schemas.Resources[typeName]
 	if !ok {

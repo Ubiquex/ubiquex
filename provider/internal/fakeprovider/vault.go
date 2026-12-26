@@ -35,6 +35,8 @@ import (
 //	                          name returns that, and does not ask the API
 //	FAKEPROVIDER_MAKES_KEY    if set, the API makes an api_key for a resource
 //	                          that was given none, and keeps the one it has
+//	FAKEPROVIDER_ZONE         the zone the API gives a resource that was given
+//	                          none and has none yet
 //	FAKEPROVIDER_APPLY_MODE   "fail" changes nothing and returns an error,
 //	                          "fail-quoting" one that has both states in it,
 //	                          "apply-then-fail" changes it and does too, and
@@ -63,6 +65,7 @@ var vaultBlock = &tfplugin6.Schema_Block{
 		attr("skip_snapshot", `"bool"`, false),
 		attr("password", `"string"`, true),
 		{Name: "api_key", Type: []byte(`"string"`), Optional: true, Computed: true, Sensitive: true},
+		{Name: "zone", Type: []byte(`"string"`), Optional: true, Computed: true},
 		attr("settings", `["map","string"]`, false),
 		attr("tags", `["map","string"]`, false),
 		attr("groups", `["map",["map","string"]]`, false),
@@ -209,6 +212,9 @@ func (vaultServerV6) ApplyResourceChange(_ context.Context, req *tfplugin6.Apply
 		if planned["api_key"] = held["api_key"]; planned["api_key"] == nil {
 			planned["api_key"] = "Made-up-by-the-API"
 		}
+	}
+	if zone := os.Getenv("FAKEPROVIDER_ZONE"); planned["zone"] == nil && zone != "" {
+		planned["zone"] = zone
 	}
 	raw, err := json.Marshal(planned)
 	if err != nil {

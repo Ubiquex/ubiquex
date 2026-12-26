@@ -150,7 +150,7 @@ func TestReference_DottedKey(t *testing.T) {
 		`tags["x.y`:      "does not resolve",
 		"tags..x":        "does not resolve",
 	} {
-		if msg := callToolError(t, h.session, "plan", obj{"stack": "payments", "intent": change("read it", reads("$ref", path))}); !strings.Contains(msg, says) {
+		if msg := callToolError(t, h.session, "plan", planArgs("payments", change("read it", reads("$ref", path)))); !strings.Contains(msg, says) {
 			t.Errorf("%s: %s", path, msg)
 		}
 	}
@@ -168,8 +168,8 @@ func TestCross_DottedKey(t *testing.T) {
 	writeConfig(t, root, strings.Replace(string(config), `"payments"`, `"other"`, 1))
 	both := newChangeHarnessForRoots(t, root, h.root)
 	plan := func(path string) string {
-		return toolTextContent(t, callTool(t, both.session, "plan", obj{"stack": "other", "intent": change("read it", obj{"type": "fake_vault", "name": "reader", "op": "create",
-			"config": obj{"name": "vault-reader", "note": obj{"$cross": obj{"ledger_dir": h.root, "to": vaultAddr + "." + path}}}})}))
+		return toolTextContent(t, callTool(t, both.session, "plan", planArgs("other", change("read it", obj{"type": "fake_vault", "name": "reader", "op": "create",
+			"config": obj{"name": "vault-reader", "note": obj{"$cross": obj{"ledger_dir": h.root, "to": vaultAddr + "." + path}}}}))))
 	}
 	if got := plan(`tags["x.y"]`); !strings.Contains(got, `config.note = \"of x.y\"`) {
 		t.Errorf("%s", got)

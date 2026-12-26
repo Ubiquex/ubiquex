@@ -59,7 +59,7 @@ func TestMCP_UnservedStackIsRefusedByEveryTool(t *testing.T) {
 		{"history", map[string]any{"stack": "billing", "before": strings.Repeat("a", 64)}},
 		{"scan", map[string]any{"stack": "billing"}},
 		{"scan", map[string]any{"stack": "billing", "address": "billing.fake_widget.mcp-fixture"}},
-		{"plan", map[string]any{"stack": "billing", "intent": map[string]any{}}},
+		{"plan", planArgs("billing", map[string]any{})},
 		{"apply", map[string]any{"stack": "billing", "proposal_hash": strings.Repeat("a", 64)}},
 	}
 	for mode, session := range servedModes(t, served) {
@@ -89,7 +89,7 @@ func TestMCP_LedgerDirIsNeverHonoured(t *testing.T) {
 		{"why", map[string]any{"stack": "payments", "subject": "billing.fake_widget.mcp-fixture", "ledger_dir": other}},
 		{"history", map[string]any{"stack": "payments", "ledger_dir": other}},
 		{"scan", map[string]any{"stack": "payments", "ledger_dir": other}},
-		{"plan", map[string]any{"stack": "payments", "intent": createWidgetB, "ledger_dir": other}},
+		{"plan", map[string]any{"stack": "payments", "summary": "add widget b", "change": map[string]any{"resources": createWidgetB["resources"]}, "ledger_dir": other}},
 		{"apply", map[string]any{"stack": "payments", "proposal_hash": strings.Repeat("a", 64), "ledger_dir": other}},
 	}
 	for mode, session := range servedModes(t, served) {

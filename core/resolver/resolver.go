@@ -1518,51 +1518,13 @@ func planModifies(l *core.Ledger, batch map[string]*batchEntry, topoOrder []stri
 			}
 		}
 
-		resolvedBytes, err := json.Marshal(e.resolvedConfig)
-		if err != nil {
-			return nil, fmt.Errorf("resolve %s: %w", e.addr, err)
-		}
-		// An attribute that still names the secret it was set from is
-		// unchanged. The config has the name and the ledger's state a
-		// fingerprint, so they are compared with what the state has in the
-		// name's place (UBI-351).
 		secrets, err := l.SecretReferences(e.addr)
 		if err != nil {
 			return nil, fmt.Errorf("resolve %s: %w", e.addr, err)
 		}
-		kept, err := core.WithoutKeptSecrets(e.resolvedConfig, current, secrets)
+		before, after, _, err := diffModify(e.provider.Schema, e.ri.Type, current, e.resolvedConfig, secrets)
 		if err != nil {
 			return nil, fmt.Errorf("resolve %s: %w", e.addr, err)
-		}
-		keptBytes, err := json.Marshal(kept)
-		if err != nil {
-			return nil, fmt.Errorf("resolve %s: %w", e.addr, err)
-		}
-		before, after, err := core.DiffAttributes(current, keptBytes)
-		if err != nil {
-			return nil, fmt.Errorf("resolve %s: %w", e.addr, err)
-		}
-		// UBI-88: current is full ledger state (every schema key present,
-		// possibly null); resolvedBytes is a partial drafted config that
-		// legitimately omits an attribute nobody touched. Without this, an
-		// attribute the ledger recorded as explicit null renders as
-		// "<attr>: null -> (absent)" -- representation noise, the same
-		// null<->absent equivalence class drift comparison already
-		// collapses.
-		before, after = core.FilterNormalizationNoise(before, after, schemaOwnershipAdapter{schema: e.provider.Schema, typeName: e.ri.Type})
-
-		// A list that changed goes to the provider whole, so a secret in it
-		// that did not change has to be in after by its name.
-		if len(secrets) > 0 {
-			_, written, err := core.DiffAttributes(current, resolvedBytes)
-			if err != nil {
-				return nil, fmt.Errorf("resolve %s: %w", e.addr, err)
-			}
-			for path := range after {
-				if v, ok := written[path]; ok {
-					after[path] = v
-				}
-			}
 		}
 
 		// A generated document that changes nothing about a resource says
@@ -1603,6 +1565,53 @@ func planModifies(l *core.Ledger, batch map[string]*batchEntry, topoOrder []stri
 		d.observedHash, d.lookup = observedHash, lookup
 	}
 	return decisions, nil
+}
+
+// diffModify is what a modify of a resource to config changes. current is its
+// recorded state, and secrets are the references that belong to it. kept is
+// config with what current holds in place of each reference that it keeps.
+func diffModify(schema SchemaInspector, typeName string, current json.RawMessage, config map[string]interface{}, secrets map[string]json.RawMessage) (before, after map[string]json.RawMessage, kept map[string]interface{}, err error) {
+	// An attribute that still names the secret it was set from is
+	// unchanged. The config has the name and the ledger's state a
+	// fingerprint, so they are compared with what the state has in the
+	// name's place (UBI-351).
+	if kept, err = core.WithoutKeptSecrets(config, current, secrets); err != nil {
+		return nil, nil, nil, err
+	}
+	keptBytes, err := json.Marshal(kept)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if before, after, err = core.DiffAttributes(current, keptBytes); err != nil {
+		return nil, nil, nil, err
+	}
+	// UBI-88: current is full ledger state (every schema key present,
+	// possibly null); config is a partial drafted config that
+	// legitimately omits an attribute nobody touched. Without this, an
+	// attribute the ledger recorded as explicit null renders as
+	// "<attr>: null -> (absent)" -- representation noise, the same
+	// null<->absent equivalence class drift comparison already
+	// collapses.
+	before, after = core.FilterNormalizationNoise(before, after, schemaOwnershipAdapter{schema: schema, typeName: typeName})
+
+	// A list that changed goes to the provider whole, so a secret in it
+	// that did not change has to be in after by its name.
+	if len(secrets) > 0 {
+		configBytes, err := json.Marshal(config)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		_, written, err := core.DiffAttributes(current, configBytes)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		for path := range after {
+			if v, ok := written[path]; ok {
+				after[path] = v
+			}
+		}
+	}
+	return before, after, kept, nil
 }
 
 // rewriteDroppedRefs resolves, against the ledger, every deferred

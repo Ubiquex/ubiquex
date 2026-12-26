@@ -81,7 +81,7 @@ func TestMCPPlan_DestroyInAnotherStackIsRefused(t *testing.T) {
 
 	for served, h := range map[string]*changeHarness{"payments": unserved, "billing, payments": both} {
 		msg := refusedAlike(t, h.session, "plan", func(name string) map[string]any {
-			return map[string]any{"stack": "payments", "intent": destroyIntent("billing.fake_widget." + name)}
+			return planArgs("payments", destroyIntent("billing.fake_widget."+name))
 		})
 		for _, want := range []string{"can only target its own stack", "Served stacks: " + served + "."} {
 			if !strings.Contains(msg, want) {
@@ -96,7 +96,7 @@ func TestMCPPlan_DestroyInAnotherStackIsRefused(t *testing.T) {
 	// Each stack still plans its own destroy.
 	for stack, addr := range map[string]string{"payments": paymentsAddr, "billing": billingAddr} {
 		var out planJSON
-		callToolJSON(t, both.session, "plan", map[string]any{"stack": stack, "intent": destroyIntent(addr)}, &out)
+		callToolJSON(t, both.session, "plan", planArgs(stack, destroyIntent(addr)), &out)
 		if out.BlastRadius.Destroys != 1 {
 			t.Errorf("%s destroying its own %s: %+v", stack, addr, out.BlastRadius)
 		}
@@ -139,8 +139,8 @@ func TestMCPPlan_CrossReadsAStackOnlyFromItsOwnLedger(t *testing.T) {
 	payments, _ := servedFixtureStack(t)
 	billing := billingStack(t)
 	call := func(name string) map[string]any {
-		return map[string]any{"stack": "payments", "intent": crossTo(map[string]any{
-			"ledger_dir": payments, "to": "billing.fake_widget." + name + ".name"})}
+		return planArgs("payments", crossTo(map[string]any{
+			"ledger_dir": payments, "to": "billing.fake_widget." + name + ".name"}))
 	}
 	for _, c := range []struct {
 		roots []string
@@ -210,7 +210,7 @@ func remoteStacks(t *testing.T, stacks ...string) (roots map[string]string, open
 func TestMCPPlan_CrossByStackName(t *testing.T) {
 	roots, opened := remoteStacks(t, "payments", "billing")
 	call := func(stack, to string) map[string]any {
-		return map[string]any{"stack": "payments", "intent": crossTo(map[string]any{"stack": stack, "to": to + ".fake_widget.main.name"})}
+		return planArgs("payments", crossTo(map[string]any{"stack": stack, "to": to + ".fake_widget.main.name"}))
 	}
 
 	unserved := newChangeHarnessForRoots(t, roots["payments"])

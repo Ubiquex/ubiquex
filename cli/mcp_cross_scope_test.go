@@ -78,7 +78,7 @@ func TestMCPPlan_CrossToAnUnservedStackIsRefused(t *testing.T) {
 	billingBefore := snapshot(t, billing)
 
 	for mode, session := range servedModes(t, payments) {
-		msg := callToolError(t, session, "plan", map[string]any{"stack": "payments", "intent": crossIntent(billing)})
+		msg := callToolError(t, session, "plan", planArgs("payments", crossIntent(billing)))
 		for _, want := range []string{
 			"billing.fake_widget.invoice.name", // which reference
 			"not a stack this server serves",   // why
@@ -113,7 +113,7 @@ func TestMCPPlan_CrossToAServedStackIsPlanned(t *testing.T) {
 	session := connectServed(t, served)
 
 	var out planJSON
-	callToolJSON(t, session, "plan", map[string]any{"stack": "payments", "intent": crossIntent(billing)}, &out)
+	callToolJSON(t, session, "plan", planArgs("payments", crossIntent(billing)), &out)
 	draft, err := readPlanFile(payments, out.ProposalHash)
 	if err != nil {
 		t.Fatal(err)
@@ -333,10 +333,10 @@ func TestMCPPlan_KnownDependentsExceptionOnlyRefusesAnOrphaningDestroy(t *testin
 
 	consumerBefore := snapshot(t, consumer)
 	h := newChangeHarnessFor(t, producer, target)
-	msg := callToolError(t, h.session, "plan", map[string]any{"stack": "payments", "intent": map[string]any{
+	msg := callToolError(t, h.session, "plan", planArgs("payments", map[string]any{
 		"intent":   map[string]any{"summary": "remove the target"},
 		"destroys": []any{target},
-	}})
+	}))
 	if !strings.Contains(msg, "pinned by a cross-stack reference") {
 		t.Fatalf("the configured, unserved dependant did not refuse the orphaning destroy: %s", msg)
 	}

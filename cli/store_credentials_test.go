@@ -120,7 +120,7 @@ func TestMCP_NoCredentialsWhenTheStoreFails(t *testing.T) {
 				"state":   {{"stack": "payments"}, {"stack": "payments", "address": "payments.fake_widget.a"}},
 				"history": {{"stack": "payments"}, {"stack": "payments", "before": nobodysID}},
 				"why":     {{"stack": "payments", "subject": "payments.fake_widget.a"}, {"stack": "payments", "subject": nobodysID}, {"stack": "payments", "subject": hash}},
-				"plan":    {{"stack": "payments", "intent": createWidgetB}},
+				"plan":    {planArgs("payments", createWidgetB)},
 				"apply":   {{"stack": "payments", "proposal_hash": nobodysID}, {"stack": "payments", "proposal_hash": hash}},
 				"scan": {{"stack": "payments"}, {"stack": "payments", "address": "payments.fake_widget.a"},
 					{"stack": "payments", "type": "fake_widget", "name": "found", "lookup": `{"name":"found"}`}},
@@ -216,7 +216,7 @@ func TestMCPPlan_PinHasNoCredentials(t *testing.T) {
 			roots, opened := secretStacks(t)
 			h := newChangeHarnessForRoots(t, roots["payments"], roots["billing"])
 			cross["to"] = "billing.fake_widget.main.name"
-			res := callTool(t, h.session, "plan", map[string]any{"stack": "payments", "intent": crossTo(cross)})
+			res := callTool(t, h.session, "plan", planArgs("payments", crossTo(cross)))
 			requireNoCredentials(t, "plan's result", toolTextContent(t, res))
 			if res.IsError {
 				t.Fatal(toolTextContent(t, res))
@@ -464,7 +464,7 @@ func TestKnownDependents_NoCredentials(t *testing.T) {
 		return ledgerstore.Open(ctx, ref)
 	})
 	writeStoreConfig(t, root, "payments", store, "known_dependents = [\"s3://usr1name:pw2word@acme/billing/?region=r&session_token=sek3ret\"]\n")
-	msg := callToolError(t, newChangeHarnessForRoots(t, root).session, "plan", map[string]any{"stack": "payments", "intent": destroyIntent("payments.fake_widget.main")})
+	msg := callToolError(t, newChangeHarnessForRoots(t, root).session, "plan", planArgs("payments", destroyIntent("payments.fake_widget.main")))
 	requireNoCredentials(t, "the refusal", msg)
 	if !strings.Contains(msg, "s3://acme/billing/?region=r") {
 		t.Errorf("the refusal does not name the ledger: %s", msg)

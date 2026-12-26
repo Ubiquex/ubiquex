@@ -47,10 +47,10 @@ func TestMCPPlan_OverrideIsInTheProposal(t *testing.T) {
 	session := planSession(t, root)
 
 	var out planJSON
-	callToolJSON(t, session, "plan", map[string]any{"stack": "payments", "intent": overrideIntent(map[string]any{
+	callToolJSON(t, session, "plan", planArgs("payments", overrideIntent(map[string]any{
 		"address": "payments.fake_widget.target",
 		"config":  map[string]any{"name": "overridden-name"},
-	})}, &out)
+	})), &out)
 
 	draft, err := readPlanFile(root, out.ProposalHash)
 	if err != nil {
@@ -78,12 +78,12 @@ func TestMCPPlan_OverrideCrossToAnUnservedStackIsRefused(t *testing.T) {
 	billingBefore := snapshot(t, billing)
 
 	for mode, session := range servedModes(t, payments) {
-		msg := callToolError(t, session, "plan", map[string]any{"stack": "payments", "intent": overrideIntent(map[string]any{
+		msg := callToolError(t, session, "plan", planArgs("payments", overrideIntent(map[string]any{
 			"address": "payments.fake_widget.target",
 			"config": map[string]any{"name": map[string]any{
 				"$cross": map[string]any{"ledger_dir": billing, "to": "billing.fake_widget.invoice.name"},
 			}},
-		})})
+		})))
 		for _, want := range []string{"billing.fake_widget.invoice.name", "not a stack this server serves"} {
 			if !strings.Contains(msg, want) {
 				t.Errorf("%s: the refusal does not say %q:\n%s", mode, want, msg)
@@ -117,10 +117,10 @@ func TestMCPPlan_OverrideThatCannotApplyIsRefused(t *testing.T) {
 		{"billing.fake_widget.target", `override "billing.fake_widget.target": targets stack "billing"`},
 	}
 	for _, c := range cases {
-		msg := callToolError(t, session, "plan", map[string]any{"stack": "payments", "intent": overrideIntent(map[string]any{
+		msg := callToolError(t, session, "plan", planArgs("payments", overrideIntent(map[string]any{
 			"address": c.address,
 			"config":  map[string]any{"name": "overridden-name"},
-		})})
+		})))
 		if !strings.Contains(msg, c.want) {
 			t.Errorf("override on %s: want a refusal saying %q, got:\n%s", c.address, c.want, msg)
 		}

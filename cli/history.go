@@ -118,14 +118,17 @@ type historyEntryJSON struct {
 	ApplyFinishedAt  string                `json:"apply_finished_at,omitempty"`
 	Resources        []historyResourceJSON `json:"resources,omitempty"`
 	ResourcesOmitted int                   `json:"resources_omitted,omitempty"`
-	ResolvedAt       string                `json:"resolved_at"`
-	Creates          int64                 `json:"creates"`
-	Changes          int64                 `json:"changes"`
-	Terminates       int64                 `json:"terminates"`
-	Accepted         bool                  `json:"accepted"`
-	AcceptedAt       string                `json:"accepted_at,omitempty"`
-	AcceptedBy       []string              `json:"accepted_by,omitempty"`
-	AcceptedVia      string                `json:"accepted_via,omitempty"`
+	// Restored is the proposal that a restore takes the stack back to. Only
+	// the history MCP tool sets it.
+	Restored    string   `json:"restored,omitempty"`
+	ResolvedAt  string   `json:"resolved_at"`
+	Creates     int64    `json:"creates"`
+	Changes     int64    `json:"changes"`
+	Terminates  int64    `json:"terminates"`
+	Accepted    bool     `json:"accepted"`
+	AcceptedAt  string   `json:"accepted_at,omitempty"`
+	AcceptedBy  []string `json:"accepted_by,omitempty"`
+	AcceptedVia string   `json:"accepted_via,omitempty"`
 	// RemovedMethod marks an AcceptedVia that names a method that no
 	// longer exists (pr_merge, pr_review; UBI-300), under the name
 	// `ubx verify --json` uses for it. Only the history MCP tool sets it

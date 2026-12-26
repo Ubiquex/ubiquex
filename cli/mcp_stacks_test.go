@@ -238,7 +238,7 @@ func TestMCPStacks_LedgerHasNoCredentials(t *testing.T) {
 	h.approve(t, p.ApprovalURL)
 
 	// A ledger that is not billing's is refused with the address that is.
-	msg := callToolError(t, h.session, "plan", map[string]any{"stack": "payments", "intent": crossIntent(roots["billing"])})
+	msg := callToolError(t, h.session, "plan", planArgs("payments", crossIntent(roots["billing"])))
 	if !strings.Contains(msg, "ledger_dir "+listed.Stacks[0].Ledger) || strings.Contains(msg, "hunter2") {
 		t.Errorf("the refusal: %s", msg)
 	}

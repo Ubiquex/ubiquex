@@ -59,6 +59,9 @@ var ErrDisagreesWithLedger = errors.New("this proposal disagrees with the ledger
 // resource of the same type in the stack has: the two addresses would be one
 // resource, and destroying either would destroy it (ErrAlreadyManaged).
 //
+// A restore has to name a proposal that its stack had then, and a draft of one
+// what has become of it (checkRestore).
+//
 // CheckOwnStack and CheckEntries are part of it, because a proposal may have
 // been accepted before Validate made those two checks.
 //
@@ -86,6 +89,9 @@ func (l *Ledger) VerifyPlan(p *Proposal, declared func(source string) bool) erro
 		return err
 	}
 	if err := p.CheckEntries(); err != nil {
+		return err
+	}
+	if err := l.checkRestore(p); err != nil {
 		return err
 	}
 	// Compared as the ledger is read: with no value in clear.

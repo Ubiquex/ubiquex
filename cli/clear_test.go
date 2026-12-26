@@ -195,7 +195,7 @@ func TestClear_TheResourceCanStillBeChanged(t *testing.T) {
 	config := func(note string, token any) map[string]any {
 		return map[string]any{"note": note, "password": ref("db_password"), "one": map[string]any{"label": "a", "token": token}}
 	}
-	msg := callToolError(t, h.session, "plan", map[string]any{"stack": "payments", "intent": change("the note", vault("modify", config("two", "Clear-second-token")))})
+	msg := callToolError(t, h.session, "plan", planArgs("payments", change("the note", vault("modify", config("two", "Clear-second-token")))))
 	saysAll(t, "typed again", msg, []string{"a value is written into a sensitive attribute", "one.token"})
 
 	vaultApplied(t, h, change("declared", vault("modify", config("two", ref("other")))))

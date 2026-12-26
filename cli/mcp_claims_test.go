@@ -57,6 +57,24 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"plan", "You cannot approve it, and no tool can", "TestMCPChange_PageRefusesForgedApprovals"},
 		{"state", "Reads the ledger only; it never contacts a provider", "TestMCPState_NeverContactsAProvider"},
 		{"state", "so it cannot say whether live infrastructure still matches. For that, call scan", "TestMCPState_LeavesDriftToScan"},
+		{"plan", "Give exactly one of change, which you write out, and restore, which goes back to an earlier proposal", "TestPlan_ExactlyOneKind"},
+		{"plan", "what was there then and is gone is created, what differs is modified, and what was added since is destroyed", "TestPlanRestore_AcrossSeveralChanges"},
+		{"plan", "restore.to is one of this stack's own proposals, by its id or a unique prefix of it", "TestPlanRestore_ToIsAnIDOrAPrefix"},
+		{"plan", "Aliases are not accepted, and another stack's id is refused in the same words as one that does not exist", "TestPlanRestore_ToIsAnIDOrAPrefix"},
+		{"plan", "What the stack had then counts only changes that took effect: one that failed or was never applied has no part in it", "TestPlanRestore_OnlyWhatTookEffect"},
+		{"plan", "a change approved before restore.to is part of it even if it was applied later", "TestPlanRestore_LedgerOrderCounts"},
+		{"plan", "A restore needs a declared secret for every sensitive attribute it has to set", "TestPlanRestore_SecretsAreSetByTheirNames"},
+		{"plan", "the restore is refused and lists every such attribute", "TestPlanRestore_RefusesWhatItCannotSend"},
+		{"plan", "The value sent is the one the name has now, which may not be the one it had then", "TestPlanRestore_SecretsAreSetByTheirNames"},
+		{"plan", "A restore is also refused if the ledger does not say what an attribute of a resource it touches was then, or is now ($unsettled)", "TestPlanRestore_UnsettledIsRefused"},
+		{"plan", "A value that the provider chose itself, which no change set, is not put back. render and next list the attributes for which that makes a difference", "TestPlanRestore_WhatTheProviderMade"},
+		{"plan", "A value that came from another resource, such as its id, is sent as it was then, even if this restore creates that resource again and it gets another one, and nothing makes the one wait for the other", "TestPlanRestore_ValuesFromOtherResources"},
+		{"plan", "restore does not read live state", "TestPlanRestore_ReadsNoLiveState"},
+		{"plan", "If a resource was changed by hand, plan does not notice, and apply refuses to touch that one", "TestPlanRestore_DriftIsRefusedAtApply"},
+		{"plan", "A restore that changes nothing says so, with nothing_to_plan, and makes no plan", "TestPlanRestore_NothingToDo"},
+		{"history", "restored on an entry is the proposal that a restore takes the stack back to", "TestPlanRestore_WhyAndHistorySayWhatItWas"},
+		{"why", "A source of kind restore says that the proposal is a restore, and its ref is the proposal that it takes the stack back to", "TestPlanRestore_WhyAndHistorySayWhatItWas"},
+		{"why", "The plan tool lets nobody but restore write one", "TestPlan_ChangeCannotSayItIsARestore"},
 		{"why", "It never contacts a provider", "TestMCPWhy_NeverContactsAProvider"},
 		{"why", "writes nothing", "TestMCPWhy_WritesNothing"},
 		{"why", "changes is what the proposal sets out to change, as the ledger recorded it", "TestMCPWhy_ChangesCreateModifyDestroy"},
@@ -484,7 +502,7 @@ func TestMCP_ServedToolsAgreeWhetherAnythingIsServed(t *testing.T) {
 		"why":     {"stack": "payments", "subject": "payments.fake_widget.a"},
 		"history": {"stack": "payments"},
 		"scan":    {"stack": "payments"},
-		"plan":    {"stack": "payments", "intent": map[string]any{}},
+		"plan":    planArgs("payments", map[string]any{}),
 		"apply":   {"stack": "payments", "proposal_hash": strings.Repeat("a", 64)},
 	}
 
@@ -676,13 +694,15 @@ func TestMCP_StackWithNoProviderIsRefused(t *testing.T) {
 func TestMCP_CallWithNoStackNamesTheServedOnes(t *testing.T) {
 	root, addr := servedFixtureStack(t)
 	h := newChangeHarnessFor(t, root, "")
+	noStack := planArgs("", createWidgetB)
+	delete(noStack, "stack")
 	for tool, args := range map[string]map[string]any{
 		"state":   {},
 		"schema":  {},
 		"why":     {"subject": addr},
 		"history": {},
 		"scan":    {},
-		"plan":    {"intent": createWidgetB},
+		"plan":    noStack,
 		"apply":   {"proposal_hash": nobodysID},
 	} {
 		res, err := h.session.CallTool(context.Background(), &mcp.CallToolParams{Name: tool, Arguments: args})
