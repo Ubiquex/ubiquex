@@ -104,12 +104,12 @@ func (a stateReaderAdapter) ApplyResourceChange(ctx context.Context, resourceSch
 
 // CheckApply satisfies executor.Applier (UBI-350): what ApplyResourceChange
 // above does before it asks the provider, with the same errors.
-func (a stateReaderAdapter) CheckApply(ctx context.Context, resourceSchema any, typeName string, priorState, plannedState json.RawMessage) error {
+func (a stateReaderAdapter) CheckApply(ctx context.Context, resourceSchema any, typeName string, priorState, plannedState json.RawMessage) (map[string]core.SecretUse, error) {
 	rs, ok := resourceSchema.(*provider.Schema)
 	if !ok {
-		return &executor.NotSentError{Err: fmt.Errorf("stateReaderAdapter: unexpected resource schema type %T", resourceSchema)}
+		return nil, &executor.NotSentError{Err: fmt.Errorf("stateReaderAdapter: unexpected resource schema type %T", resourceSchema)}
 	}
-	return applyError(provider.CheckApply(ctx, rs, priorState, plannedState, plannedState))
+	return nil, applyError(provider.CheckApply(ctx, rs, priorState, plannedState, plannedState))
 }
 
 // applyError says of an apply error what core/executor needs to know: that

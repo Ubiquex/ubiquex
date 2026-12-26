@@ -39,6 +39,10 @@ const (
 	// never learned, and found neither the old value nor the new one
 	// (UBI-353). Detail names the attributes.
 	OutcomeNeither = "neither_old_nor_new"
+	// OutcomeNotShown: a later attempt read back a modify whose result was
+	// never learned, and the provider gives no value back for what it changed
+	// (UBI-351). Detail names the attributes.
+	OutcomeNotShown = "not_shown"
 )
 
 // firstRead is what the first check of an attempt found at a destroy
@@ -69,7 +73,7 @@ type destroyCheck struct {
 // A target already destroyed is not read again. Nor is one whose last
 // attempt is unresolved: its step only finds out what happened to that
 // attempt, and issues no new destroy.
-func checkDestroyTargets(ctx context.Context, pool ApplierPool, providerSource string, p *core.Proposal, nodes []*changeNode, attempts []*core.ApplyRecord, hists map[string]resourceHistory) map[string]destroyCheck {
+func checkDestroyTargets(ctx context.Context, l *core.Ledger, pool ApplierPool, providerSource string, p *core.Proposal, nodes []*changeNode, attempts []*core.ApplyRecord, hists map[string]resourceHistory) map[string]destroyCheck {
 	var (
 		mu     sync.Mutex
 		wg     sync.WaitGroup
@@ -87,7 +91,7 @@ func checkDestroyTargets(ctx context.Context, pool ApplierPool, providerSource s
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			c := checkDestroyTarget(ctx, pool, providerSource, p, n)
+			c := checkDestroyTarget(ctx, l, pool, providerSource, p, n)
 			if c.found == firstReadDrifted && len(dependentsRun(n, attempts, nil)) > 0 {
 				c.found = firstReadExcused
 			}
@@ -100,7 +104,7 @@ func checkDestroyTargets(ctx context.Context, pool ApplierPool, providerSource s
 	return checks
 }
 
-func checkDestroyTarget(ctx context.Context, pool ApplierPool, providerSource string, p *core.Proposal, n *changeNode) destroyCheck {
+func checkDestroyTarget(ctx context.Context, l *core.Ledger, pool ApplierPool, providerSource string, p *core.Proposal, n *changeNode) destroyCheck {
 	lookup, expected, ok := destroyTargetFor(p, n.addr)
 	if !ok {
 		return destroyCheck{found: firstReadUnusable, err: errNoDestroyLookup, class: core.ErrorTerminal}
@@ -110,7 +114,7 @@ func checkDestroyTarget(ctx context.Context, pool ApplierPool, providerSource st
 	if err != nil {
 		return destroyCheck{found: firstReadUnusable, err: fmt.Errorf("provider unavailable: %w", err), class: core.ErrorRetryable}
 	}
-	observed, hash, err := core.ReadAndFingerprint(ctx, app, n.addr, source, providerConfig, lookup)
+	observed, hash, err := core.ReadAndFingerprint(ctx, app, l, n.addr, source, providerConfig, lookup)
 	if errors.Is(err, core.ErrResourceUnreadable) {
 		return destroyCheck{found: firstReadAbsent}
 	}

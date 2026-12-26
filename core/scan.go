@@ -231,7 +231,7 @@ type ScanRequest struct {
 // failed ("provider errors mid-scan" should be diagnosable, not just a bare
 // error).
 func RunScan(ctx context.Context, prov StateReader, l *Ledger, req ScanRequest) (*ScanResult, error) {
-	observed, hash, resourceSchema, err := readAndFingerprint(ctx, prov, req.Address, req.ProviderSource, req.ProviderConfig, req.CurrentState)
+	observed, hash, resourceSchema, err := readAndFingerprint(ctx, prov, l, req.Address, req.ProviderSource, req.ProviderConfig, req.CurrentState)
 	if err != nil {
 		return nil, fmt.Errorf("scan %s: %w", req.Address, err)
 	}
@@ -421,9 +421,9 @@ func isZeroishLiteral(raw json.RawMessage) bool {
 // ApplyResourceChange request's PriorState/PlannedState (ubiquex-knowledge/docs/engine/executor.md
 // -- "Constructing PlannedState without planning"). Behaves identically to
 // what RunScan/VerifyFreshness already do internally; this is a reuse, not
-// a second read pipeline.
-func ReadAndFingerprint(ctx context.Context, prov StateReader, addr Address, providerSource string, providerConfig, currentState json.RawMessage) (observed json.RawMessage, hash string, err error) {
-	observed, hash, _, err = readAndFingerprint(ctx, prov, addr, providerSource, providerConfig, currentState)
+// a second read pipeline. l is nil for a data source, which has no state.
+func ReadAndFingerprint(ctx context.Context, prov StateReader, l *Ledger, addr Address, providerSource string, providerConfig, currentState json.RawMessage) (observed json.RawMessage, hash string, err error) {
+	observed, hash, _, err = readAndFingerprint(ctx, prov, l, addr, providerSource, providerConfig, currentState)
 	return observed, hash, err
 }
 
@@ -439,7 +439,10 @@ func ReadAndFingerprint(ctx context.Context, prov StateReader, addr Address, pro
 // core/executor's five call sites (a different concern, verifying
 // freshness before an apply, not classifying a drift verdict) need no
 // changes.
-func readAndFingerprint(ctx context.Context, prov StateReader, addr Address, providerSource string, providerConfig, currentState json.RawMessage) (observed json.RawMessage, hash string, resourceSchema any, err error) {
+//
+// An attribute that l holds as a fingerprint comes back as one, also where
+// the schema does not call it sensitive (UBI-351).
+func readAndFingerprint(ctx context.Context, prov StateReader, l *Ledger, addr Address, providerSource string, providerConfig, currentState json.RawMessage) (observed json.RawMessage, hash string, resourceSchema any, err error) {
 	providerSchema, resourceSchemas, err := prov.Schema(ctx)
 	if err != nil {
 		return nil, "", nil, fmt.Errorf("fetch schema: %w", err)
@@ -457,6 +460,9 @@ func readAndFingerprint(ctx context.Context, prov StateReader, addr Address, pro
 	}
 	if len(observed) == 0 || string(observed) == "null" {
 		return nil, "", nil, fmt.Errorf("%w: %s", ErrResourceUnreadable, lookupHintText(prov, providerSource, addr.Type))
+	}
+	if observed, err = l.fingerprintAsRecorded(addr, observed); err != nil {
+		return nil, "", nil, err
 	}
 	hash, err = ObservedHash(observed)
 	if err != nil {
@@ -736,7 +742,7 @@ func VerifyFreshness(ctx context.Context, prov StateReader, l *Ledger, addr Addr
 		return fmt.Errorf("verify freshness: resolution.inputs entry for %s has no recorded lookup key", addr)
 	}
 
-	observed, fresh, resourceSchema, err := readAndFingerprint(ctx, prov, addr, providerSource, providerConfig, lookup)
+	observed, fresh, resourceSchema, err := readAndFingerprint(ctx, prov, l, addr, providerSource, providerConfig, lookup)
 	if err != nil {
 		return fmt.Errorf("verify freshness: %w", err)
 	}
@@ -800,7 +806,7 @@ func VerifyDataSourceFreshness(ctx context.Context, prov StateReader, providerSo
 		if len(in.Lookup) == 0 {
 			return fmt.Errorf("verify data source freshness: resolution.inputs entry for %s has no recorded lookup key", addr)
 		}
-		_, fresh, _, err := readAndFingerprint(ctx, prov, addr, providerSource, providerConfig, in.Lookup)
+		_, fresh, _, err := readAndFingerprint(ctx, prov, nil, addr, providerSource, providerConfig, in.Lookup)
 		if err != nil {
 			return fmt.Errorf("verify data source freshness: %w", err)
 		}

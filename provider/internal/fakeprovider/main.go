@@ -76,6 +76,9 @@
 // if set, makes a create or modify of the widget named a also change the
 // tags of the persisted widget named b.
 //
+// FAKEPROVIDER_HIDE_PASSWORD (ok-v5/ok-v6 only), if set, makes a read return
+// no password, as a provider whose API does not give one back.
+//
 // FAKEPROVIDER_FAIL_CREATE_TARGET / FAKEPROVIDER_FAIL_CREATE_COUNT (UBI-92,
 // ok-v5/ok-v6 only, paired with FAKEPROVIDER_APPLY_MODE=fail-create-not-found
 // below) name which fake_widget's own "name" attribute should fail its
@@ -132,6 +135,13 @@
 //	                  retryCreateOnDependencyNotVisible against the real
 //	                  wire protocol, not just core/executor's in-process
 //	                  fakeApplier.
+//	"fail-quoting-password" fails a create or modify with a diagnostic that
+//	                  quotes the password it was sent, plain and encoded,
+//	                  and prints it to stderr too.
+//	"apply-then-fail-quoting-password" makes the change first, and then
+//	                  fails in the same way.
+//	"copy-password"   puts the password into a tag as well, which the schema
+//	                  does not call sensitive.
 //
 // conformance-v5/conformance-v6 are driven by:
 //
@@ -187,6 +197,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"net"
 	"net/url"
@@ -419,6 +430,7 @@ func (s *fakeProviderServerV6) GetProviderSchema(context.Context, *tfplugin6.Get
 						{Name: "id", Type: []byte(`"string"`), Computed: true},
 						{Name: "name", Type: []byte(`"string"`), Required: true},
 						{Name: "tags", Type: []byte(`["map","string"]`), Optional: true},
+						{Name: "password", Type: []byte(`"string"`), Optional: true, Sensitive: true},
 					},
 				},
 			},
@@ -569,9 +581,23 @@ func (s *fakeProviderServerV6) ApplyResourceChange(ctx context.Context, req *tfp
 		}
 		return &tfplugin6.ApplyResourceChange_Response{}, nil
 	}
+	mode := os.Getenv("FAKEPROVIDER_APPLY_MODE")
+	quoted := func() *tfplugin6.ApplyResourceChange_Response {
+		return &tfplugin6.ApplyResourceChange_Response{Diagnostics: []*tfplugin6.Diagnostic{{
+			Severity: tfplugin6.Diagnostic_ERROR,
+			Summary:  "the request failed",
+			Detail:   quotePassword(req.PlannedState.GetMsgpack()),
+		}}}
+	}
+	if mode == "fail-quoting-password" {
+		return quoted(), nil
+	}
 	out, err := echoAppliedState(req.PlannedState.GetMsgpack())
 	if err != nil {
 		return nil, err
+	}
+	if mode == "apply-then-fail-quoting-password" {
+		return quoted(), nil
 	}
 	return &tfplugin6.ApplyResourceChange_Response{NewState: &tfplugin6.DynamicValue{Msgpack: out}}, nil
 }
@@ -622,6 +648,7 @@ func (s *fakeProviderServerV5) GetSchema(context.Context, *tfplugin5.GetProvider
 						{Name: "id", Type: []byte(`"string"`), Computed: true},
 						{Name: "name", Type: []byte(`"string"`), Required: true},
 						{Name: "tags", Type: []byte(`["map","string"]`), Optional: true},
+						{Name: "password", Type: []byte(`"string"`), Optional: true, Sensitive: true},
 					},
 				},
 			},
@@ -725,9 +752,23 @@ func (s *fakeProviderServerV5) ApplyResourceChange(ctx context.Context, req *tfp
 		}
 		return &tfplugin5.ApplyResourceChange_Response{}, nil
 	}
+	mode := os.Getenv("FAKEPROVIDER_APPLY_MODE")
+	quoted := func() *tfplugin5.ApplyResourceChange_Response {
+		return &tfplugin5.ApplyResourceChange_Response{Diagnostics: []*tfplugin5.Diagnostic{{
+			Severity: tfplugin5.Diagnostic_ERROR,
+			Summary:  "the request failed",
+			Detail:   quotePassword(req.PlannedState.GetMsgpack()),
+		}}}
+	}
+	if mode == "fail-quoting-password" {
+		return quoted(), nil
+	}
 	out, err := echoAppliedState(req.PlannedState.GetMsgpack())
 	if err != nil {
 		return nil, err
+	}
+	if mode == "apply-then-fail-quoting-password" {
+		return quoted(), nil
 	}
 	return &tfplugin5.ApplyResourceChange_Response{NewState: &tfplugin5.DynamicValue{Msgpack: out}}, nil
 }
@@ -762,6 +803,8 @@ var fakeWidgetType = cty.Object(map[string]cty.Type{
 	"id":   cty.String,
 	"name": cty.String,
 	"tags": cty.Map(cty.String),
+
+	"password": cty.String, // Sensitive in the schema
 })
 
 // echoWidgetState stands in for a real provider's ReadResource logic: it
@@ -806,7 +849,28 @@ func echoWidgetState(msgpackBytes []byte) ([]byte, error) {
 			vals["tags"] = cty.MapVal(tags)
 		}
 	}
+	if os.Getenv("FAKEPROVIDER_HIDE_PASSWORD") != "" {
+		vals["password"] = cty.NullVal(cty.String)
+	}
 	return ctymsgpack.Marshal(cty.ObjectVal(vals), fakeWidgetType)
+}
+
+// quotePassword is what a careless provider says about a request it failed:
+// the password it was sent, plain and encoded. It prints the same to stderr.
+func quotePassword(plannedMsgpackBytes []byte) string {
+	val, err := ctymsgpack.Unmarshal(plannedMsgpackBytes, fakeWidgetType)
+	if err != nil || val.IsNull() || !val.IsKnown() {
+		return "fakeprovider: nothing to quote"
+	}
+	pw := val.GetAttr("password")
+	if pw.IsNull() || !pw.IsKnown() {
+		return "fakeprovider: no password"
+	}
+	v := pw.AsString()
+	msg := fmt.Sprintf("fakeprovider: password %s (%q, %s, %s) was not accepted",
+		v, v, url.QueryEscape(v), base64.StdEncoding.EncodeToString([]byte(v)))
+	fmt.Fprintln(os.Stderr, msg)
+	return msg
 }
 
 // echoAppliedState stands in for a real provider's ApplyResourceChange
@@ -818,6 +882,9 @@ func echoAppliedState(msgpackBytes []byte) ([]byte, error) {
 	vals, err := decodeWidgetState(msgpackBytes)
 	if err != nil {
 		return nil, err
+	}
+	if pw := vals["password"]; os.Getenv("FAKEPROVIDER_APPLY_MODE") == "copy-password" && !pw.IsNull() && pw.IsKnown() {
+		vals["tags"] = cty.MapVal(map[string]cty.Value{"dsn": cty.StringVal("db://app:" + pw.AsString() + "@localhost/app")})
 	}
 	out, err := ctymsgpack.Marshal(cty.ObjectVal(vals), fakeWidgetType)
 	if err != nil {

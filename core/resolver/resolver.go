@@ -452,8 +452,8 @@ var (
 	// deferred to real ship-time substitution) a data source's own read
 	// happens synchronously, right now, during resolve: there is no
 	// later ship-time step to fill in a deferred value, and nothing to
-	// look up with a $secret marker's own backend/path envelope instead
-	// of the real secret material. A lookup referencing a sibling
+	// look up with a reference to a declared secret instead of its value,
+	// which is read only when a change is applied. A lookup referencing a sibling
 	// resource's own schema-Computed attribute (its real "id," not known
 	// until that resource ships) is the expected, common real trigger --
 	// a data source cannot look something up by a value that doesn't
@@ -857,7 +857,7 @@ func (c *dataSourceReadCache) get(ctx context.Context, reader core.StateReader, 
 	if cached, ok := c.reads[key]; ok {
 		return cached.observed, cached.hash, nil
 	}
-	observed, hash, err = core.ReadAndFingerprint(ctx, reader, addr, providerSource, providerConfig, lookup)
+	observed, hash, err = core.ReadAndFingerprint(ctx, reader, nil, addr, providerSource, providerConfig, lookup)
 	if err != nil {
 		return nil, "", err
 	}
@@ -904,8 +904,10 @@ func (c *dataSourceReadCache) get(ctx context.Context, reader core.StateReader, 
 type ResolveOption func(*resolveOptions)
 
 type resolveOptions struct {
-	inferOp bool
-	scope   LedgerScope
+	inferOp     bool
+	scope       LedgerScope
+	secrets     []string
+	refuseTyped bool
 }
 
 // WithInferredOp derives each resource's op from whether the ledger
@@ -970,6 +972,10 @@ func Resolve(l *core.Ledger, providers []DeclaredProvider, intent *IntentFile, k
 	// keep DoubleRun from misfiring on them.
 	dsCache := newDataSourceReadCache()
 	o := applyResolveOptions(opts)
+	// First, because the errors of what follows quote parts of a config.
+	if err := checkIntentSecrets(providers, intent, o); err != nil {
+		return nil, err
+	}
 	// A $cross outside the scope is refused here, before any resource is
 	// resolved or any ledger but l is opened (WithLedgerScope).
 	if err := checkCrossScope(l, intent, o.scope); err != nil {
@@ -1189,6 +1195,9 @@ func resolveOnce(l *core.Ledger, providers []DeclaredProvider, intent *IntentFil
 		resolutionInputs = append(resolutionInputs, inputs...)
 
 		if !e.isDataSource() {
+			if err := checkSecretPlaces(e.ri.Type, resolvedMap, "", e.provider.Schema); err != nil {
+				return nil, fmt.Errorf("resolve %s: %w", e.addr, err)
+			}
 			e.resolvedConfig = resolvedMap
 			continue
 		}
@@ -1345,6 +1354,8 @@ func resolveOnce(l *core.Ledger, providers []DeclaredProvider, intent *IntentFil
 				DependsOn: dependsOn,
 				Provider:  &core.ProviderRef{Source: e.provider.Source, Version: e.provider.Version},
 				Sources:   e.ri.Sources,
+
+				BeforeSecrets: d.beforeSecrets,
 			})
 			resolutionInputs = append(resolutionInputs, core.ResolutionInput{
 				Kind:         "live_state",
@@ -1429,7 +1440,7 @@ func redactedError(addr core.Address, paths []string) error {
 	if len(paths) == 0 {
 		return nil
 	}
-	return fmt.Errorf("resolve %s: %s: %w. A $ref or $cross to a sensitive attribute reads that fingerprint; supply the value with a $secret or as a literal instead",
+	return fmt.Errorf("resolve %s: %s: %w. A $ref or $cross to a sensitive attribute reads that fingerprint. Set the attribute from a secret that the stack's .ubx/config declares: {\"$secret\": {\"name\": \"...\"}}",
 		addr, strings.Join(paths, ", "), ErrRedactedValue)
 }
 
@@ -1441,6 +1452,8 @@ type modifyDecision struct {
 	observedHash string
 	lookup       json.RawMessage
 	dropped      bool
+
+	beforeSecrets map[string]json.RawMessage
 }
 
 // planModifies decides, for every modify in the batch, what it changes
@@ -1492,7 +1505,23 @@ func planModifies(l *core.Ledger, batch map[string]*batchEntry, topoOrder []stri
 		if err != nil {
 			return nil, fmt.Errorf("resolve %s: %w", e.addr, err)
 		}
-		before, after, err := core.DiffAttributes(current, resolvedBytes)
+		// An attribute that still names the secret it was set from is
+		// unchanged. The config has the name and the ledger's state a
+		// fingerprint, so they are compared with what the state has in the
+		// name's place (UBI-351).
+		secrets, err := l.SecretReferences(e.addr)
+		if err != nil {
+			return nil, fmt.Errorf("resolve %s: %w", e.addr, err)
+		}
+		kept, err := core.WithoutKeptSecrets(e.resolvedConfig, current, secrets)
+		if err != nil {
+			return nil, fmt.Errorf("resolve %s: %w", e.addr, err)
+		}
+		keptBytes, err := json.Marshal(kept)
+		if err != nil {
+			return nil, fmt.Errorf("resolve %s: %w", e.addr, err)
+		}
+		before, after, err := core.DiffAttributes(current, keptBytes)
 		if err != nil {
 			return nil, fmt.Errorf("resolve %s: %w", e.addr, err)
 		}
@@ -1505,6 +1534,20 @@ func planModifies(l *core.Ledger, batch map[string]*batchEntry, topoOrder []stri
 		// collapses.
 		before, after = core.FilterNormalizationNoise(before, after, schemaOwnershipAdapter{schema: e.provider.Schema, typeName: e.ri.Type})
 
+		// A list that changed goes to the provider whole, so a secret in it
+		// that did not change has to be in after by its name.
+		if len(secrets) > 0 {
+			_, written, err := core.DiffAttributes(current, resolvedBytes)
+			if err != nil {
+				return nil, fmt.Errorf("resolve %s: %w", e.addr, err)
+			}
+			for path := range after {
+				if v, ok := written[path]; ok {
+					after[path] = v
+				}
+			}
+		}
+
 		// A generated document that changes nothing about a resource says
 		// nothing about it, so it produces no entry (UBI-267). An empty
 		// modify is not cosmetic: shipModifyNode has no no-op branch, so
@@ -1514,7 +1557,7 @@ func planModifies(l *core.Ledger, batch map[string]*batchEntry, topoOrder []stri
 		// A hand-written modify keeps its empty entry, because there an
 		// author really did ask for it and re-asserting an unchanged
 		// config may be the point.
-		d := &modifyDecision{before: before, after: after}
+		d := &modifyDecision{before: before, after: after, beforeSecrets: core.SecretsUnder(secrets, before, after)}
 		d.dropped = opts.inferOp && len(before) == 0 && len(after) == 0
 		decisions[key] = d
 		if d.dropped {

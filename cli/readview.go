@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/ubiquex/ubiquex/core"
 )
 
 // The shared shape every read command renders in.
@@ -154,6 +156,10 @@ func deltaCounts(st *styler, creates, modifies, destroys int64) string {
 // number does not gain any: the quoting is what tells a reader which is
 // which.
 func flattenAttrs(prefix string, v any, out map[string]string) {
+	if name, ok := core.SecretName(v); ok {
+		out[prefix] = "$secret:" + name
+		return
+	}
 	switch t := v.(type) {
 	case map[string]any:
 		if len(t) == 0 {

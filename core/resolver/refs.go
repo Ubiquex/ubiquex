@@ -458,6 +458,10 @@ func resolveStringValue(t, path, typeName, from string, l *core.Ledger, schema S
 	for _, key := range markerKeys {
 		prefix := key + ":"
 		if strings.HasPrefix(t, prefix) {
+			if schema.IsSensitive(typeName, path) {
+				return nil, nil, fmt.Errorf("%w: %s.%s -- wire markers are objects, e.g. {\"$secret\": {\"name\": \"...\"}}, never a string prefixed with %q",
+					ErrMarkerStringLiteral, typeName, path, prefix)
+			}
 			return nil, nil, fmt.Errorf("%w: %s.%s: %q -- wire markers are objects, e.g. {\"$ref\": {\"to\": \"...\"}}, never a string prefixed with %q",
 				ErrMarkerStringLiteral, typeName, path, t, prefix)
 		}

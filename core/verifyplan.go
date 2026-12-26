@@ -29,6 +29,8 @@ var ErrDisagreesWithLedger = errors.New("this proposal disagrees with the ledger
 //   - The observed_hash, with that of the recorded state.
 //   - The state a destroy carries, or the before values of a modify, with
 //     the recorded state.
+//   - The declared secrets a modify says its attributes were set from, with
+//     the recorded ones.
 //   - The provider source, with that of the last applied change. A
 //     resource only ever adopted has none recorded. The version is not
 //     compared: it comes from the stack's config, and changes with it.
@@ -435,6 +437,13 @@ func (l *Ledger) disagreements(chain []*Proposal, p *Proposal, t planTarget, dec
 		say(fmt.Sprintf("its %s at %s", side, nameSome(paths)))
 	}
 
+	if p.Kind == KindChange && t.modify != nil {
+		recorded := SecretsUnder(fold.Secrets, t.modify.Before, t.modify.After)
+		if paths := differingReferences(recorded, t.modify.BeforeSecrets); len(paths) > 0 {
+			say("it names other secrets than were recorded at " + nameSome(paths))
+		}
+	}
+
 	if fold.ProviderSource != "" && (declared == nil || declared(fold.ProviderSource)) {
 		switch {
 		case t.provider == nil:
@@ -448,6 +457,23 @@ func (l *Ledger) disagreements(chain []*Proposal, p *Proposal, t planTarget, dec
 		}
 	}
 	return says, nil
+}
+
+// differingReferences names the paths at which two sets of references to
+// declared secrets differ.
+func differingReferences(recorded, says map[string]json.RawMessage) []string {
+	differ := map[string]json.RawMessage{}
+	for path, ref := range recorded {
+		if !sameJSON(ref, says[path]) {
+			differ[path] = nil
+		}
+	}
+	for path := range says {
+		if _, ok := recorded[path]; !ok {
+			differ[path] = nil
+		}
+	}
+	return sortedPaths(differ)
 }
 
 // differingState names the attributes at which two full states differ.

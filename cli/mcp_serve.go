@@ -524,6 +524,9 @@ type schemaListJSON struct {
 	Format    int                  `json:"format"`
 	Stack     string               `json:"stack"`
 	Providers []schemaProviderJSON `json:"providers"`
+	// Secrets are the names a {"$secret": {"name": ...}} can have. Where
+	// their values come from is not in any tool's answer.
+	Secrets []string `json:"secrets"`
 }
 
 type schemaProviderJSON struct {
@@ -539,6 +542,7 @@ type schemaTypeJSON struct {
 	Provider string          `json:"provider"`
 	Type     string          `json:"type"`
 	Block    schemaBlockJSON `json:"block"`
+	Secrets  []string        `json:"secrets"` // as in schemaListJSON
 }
 
 type schemaBlockJSON struct {
@@ -568,8 +572,10 @@ func registerSchemaTool(server *mcp.Server, served *servedStacks) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "schema",
 		Description: "Describe what a served stack's providers accept. With no type: every resource and data source type, per provider. " +
-			"With type: that resource type's attributes, each marked required, optional, computed (the provider may set it) and sensitive " +
-			"(write it as a {\"$secret\": {...}} reference, never as a value), with nested blocks. Read this before writing a plan, so " +
+			"With type: that resource type's attributes, each marked required, optional, computed (the provider may set it) and sensitive, " +
+			"with nested blocks. A sensitive attribute is never given its value in a plan. Write exactly {\"$secret\": {\"name\": \"<name>\"}} in its place, " +
+			"or as an element of it if it is a map or a list, with a name from secrets, which lists what this stack's .ubx/config declares. " +
+			"Where a value comes from is not shown here, and only a person can add a name. Read this before writing a plan, so " +
 			"the config you propose matches what the provider takes.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in schemaToolInput) (*mcp.CallToolResult, any, error) {
 		st, err := served.get(in.Stack)
@@ -584,7 +590,7 @@ func registerSchemaTool(server *mcp.Server, served *servedStacks) {
 		}
 
 		if in.Type == "" {
-			out := schemaListJSON{Format: jsonFormatVersion, Stack: st.Name, Providers: []schemaProviderJSON{}}
+			out := schemaListJSON{Format: jsonFormatVersion, Stack: st.Name, Providers: []schemaProviderJSON{}, Secrets: secretNames(st.Cfg)}
 			for _, l := range loaded {
 				out.Providers = append(out.Providers, schemaProviderJSON{
 					Source:          l.Source,
@@ -626,6 +632,7 @@ func registerSchemaTool(server *mcp.Server, served *servedStacks) {
 			Provider: m.Source,
 			Type:     in.Type,
 			Block:    schemaBlockToJSON(m.Schemas.Resources[in.Type].Block),
+			Secrets:  secretNames(st.Cfg),
 		}, nil
 	})
 }

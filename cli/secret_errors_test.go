@@ -127,12 +127,13 @@ func TestMCP_AFailedApplysErrorsHoldNoSensitiveValue(t *testing.T) {
 		}
 	}
 	root := t.TempDir()
-	writeConfig(t, root, "stack = \"payments\"\n\n[providers.one]\nsource = \"ubiquex/one\"\n")
+	writeConfig(t, root, "stack = \"payments\"\n\n[providers.one]\nsource = \"ubiquex/one\"\n\n[secrets]\npw = { env = \"UBX_TEST_HUNTER\" }\n")
+	t.Setenv("UBX_TEST_HUNTER", "hunter2")
 	h := newChangeHarnessForRoots(t, root)
 	schemas, _ := quotingProvider{}.Schema(context.Background())
 	h.served.byName["payments"].schemas = []stackSchema{{Source: "one", Schemas: schemas}}
 	id := h.planApproved(t, map[string]any{"intent": map[string]any{"summary": "add b"}, "resources": []any{
-		map[string]any{"type": "fake_widget", "name": "b", "op": "create", "config": map[string]any{"name": "orders", "secret": "hunter2"}}}})
+		map[string]any{"type": "fake_widget", "name": "b", "op": "create", "config": map[string]any{"name": "orders", "secret": ref("pw")}}}})
 	h.apply(t, id)
 
 	attempts, err := core.Open(root).ApplyAttempts(id)

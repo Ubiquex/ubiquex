@@ -433,7 +433,11 @@ func renderModifies(out io.Writer, st *styler, modifies []core.Modification, ind
 		}
 		attrIndent := indent + "    "
 		for _, path := range sortedAttributePaths(m.Before, m.After) {
-			fmt.Fprintln(out, attrIndent+st.AttrChange(path, rawOrAbsent(m.Before[path]), rawOrAbsent(m.After[path])))
+			before := rawOrAbsent(m.Before[path])
+			if was, ok := m.BeforeSecrets[path]; ok {
+				before += " " + rawOrAbsent(was)
+			}
+			fmt.Fprintln(out, attrIndent+st.AttrChange(path, before, rawOrAbsent(m.After[path])))
 		}
 	}
 }

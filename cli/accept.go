@@ -129,6 +129,10 @@ func newAcceptCmd() *cobra.Command {
 				return &ExitCodeError{Code: acceptErrorCode(err), Err: fmt.Errorf("accept: %w", err)}
 			}
 
+			if err := checkSecretsDeclared(cfg, p); err != nil {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("accept: %w", err)}
+			}
+
 			// What is about to be recorded, before it is (UBI-348). A file
 			// can say anything, and nobody need have seen it as a plan.
 			diverged, err := divergencesInPlan(ledger, p)

@@ -145,6 +145,12 @@ func rawOrAbsent(raw json.RawMessage) string {
 	if core.IsRedactedValue(raw) {
 		return "(redacted)"
 	}
+	var v any
+	if json.Unmarshal(raw, &v) == nil {
+		if name, ok := core.SecretName(v); ok {
+			return "$secret:" + name
+		}
+	}
 	var buf bytes.Buffer
 	if err := json.Compact(&buf, raw); err != nil {
 		return string(raw)

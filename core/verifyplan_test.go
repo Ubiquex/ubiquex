@@ -301,3 +301,27 @@ func TestVerifyPlan_Creates(t *testing.T) {
 		t.Errorf("applied already: %v", err)
 	}
 }
+
+// TestVerifyPlan_SecretsAreTheRecordedOnes: which secret an attribute was set
+// from before is on the page an approver reads, so a plan can't say another
+// one than the ledger.
+func TestVerifyPlan_SecretsAreTheRecordedOnes(t *testing.T) {
+	l := Open(t.TempDir())
+	addr := Address{Stack: "payments", Type: "fake_widget", Name: "a"}
+	adoptForTest(t, l, addr, json.RawMessage(`{"id":"1","secret":{"$redacted":{"sha256":"x"}}}`))
+	p := planOn(t, l, KindChange, addr, false, func(p *Proposal) {
+		m := &p.Delta.Modifies[0]
+		m.Before, m.After = jsonMap("secret", `{"$redacted":{"sha256":"x"}}`), jsonMap("secret", `{"$secret":{"name":"new"}}`)
+	})
+	if err := l.VerifyPlan(p, nil); err != nil {
+		t.Errorf("%v", err)
+	}
+	p = planOn(t, l, KindChange, addr, false, func(p *Proposal) {
+		m := &p.Delta.Modifies[0]
+		m.Before, m.After = jsonMap("secret", `{"$redacted":{"sha256":"x"}}`), jsonMap("secret", `{"$secret":{"name":"new"}}`)
+		m.BeforeSecrets = jsonMap("secret", `{"$secret":{"name":"new"}}`)
+	})
+	if err := l.VerifyPlan(p, nil); !errors.Is(err, ErrDisagreesWithLedger) || !strings.Contains(err.Error(), "it names other secrets than were recorded at secret") {
+		t.Errorf("%v", err)
+	}
+}

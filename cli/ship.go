@@ -108,6 +108,10 @@ at once and changes nothing. Reading is never blocked. A process that dies leave
 holds for every process that uses the same directory on one machine. It does not hold for a remote
 ledger store, nor between two clones of a repository: there, make sure yourself that only one runs.
 
+A change can set a sensitive attribute from a secret that the stack's .ubx/config declares under
+[secrets]. The value is read from ubx's own environment, once, before anything is applied. If one is
+not set or is empty, nothing is accepted or applied.
+
 Freshness is re-verified for every modified resource, immediately before its own attempt -- not just
 once at the start -- so reality moving mid-run is refused, never bulldozed. Every resource a change
 still has to destroy is read before anything is applied: if one is not what was approved, or can't be
@@ -227,6 +231,11 @@ consistency shows its own work instead of sitting silent.`,
 				if gerr := executor.ValidateChangeGraph(draft); gerr != nil {
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: %w", gerr)}
 				}
+				// Nor a change that needs a secret this could not read
+				// (ADR 0013). executor.Ship checks again when it reads them.
+				if serr := checkSecretsReady(cfg, draft); serr != nil {
+					return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: nothing was accepted or applied: %w", serr)}
+				}
 				// Nor is anyone asked to sign while another apply runs. It
 				// can still begin during the question, and then the change
 				// is accepted and this command says so below.
@@ -328,7 +337,8 @@ consistency shows its own work instead of sitting silent.`,
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: %w", err)}
 				}
 			}
-			pool, closePool, err := newShipPool(ctx, cfg, salt, providerPath, source, providerVersion, providerConfig)
+			secrets := newApplySecrets(cfg)
+			pool, closePool, err := newShipPool(ctx, cfg, secrets, salt, providerPath, source, providerVersion, providerConfig)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: %w", err)}
 			}
@@ -349,7 +359,7 @@ consistency shows its own work instead of sitting silent.`,
 				ctx = executor.WithProgress(ctx, progressFn)
 			}
 
-			sealed, err := executor.Ship(ctx, ledger, pool, source, p, executor.CreateAgain(again...))
+			sealed, err := executor.Ship(ctx, ledger, pool, source, p, executor.CreateAgain(again...), secrets.option())
 			// UBI-83: finish unconditionally, before ANY subsequent write --
 			// success, ErrAlreadyApplied, a real error, all alike -- so a
 			// still-open in-place-redrawn row (the run ending mid-phase,
@@ -405,13 +415,15 @@ consistency shows its own work instead of sitting silent.`,
 // providerPath or source/providerVersion names, launched up front and
 // wrapped in SingleApplierPool. Shared by `ubx ship` and the MCP apply
 // tool, so the two cannot come to apply differently. The returned close
-// releases whatever was launched.
-func newShipPool(ctx context.Context, cfg *Config, salt []byte, providerPath, source, providerVersion, providerConfig string) (executor.ApplierPool, func(), error) {
+// releases whatever was launched. secrets are the stack's declared ones, and
+// executor.Ship has to be given their option.
+func newShipPool(ctx context.Context, cfg *Config, secrets *applySecrets, salt []byte, providerPath, source, providerVersion, providerConfig string) (executor.ApplierPool, func(), error) {
 	if hasProviderTable(cfg) {
 		pp, err := newProviderPool(salt, cfg.ThirdpartyProviders, cfg.Providers, cfg.ProviderConfigs)
 		if err != nil {
 			return nil, nil, err
 		}
+		pp.secrets = secrets
 		return pp, func() { pp.Close() }, nil
 	}
 	path, _, err := resolveProviderBinary(ctx, providerPath, source, providerVersion)
@@ -420,9 +432,9 @@ func newShipPool(ctx context.Context, cfg *Config, salt []byte, providerPath, so
 	}
 	client, err := provider.Launch(ctx, path)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, secrets.clean(err)
 	}
-	applier := newApplier(client.Provider, salt, source)
+	applier := withSecrets(newApplier(client.Provider, salt, source), secrets.known)
 	return executor.SingleApplierPool(applier, json.RawMessage(providerConfig)), func() { client.Close() }, nil
 }
 

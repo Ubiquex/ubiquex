@@ -35,6 +35,21 @@ type providerPool struct {
 	dynamicLaunch launchFunc                 // real ubx-provider-dynamic launch, swappable in tests
 	launched      map[string]executor.Applier
 	closers       []io.Closer
+
+	// secrets are the declared secrets of the apply this pool is for, nil
+	// for any other use of one.
+	secrets *applySecrets
+}
+
+// finish ends one launch: the adapter gets the apply's secrets.
+func (p *providerPool) finish(app executor.Applier, err error) (executor.Applier, error) {
+	if p.secrets == nil {
+		return app, err
+	}
+	if err != nil {
+		return nil, p.secrets.clean(err)
+	}
+	return withSecrets(app, p.secrets.known), nil
 }
 
 // launchFunc acquires and launches source@version, returning a ready
@@ -144,7 +159,7 @@ func (p *providerPool) Get(ctx context.Context, source, version string) (executo
 	}
 
 	app, closer, err := p.launch(ctx, source, pinned)
-	if err != nil {
+	if app, err = p.finish(app, err); err != nil {
 		return nil, nil, err
 	}
 	p.launched[key] = app
@@ -172,7 +187,7 @@ func (p *providerPool) getDynamic(ctx context.Context, key string) (executor.App
 	}
 
 	app, closer, err := p.dynamicLaunch(ctx, key, "")
-	if err != nil {
+	if app, err = p.finish(app, err); err != nil {
 		return nil, nil, err
 	}
 	p.launched[cacheKey] = app

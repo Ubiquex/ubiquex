@@ -52,6 +52,10 @@ type Config struct {
 	Ledger                LedgerConfig              `toml:"ledger" json:"ledger"`
 	Intent                IntentConfig              `toml:"intent" json:"intent"`
 	Root                  bool                      `toml:"root" json:"root"`
+
+	// Secrets are the secrets that a change of this stack can refer to, by
+	// name. See SecretSource.
+	Secrets map[string]SecretSource `toml:"secrets" json:"secrets"`
 }
 
 // IntentConfig is .ubx/config's [intent] table -- UBI-224 removed every

@@ -171,7 +171,7 @@ func TestResolve_JSONEmbeddedSecret_StillRefused(t *testing.T) {
 	l := core.Open(t.TempDir())
 	schema := newFakeSchema()
 	schema.sensitive["aws_db_instance.policy"] = true
-	policy := `{"policy":"{\"$secret\":{\"backend\":\"aws_secrets_manager\",\"path\":\"x\"}}"}`
+	policy := `{"policy":"{\"$secret\":{\"name\":\"db_password\"}}"}`
 	intent := intentFile("payments",
 		ri("aws_db_instance", "db", OpCreate, policy),
 	)

@@ -87,6 +87,11 @@ type ResourceApply struct {
 	Lookup         json.RawMessage         `json:"lookup,omitempty"`
 	Reconciliation []ReconciliationAttempt `json:"reconciliation,omitempty"`
 	Errors         []ErrorRecord           `json:"errors,omitempty"`
+
+	// Secrets is, by the dot-path of a sensitive attribute, what this
+	// attempt set from a declared secret (UBI-351). It is written with
+	// in_flight. SecretReferences reads it back.
+	Secrets map[string]SecretUse `json:"secrets,omitempty"`
 }
 
 // LastState returns ra's most recently recorded transition state, and

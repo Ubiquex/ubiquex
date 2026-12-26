@@ -97,13 +97,13 @@ func mustRender(t *testing.T, p *Proposal) []byte {
 }
 
 // TestRenderProposal_Golden fixes the output format. A change to it shows
-// up as a diff to testdata/render/proposal.v3.golden, never as a silent
+// up as a diff to testdata/render/proposal.v4.golden, never as a silent
 // change to what approvers see. Regenerate deliberately with
 // UBX_UPDATE_GOLDEN=1, and bump RendererVersion in the same change. The
 // file of an older version is never regenerated: approvals hold its bytes.
 func TestRenderProposal_Golden(t *testing.T) {
 	got := mustRender(t, renderFixture())
-	path := filepath.Join("testdata", "render", "proposal.v3.golden")
+	path := filepath.Join("testdata", "render", "proposal.v4.golden")
 	if os.Getenv("UBX_UPDATE_GOLDEN") == "1" {
 		if err := os.WriteFile(path, got, 0o644); err != nil {
 			t.Fatal(err)
@@ -111,7 +111,7 @@ func TestRenderProposal_Golden(t *testing.T) {
 	}
 	wantGolden(t, path, got)
 
-	for version, file := range map[string]string{rendererV1: "proposal.v1.golden", rendererV2: "proposal.v2.golden"} {
+	for version, file := range map[string]string{rendererV1: "proposal.v1.golden", rendererV2: "proposal.v2.golden", rendererV3: "proposal.v3.golden"} {
 		old, err := renderProposalAs(renderFixture(), version)
 		if err != nil {
 			t.Fatal(err)
@@ -324,6 +324,58 @@ func TestRenderProposal_SecretRendersAsReference(t *testing.T) {
 	want := `config.password = {"$secret":{"backend":"aws_secrets_manager","path":"db-password"}}`
 	if !strings.Contains(got, want) {
 		t.Fatalf("secret reference not rendered whole as %q:\n%s", want, got)
+	}
+}
+
+// TestRenderProposal_NamesSecrets: the approver reads which declared secrets
+// are used, that a name is what they approve, and for a modify which secret
+// the attribute was set from before (ADR 0013). The older versions, which
+// approvals hold bytes of, do not say it, and still show before_secrets.
+func TestRenderProposal_NamesSecrets(t *testing.T) {
+	p := sampleProposal()
+	p.Delta = Delta{
+		Creates: []json.RawMessage{json.RawMessage(`{"stack":"payments","type":"db","name":"new","config":{"password":{"$secret":{"name":"new_pw"}},"name":"n"}}`)},
+		Modifies: []Modification{{
+			Target: Address{Stack: "payments", Type: "db", Name: "old"},
+			Before: map[string]json.RawMessage{"password": json.RawMessage(`{"$redacted":{"sha256":"ab"}}`), "users": json.RawMessage(`[{"pw":{"$redacted":{"sha256":"cd"}}}]`)},
+			After:  map[string]json.RawMessage{"password": json.RawMessage(`{"$secret":{"name":"second_pw"}}`), "users": json.RawMessage(`[]`)},
+			BeforeSecrets: map[string]json.RawMessage{
+				"password":   json.RawMessage(`{"$secret":{"name":"first_pw"}}`),
+				"users.0.pw": json.RawMessage(`{"$secret":{"name":"user_pw"}}`),
+			},
+		}},
+	}
+	got := string(mustRender(t, p))
+	for _, want := range []string{
+		"\nIt sets something from \"new_pw\", \"second_pw\", which the stack's config declares as secrets.\n" + namesNotValues + "\n",
+		`    config.password = {"$secret":{"name":"new_pw"}}` + "\n",
+		`    password
+      before  {"$redacted":{"sha256":"ab"}}
+              set from {"$secret":{"name":"first_pw"}}
+      after   {"$secret":{"name":"second_pw"}}
+    users
+      before  [{"pw":{"$redacted":{"sha256":"cd"}}}]
+              users.0.pw set from {"$secret":{"name":"user_pw"}}
+      after   []
+`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the page does not have:\n%s\nin:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "before_secrets") {
+		t.Errorf("shown twice:\n%s", got)
+	}
+	old, err := renderProposalAs(p, rendererV3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(old), "You approve the names") || !strings.Contains(string(old), `before_secrets.password = {"$secret":{"name":"first_pw"}}`) {
+		t.Errorf("version 3:\n%s", old)
+	}
+	p.Delta = widgetDelta([]string{"plain"}, nil, nil)
+	if got := string(mustRender(t, p)); strings.Contains(got, "You approve the names") {
+		t.Errorf("a change without a secret says it:\n%s", got)
 	}
 }
 
