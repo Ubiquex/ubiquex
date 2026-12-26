@@ -56,6 +56,7 @@ func runScanFleet(ctx context.Context, out io.Writer, st *styler, ledger *core.L
 			unreadable(e.Address, serr.Error())
 			return nil
 		}
+		noteNotKnown(out, e.Address, res.NotKnown)
 		if res.Outcome != core.ScanDrifted {
 			// ScanUnchanged: clean, nothing to do. ScanNew: shouldn't
 			// happen (Fleet only ever returns addresses it already

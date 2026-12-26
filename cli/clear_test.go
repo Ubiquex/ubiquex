@@ -18,6 +18,7 @@ import (
 func clearStack(t *testing.T) (h *changeHarness, created, modified string) {
 	t.Helper()
 	h = vaultStack(t)
+	t.Setenv("FAKEPROVIDER_UNRETURNED", "password")
 	l := core.Open(h.root)
 	salt, err := l.Salt()
 	if err != nil {

@@ -315,6 +315,9 @@ func newScanCmd() *cobra.Command {
 			warnRecordedInClear(cmd.ErrOrStderr(), ledger)
 
 			out2 := cmd.OutOrStdout()
+			if !jsonOut && res.Outcome == core.ScanDrifted {
+				noteNotKnown(out2, addr, res.NotKnown)
+			}
 			if res.Outcome == core.ScanUnchanged {
 				if jsonOut {
 					payload := scanJSON{
@@ -322,6 +325,7 @@ func newScanCmd() *cobra.Command {
 						Address:      addressToJSON(addr),
 						Outcome:      "unchanged",
 						ObservedHash: res.ObservedHash,
+						NotKnown:     res.NotKnown,
 					}
 					if err := writeJSON(out2, payload); err != nil {
 						return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan %s: %w", addr, err)}
@@ -329,6 +333,7 @@ func newScanCmd() *cobra.Command {
 					return nil
 				}
 				fmt.Fprintf(out2, "no drift: %s matches the ledger (observed_hash %s)\n", addr, res.ObservedHash)
+				noteNotKnown(out2, addr, res.NotKnown)
 				return nil
 			}
 
@@ -410,6 +415,7 @@ func newScanCmd() *cobra.Command {
 					Address:      addressToJSON(addr),
 					Outcome:      kindLabel,
 					ObservedHash: res.ObservedHash,
+					NotKnown:     res.NotKnown,
 					Proposals:    proposals,
 				}
 				if err := writeJSON(out2, payload); err != nil {
@@ -508,6 +514,7 @@ type scanJSON struct {
 	Outcome      string           `json:"outcome"` // "new" | "drifted" | "unchanged"
 	ObservedHash string           `json:"observed_hash"`
 	Proposals    []*core.Proposal `json:"proposals,omitempty"`
+	NotKnown     []string         `json:"not_known,omitempty"` // sensitive attributes that Outcome says nothing about
 }
 
 // renderScanCard prints one generated proposal's own card entry --

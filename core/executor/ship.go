@@ -818,7 +818,7 @@ func shipDriftRevert(ctx context.Context, l *core.Ledger, app Applier, providerS
 			continue
 		}
 
-		observed, _, err := core.ReadAndFingerprint(ctx, app, rcd.l, m.Target, providerSource, providerConfig, lookup)
+		_, observed, err := readPrior(ctx, app, rcd.l, m.Target, providerSource, providerConfig, lookup)
 		if err != nil {
 			rcd.recordErr(ctx, ra, fmt.Sprintf("read prior state: %v", err), core.ErrorRetryable)
 			rcd.tally(core.ResourceFailed)
@@ -909,6 +909,18 @@ func shipDriftRevert(ctx context.Context, l *core.Ledger, app Applier, providerS
 	return sealOutcome(l, rec, startedAt, resourcesApplied, resourcesFailed, resourcesStillUnknown, halted)
 }
 
+// readPrior reads addr before a change to it, and returns the read and the
+// state to send the provider as the prior one. Where the provider gave no
+// value for a sensitive attribute there is none to send, so prior has null
+// there, as the provider itself answered.
+func readPrior(ctx context.Context, app Applier, l *core.Ledger, addr core.Address, providerSource string, providerConfig, lookup json.RawMessage) (read *core.Observation, prior json.RawMessage, err error) {
+	if read, err = core.ReadAndFingerprint(ctx, app, l, addr, providerSource, providerConfig, lookup); err != nil {
+		return nil, nil, err
+	}
+	prior, err = read.Sendable()
+	return read, prior, err
+}
+
 // sealOutcome computes a completed ship loop's overall outcome (applied |
 // partially_applied | failed) and seals rec -- the shared tail both
 // shipDriftRevert and shipChange use, so the outcome-classification rule
@@ -955,7 +967,9 @@ func sealOutcome(l *core.Ledger, rec *core.ApplyRecord, startedAt string, resour
 // references, and a read has fingerprints, so it is the fingerprints of what
 // was sent that are compared (core.AsSent). A provider that gives no value
 // back for such an attribute can't confirm that part. If nothing else
-// changed, a later attempt ends as failed too, with OutcomeNotShown.
+// changed, a later attempt ends as failed too, with OutcomeNotShown. The same
+// goes for any attribute that a read only repeats as it was sent
+// (core.ReadBack).
 func reconcileLoop(ctx context.Context, app Applier, addr core.Address, lookup json.RawMessage, mod core.Modification, secrets map[string]core.SecretUse, providerSource string, providerConfig json.RawMessage, rcd *recorder, ra *core.ResourceApply, later bool) core.ResourceState {
 	for attempt := 0; attempt < maxReconcileAttempts; attempt++ {
 		emitProgress(ctx, ProgressEvent{
@@ -963,7 +977,7 @@ func reconcileLoop(ctx context.Context, app Applier, addr core.Address, lookup j
 			Attempt: attempt + 1, Total: maxReconcileAttempts,
 			Detail: "verifying via read-back",
 		})
-		observed, _, err := core.ReadAndFingerprint(ctx, app, rcd.l, addr, providerSource, providerConfig, lookup)
+		observed, echoed, err := core.ReadBack(ctx, app, rcd.l, addr, providerSource, providerConfig, lookup, mod)
 		at := nowRFC3339()
 		if err != nil {
 			rcd.mutate(ra, func(ra *core.ResourceApply) {
@@ -973,7 +987,9 @@ func reconcileLoop(ctx context.Context, app Applier, addr core.Address, lookup j
 			continue
 		}
 
-		mod, unseen, err := core.AsSent(mod, secrets, observed)
+		mod, unseen, err := core.AsSent(mod.WithoutPaths(echoed), secrets, observed)
+		unseen = append(unseen, echoed...)
+		sort.Strings(unseen)
 		var verdict string
 		if err == nil {
 			verdict, err = reconciliationVerdict(observed, mod)
@@ -2282,7 +2298,7 @@ func retryCreateOnDependencyNotVisible(ctx context.Context, app Applier, addr co
 // EOF"), indistinguishable at first glance from a genuine crash-mid-call.
 // Configure is called explicitly here, every time, before the first
 // create's schema is even used -- the same repeated-Configure pattern
-// core.readAndFingerprint's own callers already establish for modify
+// core.ReadAndFingerprint's own callers already establish for modify
 // (VerifyFreshness and ReadAndFingerprint each call it again), confirmed
 // safe there against a real provider across UBI-26's own live sessions.
 //
@@ -2500,7 +2516,7 @@ func shipModifyNode(ctx context.Context, app Applier, providerSource string, pro
 		return rcd.stopped(ctx, ra, hist, "no resolution.inputs lookup key recorded for this resource", core.ErrorTerminal)
 	}
 
-	observed, _, err := core.ReadAndFingerprint(ctx, app, rcd.l, m.Target, providerSource, providerConfig, lookup)
+	_, observed, err := readPrior(ctx, app, rcd.l, m.Target, providerSource, providerConfig, lookup)
 	if err != nil {
 		return rcd.stopped(ctx, ra, hist, fmt.Sprintf("read prior state: %v", err), core.ErrorRetryable)
 	}
@@ -2653,7 +2669,7 @@ func shipDestroyNode(ctx context.Context, app Applier, providerSource string, pr
 		return rcd.stopped(ctx, ra, hist, errNoDestroyLookup.Error(), core.ErrorTerminal)
 	}
 
-	observed, hash, readErr := core.ReadAndFingerprint(ctx, app, rcd.l, entry.Address, providerSource, providerConfig, lookup)
+	read, observed, readErr := readPrior(ctx, app, rcd.l, entry.Address, providerSource, providerConfig, lookup)
 	at := nowRFC3339()
 	record := func(outcome, detail string) {
 		rcd.mutate(ra, func(ra *core.ResourceApply) {
@@ -2691,7 +2707,7 @@ func shipDestroyNode(ctx context.Context, app Applier, providerSource string, pr
 	if readErr != nil {
 		return rcd.stopped(ctx, ra, hist, fmt.Sprintf("freshness recheck: %v", readErr), core.ErrorRetryable)
 	}
-	matches, diff := matchesApproved(ctx, app, entry, expectedHash, observed, hash)
+	matches, diff := matchesApproved(ctx, app, entry, expectedHash, read.State, read.Hash)
 	switch {
 	case matches && len(diff) > 0:
 		record(OutcomePresentMatches, "the provider writes these differently, with the same meaning: "+nameAttributes(diff))
@@ -2886,7 +2902,10 @@ func reconcileDestroyLoop(ctx context.Context, app Applier, addr core.Address, l
 			Attempt: attempt + 1, Total: len(eventualConsistencyBackoffSchedule),
 			Detail: detail,
 		})
-		_, _, err := core.ReadAndFingerprint(ctx, app, rcd.l, addr, providerSource, providerConfig, lookup)
+		// With the lookup alone, not the recorded state: a provider that
+		// answers with what it was sent would make a resource that is gone
+		// look present (UBI-355).
+		_, err := core.ReadAndFingerprint(ctx, app, nil, addr, providerSource, providerConfig, lookup)
 		at := nowRFC3339()
 		switch {
 		case err != nil && errors.Is(err, core.ErrResourceUnreadable):

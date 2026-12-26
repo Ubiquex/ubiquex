@@ -857,12 +857,12 @@ func (c *dataSourceReadCache) get(ctx context.Context, reader core.StateReader, 
 	if cached, ok := c.reads[key]; ok {
 		return cached.observed, cached.hash, nil
 	}
-	observed, hash, err = core.ReadAndFingerprint(ctx, reader, nil, addr, providerSource, providerConfig, lookup)
+	read, err := core.ReadAndFingerprint(ctx, reader, nil, addr, providerSource, providerConfig, lookup)
 	if err != nil {
 		return nil, "", err
 	}
-	c.reads[key] = dataSourceRead{observed: observed, hash: hash}
-	return observed, hash, nil
+	c.reads[key] = dataSourceRead{observed: read.State, hash: read.Hash}
+	return read.State, read.Hash, nil
 }
 
 // Resolve resolves intent against l's current ledger state and schema

@@ -43,6 +43,10 @@ credentials needed. With --drift, also reads each resource's live state (reusing
 resolution.inputs lookup key, exactly like ubx scan would) and classifies it clean, drifted, or
 unreadable; a failure on one resource is recorded and the walk continues, never aborting the report.
 
+A read sends the provider the recorded state, without its sensitive values. "not known" names the
+sensitive attributes that the provider returned no value for, which clean does not cover. An ordinary
+attribute that the provider does not return can come back as it was sent, so a change to one is not seen.
+
 UBI-71: a clean resource's own detail line is hidden by default once --drift is given -- the signal
 (what drifted, what's unreadable) buried in noise otherwise on a mostly-clean fleet -- collapsing to a
 trailing "N clean (--all to show)" count instead. --all shows every resource's own line regardless of
@@ -370,6 +374,10 @@ type statusResourceJSON struct {
 	AcceptedAt string      `json:"accepted_at"`
 	Status     string      `json:"status,omitempty"` // "clean" | "drifted" | "unreadable"; omitted if !DriftChecked
 	Reason     string      `json:"reason,omitempty"` // set when Status == "unreadable"
+
+	// NotKnown is the sensitive attributes that Status says nothing about,
+	// since the provider returned no value for them.
+	NotKnown []string `json:"not_known,omitempty"`
 }
 
 type statusSummaryJSON struct {
@@ -474,6 +482,11 @@ func classifyFleetEntry(ctx context.Context, out io.Writer, st *styler, jsonOut,
 		return entry, false, true
 	}
 
+	entry.NotKnown = res.NotKnown
+	if !jsonOut {
+		// Of a clean one too, also without --all: clean does not cover it.
+		noteNotKnown(out, e.Address, res.NotKnown)
+	}
 	switch res.Outcome {
 	case core.ScanUnchanged:
 		entry.Status = "clean"

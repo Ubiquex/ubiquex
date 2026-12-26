@@ -142,6 +142,33 @@ func encodeValueForWire(block Block, in json.RawMessage, priorState bool) ([]byt
 	return out, nil
 }
 
+// FitState is state, an object recorded by this or another version of the
+// provider, with only the top-level attributes and blocks that block can still
+// take. The rest would fail the whole read. It is nil if state is no object.
+func FitState(block Block, state json.RawMessage) json.RawMessage {
+	var all map[string]json.RawMessage
+	if json.Unmarshal(state, &all) != nil || all == nil {
+		return nil
+	}
+	if _, err := encodeDynamicValue(block, state); err == nil {
+		return state
+	}
+	for k, v := range all {
+		alone, err := json.Marshal(map[string]json.RawMessage{k: v})
+		if err == nil {
+			_, err = encodeDynamicValue(block, alone)
+		}
+		if err != nil {
+			delete(all, k)
+		}
+	}
+	out, err := json.Marshal(all)
+	if err != nil {
+		return nil
+	}
+	return out
+}
+
 // computedMarkerKey mirrors core/resolver's own "$computed" marker key
 // (ubiquex-knowledge/docs/engine/schema.md's value-encoding conventions). provider and core/resolver
 // don't import each other -- this string is the wire-format convention

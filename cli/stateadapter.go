@@ -218,6 +218,15 @@ func (a stateReaderAdapter) SensitivePlaces(resourceSchema any, typeName string)
 	return provider.SensitivityOf(a.source, typeName, rs.Block).Places(), true
 }
 
+// FitState satisfies core.StateFitter.
+func (a stateReaderAdapter) FitState(resourceSchema any, state json.RawMessage) json.RawMessage {
+	rs, ok := resourceSchema.(*provider.Schema)
+	if !ok || rs == nil {
+		return nil
+	}
+	return provider.FitState(rs.Block, state)
+}
+
 func (a stateReaderAdapter) learn(typeName string, rs *provider.Schema, state json.RawMessage) {
 	a.secrets.Learn(a.source, typeName, rs.Block, a.salt, state)
 }

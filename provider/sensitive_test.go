@@ -36,3 +36,21 @@ func TestSensitivity_Places(t *testing.T) {
 		}
 	}
 }
+
+// TestFitState: what the schema no longer has, or has another type for now,
+// is left out, and everything else stays.
+func TestFitState(t *testing.T) {
+	block := Block{Attributes: []Attribute{
+		{Name: "id", Type: json.RawMessage(`"string"`)}, {Name: "size", Type: json.RawMessage(`"number"`)}, {Name: "tags", Type: json.RawMessage(`["map","string"]`)}}}
+	for state, want := range map[string]string{
+		`{"id":"a","size":3,"tags":{"x":"y"}}`:              `{"id":"a","size":3,"tags":{"x":"y"}}`,
+		`{"id":"a","dropped":true,"size":{"now":"object"}}`: `{"id":"a"}`,
+		`{"id":null}`: `{"id":null}`,
+		`[]`:          ``,
+		`null`:        ``,
+	} {
+		if got := string(FitState(block, json.RawMessage(state))); got != want {
+			t.Errorf("%s: %s, want %s", state, got, want)
+		}
+	}
+}
