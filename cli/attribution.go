@@ -208,7 +208,7 @@ func subscriptionFromProviderConfig(raw json.RawMessage) string {
 // real attribution at all (never attempted, or attempted and empty).
 func recordedAttributedActor(sources []core.IntentSource) (s core.IntentSource, ok bool) {
 	for _, src := range sources {
-		if (src.Kind == "cloudtrail" || src.Kind == "gcp_audit") && src.ActorARN != "" {
+		if core.IsAuditEvent(src.Kind) && src.ActorARN != "" {
 			return src, true
 		}
 	}
@@ -283,9 +283,9 @@ func attributionCardLine(st *styler, sources []core.IntentSource) string {
 	}
 	if reason, backend, ok := recordedUnattributedReason(sources); ok {
 		if backend != "" {
-			return fmt.Sprintf("%s none found yet (%s, %s) -- re-scan to attribute", st.Dim("attribution:"), unattributedReason(reason), backend)
+			return fmt.Sprintf("%s none found yet (%s, %s) -- re-scan to attribute", st.Dim("attribution:"), unattributedReason(reason, backend), backend)
 		}
-		return fmt.Sprintf("%s none found yet (%s) -- re-scan to attribute", st.Dim("attribution:"), unattributedReason(reason))
+		return fmt.Sprintf("%s none found yet (%s) -- re-scan to attribute", st.Dim("attribution:"), unattributedReason(reason, ""))
 	}
 	return ""
 }

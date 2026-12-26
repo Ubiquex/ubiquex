@@ -114,13 +114,16 @@ func TestPlan_ExactlyOneKind(t *testing.T) {
 		args  obj
 		wants []string
 	}{
-		"neither":             {obj{"summary": "s"}, []string{"exactly one of change and restore"}},
+		"neither":             {obj{"summary": "s"}, []string{"exactly one of change, restore and reconcile"}},
 		"both":                {obj{"summary": "s", "change": obj{"resources": resources}, "restore": obj{"to": "abcd"}}, []string{"change and restore were given", "only one"}},
 		"null":                {obj{"summary": "s", "change": nil}, []string{"change"}},
 		"no summary":          {obj{"change": obj{"resources": resources}}, []string{"summary"}},
 		"an empty summary":    {obj{"summary": " \n", "restore": obj{"to": "abcd"}}, []string{"summary is required"}},
 		"a kind":              {obj{"summary": "s", "kind": "change", "change": obj{"resources": resources}}, []string{"kind"}},
-		"a kind to come":      {obj{"summary": "s", "reconcile": obj{}}, []string{"reconcile"}},
+		"an empty reconcile":  {obj{"summary": "s", "reconcile": obj{}}, []string{"address"}},
+		"another action":      {obj{"summary": "s", "reconcile": obj{"address": h.addr, "action": "adopt"}}, []string{`keep or undo, got "adopt"`, `"reconcile": {"address"`}},
+		"with a reconcile":    {obj{"summary": "s", "restore": obj{"to": "abcd"}, "reconcile": obj{"address": h.addr, "action": "keep"}}, []string{"restore and reconcile were given", "only one"}},
+		"all three":           {obj{"summary": "s", "change": obj{"resources": resources}, "restore": obj{"to": "abcd"}, "reconcile": obj{"address": h.addr, "action": "keep"}}, []string{"change, restore and reconcile were given"}},
 		"the old input":       {obj{"intent": createWidgetB}, []string{"does not take intent any more", `"summary": `, `"change": {"resources": [...], "destroys": [...]}`, `"restore": {"to": `}},
 		"the old one inside":  {obj{"summary": "s", "change": createWidgetB}, []string{"summary in intent", `"summary": `, `"change": {`}},
 		"another stack's":     {obj{"summary": "s", "change": obj{"stack": "billing", "resources": resources}}, []string{`names stack "billing"`}},
@@ -687,7 +690,7 @@ func TestPlanRestore_UnsettledIsRefused(t *testing.T) {
 		}
 		if res.IsError {
 			refused++
-			saysAll(t, p.Intent.Summary, msg, []string{oldAddr("beside") + `: keyed["x.y"], as it is now`, "the ledger does not say what is there", "`ubx scan`", "adopt"})
+			saysAll(t, p.Intent.Summary, msg, []string{oldAddr("beside") + `: keyed["x.y"], as it is now`, "the ledger does not say what is there", "`plan` with `reconcile`", "`ubx scan --propose adopt`"})
 		}
 	}
 	if refused == 0 || refused == len(chain) {

@@ -49,6 +49,12 @@ const (
 	ReasonDeliveryWindow  = "delivery_window"
 	ReasonNotLogged       = "not_logged"
 
+	// A plan to keep a change that somebody made tells apart what
+	// ReasonNotLogged does not: there is a log, and reading it failed, or
+	// ubx has none to read for the provider (UBI-352).
+	ReasonNotRead    = "not_read"
+	ReasonNoAuditLog = "no_audit_log"
+
 	// ReasonNotConfigured means the backend itself needs operator
 	// configuration ubx has no way to derive on its own (UBI-22: which
 	// EKS cluster/log group, unlike AWS's region or GCP's project, isn't
@@ -139,6 +145,28 @@ func AttributeDrift(ctx context.Context, lookup EventLookup, addr Address, obser
 		return []IntentSource{{Kind: backend.UnattributedKind, Reason: ReasonDeliveryWindow, Backend: backend.Name}}
 	}
 	return []IntentSource{{Kind: backend.UnattributedKind, Reason: ReasonNoMatchingEvent, Backend: backend.Name}}
+}
+
+// AttributedTo is events, as DriftEvents returns them, as a proposal records
+// them.
+func AttributedTo(events []CloudTrailEvent, backend AttributionBackend) []IntentSource {
+	return attributionSources(events, backend.SuccessKind)
+}
+
+// IsAuditEvent reports whether kind is an intent source that names an event
+// from an audit log.
+func IsAuditEvent(kind string) bool {
+	switch kind {
+	case "cloudtrail", "gcp_audit", "azure_activity_log", "k8s_audit":
+		return true
+	}
+	return false
+}
+
+// IsAttribution reports whether kind is an intent source that only ubx itself
+// writes, about who made a change outside it.
+func IsAttribution(kind string) bool {
+	return IsAuditEvent(kind) || kind == "cloudtrail_unattributed" || kind == "audit_unattributed"
 }
 
 // DriftEvents is the search AttributeDrift makes: the events that name

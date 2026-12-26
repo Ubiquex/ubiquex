@@ -38,14 +38,16 @@ func TestMCPScan_SaysWhoMadeTheDrift(t *testing.T) {
 		lag            time.Duration
 		says           []string
 		asked          string // the backend that was opened
+		page           []string
+		source         core.IntentSource // what keep records
 	}{
-		{"read, and holds it", "aws", auditLog{events: found}, nil, attributionFound, 0, []string{"does not say which"}, "hashicorp/aws"},
-		{"read, and holds nothing", "aws", auditLog{}, nil, attributionNothing, 0, []string{"AWS CloudTrail was read from", "holds nothing about this resource"}, "hashicorp/aws"},
-		{"read, and it may be too early", "google", auditLog{}, nil, attributionNothing, 100000 * time.Hour, []string{"the Google Cloud audit log was read from", "a later scan may find one"}, "hashicorp/google"},
-		{"read fails", "aws", auditLog{err: errors.New("AccessDenied: no\n permission")}, nil, attributionNotRead, 0, []string{"could not be read, because", "AccessDenied: no permission", "not known whether it holds"}, "hashicorp/aws"},
-		{"no credentials", "azure", auditLog{}, errors.New("no login"), attributionNotRead, 0, []string{"the Azure activity log could not be read, because", "no login"}, "hashicorp/azurerm"},
-		{"not configured", "kubernetes", auditLog{}, errK8sAuditNotConfigured, attributionNotRead, 0, []string{"the Kubernetes audit log could not be read, because", "[k8s_audit] cluster"}, "hashicorp/kubernetes"},
-		{"no log for it", "datadog", auditLog{}, nil, attributionNoAuditLog, 0, []string{"no audit log to read for provider ubiquex/datadog", "nothing was looked up"}, ""},
+		{"read, and holds it", "aws", auditLog{events: found}, nil, attributionFound, 0, []string{"does not say which"}, "hashicorp/aws", []string{"cloudtrail: TagResource by dana at"}, core.IntentSource{Kind: "cloudtrail"}},
+		{"read, and holds nothing", "aws", auditLog{}, nil, attributionNothing, 0, []string{"AWS CloudTrail was read from", "holds nothing about this resource"}, "hashicorp/aws", []string{"Not known: the audit log was read, and has no event about this resource"}, core.IntentSource{Kind: "cloudtrail_unattributed", Reason: core.ReasonNoMatchingEvent}},
+		{"read, and it may be too early", "google", auditLog{}, nil, attributionNothing, 100000 * time.Hour, []string{"the Google Cloud audit log was read from", "a later scan may find one"}, "hashicorp/google", []string{"has no event about this resource yet"}, core.IntentSource{Kind: "audit_unattributed", Reason: core.ReasonDeliveryWindow, Backend: "gcp_audit_logs"}},
+		{"read fails", "aws", auditLog{err: errors.New("AccessDenied: no\n permission")}, nil, attributionNotRead, 0, []string{"could not be read, because", "AccessDenied: no permission", "not known whether it holds"}, "hashicorp/aws", []string{"Not known: the audit log could not be read"}, core.IntentSource{Kind: "cloudtrail_unattributed", Reason: core.ReasonNotRead}},
+		{"no credentials", "azure", auditLog{}, errors.New("no login"), attributionNotRead, 0, []string{"the Azure activity log could not be read, because", "no login"}, "hashicorp/azurerm", []string{"Not known: the audit log could not be read"}, core.IntentSource{Kind: "audit_unattributed", Reason: core.ReasonNotRead, Backend: "azure_activity_log"}},
+		{"not configured", "kubernetes", auditLog{}, errK8sAuditNotConfigured, attributionNotRead, 0, []string{"the Kubernetes audit log could not be read, because", "[k8s_audit] cluster"}, "hashicorp/kubernetes", []string{"Not known: "}, core.IntentSource{Kind: "audit_unattributed", Reason: core.ReasonNotConfigured, Backend: "k8s_audit_logs"}},
+		{"no log for it", "datadog", auditLog{}, nil, attributionNoAuditLog, 0, []string{"no audit log to read for provider ubiquex/datadog", "nothing was looked up"}, "", []string{"ubx has no audit log to read for this provider"}, core.IntentSource{Kind: "audit_unattributed", Reason: core.ReasonNoAuditLog}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			l := &liveProviders{types: map[string][]string{"prod": {"fake_widget"}}, live: func(context.Context, string) (string, error) { return `{"id":"made-id","note":"changed"}`, nil }}
@@ -60,7 +62,8 @@ func TestMCPScan_SaysWhoMadeTheDrift(t *testing.T) {
 				return tt.log, core.AttributionBackend{DeliveryLag: tt.lag}, func() error { return nil }, tt.openErr
 			}
 
-			out, text := scanCall(t, connectMCPTestClientServing(t, root), nil)
+			h := newChangeHarnessFor(t, root, "")
+			out, text := scanCall(t, h.session, nil)
 			a := out.Resources[0].Attribution
 			if a == nil || a.Result != tt.result || asked != tt.asked {
 				t.Fatalf("asked %q, want %q: %s", asked, tt.asked, text)
@@ -81,6 +84,34 @@ func TestMCPScan_SaysWhoMadeTheDrift(t *testing.T) {
 			}
 			if strings.Contains(text, "not_logged") {
 				t.Errorf("uses the recorded word: %s", text)
+			}
+
+			// What keep records about it is told apart in the same way.
+			p, _, err := planReconcile(context.Background(), core.Open(root), h.served.byName["payments"], nil, &planReconcileInput{Address: "payments.fake_widget.made", Action: core.ReconcileKeep}, "keep it")
+			if err != nil {
+				t.Fatal(err)
+			}
+			page, err := core.RenderProposal(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			saysAll(t, "the page", string(page), append([]string{"== WHO CHANGED IT =="}, tt.page...))
+			if tt.provider != "aws" && awsWords.Match(page) {
+				t.Errorf("the page speaks of AWS for %s:\n%s", tt.provider, page)
+			}
+			if err := core.Validate(p); err != nil {
+				t.Error(err)
+			}
+			if got := p.Intent.Sources; len(got) != 1 || got[0].Kind != tt.source.Kind || got[0].Reason != tt.source.Reason || got[0].Backend != tt.source.Backend {
+				t.Errorf("it records %+v, want %+v", got, tt.source)
+			}
+			accepted, err := core.Accept(core.Open(root), p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := h.why(t, obj{"subject": accepted.ID})
+			if a := w.Records[0].Attribution; a == nil || a.UnattributedReason != tt.source.Reason || tt.source.Reason != "" && w.Words[tt.source.Reason] == "" {
+				t.Errorf("why: %+v %v", a, w.Words)
 			}
 		})
 	}

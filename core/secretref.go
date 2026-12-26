@@ -100,7 +100,7 @@ func collectSecretNames(v any, seen map[string]bool) bool {
 var ErrBadSecretRef = errors.New(`not a reference to a declared secret, which is {"$secret": {"name": "..."}}`)
 
 // SecretsOf returns, by resource, the names of the declared secrets that
-// applying the change p sets something from. Resources that skip, if not nil,
+// applying p sets something from. Resources that skip, if not nil,
 // says yes to are left out.
 func SecretsOf(p *Proposal, skip func(Address) bool) (map[Address][]string, error) {
 	out := map[Address][]string{}
@@ -124,7 +124,7 @@ func SecretsOf(p *Proposal, skip func(Address) bool) (map[Address][]string, erro
 		sort.Strings(out[addr])
 		return nil
 	}
-	if p.Kind != KindChange {
+	if !p.Kind.NeedsApply() {
 		return out, nil
 	}
 	for _, raw := range p.Delta.Creates {

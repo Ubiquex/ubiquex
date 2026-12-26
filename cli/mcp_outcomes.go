@@ -190,6 +190,7 @@ var wordMeanings = map[string]string{
 	executor.OutcomePresentDiffersExcused:   "it was there and not as approved; this change had already run something that depends on it and may have caused the difference, so ubx destroyed it all the same. The detail names what differed",
 	executor.OutcomeNeither:                 "an earlier attempt asked for the change and never learned the result, and the resource is now neither as it was nor as asked for, so a person has to look at it. The detail names what differs",
 	executor.OutcomeCannotSendAgain:         "the provider returned no value for a sensitive attribute that the change leaves as it is, and ubx could not send that value again, so it did not modify the resource. The error says why",
+	executor.OutcomeThere:                   "it was approved to be recorded as gone, and it was there, so nothing was recorded or destroyed",
 	executor.OutcomeNotShown:                "an earlier attempt asked for the change and never learned the result, and the provider gives no value back for what it changed, so nobody can tell. The detail names it",
 	"provider_reported_success_but_present": "the provider said it had destroyed the resource, and a read still found it",
 
@@ -203,6 +204,8 @@ var wordMeanings = map[string]string{
 	core.ReasonDeliveryWindow:  "the audit log was read and held no matching event, but the change may have been too recent to be in it yet",
 	core.ReasonNotLogged:       "no audit log was read: the lookup failed, or the provider has none. So it says nothing about who made the change, nor that nobody is on record",
 	core.ReasonNoCreationVerbs: "no audit log was searched: ubx does not know which event creates a resource of this type",
+	core.ReasonNotRead:         "there is an audit log for this provider, and it could not be read. So who made the change is not known",
+	core.ReasonNoAuditLog:      "ubx has no audit log to read for this provider, so nothing was looked up. Who made the change is not known",
 	core.ReasonNotConfigured:   "no audit log was read: the stack's .ubx/config does not say where it is",
 }
 

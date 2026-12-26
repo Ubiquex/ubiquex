@@ -59,7 +59,7 @@ var ErrDisagreesWithLedger = errors.New("this proposal disagrees with the ledger
 // resource of the same type in the stack has: the two addresses would be one
 // resource, and destroying either would destroy it (ErrAlreadyManaged).
 //
-// A restore has to name a proposal that its stack had then, and a draft of one
+// A reconcile has to do what it says it does (checkReconcile). A restore has to name a proposal that its stack had then, and a draft of one
 // what has become of it (checkRestore).
 //
 // CheckOwnStack and CheckEntries are part of it, because a proposal may have
@@ -69,7 +69,8 @@ var ErrDisagreesWithLedger = errors.New("this proposal disagrees with the ledger
 // disagree with each other are refused.
 //
 // A drift_revert restores what the ledger recorded, so there it is the
-// after values that are compared. Its before values and observed_hash are
+// after values that are compared, with a reference to a declared secret
+// standing for what the ledger recorded with it. Its before values and observed_hash are
 // what a scan has just read. So are a drift_adopt's after values, hash and
 // lookup. Those are only compared with the proposal's other inputs.
 //
@@ -92,6 +93,9 @@ func (l *Ledger) VerifyPlan(p *Proposal, declared func(source string) bool) erro
 		return err
 	}
 	if err := l.checkRestore(p); err != nil {
+		return err
+	}
+	if err := p.checkReconcile(); err != nil {
 		return err
 	}
 	// Compared as the ledger is read: with no value in clear.
@@ -193,8 +197,10 @@ func (l *Ledger) checkAgainstLedger(p *Proposal, declared func(source string) bo
 		return nil
 	}
 	again := "Plan the change again"
-	if p.Kind == KindDriftRevert || p.Kind == KindDriftAdopt {
-		again = "Run ubx scan on the resource again, without --lookup"
+	if _, _, ok := p.Reconciles(); ok {
+		again = "Plan it again"
+	} else if p.Kind == KindDriftRevert || p.Kind == KindDriftAdopt {
+		again = "Run `ubx scan --propose` on the resource again, without --lookup, or call `plan` with `reconcile`"
 	}
 	return fmt.Errorf("%w about %s. Either it was edited after it was made, or the ledger has moved on. %s",
 		ErrDisagreesWithLedger, strings.Join(wrong, "; "), again)
@@ -334,8 +340,7 @@ func (l *Ledger) changeTo(q *Proposal, addr Address) (did string, sure bool, err
 		return "", false, nil
 	case q.Kind == KindAdoption:
 		return "has adopted", true, nil
-	case q.Kind == KindDriftAdopt || q.Kind == KindDriftRevert:
-		// The fold takes both from the moment they are accepted.
+	case q.Kind == KindDriftAdopt:
 		return "has recorded a drift of", true, nil
 	}
 	attempts, err := l.ApplyAttempts(q.ID)
@@ -464,7 +469,10 @@ func (l *Ledger) disagreements(chain []*Proposal, p *Proposal, t planTarget, dec
 	case t.destroy != nil:
 		paths = differingState(recorded, t.destroy.State)
 	case p.Kind == KindDriftRevert:
-		paths, err = differingAttributes(recorded, modify.After, modify.Before)
+		var after map[string]json.RawMessage
+		if after, err = asRecordedThere(modify.After, fold.Secrets, recorded); err == nil {
+			paths, err = differingAttributes(recorded, after, modify.Before)
+		}
 	default:
 		paths, err = differingAttributes(recorded, modify.Before, modify.After)
 	}
@@ -485,7 +493,8 @@ func (l *Ledger) disagreements(chain []*Proposal, p *Proposal, t planTarget, dec
 		recorded := referencesOf(fold.Secrets)
 		beforeSecrets, unchangedSecrets := refsAsNow(p, t.modify.BeforeSecrets, fold.Secrets), refsAsNow(p, t.modify.UnchangedSecrets, fold.Secrets)
 		var paths []string
-		if p.Kind == KindChange {
+		_, _, reconciles := p.Reconciles()
+		if p.Kind == KindChange || p.Kind == KindDriftAdopt && (reconciles || len(beforeSecrets) > 0) {
 			paths = differingReferences(SecretsUnder(recorded, modify.Before, modify.After), beforeSecrets)
 		}
 		// One that is missing here is not wrong: a plan made before UBI-355

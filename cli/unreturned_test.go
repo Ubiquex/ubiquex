@@ -309,7 +309,7 @@ func TestSecrets_RevertMadeBefore(t *testing.T) {
 				if err == nil || inAPI(t)["note"] != "somebody's" {
 					t.Errorf("applied: %s", msg)
 				}
-				saysAll(t, "the refusal", fmt.Sprint(msg, err), []string{"plan the change again"})
+				saysAll(t, "the refusal", fmt.Sprint(msg, err), []string{"changed again since this was planned", "Plan it again"})
 				return
 			}
 			if err != nil || inAPI(t)["note"] != "one" || inAPI(t)["password"] != pwValue {

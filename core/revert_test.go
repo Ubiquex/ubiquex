@@ -140,13 +140,9 @@ func TestRunScan_AfterRevertAccepted_ManualCorrection_ScanClean(t *testing.T) {
 		t.Fatalf("Accept (revert): %v", err)
 	}
 
-	// Immediately after accepting: cloud is untouched, still "staging" --
-	// ubx never applies a revert itself (see ubiquex-knowledge/records/retired/architecture.md). Honest
-	// behavior here is to STILL report drift: the ledger's truth (FoldState)
-	// is "prod" again (the revert restored it), but reality hasn't caught
-	// up yet, so they genuinely differ -- this is correctly recorded as an
-	// outstanding drift, not silently treated as resolved just because a
-	// decision was made.
+	// Immediately after accepting: cloud is untouched, still "staging". The
+	// ledger's truth stays "prod", which a revert changes only once it has
+	// been applied, so this is still drift.
 	resAfterAccept, err := RunScan(context.Background(), fp, l, ScanRequest{Address: addr, CurrentState: json.RawMessage(`{"id":"ubx-states"}`)})
 	if err != nil {
 		t.Fatalf("RunScan (immediately after accept): %v", err)

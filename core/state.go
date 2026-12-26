@@ -151,7 +151,13 @@ func (l *Ledger) LastObservedHash(addr Address) (hash string, found bool, err er
 	for i := len(chain) - 1; i >= 0; i-- {
 		p := chain[i]
 		if in, ok := p.ResourceInput(addr); ok {
-			return in.ObservedHash, true, nil
+			pending, err := l.notUndoneYet(p, addr)
+			if err != nil {
+				return "", false, fmt.Errorf("last observed hash: %w", err)
+			}
+			if !pending {
+				return in.ObservedHash, true, nil
+			}
 		}
 		if p.Kind != KindChange {
 			continue
@@ -178,6 +184,17 @@ func (l *Ledger) LastObservedHash(addr Address) (hash string, found bool, err er
 	return "", false, nil
 }
 
+// notUndoneYet reports whether p is a drift_revert that has not been applied
+// to addr. Nothing has happened then, so what it read before it is not what
+// the ledger last recorded.
+func (l *Ledger) notUndoneYet(p *Proposal, addr Address) (bool, error) {
+	if p.Kind != KindDriftRevert {
+		return false, nil
+	}
+	_, applied, err := l.shippedModifyFold(p.ID, addr)
+	return !applied, err
+}
+
 // LastObservationTime returns the resolved_at timestamp of the proposal
 // that most recently recorded addr's observed state — the same proposal
 // LastObservedHash reads its hash from. Used by AttributeDrift (UBI-10) to
@@ -195,7 +212,11 @@ func (l *Ledger) LastObservationTime(addr Address) (t time.Time, found bool, err
 	}
 	for i := len(chain) - 1; i >= 0; i-- {
 		p := chain[i]
-		if _, ok := p.ResourceInput(addr); ok {
+		pending, err := l.notUndoneYet(p, addr)
+		if err != nil {
+			return time.Time{}, false, fmt.Errorf("last observation time: %w", err)
+		}
+		if _, ok := p.ResourceInput(addr); ok && !pending {
 			parsed, err := time.Parse(time.RFC3339, p.Resolution.ResolvedAt)
 			if err != nil {
 				return time.Time{}, false, fmt.Errorf("last observation time: %s: bad resolved_at %q: %w", addr, p.Resolution.ResolvedAt, err)
@@ -455,8 +476,7 @@ func (l *Ledger) SourcesOriginAt(headID string, addr Address) (sources []IntentS
 // UBI-227's own restore reconstructs a target address's config as it
 // existed at an earlier ledger head, using the exact same fold rules
 // FoldState already uses for the current head (shipped-create/shipped-
-// modify/shipped-destroy gating, drift_revert's own immediate-on-accept
-// fold, all identical, all in the one shared helper below). FoldState
+// modify/shipped-destroy gating, all in the one shared helper below). FoldState
 // itself is a thin wrapper: ChainFrom(Head()) is Chain(), so
 // FoldStateAt(Head(), addr) and FoldState(addr) are the same computation
 // by construction, not by two implementations kept in sync by hand.
@@ -644,36 +664,17 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 				modifies = map[string]settledModify{}
 			}
 			modifies[p.ID] = settled
-			// UBI-89 P1: mirrors the create case's own "state" (trust
-			// immediately) vs "config" (gate on shippedCreateFold) split
-			// immediately above -- a drift_adopt's own Modifies entry is
-			// record-only, exactly like an adoption's own "state"-shaped
-			// create: Accept alone IS its complete lifecycle, no separate
-			// `ubx ship` ever follows (cli/ship.go's own isRecordOnlyKind),
-			// so it's trusted the moment it's accepted, same as always.
-			// drift_revert is ALSO deliberately excluded here -- confirmed
-			// via ubiquex-knowledge/records/retired/architecture.md's own "Revert path" section, load-
-			// bearing, not incidental: "accepting a drift_revert is a
-			// decision to change cloud... ubx itself never applies it" --
-			// FoldState folding a drift_revert's own `after` (the ledger's
-			// restore target) immediately upon acceptance, independent of
-			// whether/when it's ever actually shipped, IS the documented
-			// design (TestRunScan_AfterRevertAccepted_ManualCorrection_
-			// ScanClean's own explicit contract: accept declares the
-			// ledger's truth, a real cloud apply is a separate, optional,
-			// later act). Gating it here would silently break that.
+			// UBI-89 P1: a modify counts once it was applied
+			// (shippedModifyFold has the incident this fixes). Until then,
+			// or if its apply failed, current stays as it was. A
+			// drift_adopt records what is already there, so it counts once
+			// it is accepted, like an adoption's create above.
 			//
-			// Only a kind:change modify (core/resolver's own OpModify,
-			// `ubx plan`/`ubx resolve`'s own forward-looking
-			// "make this happen" proposals -- the founder's own exact
-			// UBI-89 repro shape) is gated: a modify only counts as
-			// "current truth" once it actually, successfully shipped
-			// (shippedModifyFold's own doc comment has the full incident
-			// this fixes). Not yet shipped, or shipped-but-failed (e.g. a
-			// VerifyFreshness refusal): current stays exactly as it was,
-			// mirroring the create case's own "Not yet shipped... leave
-			// found as it was -- exactly like 'not yet adopted.'"
-			if p.Kind == KindChange {
+			// A drift_revert counted from acceptance too, before UBI-352.
+			// The values are the same either way, since they are the ones
+			// that were recorded already. But it was named as what set them
+			// while the resource still had others.
+			if p.Kind.NeedsApply() {
 				_, shipped, ferr := l.shippedModifyFold(p.ID, addr)
 				if ferr != nil {
 					return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, ferr)
@@ -694,7 +695,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 					return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, err)
 				}
 			}
-			if p.Kind == KindChange {
+			if p.Kind.NeedsApply() {
 				takenAway = append(takenAway, settled.takesFingerprints(current)...)
 			}
 			if err := settled.foldInto(current, p); err != nil {
@@ -775,7 +776,7 @@ func (l *Ledger) foldSecrets(p *Proposal, mod *Modification, current, was map[st
 			delete(*secrets, path)
 		}
 	}
-	if p.Kind != KindChange {
+	if !p.Kind.NeedsApply() {
 		return nil
 	}
 	uses, raw, err := l.secretUsesOf(p.ID, mod.Target, mod.After)

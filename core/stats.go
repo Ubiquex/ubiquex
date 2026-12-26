@@ -337,7 +337,7 @@ func decisionLatency(p *Proposal) (time.Duration, bool) {
 // gcp_audit_unattributed -- or no attribution source at all).
 func hasRealAttribution(p *Proposal) bool {
 	for _, s := range p.Intent.Sources {
-		if (s.Kind == "cloudtrail" || s.Kind == "gcp_audit") && s.ActorARN != "" {
+		if IsAuditEvent(s.Kind) && s.ActorARN != "" {
 			return true
 		}
 	}

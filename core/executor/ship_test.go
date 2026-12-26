@@ -596,6 +596,11 @@ func acceptRevert(t *testing.T, l *core.Ledger, stack string, results ...*core.S
 		modifies = append(modifies, p.Delta.Modifies...)
 		inputs = append(inputs, p.Resolution.Inputs...)
 	}
+	return acceptRevertOf(t, l, stack, modifies, inputs)
+}
+
+func acceptRevertOf(t *testing.T, l *core.Ledger, stack string, modifies []core.Modification, inputs []core.ResolutionInput) *core.Proposal {
+	t.Helper()
 	head, err := l.Head()
 	if err != nil {
 		t.Fatalf("head: %v", err)
@@ -768,7 +773,11 @@ func redactedRevert(t *testing.T) (*core.Ledger, *fakeApplier, core.Address, *co
 	if _, err := core.Accept(l, p); err != nil {
 		t.Fatal(err)
 	}
-	return l, fake, addr, acceptRevert(t, l, "payments", driftFake(t, l, fake, addr, "v2"))
+	// Made by hand: this ubx makes no such revert, and an older one did.
+	drifted := driftFake(t, l, fake, addr, "v2")
+	return l, fake, addr, acceptRevertOf(t, l, "payments",
+		[]core.Modification{{Target: addr, Before: map[string]json.RawMessage{"value": json.RawMessage(`"v2"`)}, After: map[string]json.RawMessage{"value": json.RawMessage(`{"$redacted":{"sha256":"deadbeef"}}`)}}},
+		[]core.ResolutionInput{{Kind: "live_state", Resource: addr.String(), ObservedHash: drifted.ObservedHash, Lookup: drifted.Lookup}})
 }
 
 // fakeStateWithTags builds a fake_widget-shaped state that also carries a

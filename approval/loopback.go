@@ -1,6 +1,7 @@
 package approval
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -185,7 +186,7 @@ func (l *Loopback) show(w http.ResponseWriter, r *http.Request, stack, hash, not
 	defer pend.Close()
 
 	if a := pend.Accepted; a != nil {
-		data := pageData{Stack: stack, Hash: hash, Notice: notice, Approved: true}
+		data := pageData{Stack: stack, Hash: hash, Notice: notice, Approved: true, Records: !a.Kind.NeedsApply()}
 		if acc := a.Acceptance; acc != nil {
 			data.Method = acc.Method
 			data.Approvers = strings.Join(acc.Approvers, ", ")
@@ -217,7 +218,14 @@ func (l *Loopback) show(w http.ResponseWriter, r *http.Request, stack, hash, not
 		RenderedHash: renderedHash,
 		Token:        l.token(stack, hash, renderedHash),
 		Destroys:     len(pend.Draft.Delta.Destroys),
+		Gone:         recordsGone(pend.Draft),
+		Records:      !pend.Draft.Kind.NeedsApply(),
 	})
+}
+
+func recordsGone(p *core.Proposal) bool {
+	_, action, ok := p.Reconciles()
+	return ok && action == core.ReconcileGone
 }
 
 func (l *Loopback) approve(w http.ResponseWriter, r *http.Request, stack, hash string) {
@@ -254,13 +262,17 @@ func (l *Loopback) approve(w http.ResponseWriter, r *http.Request, stack, hash s
 		http.Redirect(w, r, r.URL.Path, http.StatusSeeOther)
 		return
 	}
-	if n := len(pend.Draft.Delta.Destroys); n > 0 && r.PostForm.Get("confirm_destroys") != "yes" {
+	if n := len(pend.Draft.Delta.Destroys); n > 0 && !recordsGone(pend.Draft) && r.PostForm.Get("confirm_destroys") != "yes" {
 		l.show(w, r, stack, hash, fmt.Sprintf("This change destroys %d resource(s). Tick the box confirming that before approving.", n))
 		return
 	}
 
-	if _, err := core.AcceptFromLoopback(pend.Ledger, pend.Draft, renderedHash); err != nil {
+	if err := accept(r.Context(), pend, renderedHash); err != nil {
 		switch {
+		case errors.Is(err, core.ErrApplyRunning):
+			l.fail(w, http.StatusConflict, "An apply is running", "Nothing was recorded. Another apply of stack "+stack+" is running, and it may change what this plan is about. Go back and approve again when it has ended.")
+		case errors.Is(err, core.ErrStaleObservation):
+			l.fail(w, http.StatusConflict, "This plan is out of date", "Nothing was recorded: "+err.Error()+". The agent does that, so tell it.")
 		case errors.Is(err, core.ErrRenderMismatch):
 			l.show(w, r, stack, hash, "This plan no longer renders to the page you approved, so nothing was recorded. Read the version below and approve again if it is right.")
 		case errors.Is(err, core.ErrParentMismatch):
@@ -277,6 +289,21 @@ func (l *Loopback) approve(w http.ResponseWriter, r *http.Request, stack, hash s
 	http.Redirect(w, r, r.URL.Path, http.StatusSeeOther)
 }
 
+func accept(ctx context.Context, pend *Pending, renderedHash string) error {
+	ledger, release, err := pend.Ledger.LockForAcceptance(pend.Draft)
+	if err != nil {
+		return err
+	}
+	defer release()
+	if pend.Recheck != nil {
+		if err := pend.Recheck(ctx, ledger); err != nil {
+			return err
+		}
+	}
+	_, err = core.AcceptFromLoopback(ledger, pend.Draft, renderedHash)
+	return err
+}
+
 type pageData struct {
 	Stack        string
 	Hash         string
@@ -286,6 +313,8 @@ type pageData struct {
 	RenderedHash string
 	Token        string
 	Destroys     int
+	Gone         bool // the one destroy only records that the resource is gone
+	Records      bool // approving it is all there is to it
 
 	Approved   bool
 	Hidden     bool // Render has a fingerprint where the approved page had a value
@@ -344,7 +373,7 @@ var pageTemplate = template.Must(template.New("approve").Parse(`<!doctype html>
   <p>{{.Message}}</p>
 {{else if .Approved}}
   <h1>Approved: a change to {{.Stack}}</h1>
-  <div class="ok"><p>This proposal is in the ledger as approved. The agent can now apply it: tell it to call <code>apply</code> with this proposal hash.</p></div>
+  <div class="ok"><p>This proposal is in the ledger as approved. {{if .Records}}That was all there is to do: the ledger now records what is there. No resource was touched, and nothing has to be applied.{{else}}The agent can now apply it: tell it to call <code>apply</code> with this proposal hash.{{end}}</p></div>
   <p class="muted">Proposal <code>{{.Hash}}</code><br>
   Approved via {{.Method}} by {{.Approvers}} at {{.AcceptedAt}}</p>
   {{if .Hidden}}<div class="notice"><p>The page that was approved had the value of a sensitive attribute on it. A fingerprint is shown here in its place. The value is still in the ledger's files, so it has to be rotated.</p></div>
@@ -353,14 +382,14 @@ var pageTemplate = template.Must(template.New("approve").Parse(`<!doctype html>
   {{if .Render}}<pre>{{.Render}}</pre>{{end}}
 {{else}}
   <h1>Approve a change to {{.Stack}}</h1>
-  <p>An agent proposed the change below. Nothing has been changed yet. If you approve, the ledger records that someone at this machine approved it, and what this page showed. It does not record who.</p>
+  <p>An agent proposed the change below. Nothing has been changed yet. If you approve, the ledger records that someone at this machine approved it, and what this page showed. It does not record who.{{if .Records}} That approval is all there is to it: the ledger then records what is there, no resource is touched, and nothing has to be applied.{{end}}</p>
   <p class="muted">Everything under "THE AUTHOR'S ACCOUNT, NOT CHECKED" was written by the agent. The sections above it are the change itself.</p>
   {{if .Notice}}<div class="notice"><p>{{.Notice}}</p></div>{{end}}
   <pre>{{.Render}}</pre>
   <form method="post">
     <input type="hidden" name="rendered_hash" value="{{.RenderedHash}}">
     <input type="hidden" name="token" value="{{.Token}}">
-    {{if .Destroys}}<label><input type="checkbox" name="confirm_destroys" value="yes" required> This change destroys {{.Destroys}} resource(s), and I mean that.</label>{{end}}
+    {{if and .Destroys (not .Gone)}}<label><input type="checkbox" name="confirm_destroys" value="yes" required> This change destroys {{.Destroys}} resource(s), and I mean that.</label>{{end}}
     <button type="submit">Approve this change</button>
   </form>
   <p class="muted">This plan waits here only while the server that made it is running. If that stops before you approve, ask the agent to plan the change again.</p>

@@ -60,6 +60,11 @@ const (
 	KindRevert      ProposalKind = "revert"
 )
 
+// NeedsApply reports whether nothing has happened until a proposal of kind k
+// is applied. The others record what is already there, and take effect once
+// they are accepted.
+func (k ProposalKind) NeedsApply() bool { return k == KindChange || k == KindDriftRevert }
+
 // Status is Proposal.Status — excluded from the content hash (it is
 // recorded, and changes, after the hash exists).
 type Status string

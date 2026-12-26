@@ -32,7 +32,9 @@ type ApplyLocker interface {
 // the apply is decided on through the view, after this has returned: what
 // was read before may have been changed by the apply that has just ended.
 //
-// Nothing that only reads takes the lock, nor does accepting a proposal.
+// Nothing that only reads takes the lock, nor does accepting a change. What
+// describes a resource as somebody read it takes it to be accepted
+// (LockForAcceptance).
 //
 // A view that holds the lock already is returned as it is. So is one whose
 // store is no ApplyLocker, without a lock: there, two applies can still run

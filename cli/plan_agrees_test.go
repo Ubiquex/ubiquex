@@ -196,7 +196,7 @@ func eachEdited(t *testing.T, f func(t *testing.T, g *applyGate, p *core.Proposa
 			}
 			again := "Plan the change again"
 			if c.verb == "revert" {
-				again = "Run ubx scan on the resource again"
+				again = "on the resource again, without --lookup"
 			}
 			g.resetLaunches(t)
 			provider := snapshot(t, os.Getenv("FAKEPROVIDER_STATE_DIR"))

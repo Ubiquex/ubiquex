@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -43,6 +44,8 @@ func lockApply(t *testing.T, l *Ledger) (release func()) {
 func TestLockApply_OneAtATime(t *testing.T) {
 	dir := t.TempDir()
 	l := Open(dir)
+	a := Address{Stack: "payments", Type: "fake_widget", Name: "a"}
+	adoptForTest(t, l, a, json.RawMessage(`{"id":"1"}`))
 	locked, release, err := l.LockApply()
 	if err != nil {
 		t.Fatal(err)
@@ -62,13 +65,45 @@ func TestLockApply_OneAtATime(t *testing.T) {
 	}
 	lockApply(t, Open(t.TempDir()))()
 
-	// Reading and accepting go on.
+	// Reading goes on, and so does accepting a change. What was read from the
+	// provider waits (UBI-352).
 	if _, err := l.Chain(); err != nil {
 		t.Error(err)
 	}
-	adoptForTest(t, l, Address{Stack: "payments", Type: "fake_widget", Name: "a"}, json.RawMessage(`{"id":"1"}`))
+	acceptForTest(t, l, planOn(t, l, KindChange, a, false, nil))
+	head, err := l.Head()
+	if err != nil {
+		t.Fatal(err)
+	}
+	adopted := 0
+	asRead := map[string]func() *Proposal{
+		"an adoption": func() *Proposal {
+			adopted++
+			return adoptionForTest(t, l, Address{Stack: a.Stack, Type: a.Type, Name: fmt.Sprintf("new-%d", adopted)}, json.RawMessage(`{"id":"2"}`))
+		},
+		"a drift": func() *Proposal {
+			return planOn(t, l, KindDriftAdopt, a, false, func(p *Proposal) { p.BlastRadius = BlastRadius{} })
+		},
+		"a revert": func() *Proposal { return planOn(t, l, KindDriftRevert, a, false, nil) },
+		"one that is gone": func() *Proposal {
+			return planOn(t, l, KindChange, a, true, func(p *Proposal) { p.AsReconcile(a, ReconcileGone, "", nil) })
+		},
+	}
+	for name, p := range asRead {
+		if _, err := Accept(l, p()); !errors.Is(err, ErrApplyRunning) || !strings.Contains(err.Error(), "Try again when it has ended") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if now, err := l.Head(); err != nil || now != head {
+		t.Errorf("the ledger went from %s to %s, %v", head, now, err)
+	}
 
 	release()
+	for name, p := range asRead {
+		if _, err := Accept(l, p()); err != nil {
+			t.Errorf("%s, after the apply: %v", name, err)
+		}
+	}
 	lockApply(t, Open(dir))()
 	if b, err := os.ReadFile(filepath.Join(dir, ".gitignore")); err != nil || strings.Count(string(b), ".ubx/apply.lock") != 1 {
 		t.Errorf(".gitignore: %q, %v", b, err)

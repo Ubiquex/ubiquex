@@ -202,7 +202,7 @@ func TestShipDestroy_ChangedTargetStopsTheChange(t *testing.T) {
 			w.wantNothingApplied(rec)
 			for _, addr := range tc.changed {
 				ra := w.wantOutcome(rec, addr, core.ResourcePending, OutcomePresentDrifted)
-				if ra.Errors[0].Classification != core.ErrorTerminal || !strings.Contains(ra.Errors[0].Message, "ubx scan") {
+				if ra.Errors[0].Classification != core.ErrorTerminal || !strings.Contains(ra.Errors[0].Message, "`plan` with `reconcile`") {
 					t.Errorf("%s: %+v", addr, ra.Errors[0])
 				}
 			}

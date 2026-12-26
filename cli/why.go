@@ -247,6 +247,9 @@ func renderProposal(out io.Writer, st *styler, p *core.Proposal) {
 	}
 	fmt.Fprintln(out)
 	fmt.Fprintln(out, readGroup(st, st.Dim("decision"), facts...))
+	if note := settledNote(p); note != "" {
+		fmt.Fprintf(out, "    %s\n", note)
+	}
 	for _, s := range p.Intent.Sources {
 		renderIntentSource(out, st, s, "    ")
 	}
@@ -570,6 +573,19 @@ func destroyOutcome(reconciliation []core.ReconciliationAttempt) string {
 	}
 }
 
+// settledNote says what p's approval was about, if somebody made the change
+// outside ubx, so that nobody takes it for one that ubx made.
+func settledNote(p *core.Proposal) string {
+	_, action, _ := p.Reconciles()
+	switch {
+	case p.Kind == core.KindDriftAdopt:
+		return "changed outside ubx; what was approved is keeping it"
+	case action == core.ReconcileGone:
+		return "gone outside ubx; what was approved is recording that"
+	}
+	return ""
+}
+
 // renderProposalCompact is why's per-entry rendering for a resource
 // address's full proposal chain — terser than renderProposal (a short id,
 // one summary line) since a chain view shows several entries at once, but
@@ -583,6 +599,9 @@ func destroyOutcome(reconciliation []core.ReconciliationAttempt) string {
 // chain view, not just the accepted decision.
 func renderProposalCompact(out io.Writer, st *styler, ledger *core.Ledger, p *core.Proposal) error {
 	fmt.Fprintf(out, "- %s %s (%s): %s\n", p.Kind, st.Hash(p.ID), p.Resolution.ResolvedAt, p.Intent.Summary)
+	if note := settledNote(p); note != "" {
+		fmt.Fprintf(out, "    %s\n", note)
+	}
 	for _, s := range p.Intent.Sources {
 		renderIntentSource(out, st, s, "    ")
 	}
@@ -626,15 +645,21 @@ func renderProposalCompact(out io.Writer, st *styler, ledger *core.Ledger, p *co
 func renderIntentSource(out io.Writer, st *styler, s core.IntentSource, indent string) {
 	label := st.Purple("source:")
 	switch s.Kind {
-	case "cloudtrail":
-		fmt.Fprintf(out, "%s%s cloudtrail -- %s %s at %s", indent, label, s.ActorARN, s.EventName, s.EventTime)
+	case "cloudtrail", "gcp_audit", "azure_activity_log", "k8s_audit":
+		fmt.Fprintf(out, "%s%s %s -- %s %s at %s", indent, label, s.Kind, s.ActorARN, s.EventName, s.EventTime)
 		if s.SourceIP != "" {
 			fmt.Fprintf(out, " from %s", s.SourceIP)
 		}
 		fmt.Fprintln(out)
 		fmt.Fprintf(out, "%s  event %s (content_hash=%s)\n", indent, s.EventID, s.ContentHash)
 	case "cloudtrail_unattributed":
-		fmt.Fprintf(out, "%s%s cloudtrail_unattributed -- %s\n", indent, label, unattributedReason(s.Reason))
+		fmt.Fprintf(out, "%s%s cloudtrail_unattributed -- %s\n", indent, label, unattributedReason(s.Reason, ""))
+	case "audit_unattributed":
+		which := ""
+		if s.Backend != "" {
+			which = " (" + s.Backend + ")"
+		}
+		fmt.Fprintf(out, "%s%s who made this is not known -- %s%s\n", indent, label, unattributedReason(s.Reason, s.Backend), which)
 	case "promotion":
 		fmt.Fprintf(out, "%s%s promoted from %s/%s\n", indent, label, s.Base, st.Hash(s.Ref))
 	case "restore":
@@ -720,15 +745,26 @@ func renderDialogue(out io.Writer, p *core.Proposal, dlg *resolver.Dialogue) {
 // unattributedReason renders IntentSource.Reason (ubiquex-knowledge/docs/engine/schema.md's
 // CloudTrail attribution amendment) in words rather than a bare enum value.
 // Falls back to the raw reason string for anything unrecognized (a future
-// reason added to the schema shouldn't render as nothing).
-func unattributedReason(reason string) string {
+// reason added to the schema shouldn't render as nothing). backend is the log
+// that was asked, if that is another one than CloudTrail.
+func unattributedReason(reason, backend string) string {
+	log := "CloudTrail"
+	if backend != "" {
+		log = "the audit log"
+	}
 	switch reason {
+	case core.ReasonNotRead:
+		return "the audit log could not be read"
+	case core.ReasonNoAuditLog:
+		return "ubx has no audit log to read for this provider"
+	case core.ReasonNotConfigured:
+		return "no audit log was read: the config does not say where it is"
 	case core.ReasonNoMatchingEvent:
-		return "no matching CloudTrail event found in the correlation window"
+		return "no matching " + log + " event found in the correlation window"
 	case core.ReasonDeliveryWindow:
-		return "too recent for CloudTrail to have delivered a matching event yet"
+		return "too recent for " + log + " to have delivered a matching event yet"
 	case core.ReasonNotLogged:
-		return "CloudTrail visibility unavailable (denied access or not logged)"
+		return log + " visibility unavailable (denied access or not logged)"
 	default:
 		return reason
 	}

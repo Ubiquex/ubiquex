@@ -67,9 +67,11 @@ func TestVerifyPlan_ChangedSince(t *testing.T) {
 		"a drift that was adopted": {func(t *testing.T, l *Ledger) *Proposal {
 			return acceptForTest(t, l, planOn(t, l, KindDriftAdopt, a, false, nil))
 		}, "has recorded a drift of it"},
-		"a drift that is to be reverted": {func(t *testing.T, l *Ledger) *Proposal {
-			return acceptForTest(t, l, planOn(t, l, KindDriftRevert, a, false, nil))
-		}, "has recorded a drift of it"},
+		"a drift that was reverted": {func(t *testing.T, l *Ledger) *Proposal {
+			p := acceptForTest(t, l, planOn(t, l, KindDriftRevert, a, false, nil))
+			attempt(t, l, p, ResourcePending, ResourceInFlight, ResourceApplied)
+			return p
+		}, "has modified it"},
 		"a modify whose result is unknown": {func(t *testing.T, l *Ledger) *Proposal {
 			p := modify(t, l, a)
 			attempt(t, l, p, ResourcePending, ResourceInFlight, ResourceUnknownPostTimeout, ResourceStillUnknown)
@@ -86,6 +88,10 @@ func TestVerifyPlan_ChangedSince(t *testing.T) {
 		"nothing": {func(*testing.T, *Ledger) *Proposal { return nil }, ""},
 		"one that was only approved": {func(t *testing.T, l *Ledger) *Proposal {
 			modify(t, l, a)
+			return nil
+		}, ""},
+		"a revert that nobody applied": {func(t *testing.T, l *Ledger) *Proposal {
+			acceptForTest(t, l, planOn(t, l, KindDriftRevert, a, false, nil))
 			return nil
 		}, ""},
 		"one that failed": {func(t *testing.T, l *Ledger) *Proposal {

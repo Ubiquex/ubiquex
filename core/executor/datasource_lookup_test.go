@@ -191,7 +191,7 @@ func TestShip_RefusesADataSourcesLookup(t *testing.T) {
 	}{
 		{"destroy", func(w *sharedAddress) *core.Proposal { return w.resolve(destroy) }, "v1", "", "Plan the change again"},
 		{"modify", func(w *sharedAddress) *core.Proposal { return w.resolve(modify) }, "v1", "v2", "Plan the change again"},
-		{"revert", revert, "changed by hand", "v1", "Run ubx scan on the resource again, without --lookup"},
+		{"revert", revert, "changed by hand", "v1", "on the resource again, without --lookup"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := newSharedAddress(t)

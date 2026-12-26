@@ -97,7 +97,7 @@ func mustRender(t *testing.T, p *Proposal) []byte {
 }
 
 // TestRenderProposal_Golden fixes the output format. A change to it shows
-// up as a diff to testdata/render/proposal.v7.golden, never as a silent
+// up as a diff to testdata/render/proposal.v8.golden, never as a silent
 // change to what approvers see. Regenerate deliberately with
 // UBX_UPDATE_GOLDEN=1, and bump RendererVersion in the same change. The
 // file of an older version is never regenerated: approvals hold its bytes.
@@ -119,8 +119,17 @@ func TestRenderProposal_Golden(t *testing.T) {
 		NotRestored(mod.Target, `tags_all["a.b"]`, NotRestoredProviderSets),
 		NotRestored(mod.Target, "password", NotRestoredNotReturned))
 	now.Delta.Creates[0] = json.RawMessage(strings.Replace(string(now.Delta.Creates[0]), `{"backend": "aws_secrets_manager", "path": "db-password"}`, `{"name": "db_password"}`, 1))
-	got := mustRender(t, now)
-	path := filepath.Join("testdata", "render", "proposal.v7.golden")
+	v7, err := renderProposalAs(now, rendererV7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantGolden(t, filepath.Join("testdata", "render", "proposal.v7.golden"), v7)
+
+	var got []byte
+	for _, p := range []*Proposal{now, keepFixture(), undoFixture(), goneFixture()} {
+		got = append(append(got, mustRender(t, p)...), "\n--------\n\n"...)
+	}
+	path := filepath.Join("testdata", "render", "proposal.v8.golden")
 	if os.Getenv("UBX_UPDATE_GOLDEN") == "1" {
 		if err := os.WriteFile(path, got, 0o644); err != nil {
 			t.Fatal(err)

@@ -653,7 +653,13 @@ func GenerateProposal(l *Ledger, stack string, res *ScanResult) (*Proposal, erro
 		if len(before) == 0 && len(after) == 0 {
 			return nil, ErrNormalizationNoiseOnly
 		}
-		p.Delta = Delta{Modifies: []Modification{{Target: res.Address, Before: before, After: after}}}
+		// Whoever accepts it reads what these were set from. The ledger has
+		// no secret for them after that.
+		secrets, err := l.SecretReferences(res.Address)
+		if err != nil {
+			return nil, fmt.Errorf("generate proposal: %w", err)
+		}
+		p.Delta = Delta{Modifies: []Modification{{Target: res.Address, Before: before, After: after, BeforeSecrets: SecretsUnder(secrets, before, after)}}}
 	}
 
 	p.QuotesKeys()
@@ -673,6 +679,10 @@ func GenerateProposal(l *Ledger, stack string, res *ScanResult) (*Proposal, erro
 // blast_radius is real (ubiquex-knowledge/docs/engine/schema.md's drift_revert amendment): accepting
 // it is a decision to actually change cloud, not a record of something that
 // already happened.
+//
+// A sensitive attribute goes back through the declared secret that the ledger
+// recorded for it, and the revert is refused without one (ErrNoSecretToUndo).
+// What only the provider can set is left as it is.
 func GenerateRevertProposal(l *Ledger, stack string, res *ScanResult) (*Proposal, error) {
 	if res.Outcome != ScanDrifted {
 		return nil, errors.New("generate revert proposal: scan result is not drifted, nothing to revert")
@@ -713,9 +723,20 @@ func GenerateRevertProposal(l *Ledger, stack string, res *ScanResult) (*Proposal
 			return nil, fmt.Errorf("generate revert proposal: %s: %s: %w", res.Address, path, ErrUnsettled)
 		}
 	}
+	left := providerSets(before, after, res.ResourceSchema)
+	if len(before) == 0 && len(after) == 0 {
+		return nil, fmt.Errorf("generate revert proposal: %s: %s: %w", res.Address, strings.Join(left, ", "), ErrOnlyProviderSets)
+	}
 	secrets, err := l.SecretReferences(res.Address)
 	if err != nil {
 		return nil, fmt.Errorf("generate revert proposal: %w", err)
+	}
+	after, noSecret, err := withSecretsBack(after, secrets)
+	if err != nil {
+		return nil, fmt.Errorf("generate revert proposal: %w", err)
+	}
+	if len(noSecret) > 0 {
+		return nil, fmt.Errorf("generate revert proposal: %w", noSecretError(res.Address, noSecret))
 	}
 	modifies := []Modification{{Target: res.Address, Before: before, After: after, UnchangedSecrets: UnchangedSecrets(secrets, before, after)}}
 
@@ -741,6 +762,9 @@ func GenerateRevertProposal(l *Ledger, stack string, res *ScanResult) (*Proposal
 		CostDelta:   CostDelta{MonthlyUSD: json.RawMessage(`0`)},
 		BlastRadius: BlastRadius{Modifies: int64(len(modifies))},
 		Status:      StatusDraft,
+	}
+	for _, path := range left {
+		p.Resolution.Inputs = append(p.Resolution.Inputs, ResolutionInput{Kind: inputKindReconcileLeft, Resource: res.Address.String(), From: path})
 	}
 	p.QuotesKeys()
 	return p, nil
@@ -796,7 +820,18 @@ func VerifyFreshness(ctx context.Context, prov StateReader, l *Ledger, addr Addr
 	if fresh == recorded {
 		return nil
 	}
-	if foldedState, ffound, ferr := l.FoldState(addr); ferr == nil && ffound {
+	foldedState, ffound, ferr := l.FoldState(addr)
+	if !p.Kind.NeedsApply() || p.Kind == KindDriftRevert {
+		// It was planned on a read and not on what the ledger holds, so
+		// going back to that is a change too (UBI-352).
+		if ferr == nil && ffound {
+			if changed, err := p.changedAgain(addr, foldedState, observed, resourceSchema); err == nil && len(changed) == 0 {
+				return nil
+			} else if err == nil {
+				return staleSettlement(addr, changed)
+			}
+		}
+	} else if ferr == nil && ffound {
 		if before, after, derr := DiffAttributes(foldedState, observed); derr == nil {
 			fb, fa := FilterNormalizationNoise(before, after, resourceSchema)
 			if len(fb) == 0 && len(fa) == 0 {
@@ -804,7 +839,7 @@ func VerifyFreshness(ctx context.Context, prov StateReader, l *Ledger, addr Addr
 			}
 		}
 	}
-	return fmt.Errorf("%w: %s recorded %s, now %s. Look at what changed with `ubx scan`, and plan the change again", ErrStaleObservation, addr, recorded, fresh)
+	return fmt.Errorf("%w: %s recorded %s, now %s. Look at what changed with a scan, and plan the change again", ErrStaleObservation, addr, recorded, fresh)
 }
 
 // VerifyDataSourceFreshness re-checks every "data_source"-kind

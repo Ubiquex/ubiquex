@@ -56,6 +56,12 @@ type Pending struct {
 	Close    func() error
 	Draft    *core.Proposal
 	Accepted *core.Proposal
+
+	// Recheck, if set, is called before Draft is accepted, with no apply of
+	// the stack running if Draft is one that waits for those. It refuses if
+	// what Draft was made from is not so any more. It is not called to show
+	// the page.
+	Recheck func(ctx context.Context, l *core.Ledger) error
 }
 
 // ErrNotPending means no proposal with that hash is waiting in that stack.
