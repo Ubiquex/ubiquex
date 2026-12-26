@@ -179,6 +179,8 @@ var planToolDescription = "Propose a change to a served stack. This is the one p
 	"If something in the stack that the change leaves alone would refer to nothing after a destroy, the plan is refused and names it and the attribute. Destroy it too, or modify it in the same change. " +
 	"A depends_on counts as well, until one of the two is destroyed or a change that destroys the one modifies the other. " +
 	"This goes by what the ledger recorded. A change that an older ubx planned has it only for resources of the same change, so a destroy can miss one from before. " +
+	"A depends_on on a resource that is there already is recorded too, and render says so under the one that needs it. " +
+	"If a resource that a value was taken from with $ref, or that a depends_on names, is destroyed after the plan was made, or has another value there, the plan is refused at approval and by apply. " +
 	"restore takes the stack back to what its ledger had at restore.to: what was there then and is gone is created, what differs is modified, and what was added since is destroyed. " +
 	"restore.to is one of this stack's own proposals, by its id or a unique prefix of it. Aliases are not accepted, and another stack's id is refused in the same words as one that does not exist. " +
 	"What the stack had then counts only changes that took effect: one that failed or was never applied has no part in it. The ledger's order counts, which is the order of approval: a change approved before restore.to is part of it even if it was applied later. " +
@@ -452,6 +454,8 @@ const applyToolDescription = "Apply a planned change that a human has already ap
 	"For each resource it modifies or destroys, that is the lookup that finds it, its observed_hash, the before values of a modify or the state of a destroy, and its provider source, " +
 	"unless the ledger recorded no provider or the stack no longer declares that one. " +
 	"The ledger has to hold the resource as live. If any of it disagrees, the refusal names the resource and what differs, but no values: call plan again. " +
+	"A resource that a value was taken from with $ref still has to have that value in the ledger, and one that a depends_on names still has to be there. If another proposal has changed that since, the refusal names both resources and that proposal. " +
+	"That goes only for what this change has not applied yet, and a change to another attribute does not matter. " +
 	"For a drift_revert, a change that puts back what the ledger recorded, it is the lookup and the values it puts back; its before values are what a scan read, and are not checked against the ledger. " +
 	"That one is refused if the resource has changed again since it was planned, and the refusal says to plan again. " +
 	"A drift_adopt, which reconcile makes for keep, took effect when it was approved: apply does nothing for it and says so. One that records a resource as gone is refused if the resource is there. " +

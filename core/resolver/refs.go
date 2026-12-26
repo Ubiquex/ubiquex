@@ -323,8 +323,11 @@ func scanRefEdges(v interface{}, batch map[string]*batchEntry) ([]string, error)
 // ledger (not in this batch) is validated to exist -- via the identical
 // l.FoldState lookup resolveRef's own non-batch $ref case already uses --
 // but never added as an edge, since there's nothing to wait for, it
-// already exists. An address that resolves to neither is ErrRefNotFound,
-// the identical sentinel a dangling $ref already produces, not a new
+// already exists. resolveOnce records it as a resolution input instead, so
+// that a later destroy knows of it (UBI-362). One in another stack is refused,
+// also if the two share a ledger: a destroy there does not look here. An
+// address that resolves to neither is ErrRefNotFound, the identical sentinel a
+// dangling $ref already produces, not a new
 // diagram-specific one -- a broken reference is a broken reference
 // regardless of which mechanism named it. destroySet mirrors resolveRef's
 // own ErrRefToDestroyTarget check: depending on something this same
@@ -353,6 +356,9 @@ func unionDependsOn(edges []string, dependsOn []string, batch map[string]*batchE
 		addr, ok := core.ParseAddress(to)
 		if !ok {
 			return nil, fmt.Errorf("%w: %q is not a valid address (named in %s's own depends_on)", ErrRefNotFound, to, from)
+		}
+		if addr.Stack != from.Stack {
+			return nil, fmt.Errorf("%w: %s is in another stack (named in %s's own depends_on)", ErrRefNotFound, to, from)
 		}
 		_, found, err := l.FoldState(addr)
 		if err != nil {

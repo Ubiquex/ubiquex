@@ -28,7 +28,7 @@ import (
 // hold bytes they made: VerifyLoopbackAcceptance re-renders a recorded
 // approval by the rules its own bytes name, so an approval does not stop
 // checking out because the page was improved after it.
-const RendererVersion = rendererV11
+const RendererVersion = rendererV12
 
 const (
 	rendererV1 = "ubx-render proposal/v1"
@@ -66,11 +66,14 @@ const (
 	// rendererV11 says next to a value which other resource it was taken from
 	// (UBI-361).
 	rendererV11 = "ubx-render proposal/v11"
+	// rendererV12 says of a resource that it depends on one that is there
+	// already (UBI-362).
+	rendererV12 = "ubx-render proposal/v12"
 )
 
 func knownRenderer(version string) bool {
 	switch version {
-	case rendererV1, rendererV2, rendererV3, rendererV4, rendererV5, rendererV6, rendererV7, rendererV8, rendererV9, rendererV10, rendererV11:
+	case rendererV1, rendererV2, rendererV3, rendererV4, rendererV5, rendererV6, rendererV7, rendererV8, rendererV9, rendererV10, rendererV11, rendererV12:
 		return true
 	}
 	return false
@@ -204,6 +207,10 @@ func renderProposalOnce(p *Proposal, hash, version string) ([]byte, error) {
 	if saysOldValues(version) && version != rendererV10 {
 		from = sourcesOfValues(doc)
 	}
+	var on map[string][]string
+	if from != nil && version != rendererV11 {
+		on = inputsFrom(doc, inputKindDependsOn)
+	}
 	if len(creates) > 0 {
 		var earlier map[string][]string
 		if version != rendererV1 && version != rendererV2 {
@@ -213,7 +220,7 @@ func renderProposalOnce(p *Proposal, hash, version string) ([]byte, error) {
 		r.line(fmt.Sprintf("== CREATE (%d) ==", len(creates)))
 		for _, el := range creates {
 			r.blank()
-			renderCreate(&r, el, earlier, from)
+			renderCreate(&r, el, earlier, on, from)
 		}
 	}
 	if len(modifies) > 0 {
@@ -230,7 +237,7 @@ func renderProposalOnce(p *Proposal, hash, version string) ([]byte, error) {
 			if keeps || undoes {
 				renderSettled(&r, doc, el, undoes, attrPath)
 			} else {
-				renderModify(&r, el, version, attrPath, from)
+				renderModify(&r, el, version, attrPath, on, from)
 			}
 		}
 	}
@@ -412,13 +419,18 @@ const maybeThere = "The resource may be there already: proposal %s asked for it 
 // canonical address. The proposal records them only as resolution.inputs,
 // far below.
 func earlierCreates(doc map[string]interface{}) map[string][]string {
+	return inputsFrom(doc, inputKindEarlierCreate)
+}
+
+// inputsFrom is the from of each resolution input of this kind, by resource.
+func inputsFrom(doc map[string]interface{}, kind string) map[string][]string {
 	out := map[string][]string{}
 	resolution, _ := doc["resolution"].(map[string]interface{})
 	inputs, _ := resolution["inputs"].([]interface{})
 	for _, el := range inputs {
 		in, _ := el.(map[string]interface{})
 		resource, _ := in["resource"].(string)
-		if from, ok := in["from"].(string); ok && in["kind"] == inputKindEarlierCreate {
+		if from, ok := in["from"].(string); ok && in["kind"] == kind {
 			out[resource] = append(out[resource], from)
 		}
 	}
@@ -508,7 +520,7 @@ func flattenFrom(prefix, path string, v interface{}, from map[string]string) []s
 	return out
 }
 
-func renderCreate(r *renderBuf, el interface{}, earlier map[string][]string, from map[string]map[string]string) {
+func renderCreate(r *renderBuf, el interface{}, earlier, on map[string][]string, from map[string]map[string]string) {
 	obj, ok := el.(map[string]interface{})
 	if !ok {
 		r.line("+ create (an element that is not an object)")
@@ -520,6 +532,7 @@ func renderCreate(r *renderBuf, el interface{}, earlier map[string][]string, fro
 	for _, by := range earlier[at] {
 		r.line("    " + fmt.Sprintf(maybeThere, renderHeaderValue(by)))
 	}
+	renderDependsOn(r, on[at])
 	if config, ok := obj["config"].(map[string]interface{}); ok && len(config) > 0 && len(from[at]) > 0 {
 		delete(obj, "config")
 		r.indented(flattenFrom("config", "", config, from[at]))
@@ -550,7 +563,14 @@ func secretsSet(creates, modifies []interface{}) []string {
 	return names
 }
 
-func renderModify(r *renderBuf, el interface{}, version string, attrPath func(string) string, from map[string]map[string]string) {
+// renderDependsOn names what a resource depends on that is not in the change.
+func renderDependsOn(r *renderBuf, on []string) {
+	for _, other := range on {
+		r.line("    It depends on " + renderHeaderValue(other) + ", which is there already.")
+	}
+}
+
+func renderModify(r *renderBuf, el interface{}, version string, attrPath func(string) string, on map[string][]string, from map[string]map[string]string) {
 	obj, ok := el.(map[string]interface{})
 	if !ok {
 		r.line("~ modify (an element that is not an object)")
@@ -558,8 +578,10 @@ func renderModify(r *renderBuf, el interface{}, version string, attrPath func(st
 		return
 	}
 	target, _ := obj["target"].(map[string]interface{})
-	references := from[addressOf(target)]
+	at := addressOf(target)
+	references := from[at]
 	r.line("~ modify " + takeAddress(obj, "target"))
+	renderDependsOn(r, on[at])
 
 	before, beforeOK := obj["before"].(map[string]interface{})
 	after, afterOK := obj["after"].(map[string]interface{})

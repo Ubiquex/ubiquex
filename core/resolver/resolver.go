@@ -1412,8 +1412,15 @@ func resolveOnce(l *core.Ledger, providers []DeclaredProvider, intent *IntentFil
 	}
 	p.QuotesKeys()
 	var refs []core.Reference
+	var deps []core.Dependency
 	for _, key := range topoOrder {
 		if e := batch[key]; !e.isDataSource() && !dropped[key] {
+			// unionDependsOn has the ones in this change (UBI-362).
+			for _, to := range e.ri.DependsOn {
+				if on, ok := core.ParseAddress(to); ok && (batch[to] == nil || dropped[to]) {
+					deps = append(deps, core.Dependency{Resource: e.addr, On: on})
+				}
+			}
 			more, err := referencesIn(e, batch)
 			if err != nil {
 				return nil, fmt.Errorf("resolve %s: %w", e.addr, err)
@@ -1422,6 +1429,9 @@ func resolveOnce(l *core.Ledger, providers []DeclaredProvider, intent *IntentFil
 		}
 	}
 	if err := l.AddReferences(p, refs); err != nil {
+		return nil, fmt.Errorf("resolve: %w", err)
+	}
+	if err := l.AddDependencies(p, deps); err != nil {
 		return nil, fmt.Errorf("resolve: %w", err)
 	}
 	return p, nil

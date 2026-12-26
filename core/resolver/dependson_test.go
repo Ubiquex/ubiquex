@@ -3,6 +3,8 @@ package resolver
 import (
 	"encoding/json"
 	"errors"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ubiquex/ubiquex/core"
@@ -87,6 +89,47 @@ func TestResolve_DependsOn_AlreadyLedgeredResource_ValidatedButNoEdge(t *testing
 	// never added as a graph edge.
 	if _, has := node["depends_on"]; has {
 		t.Fatalf("depends_on = %v, want absent (already-ledgered dependency needs no execution ordering)", node["depends_on"])
+	}
+	if got := dependenciesOf(p); !slices.Equal(got, []string{"payments.aws_db_instance.api needs payments.aws_vpc.main"}) {
+		t.Errorf("recorded: %v", got)
+	}
+}
+
+func dependenciesOf(p *core.Proposal) (out []string) {
+	for _, in := range p.Resolution.Inputs {
+		if in.Kind == "recorded_depends_on" {
+			out = append(out, in.Resource+" needs "+in.From)
+		}
+	}
+	return out
+}
+
+// TestResolve_DependsOn_UnchangedInTheProgram: a program names main too, and
+// nothing in it changes, so the change has no entry for it (UBI-362).
+func TestResolve_DependsOn_UnchangedInTheProgram(t *testing.T) {
+	l := core.Open(t.TempDir())
+	seedLedger(t, l, core.Address{Stack: "payments", Type: "aws_vpc", Name: "main"}, `{"id":"vpc-123","cidr_block":"10.0.0.0/16"}`)
+	api := ri("aws_db_instance", "api", OpCreate, `{}`)
+	api.DependsOn = []string{"payments.aws_vpc.main"}
+	p, err := Resolve(l, singleProvider(newFakeSchema()), intentFile("payments", ri("aws_vpc", "main", OpCreate, `{"cidr_block":"10.0.0.0/16"}`), api), nil, WithInferredOp())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Delta.Creates) != 1 || len(p.Delta.Modifies) != 0 || strings.Contains(string(p.Delta.Creates[0]), "depends_on") {
+		t.Errorf("%s %+v", p.Delta.Creates, p.Delta.Modifies)
+	}
+	if got := dependenciesOf(p); !slices.Equal(got, []string{"payments.aws_db_instance.api needs payments.aws_vpc.main"}) {
+		t.Errorf("recorded: %v", got)
+	}
+}
+
+func TestResolve_DependsOn_AnotherStackInTheLedger_Rejected(t *testing.T) {
+	l := core.Open(t.TempDir())
+	seedLedger(t, l, core.Address{Stack: "network", Type: "aws_vpc", Name: "main"}, `{"id":"vpc-123"}`)
+	api := ri("aws_db_instance", "api", OpCreate, `{}`)
+	api.DependsOn = []string{"network.aws_vpc.main"}
+	if _, err := Resolve(l, singleProvider(newFakeSchema()), intentFile("payments", api), nil); !errors.Is(err, ErrRefNotFound) || !strings.Contains(err.Error(), "is in another stack") {
+		t.Errorf("err = %v", err)
 	}
 }
 

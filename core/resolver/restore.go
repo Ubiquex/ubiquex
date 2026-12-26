@@ -65,17 +65,16 @@ func Restore(l *core.Ledger, providers []DeclaredProvider, target *core.Proposal
 	if err != nil {
 		return nil, nil, err
 	}
-	r := restorer{l: l, providers: providers, head: target.ID, declared: applyResolveOptions(opts).secrets, creates: map[core.Address]bool{}, done: map[core.Address]*restored{}}
-	then := map[core.Address]bool{}
+	r := restorer{l: l, providers: providers, head: target.ID, declared: applyResolveOptions(opts).secrets, creates: map[core.Address]bool{}, then: map[core.Address]bool{}, done: map[core.Address]*restored{}}
 	for _, e := range was {
-		then[e.Address], r.creates[e.Address] = true, true
+		r.then[e.Address], r.creates[e.Address] = true, true
 	}
 	for _, e := range is {
 		delete(r.creates, e.Address)
 	}
 	intent := &IntentFile{SchemaVersion: 1, Kind: IntentFileKind, Stack: target.Stack, Intent: core.Intent{Summary: summary}, Resources: []ResourceIntent{}}
 	for _, e := range is {
-		if then[e.Address] {
+		if r.then[e.Address] {
 			continue
 		}
 		state, _, err := l.FoldState(e.Address)
@@ -107,6 +106,9 @@ func Restore(l *core.Ledger, providers []DeclaredProvider, target *core.Proposal
 	if err := l.AddReferences(p, r.used); err != nil {
 		return nil, nil, err
 	}
+	if err := l.AddDependencies(p, r.needed); err != nil {
+		return nil, nil, err
+	}
 	if err := r.order(p); err != nil {
 		return nil, nil, err
 	}
@@ -129,7 +131,9 @@ type restorer struct {
 
 	creates map[core.Address]bool // what was there then and is not now
 	done    map[core.Address]*restored
-	used    []core.Reference // to what is there already
+	then    map[core.Address]bool // what was there then
+	used    []core.Reference      // to what is there already
+	needed  []core.Dependency     // the same, for a reason that no attribute shows
 
 	left       []core.ResolutionInput
 	unsettled  []string

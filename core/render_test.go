@@ -97,7 +97,7 @@ func mustRender(t *testing.T, p *Proposal) []byte {
 }
 
 // TestRenderProposal_Golden fixes the output format. A change to it shows
-// up as a diff to testdata/render/proposal.v11.golden, never as a silent
+// up as a diff to testdata/render/proposal.v12.golden, never as a silent
 // change to what approvers see. Regenerate deliberately with
 // UBX_UPDATE_GOLDEN=1, and bump RendererVersion in the same change. The
 // file of an older version is never regenerated: approvals hold its bytes.
@@ -161,8 +161,16 @@ func TestRenderProposal_Golden(t *testing.T) {
 	} {
 		now.Resolution.Inputs = append(now.Resolution.Inputs, ref.input())
 	}
+	wantGolden(t, filepath.Join("testdata", "render", "proposal.v11.golden"), all(rendererV11, goneFixture()))
+
+	for _, resource := range []Address{replica, mod.Target} {
+		now.Resolution.Inputs = append(now.Resolution.Inputs, Dependency{Resource: resource, On: Address{Stack: "payments", Type: "aws_vpc", Name: "main"}}.input())
+	}
+	if strings.Contains(string(all(rendererV11, goneFixture())), "It depends on") {
+		t.Error("version 11 says something that it did not")
+	}
 	got := all(RendererVersion, goneFixture())
-	path := filepath.Join("testdata", "render", "proposal.v11.golden")
+	path := filepath.Join("testdata", "render", "proposal.v12.golden")
 	if os.Getenv("UBX_UPDATE_GOLDEN") == "1" {
 		if err := os.WriteFile(path, got, 0o644); err != nil {
 			t.Fatal(err)

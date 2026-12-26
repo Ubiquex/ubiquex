@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"reflect"
 	"slices"
 	"strings"
 
@@ -30,31 +29,84 @@ func (r Reference) input() ResolutionInput {
 	return ResolutionInput{Kind: inputKindReference, Resource: r.Resource.String(), From: r.Path, Status: r.From}
 }
 
+// inputKindDependsOn is a resolution input for a depends_on on a resource that
+// is not in the change, and that was there already: Resource needs From
+// (UBI-362). One on a resource in the change is in the entry's own depends_on.
+const inputKindDependsOn = "recorded_depends_on"
+
+// Dependency is one resource that needs another one, for a reason that no
+// attribute shows.
+type Dependency struct{ Resource, On Address }
+
+func (d Dependency) input() ResolutionInput {
+	return ResolutionInput{Kind: inputKindDependsOn, Resource: d.Resource.String(), From: d.On.String()}
+}
+
 // AddReferences records in p, a plan on l's head, each of refs that p sets, and
 // that has the value there that the other resource has. One that p does not
 // set, such as an attribute that only the provider can set, is left out.
 func (l *Ledger) AddReferences(p *Proposal, refs []Reference) error {
-	if len(refs) == 0 {
+	inputs := make([]ResolutionInput, len(refs))
+	for i, r := range refs {
+		inputs[i] = r.input()
+	}
+	return l.addInputs(p, inputs)
+}
+
+// AddDependencies records in p, a plan on l's head, each of deps of a resource
+// that p creates or modifies, on another one that is there already. One that
+// p's own order has is left out.
+func (l *Ledger) AddDependencies(p *Proposal, deps []Dependency) error {
+	inside := map[Dependency]bool{}
+	for _, u := range p.usesInside() {
+		inside[Dependency{u.resource, u.source}] = true
+	}
+	var inputs []ResolutionInput
+	for _, d := range deps {
+		if !inside[d] {
+			inputs = append(inputs, d.input())
+		}
+	}
+	return l.addInputs(p, inputs)
+}
+
+func (l *Ledger) addInputs(p *Proposal, inputs []ResolutionInput) error {
+	if len(inputs) == 0 {
 		return nil
 	}
-	chain, err := l.chainUpTo(p.Parent)
+	planned, err := l.plannedOn(p)
 	if err != nil {
 		return err
 	}
-	planned := plannedStates{l: l, chain: chain, p: p.InFiles(), states: map[Address]map[string]any{}}
-	for _, r := range refs {
-		in := r.input()
-		wrong, err := planned.disagreement(in)
+	for _, in := range inputs {
+		wrong, _, err := planned.disagreement(in)
 		if err != nil {
 			return fmt.Errorf("references: %w", err)
 		}
-		if wrong == "" && !slices.ContainsFunc(p.Resolution.Inputs, func(has ResolutionInput) bool {
-			return has.Kind == in.Kind && has.Resource == in.Resource && has.From == in.From
-		}) {
+		if wrong == "" && !slices.ContainsFunc(p.Resolution.Inputs, in.sameUse) {
 			p.Resolution.Inputs = append(p.Resolution.Inputs, in)
 		}
 	}
 	return nil
+}
+
+func (in ResolutionInput) sameUse(other ResolutionInput) bool {
+	return other.Kind == in.Kind && other.Resource == in.Resource && other.From == in.From
+}
+
+// recordedDependencies is what p says that addr needs, of what was there
+// already.
+func (p *Proposal) recordedDependencies(addr Address) []string {
+	if p.Kind != KindChange {
+		return nil
+	}
+	var out []string
+	for _, in := range p.Resolution.Inputs {
+		if in.Kind == inputKindDependsOn && in.Resource == addr.String() {
+			out = append(out, in.From)
+		}
+	}
+	return out
 }
 
 // recordedReferences is where p says it took what it sets on addr from, by
@@ -76,50 +128,93 @@ func (p *Proposal) recordedReferences(addr Address) map[string]string {
 }
 
 // checkReferences refuses a p that says it took a value from an attribute that
-// did not have it when p was planned. What p has applied already is passed
-// over.
+// did not have it when p was planned, or that it depends on a resource that was
+// not there. It also refuses one that took a value from a resource which has
+// been destroyed since, or has another value there, and names what did that
+// (UBI-362). What p has applied already is passed over.
 func (l *Ledger) checkReferences(p *Proposal) error {
-	var chain []*Proposal
-	var planned plannedStates
-	var wrong []string
-	seen := map[string]bool{}
 	p = p.InFiles() // a value that came from another resource is no secret
-	for _, in := range p.Resolution.Inputs {
-		if in.Kind != inputKindReference {
-			continue
+	inside := p.usesInside()
+	if len(inside) == 0 && !slices.ContainsFunc(p.Resolution.Inputs, func(in ResolutionInput) bool {
+		return in.Kind == inputKindReference || in.Kind == inputKindDependsOn
+	}) {
+		return nil
+	}
+	planned, err := l.plannedOn(p)
+	if err != nil {
+		return fmt.Errorf("verify plan: %w", err)
+	}
+	if planned.now, err = l.Chain(); err != nil {
+		return fmt.Errorf("verify plan: %w", err)
+	}
+	var wrong []string
+	done := map[string]bool{}
+	say := func(resource, says string) error {
+		if says == "" {
+			return nil
 		}
-		if planned.states == nil {
-			var err error
-			if chain, err = l.chainUpTo(p.Parent); err != nil {
+		is, asked := done[resource]
+		if !asked {
+			if is, err = l.hasApplied(p, resource); err != nil {
 				return fmt.Errorf("verify plan: %w", err)
 			}
-			planned = plannedStates{l: l, chain: chain, p: p, states: map[Address]map[string]any{}}
+			done[resource] = is
 		}
-		says, err := planned.disagreement(in)
-		if err != nil {
-			return fmt.Errorf("verify plan: %w", err)
+		if !is {
+			wrong = append(wrong, resource+": "+says)
 		}
-		at := in.Resource + "\n" + in.From
-		if seen[at] && says == "" {
-			says = "it names two sources for " + in.From
-		}
-		seen[at] = true
-		if says == "" {
+		return nil
+	}
+	for i, in := range p.Resolution.Inputs {
+		if in.Kind != inputKindReference && in.Kind != inputKindDependsOn {
 			continue
 		}
-		done, err := l.hasApplied(p, in.Resource)
+		says, set, err := planned.disagreement(in)
 		if err != nil {
 			return fmt.Errorf("verify plan: %w", err)
 		}
-		if !done {
-			wrong = append(wrong, in.Resource+": "+says)
+		if says == "" && slices.ContainsFunc(p.Resolution.Inputs[:i], in.sameUse) {
+			says = "it names " + in.From + " twice"
+		}
+		if use, ok := in.use(); ok && (says == "" || set != nil || use.attr == "") {
+			since, err := planned.changed(use, set)
+			if err != nil {
+				return fmt.Errorf("verify plan: %w", err)
+			}
+			if since != "" {
+				says = since
+			}
+		}
+		if err := say(in.Resource, says); err != nil {
+			return err
+		}
+	}
+	for _, use := range inside {
+		since, err := planned.changed(use, nil)
+		if err != nil {
+			return fmt.Errorf("verify plan: %w", err)
+		}
+		if err := say(use.resource.String(), since); err != nil {
+			return err
 		}
 	}
 	if len(wrong) == 0 {
 		return nil
 	}
-	return fmt.Errorf("%w about where a value came from. %s. Either it was edited after it was made, or the ledger has moved on. Plan the change again",
+	return fmt.Errorf("%w about what its resources refer to. %s. Either it was edited after it was made, or the ledger has moved on. Plan the change again",
 		ErrDisagreesWithLedger, strings.Join(wrong, "; "))
+}
+
+// use is what in, a reference or a depends_on, says that its resource needs.
+func (in ResolutionInput) use() (sourceUse, bool) {
+	resource, ok := ParseAddress(in.Resource)
+	if in.Kind == inputKindDependsOn {
+		on, isAddress := ParseAddress(in.From)
+		return sourceUse{resource: resource, source: on}, ok && isAddress
+	}
+	source, attr, isSource := splitSource(in.Status)
+	from, isAddress := ParseAddress(source)
+	return sourceUse{resource: resource, source: from, path: in.From, attr: attr}, ok && isSource && isAddress && attr != ""
 }
 
 func (l *Ledger) hasApplied(p *Proposal, resource string) (bool, error) {
@@ -146,55 +241,66 @@ func (l *Ledger) hasApplied(p *Proposal, resource string) (bool, error) {
 // the ledger that it was planned on say.
 type plannedStates struct {
 	l      *Ledger
-	chain  []*Proposal
+	chain  []*Proposal // that p was planned on
 	p      *Proposal
 	states map[Address]map[string]any
+
+	now       []*Proposal // the chain as it is now, for changed
+	histories map[Address][]event
 }
 
-// disagreement is what is wrong with in, one of p's references, or "".
-func (s plannedStates) disagreement(in ResolutionInput) (string, error) {
-	addr, ok := ParseAddress(in.Resource)
-	if op := s.p.opOn(addr); !ok || op != OpCreate && op != OpModify {
-		return "it says where a value came from, and does not set one there", nil
+func (l *Ledger) plannedOn(p *Proposal) (*plannedStates, error) {
+	chain, err := l.chainUpTo(p.Parent)
+	return &plannedStates{l: l, chain: chain, p: p.InFiles(), states: map[Address]map[string]any{}, histories: map[Address][]event{}}, err
+}
+
+// disagreement is what is wrong with in, one of p's references or a depends_on,
+// or "". set is the value that a reference is about, as p has it.
+func (s *plannedStates) disagreement(in ResolutionInput) (says string, set any, err error) {
+	use, ok := in.use()
+	op := s.p.opOn(use.resource)
+	sets := op == OpCreate || op == OpModify
+	source := use.source.String()
+	switch dependsOn := in.Kind == inputKindDependsOn; {
+	case dependsOn && !sets:
+		return "it says what it depends on, and the change does nothing to it", nil, nil
+	case !sets:
+		return "it says where a value came from, and does not set one there", nil, nil
+	case dependsOn && (!ok || use.source.Stack != use.resource.Stack || use.source == use.resource):
+		return "what it depends on is not another resource of the stack", nil, nil
+	case !ok || use.source.Stack != use.resource.Stack || use.source == use.resource:
+		return fmt.Sprintf("%s does not name an attribute of another resource of the stack", in.From), nil, nil
+	case dependsOn && s.p.destroys(source):
+		return fmt.Sprintf("it depends on %s, which the change destroys", source), nil, nil
+	case s.p.destroys(source):
+		return fmt.Sprintf("%s comes from %s, which the change destroys", in.From, source), nil, nil
+	case dependsOn:
+		fold, err := s.l.foldStateOverChain(s.chain, use.source)
+		if err != nil || fold.Found {
+			return "", nil, err
+		}
+		return fmt.Sprintf("it depends on %s, which was not there when the change was planned", source), nil, nil
 	}
-	source, path, ok := splitSource(in.Status)
-	from, isAddress := ParseAddress(source)
-	if !ok || !isAddress || from.Stack != addr.Stack || from == addr {
-		return fmt.Sprintf("%s does not name an attribute of another resource of the stack", in.From), nil
-	}
-	if s.p.destroys(source) {
-		return fmt.Sprintf("%s comes from %s, which the change destroys", in.From, source), nil
-	}
-	has, err := s.of(addr)
+	has, err := s.of(use.resource)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	other, err := s.of(from)
+	other, err := s.of(use.source)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	set, there := valueThrough(has, in.From)
-	want, known := AttributeAt(other, path)
-	if m, is := set.(map[string]any); is && isRedactedMarker(m) && known {
-		// It is in a sensitive attribute, which the change leaves as it is.
-		salt, err := s.l.Salt()
-		if err != nil {
-			return "", err
-		}
-		if fingerprint, err := fingerprintOf(salt, want); err != nil {
-			return "", err
-		} else if reflect.DeepEqual(set, fingerprint) {
-			set = want
+	want, known := AttributeAt(other, use.attr)
+	if there && known && set != nil && !holdsMarker(want) {
+		if same, err := s.same(set, want); err != nil || same {
+			return "", set, err
 		}
 	}
-	if !there || !known || set == nil || holdsMarker(set) || holdsMarker(want) || !reflect.DeepEqual(set, want) {
-		return fmt.Sprintf("it does not have at %s what %s had", in.From, in.Status), nil
-	}
-	return "", nil
+	return fmt.Sprintf("it does not have at %s what %s had", in.From, in.Status), set, nil
 }
 
 // of is what addr has once p is applied, or nil if it is not there.
-func (s plannedStates) of(addr Address) (map[string]any, error) {
+func (s *plannedStates) of(addr Address) (map[string]any, error) {
 	if state, ok := s.states[addr]; ok {
 		return state, nil
 	}
@@ -232,8 +338,8 @@ func (s plannedStates) of(addr Address) (map[string]any, error) {
 // Dependent is a live resource that needs another one.
 type Dependent struct {
 	Address Address
-	// Paths is the attributes that refer to it. None means that it had to wait
-	// for it, and nothing says for which: a depends_on, or a value in a list
+	// Paths is the attributes that refer to it. None means that it needs it, and
+	// nothing says for which: a depends_on, or a value in a list
 	// that the provider gave back as another one.
 	Paths []string
 	// Kept is those that still do after the modifies that were asked about.
@@ -374,12 +480,11 @@ func everReferred(chain []*Proposal, targets map[string]int) map[Address]bool {
 			}
 		}
 		for _, in := range p.Resolution.Inputs {
-			if in.Kind != inputKindReference {
+			if in.Kind != inputKindReference && in.Kind != inputKindDependsOn {
 				continue
 			}
-			addr, ok := ParseAddress(in.Resource)
-			if source, _, is := splitSource(in.Status); ok && is {
-				refers(addr, []string{source}, nil)
+			if use, ok := in.use(); ok {
+				refers(use.resource, []string{use.source.String()}, nil)
 			}
 		}
 	}

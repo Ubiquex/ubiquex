@@ -42,17 +42,44 @@ func (l *Ledger) ReferencesAt(headID string, addr Address) (refs References, fou
 		return References{}, false, err
 	}
 	refs = References{Computed: map[string]any{}, CreatedBy: fold.CreatedBy.ID}
-	needs := slices.Collect(maps.Keys(fold.refs.needs))
+	needs := maps.Clone(fold.refs.needs)
+	if needs == nil {
+		needs = map[string]*Proposal{}
+	}
 	for path, t := range fold.refs.computed {
-		if t.rewritten {
-			needs = append(needs, sourcesIn(t.marker)...)
-		} else {
+		if !t.rewritten {
 			refs.Computed[path] = t.marker
+			continue
+		}
+		for _, source := range sourcesIn(t.marker) {
+			needs[source] = t.by
 		}
 	}
-	slices.Sort(needs)
-	refs.Needs = slices.Compact(needs)
+	for _, other := range slices.Sorted(maps.Keys(needs)) {
+		if same, err := l.thereSince(chain, other, needs[other]); err != nil {
+			return References{}, false, err
+		} else if same {
+			refs.Needs = append(refs.Needs, other)
+		}
+	}
 	return refs, true, nil
+}
+
+// thereSince reports whether other is not a resource that was created only
+// after by, which needed the one that was there before it.
+func (l *Ledger) thereSince(chain []*Proposal, other string, by *Proposal) (bool, error) {
+	addr, ok := ParseAddress(other)
+	if !ok {
+		return false, nil
+	}
+	fold, err := l.foldStateOverChain(chain, addr)
+	if err != nil || !fold.Found {
+		return true, err
+	}
+	at := func(p *Proposal) int {
+		return slices.IndexFunc(chain, func(q *Proposal) bool { return q.ID == p.ID })
+	}
+	return at(fold.CreatedBy) <= at(by), nil
 }
 
 // trackedRefs is what a fold knows about where the attributes of a resource
@@ -224,6 +251,7 @@ func (l *Ledger) createdRefs(p *Proposal, addr Address, node, state map[string]a
 			after = append(after, s)
 		}
 	}
+	after = append(after, p.recordedDependencies(addr)...)
 	return refs, l.placeRefs(&refs, p, addr, map[string]any{"": config}, known, after, state)
 }
 
@@ -235,7 +263,7 @@ func (l *Ledger) modifiedRefs(refs trackedRefs, p *Proposal, mod *Modification, 
 	if p.Kind != KindChange {
 		return out, nil
 	}
-	if err := l.placeRefs(&out, p, mod.Target, markers, nil, mod.DependsOn, state); err != nil {
+	if err := l.placeRefs(&out, p, mod.Target, markers, nil, append(slices.Clone(mod.DependsOn), p.recordedDependencies(mod.Target)...), state); err != nil {
 		return out, err
 	}
 	for path, from := range p.recordedReferences(mod.Target) {
