@@ -97,7 +97,7 @@ func TestMCP_NoCredentialsWhenTheStoreFails(t *testing.T) {
 			}
 			requireNoCredentials(t, "what the server prints", printed.String())
 
-			page, err := approval.NewLoopback("127.0.0.1:0", pendingLookup(served), servedPlanConsumed(served))
+			page, err := approval.NewLoopback("127.0.0.1:0", pendingLookup(served), servedPlanConsumed(served), servedPlanDeclined(served))
 			if err != nil {
 				t.Fatal(err)
 			}

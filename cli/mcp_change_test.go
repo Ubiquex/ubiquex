@@ -68,7 +68,7 @@ func newChangeHarnessForRoots(t *testing.T, roots ...string) *changeHarness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, err := approval.NewLoopback("127.0.0.1:0", pendingLookup(served), servedPlanConsumed(served))
+	page, err := approval.NewLoopback("127.0.0.1:0", pendingLookup(served), servedPlanConsumed(served), servedPlanDeclined(served))
 	if err != nil {
 		t.Fatal(err)
 	}

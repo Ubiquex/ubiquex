@@ -713,7 +713,7 @@ func startServing(serve []string, approvalListen string, errOut io.Writer) (*ser
 	if err != nil {
 		return nil, nil, err
 	}
-	page, err := approval.NewLoopback(approvalListen, pendingLookup(served), servedPlanConsumed(served))
+	page, err := approval.NewLoopback(approvalListen, pendingLookup(served), servedPlanConsumed(served), servedPlanDeclined(served))
 	if err != nil {
 		return nil, nil, err
 	}

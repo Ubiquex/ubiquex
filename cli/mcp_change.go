@@ -34,7 +34,8 @@ var noChannelError = errors.New("this server serves no stacks, so nothing can be
 
 // pendingLookup is the approval page's view of the served stacks: a
 // pending proposal is one plan made in this running server (madePlans), and
-// an approved one is the ledger's own entry. .ubx/plans/ is never read, so a
+// an approved one is the ledger's own entry. A declined one is remembered
+// beside the plans. .ubx/plans/ is never read, so a
 // hash this server did not make is not pending whether or not a file is
 // there for it (ADR 0012). Every check `ubx ship` runs on a plan before its
 // signing moment runs here before a human is asked to approve, so a page can
@@ -62,6 +63,9 @@ func pendingLookup(served *servedStacks) approval.Lookup {
 			return nil, err
 		}
 		if !ok {
+			if d := st.plans.declined(hash); d != nil {
+				return &approval.Pending{Ledger: ledger, Close: closeLedger, Declined: d}, nil
+			}
 			closeLedger()
 			return nil, fmt.Errorf("stack %s, plan %s: %w", stack, hash, approval.ErrNotPending)
 		}
@@ -164,6 +168,9 @@ var planToolDescription = "Propose a change to a served stack. This is the one p
 	"It returns the proposal_hash and an approval_url. " +
 	"The approval page offers only plans this tool made in this running server, and never reads the plan files: changing or adding one there changes nothing on the page. " +
 	"A waiting plan is lost when this server stops, and then has to be planned again. A plan that was approved is in the ledger and is not lost. " +
+	"The human can also decline a plan on that page, with a reason or without. It can't be approved after that, its copy in .ubx/plans/ is removed, and nothing about it goes into the ledger: apply and why say that it was declined and give the reason. " +
+	"This server remembers the last 20 plans of a stack that were declined, and forgets them when it stops. " +
+	"You can plan a declined change again. It is a new plan with its own proposal_hash, and if it is the same change with the same summary, next says that it was declined before and why. " +
 	fmt.Sprintf("At most %d plans of a stack wait at once: one more drops the oldest from the approval page, and dropped_plans and next name it. ", maxWaitingPlans) +
 	"If a change that was approved and not applied yet creates, modifies or destroys a resource this plan touches too, unapplied_changes and next name that proposal and what it does. The plan is made all the same, and once one of the two is applied the other is refused. " +
 	"If an earlier create of an address this plan creates may have gone through, next and the approval page say so and name that proposal, because the human has to look for the resource before approving. " +
@@ -236,7 +243,8 @@ func planNext(p *core.Proposal, approvalURL string, pruned int, dropped []string
 	}
 	return "The plan is waiting for approval in this server, and is lost if the server stops before then. A copy was saved as a file in the stack's .ubx/plans/" + removed +
 		". " + noRoom + secrets + unappliedNext(unapplied) + earlierCreatesNext(inputs) + notRestoredNext(inputs) + reconcileNext(p) + note + "No infrastructure has been changed and nothing has been approved. Ask the human to open " + approvalURL + " in a browser on the machine running ubx, " +
-		"read the change, and approve it there if it is right. You cannot approve it yourself. " + after
+		"read the change, and approve it there if it is right, or decline it. You cannot approve it yourself. " + after +
+		" If they declined it, apply says so and gives their reason."
 }
 
 func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval.Channel) {
@@ -298,7 +306,7 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 			return nil, nil, fmt.Errorf("plan: %w", err)
 		}
 		// This is the one place a plan is put where the page looks.
-		st.plans.keep(hash, p, data)
+		declinedBefore := st.plans.keep(hash, p, data)
 		// The same tidy-up `ubx plan` does: a plan the ledger has moved
 		// past can never be approved, so it goes. Never fatal.
 		pruned, _ := pruneUnshippablePlans(st.Root, ledger, st.Name, hash)
@@ -337,7 +345,7 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 
 			SecretsNotSetMaybeNeeded: maybe,
 			DroppedPlans:             dropped,
-			Next:                     planNext(p, handle.URL, pruned, dropped, unapplied, notSet, maybe, note),
+			Next:                     planNext(p, handle.URL, pruned, dropped, unapplied, notSet, maybe, declinedBeforeNext(declinedBefore)+note),
 			Render:                   string(render),
 		}, nil
 	})
@@ -443,6 +451,7 @@ func (out *applyJSON) describeApply(p *core.Proposal, attempts []*core.ApplyReco
 // every claim (UBI-322).
 const applyToolDescription = "Apply a planned change that a human has already approved. Refuses, and changes nothing, until the stack's ledger holds " +
 	"an acceptance for exactly this proposal_hash; the refusal says what the human has to do. " +
+	"If the human declined it on the approval page, the refusal says so and gives the reason as they wrote it, if they gave one: talk to them before you plan again. " +
 	"A proposal_hash that is another stack's is refused before any provider is started, in the same words as one that does not exist. " +
 	"Before starting the provider it also checks the ledger, and refuses with nothing changed if any check fails: " +
 	"every resource it creates, modifies or destroys is in the named stack, and has one entry in the change; " +
@@ -701,6 +710,9 @@ func driftedDestroys(rec *core.ApplyRecord) []string {
 // the place a human approves, rather than as a failure.
 func notApprovedError(st *servedStack, channel approval.Channel, hash string) error {
 	if _, ok, err := st.plans.get(hash); err != nil || !ok {
+		if d := st.plans.declined(hash); d != nil {
+			return errors.New("not applied: " + declinedAnswer(d))
+		}
 		return fmt.Errorf("stack %s has no plan %s, approved or pending. Only plans made by this running server's plan tool are pending here: "+
 			"a waiting plan is lost when the server stops, and one the stack has moved past, or that enough newer plans have followed, is dropped. Call plan again to propose the change", st.Name, hash)
 	}
@@ -709,9 +721,62 @@ func notApprovedError(st *servedStack, channel approval.Channel, hash string) er
 		return err
 	}
 	return fmt.Errorf("not applied: nobody has approved this change yet, and nothing was changed. "+
-		"Ask the human to open %s in a browser on the machine running ubx, read the change, and approve it there if it is right. "+
+		"Ask the human to open %s in a browser on the machine running ubx, read the change, and approve it there if it is right, or decline it. "+
 		"You cannot approve it yourself. Once they say they have, call apply again with the same proposal_hash. "+
 		"The plan is lost if this server stops before it is approved, and then you have to call plan again", handle.URL)
+}
+
+// declinedAnswer is what the agent is told about a plan that a human declined.
+// Their reason is as they wrote it, and nothing follows it.
+func declinedAnswer(d *approval.Declined) string {
+	said := "They gave no reason"
+	if d.Reason != "" {
+		said = "The reason they gave: " + d.Reason
+	}
+	return "the human declined this change on the approval page. Nothing was changed, and this plan can no longer be approved. Talk to them about what they want before you call plan again. " + said
+}
+
+// declinedBeforeNext is what next says of a plan that a human declined before.
+func declinedBeforeNext(d *approval.Declined) string {
+	if d == nil {
+		return ""
+	}
+	said := "without giving a reason. "
+	if d.Reason != "" {
+		said = "and gave this reason: \"" + d.Reason + "\". "
+	}
+	return "The human declined this same change before, " + said + "If they have not asked for it since, tell them that you planned it again and why. "
+}
+
+// servedPlanDeclined remembers that a human declined a plan and why, and
+// removes the plan's file, so that `ubx ship` does not find it either.
+func servedPlanDeclined(served *servedStacks) approval.Decline {
+	return func(ctx context.Context, stack, hash string, d approval.Declined) error {
+		st, ok := served.byName[stack]
+		if !ok {
+			return fmt.Errorf("stack %s is not served here: %w", stack, approval.ErrNotPending)
+		}
+		ledger, closeLedger, err := st.openLedger(ctx)
+		if err != nil {
+			return err
+		}
+		defer closeLedger()
+		if _, err := readStackProposal(ledger, st.Name, hash); err == nil {
+			return approval.ErrAlreadyApproved
+		} else if !errors.Is(err, core.ErrProposalNotFound) {
+			return err
+		}
+		if !st.plans.decline(hash, d) {
+			if first := st.plans.declined(hash); first != nil && *first == d {
+				return nil
+			} else if first != nil {
+				return approval.ErrAlreadyDeclined
+			}
+			return fmt.Errorf("stack %s, plan %s: %w", stack, hash, approval.ErrNotPending)
+		}
+		_ = os.Remove(planFilePath(st.Root, hash))
+		return nil
+	}
 }
 
 // servedPlanConsumed drops a plan, and removes its file, once its proposal

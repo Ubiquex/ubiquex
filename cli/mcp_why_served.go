@@ -35,6 +35,7 @@ import (
 const (
 	verdictApproved        = "approved"
 	verdictPending         = "pending"
+	verdictDeclined        = "declined"
 	verdictUnapproved      = "unapproved"
 	verdictNotReverifiable = "not_reverifiable"
 	verdictFailed          = "failed"
@@ -218,13 +219,14 @@ type whyServedAttribute struct {
 // decides. The claims in it are under test in mcp_why_served_test.go.
 const whyServedToolDescription = "Answer \"is this what someone approved, and who?\" for a served stack's resource, one of its attributes, or a proposal. " +
 	"subject is a resource address or a proposal id (a unique prefix of at least 4 hex characters will do); aliases are not accepted. " +
-	"An id or prefix is matched only against this stack's own proposals and pending plans: one that is another stack's is refused in the same words as one that does not exist. " +
+	"An id or prefix is matched only against this stack's own proposals and the pending and declined plans: one that is another stack's is refused in the same words as one that does not exist. " +
 	"A pending plan is one this running server's plan tool made. It is lost when the server stops, and a plan file made any other way is not found here. " +
 	"The verdict comes first: approved (the acceptance re-checks: the page the human approved still hashes to what they were shown), " +
 	"not_reverifiable (someone approved it, but the approval cannot be checked again from the ledger: a local `ubx accept`/`ubx ship`, " +
 	"a removed acceptance method, or a check that could not reach a conclusion), failed (the check found the record does not hold, " +
 	"or the ledger chain is broken), unapproved (the record carries no acceptance, or a plan at the gate can no longer be approved), " +
-	"or pending (a plan waiting at the gate: approval_url is where the human approves it, and there are no records yet). " +
+	"pending (a plan waiting at the gate: approval_url is where the human approves or declines it, and there are no records yet), " +
+	"or declined (the human declined the plan on the approval page: verdict_detail gives the reason as they wrote it, if they gave one, and nothing about it is in the ledger). " +
 	"For an address the verdict is for the record behind the current value, or for a destroyed resource the record that destroyed it; " +
 	"with attribute, for the record that set that attribute (the weakest of them, for an object whose leaves were set by several). " +
 	"chain_intact is on every answer. On a broken chain the verdict is failed and there are no records: the ledger will not read past an entry altered after it was written. " +
@@ -250,7 +252,7 @@ const whyServedToolDescription = "Answer \"is this what someone approved, and wh
 	"steps_omitted on applied is the same for its steps; to get either, pass that record's proposal id as subject with the resource as address. records_omitted lists the ids of an address's older records that were left out; pass one the same way. " +
 	"For an address, attributes lists every current attribute with set_by, the index of the record that the value comes from. " +
 	"changed_outside_ubx on one means that ubx did not set it: somebody changed it there, that record found it, and what was approved is keeping it. " +
-	"It reads the stack's ledger, the pending plans in this server's memory, and any dialogue file a record names; for a pending plan with a cross-stack pin, " +
+	"It reads the stack's ledger, the pending and declined plans in this server's memory, and any dialogue file a record names; for a pending plan with a cross-stack pin, " +
 	"it also opens the ledger that pin names if the pinned stack is served and that is its own ledger, and otherwise reports the plan unapproved without opening it. " +
 	"For a proposal id, cross_stack_pins lists the ledgers the change read through a $cross, and those they read in turn, and whether each has moved since; under the same rule, or cross_stack_pins_unread says why not. " +
 	"It never contacts a provider and writes nothing."
@@ -339,11 +341,15 @@ func computeServedWhy(ctx context.Context, st *servedStack, channel approval.Cha
 		}
 		return brokenChain(out), nil
 	}
-	id, pending, err := resolveServedRef(ledger, st, subject)
+	id, pending, declined, err := resolveServedRef(ledger, st, subject)
 	if err != nil {
 		return nil, err
 	}
 	out.Subject.Proposal = id
+	if declined != nil {
+		out.Verdict, out.VerdictWhy = verdictDeclined, declinedAnswer(declined)
+		return out, nil
+	}
 	if pending != nil {
 		if err := checkPendingPlan(ledger, pending, st, id); err != nil {
 			out.Verdict = verdictUnapproved
@@ -368,7 +374,7 @@ func computeServedWhy(ctx context.Context, st *servedStack, channel approval.Cha
 		}
 		out.Verdict = verdictPending
 		out.ApprovalURL = handle.URL
-		out.VerdictWhy = "this plan is at the gate and nobody has approved it yet. A human approves it at approval_url, in a browser on the machine running ubx"
+		out.VerdictWhy = "this plan is at the gate and nobody has approved it yet. A human approves or declines it at approval_url, in a browser on the machine running ubx"
 		return out, nil
 	}
 
@@ -407,23 +413,24 @@ func brokenChain(out *whyServedJSON) *whyServedJSON {
 }
 
 // resolveServedRef expands a proposal id or unique prefix against st's own
-// proposals in the ledger and the pending plans this server made. A prefix
-// has to match exactly one hash across both, and ambiguity names the
-// candidates. pending is the plan when the hash is at the gate rather than
-// in the ledger. Plan files take no part (ADR 0012), so why never calls a
+// proposals in the ledger and the plans this server made that are pending or
+// were declined. A prefix has to match exactly one hash across all of them, and
+// ambiguity names the candidates. pending is the plan when the hash is at the
+// gate rather than in the ledger, and declined the answer when a human declined
+// it. Plan files take no part (ADR 0012), so why never calls a
 // plan pending that the approval page does not offer.
 //
 // Another stack's proposals in the same ledger do not take part either
 // (UBI-332): an id of theirs is not found, a prefix is not ambiguous on
 // their account, and no message names them.
-func resolveServedRef(ledger *core.Ledger, st *servedStack, ref string) (id string, pending *core.Proposal, err error) {
+func resolveServedRef(ledger *core.Ledger, st *servedStack, ref string) (id string, pending *core.Proposal, declined *approval.Declined, err error) {
 	ref = strings.ToLower(ref)
 	if len(ref) < minRefLen {
-		return "", nil, fmt.Errorf("%w: %q is only %d character(s) -- give at least %d", ErrRefTooShort, ref, len(ref), minRefLen)
+		return "", nil, nil, fmt.Errorf("%w: %q is only %d character(s) -- give at least %d", ErrRefTooShort, ref, len(ref), minRefLen)
 	}
 	chain, err := ledger.Chain()
 	if err != nil {
-		return "", nil, fmt.Errorf("why: %w", err)
+		return "", nil, nil, fmt.Errorf("why: %w", err)
 	}
 	seen := map[string]bool{}
 	var matches []string
@@ -434,7 +441,7 @@ func resolveServedRef(ledger *core.Ledger, st *servedStack, ref string) (id stri
 		}
 	}
 	inLedger := len(matches)
-	for _, h := range st.plans.hashes() {
+	for _, h := range append(st.plans.hashes(), st.plans.declinedHashes()...) {
 		if strings.HasPrefix(h, ref) && !seen[h] {
 			seen[h] = true
 			matches = append(matches, h)
@@ -443,24 +450,27 @@ func resolveServedRef(ledger *core.Ledger, st *servedStack, ref string) (id stri
 	sort.Strings(matches)
 	switch len(matches) {
 	case 0:
-		return "", nil, fmt.Errorf("%w: stack %s has no proposal or pending plan %s. Only plans made by this running server's plan tool are pending here: a waiting plan is lost when the server stops, and one the stack has moved past is removed", ErrRefNotFound, st.Name, ref)
+		return "", nil, nil, fmt.Errorf("%w: stack %s has no proposal or pending plan %s. Only plans made by this running server's plan tool are pending here: a waiting plan is lost when the server stops, and one the stack has moved past is removed", ErrRefNotFound, st.Name, ref)
 	case 1:
 	default:
-		return "", nil, fmt.Errorf("%w: %q matches %d proposals (%s) -- give more characters", ErrRefAmbiguous, ref, len(matches), strings.Join(matches, ", "))
+		return "", nil, nil, fmt.Errorf("%w: %q matches %d proposals (%s) -- give more characters", ErrRefAmbiguous, ref, len(matches), strings.Join(matches, ", "))
 	}
 	id = matches[0]
 	if inLedger == 1 {
-		return id, nil, nil
+		return id, nil, nil, nil
 	}
 	draft, ok, err := st.plans.get(id)
 	if err != nil {
-		return "", nil, fmt.Errorf("why: %w", err)
+		return "", nil, nil, fmt.Errorf("why: %w", err)
 	}
 	if !ok {
+		if d := st.plans.declined(id); d != nil {
+			return id, nil, d, nil
+		}
 		// Approved or dropped since it was listed.
-		return "", nil, fmt.Errorf("why: plan %s is no longer pending. Ask again", id)
+		return "", nil, nil, fmt.Errorf("why: plan %s is no longer pending. Ask again", id)
 	}
-	return id, draft, nil
+	return id, draft, nil, nil
 }
 
 // neverCreated is the refusal for an address that recorded proposals of

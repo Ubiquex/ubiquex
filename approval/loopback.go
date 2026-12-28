@@ -13,7 +13,9 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ubiquex/ubiquex/core"
 )
@@ -32,13 +34,19 @@ import (
 // Approving submits the hash of those bytes, and core.AcceptFromLoopback
 // refuses unless they are stored and are a render of this exact proposal.
 //
+// The human can also decline, with a reason or without (UBI-364). That is a
+// form of its own, posted to /decline/, so nothing the approval form requires
+// stands in its way. Nothing about it goes into the ledger. Of an approval and
+// a decline of the same plan, the first one counts, and the other is told so.
+//
 // What it defends against, and what it does not:
 //
-//   - Another web page in the human's browser. Approval is a POST that must
+//   - Another web page in the human's browser. A decision is a POST that must
 //     carry an Origin naming this server, a same-origin Sec-Fetch-Site when
 //     the browser sends one, and a token only the page itself carries: an
 //     HMAC under a key generated per server process, never handed to the
-//     agent. Cross-site form posts and fetches fail all three.
+//     agent. Cross-site form posts and fetches fail all three. A token is for
+//     approving or for declining, and never for both.
 //   - DNS rebinding. Every request must name this listener in its Host
 //     header, as an IP or as localhost.
 //   - Framing. The page forbids being framed, so it cannot be clickjacked.
@@ -55,11 +63,16 @@ type Loopback struct {
 	secret   []byte
 	lookup   Lookup
 	accepted Accepted
+	decline  Decline
+
+	// deciding has a *sync.Mutex for each stack, held from looking at a plan
+	// to having recorded what was decided about it.
+	deciding sync.Map
 }
 
 // NewLoopback starts the page on listen, which must name a loopback IP
 // ("127.0.0.1:0" picks a free port). It serves until Close.
-func NewLoopback(listen string, lookup Lookup, accepted Accepted) (*Loopback, error) {
+func NewLoopback(listen string, lookup Lookup, accepted Accepted, decline Decline) (*Loopback, error) {
 	h, _, err := net.SplitHostPort(listen)
 	if err != nil {
 		return nil, fmt.Errorf("approval listen address %q: %w", listen, err)
@@ -86,6 +99,7 @@ func NewLoopback(listen string, lookup Lookup, accepted Accepted) (*Loopback, er
 		secret:   secret,
 		lookup:   lookup,
 		accepted: accepted,
+		decline:  decline,
 	}
 	l.srv = &http.Server{Handler: l, ReadHeaderTimeout: 10 * time.Second}
 	go l.srv.Serve(ln)
@@ -111,7 +125,7 @@ func (l *Loopback) Request(stack, proposalHash string) (Handle, error) {
 	return Handle{
 		Stack:        stack,
 		ProposalHash: proposalHash,
-		URL:          l.base + "/approve/" + url.PathEscape(stack) + "/" + proposalHash,
+		URL:          l.base + decisionPath(toApprove, stack, proposalHash),
 		Method:       core.MethodLoopback,
 	}, nil
 }
@@ -133,15 +147,27 @@ func (l *Loopback) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		l.fail(w, http.StatusMisdirectedRequest, "Wrong address", "This page is only served at "+l.base+".")
 		return
 	}
-	stack, hash, ok := parseApprovePath(r.URL.Path)
+	what, stack, hash, ok := parseDecisionPath(r.URL.Path)
 	if !ok {
 		l.fail(w, http.StatusNotFound, "Not found", "There is nothing at this address. An approval link looks like "+l.base+"/approve/<stack>/<proposal hash>.")
 		return
 	}
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
-		l.show(w, r, stack, hash, "")
+		if what == toDecline {
+			// The page is at one address. This is where its second form goes.
+			l.toPage(w, r, stack, hash)
+			return
+		}
+		l.show(w, r, http.StatusOK, stack, hash, "", "")
 	case http.MethodPost:
+		if !l.fromPage(w, r, what, stack, hash) {
+			return
+		}
+		if what == toDecline {
+			l.declinePlan(w, r, stack, hash)
+			return
+		}
 		l.approve(w, r, stack, hash)
 	default:
 		h.Set("Allow", "GET, POST")
@@ -149,31 +175,55 @@ func (l *Loopback) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func parseApprovePath(p string) (stack, hash string, ok bool) {
-	rest, found := strings.CutPrefix(p, "/approve/")
-	if !found {
-		return "", "", false
+// What a human can decide on the page: the first part of the path that a form
+// is posted to, and what its token is for.
+const (
+	toApprove = "approve"
+	toDecline = "decline"
+)
+
+func decisionPath(what, stack, hash string) string {
+	return "/" + what + "/" + url.PathEscape(stack) + "/" + hash
+}
+
+func parseDecisionPath(p string) (what, stack, hash string, ok bool) {
+	what, rest, _ := strings.Cut(strings.TrimPrefix(p, "/"), "/")
+	if what != toApprove && what != toDecline {
+		return "", "", "", false
 	}
 	escStack, hash, found := strings.Cut(rest, "/")
 	if !found || !core.IsHash(hash) {
-		return "", "", false
+		return "", "", "", false
 	}
 	stack, err := url.PathUnescape(escStack)
 	if err != nil || stack == "" {
-		return "", "", false
+		return "", "", "", false
 	}
-	return stack, hash, true
+	return what, stack, hash, true
 }
 
-func (l *Loopback) token(stack, hash, renderedHash string) string {
+func (l *Loopback) toPage(w http.ResponseWriter, r *http.Request, stack, hash string) {
+	http.Redirect(w, r, decisionPath(toApprove, stack, hash), http.StatusSeeOther)
+}
+
+func (l *Loopback) token(what, stack, hash, renderedHash string) string {
 	m := hmac.New(sha256.New, l.secret)
-	fmt.Fprintf(m, "approve\n%s\n%s\n%s", stack, hash, renderedHash)
+	fmt.Fprintf(m, "%s\n%s\n%s\n%s", what, stack, hash, renderedHash)
 	return hex.EncodeToString(m.Sum(nil))
 }
 
-// show renders the page for one proposal: the approval form while it is
-// pending, the record once it is approved.
-func (l *Loopback) show(w http.ResponseWriter, r *http.Request, stack, hash, notice string) {
+// decide waits until nobody else is deciding about a plan of the stack.
+// Only a request with a token gets here, so stack is one that is served.
+func (l *Loopback) decide(stack string) (done func()) {
+	mu, _ := l.deciding.LoadOrStore(stack, &sync.Mutex{})
+	mu.(*sync.Mutex).Lock()
+	return mu.(*sync.Mutex).Unlock
+}
+
+// show renders the page for one proposal: the two forms while it is pending,
+// the record once it is approved, and the answer once it is declined. reason
+// is what is in the field for it already.
+func (l *Loopback) show(w http.ResponseWriter, r *http.Request, status int, stack, hash, notice, reason string) {
 	pend, err := l.lookup(r.Context(), stack, hash)
 	if errors.Is(err, ErrNotPending) {
 		l.noSuchPlan(w, stack, hash)
@@ -201,7 +251,12 @@ func (l *Loopback) show(w http.ResponseWriter, r *http.Request, stack, hash, not
 				}
 			}
 		}
-		l.page(w, http.StatusOK, data)
+		l.page(w, status, data)
+		return
+	}
+
+	if d := pend.Declined; d != nil {
+		l.page(w, status, pageData{Stack: stack, Hash: hash, Notice: notice, Declined: true, Reason: d.Reason})
 		return
 	}
 
@@ -210,13 +265,17 @@ func (l *Loopback) show(w http.ResponseWriter, r *http.Request, stack, hash, not
 		l.fail(w, http.StatusInternalServerError, "This plan could not be rendered", err.Error())
 		return
 	}
-	l.page(w, http.StatusOK, pageData{
+	l.page(w, status, pageData{
 		Stack:        stack,
 		Hash:         hash,
 		Notice:       notice,
 		Render:       string(stored),
 		RenderedHash: renderedHash,
-		Token:        l.token(stack, hash, renderedHash),
+		Token:        l.token(toApprove, stack, hash, renderedHash),
+		DeclinePath:  decisionPath(toDecline, stack, hash),
+		DeclineToken: l.token(toDecline, stack, hash, renderedHash),
+		Reason:       reason,
+		MaxReason:    MaxReason,
 		Destroys:     len(pend.Draft.Delta.Destroys),
 		Gone:         recordsGone(pend.Draft),
 		Records:      !pend.Draft.Kind.NeedsApply(),
@@ -228,26 +287,54 @@ func recordsGone(p *core.Proposal) bool {
 	return ok && action == core.ReconcileGone
 }
 
-func (l *Loopback) approve(w http.ResponseWriter, r *http.Request, stack, hash string) {
-	if origin := r.Header.Get("Origin"); origin != "http://"+r.Host {
-		l.fail(w, http.StatusForbidden, "Refused", "An approval has to be submitted from this page itself, in a browser.")
-		return
-	}
-	if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" {
-		l.fail(w, http.StatusForbidden, "Refused", "An approval has to be submitted from this page itself, in a browser.")
-		return
+// fromPage reads the form that r submits, and reports whether it is one that
+// this server rendered for doing what, submitted from the page itself. If it
+// is not, it has answered r.
+func (l *Loopback) fromPage(w http.ResponseWriter, r *http.Request, what, stack, hash string) bool {
+	site := r.Header.Get("Sec-Fetch-Site")
+	if r.Header.Get("Origin") != "http://"+r.Host || (site != "" && site != "same-origin") {
+		l.fail(w, http.StatusForbidden, "Refused", "To "+what+" a plan, use the button on this page itself, in a browser. Nothing was recorded.")
+		return false
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 	if err := r.ParseForm(); err != nil {
-		l.fail(w, http.StatusBadRequest, "Refused", "The approval form could not be read.")
-		return
+		l.fail(w, http.StatusBadRequest, "Refused", "The form could not be read, or is too long. Nothing was recorded.")
+		return false
 	}
 	renderedHash := r.PostForm.Get("rendered_hash")
-	if !core.IsHash(renderedHash) || !hmac.Equal([]byte(r.PostForm.Get("token")), []byte(l.token(stack, hash, renderedHash))) {
-		l.fail(w, http.StatusForbidden, "Refused", "This approval did not come from a page this server rendered. Reload the page and approve again.")
+	if !core.IsHash(renderedHash) || !hmac.Equal([]byte(r.PostForm.Get("token")), []byte(l.token(what, stack, hash, renderedHash))) {
+		l.fail(w, http.StatusForbidden, "Refused", "This did not come from the form to "+what+" a plan on a page that this server rendered. Nothing was recorded. Reload the page and "+what+" again.")
+		return false
+	}
+	return true
+}
+
+// declinePlan is what the page's second button does.
+func (l *Loopback) declinePlan(w http.ResponseWriter, r *http.Request, stack, hash string) {
+	// A browser submits a line break as CRLF, however it was typed.
+	reason := strings.TrimSpace(strings.ReplaceAll(strings.ToValidUTF8(r.PostForm.Get("reason"), "\uFFFD"), "\r\n", "\n"))
+	if n := utf8.RuneCountInString(reason); n > MaxReason {
+		l.show(w, r, http.StatusBadRequest, stack, hash, fmt.Sprintf("Nothing was declined: the reason has %d characters, and at most %d fit. Shorten it and decline again.", n, MaxReason), reason)
 		return
 	}
+	defer l.decide(stack)()
+	switch err := l.decline(r.Context(), stack, hash, Declined{Reason: reason}); {
+	case err == nil:
+		l.toPage(w, r, stack, hash)
+	case errors.Is(err, ErrAlreadyApproved):
+		l.show(w, r, http.StatusConflict, stack, hash, "This plan was approved before you declined it, so it was not declined. An approved plan can't be declined. If you don't want it, tell the agent not to apply it.", "")
+	case errors.Is(err, ErrAlreadyDeclined):
+		l.show(w, r, http.StatusConflict, stack, hash, "This plan had been declined already. That answer stands, and the reason you sent now was not kept.", "")
+	case errors.Is(err, ErrNotPending):
+		l.noSuchPlan(w, stack, hash)
+	default:
+		l.fail(w, http.StatusInternalServerError, "Nothing was declined", err.Error())
+	}
+}
 
+func (l *Loopback) approve(w http.ResponseWriter, r *http.Request, stack, hash string) {
+	renderedHash := r.PostForm.Get("rendered_hash")
+	defer l.decide(stack)()
 	pend, err := l.lookup(r.Context(), stack, hash)
 	if errors.Is(err, ErrNotPending) {
 		l.noSuchPlan(w, stack, hash)
@@ -259,11 +346,15 @@ func (l *Loopback) approve(w http.ResponseWriter, r *http.Request, stack, hash s
 	}
 	defer pend.Close()
 	if pend.Accepted != nil {
-		http.Redirect(w, r, r.URL.Path, http.StatusSeeOther)
+		l.toPage(w, r, stack, hash)
+		return
+	}
+	if pend.Declined != nil {
+		l.show(w, r, http.StatusConflict, stack, hash, "This plan was declined before you approved it, so it was not approved and nothing was recorded in the ledger.", "")
 		return
 	}
 	if n := len(pend.Draft.Delta.Destroys); n > 0 && !recordsGone(pend.Draft) && r.PostForm.Get("confirm_destroys") != "yes" {
-		l.show(w, r, stack, hash, fmt.Sprintf("This change destroys %d resource(s). Tick the box confirming that before approving.", n))
+		l.show(w, r, http.StatusOK, stack, hash, fmt.Sprintf("This change destroys %d resource(s). Tick the box confirming that before approving.", n), "")
 		return
 	}
 
@@ -274,7 +365,7 @@ func (l *Loopback) approve(w http.ResponseWriter, r *http.Request, stack, hash s
 		case errors.Is(err, core.ErrStaleObservation):
 			l.fail(w, http.StatusConflict, "This plan is out of date", "Nothing was recorded: "+err.Error()+". The agent does that, so tell it.")
 		case errors.Is(err, core.ErrRenderMismatch):
-			l.show(w, r, stack, hash, "This plan no longer renders to the page you approved, so nothing was recorded. Read the version below and approve again if it is right.")
+			l.show(w, r, http.StatusOK, stack, hash, "This plan no longer renders to the page you approved, so nothing was recorded. Read the version below and approve again if it is right.", "")
 		case errors.Is(err, core.ErrParentMismatch):
 			l.fail(w, http.StatusConflict, "This plan is out of date",
 				"Stack "+stack+" changed after this plan was made, so it can no longer be approved and nothing was recorded. Ask the agent to plan the change again.")
@@ -286,7 +377,7 @@ func (l *Loopback) approve(w http.ResponseWriter, r *http.Request, stack, hash s
 	if l.accepted != nil {
 		l.accepted(stack, hash)
 	}
-	http.Redirect(w, r, r.URL.Path, http.StatusSeeOther)
+	l.toPage(w, r, stack, hash)
 }
 
 func accept(ctx context.Context, pend *Pending, renderedHash string) error {
@@ -322,6 +413,12 @@ type pageData struct {
 	Approvers  string
 	AcceptedAt string
 
+	DeclinePath  string
+	DeclineToken string
+	MaxReason    int
+	Declined     bool
+	Reason       string
+
 	Title   string
 	Message string
 }
@@ -349,7 +446,7 @@ var pageTemplate = template.Must(template.New("approve").Parse(`<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{if .Title}}{{.Title}}{{else if .Approved}}Approved: {{.Stack}}{{else}}Approve a change to {{.Stack}}{{end}} · ubx</title>
+<title>{{if .Title}}{{.Title}}{{else if .Approved}}Approved: {{.Stack}}{{else if .Declined}}Declined: {{.Stack}}{{else}}Approve a change to {{.Stack}}{{end}} · ubx</title>
 <style>
   :root { color-scheme: light dark; --fg: #1a1a1a; --bg: #fafafa; --muted: #5a5a5a; --line: #d6d6d6; --warn: #8a3b00; --ok: #1d5c2a; }
   @media (prefers-color-scheme: dark) { :root { --fg: #e8e8e8; --bg: #161616; --muted: #a0a0a0; --line: #3a3a3a; --warn: #f0a060; --ok: #7fd18f; } }
@@ -365,6 +462,9 @@ var pageTemplate = template.Must(template.New("approve").Parse(`<!doctype html>
   form { margin: 1.25rem 0; }
   label { display: block; margin: .75rem 0; }
   button { font: inherit; padding: .5rem 1.25rem; cursor: pointer; }
+  .decline { border-top: 1px solid var(--line); padding-top: .5rem; }
+  textarea { display: block; box-sizing: border-box; width: 100%; margin-top: .25rem; font: inherit; }
+  blockquote { margin: .5rem 0; padding: .5rem .75rem; border: 1px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>
 </head>
 <body><main>
@@ -373,6 +473,7 @@ var pageTemplate = template.Must(template.New("approve").Parse(`<!doctype html>
   <p>{{.Message}}</p>
 {{else if .Approved}}
   <h1>Approved: a change to {{.Stack}}</h1>
+  {{if .Notice}}<div class="notice"><p>{{.Notice}}</p></div>{{end}}
   <div class="ok"><p>This proposal is in the ledger as approved. {{if .Records}}That was all there is to do: the ledger now records what is there. No resource was touched, and nothing has to be applied.{{else}}The agent can now apply it: tell it to call <code>apply</code> with this proposal hash.{{end}}</p></div>
   <p class="muted">Proposal <code>{{.Hash}}</code><br>
   Approved via {{.Method}} by {{.Approvers}} at {{.AcceptedAt}}</p>
@@ -380,9 +481,18 @@ var pageTemplate = template.Must(template.New("approve").Parse(`<!doctype html>
   {{else if .RenderedHash}}<p class="muted">What was approved, exactly as shown at the time (rendered hash <code>{{.RenderedHash}}</code>):</p>{{end}}
   {{if .RenderError}}<div class="notice"><p>The stored page could not be read: {{.RenderError}}</p></div>{{end}}
   {{if .Render}}<pre>{{.Render}}</pre>{{end}}
+{{else if .Declined}}
+  <h1>Declined: a change to {{.Stack}}</h1>
+  {{if .Notice}}<div class="notice"><p>{{.Notice}}</p></div>{{end}}
+  <p>This plan was declined on this page. Nothing was changed, the ledger has no record of it, and it can no longer be approved.</p>
+  {{if .Reason}}<p>The reason, which the agent gets as it is here:</p>
+  <blockquote>{{.Reason}}</blockquote>{{else}}<p>No reason was given.</p>{{end}}
+  <p>The agent hears about it when it next asks about this plan, so tell it that you declined. If you want the change after all, ask the agent to plan it again.</p>
+  <p class="muted">This is remembered only while the server that made the plan is running.</p>
+  <p class="muted">Proposal <code>{{.Hash}}</code></p>
 {{else}}
   <h1>Approve a change to {{.Stack}}</h1>
-  <p>An agent proposed the change below. Nothing has been changed yet. If you approve, the ledger records that someone at this machine approved it, and what this page showed. It does not record who.{{if .Records}} That approval is all there is to it: the ledger then records what is there, no resource is touched, and nothing has to be applied.{{end}}</p>
+  <p>An agent proposed the change below. Nothing has been changed yet. If you approve, the ledger records that someone at this machine approved it, and what this page showed. It does not record who. If you decline, the ledger records nothing.{{if .Records}} That approval is all there is to it: the ledger then records what is there, no resource is touched, and nothing has to be applied.{{end}}</p>
   <p class="muted">Everything under "THE AUTHOR'S ACCOUNT, NOT CHECKED" was written by the agent. The sections above it are the change itself.</p>
   {{if .Notice}}<div class="notice"><p>{{.Notice}}</p></div>{{end}}
   <pre>{{.Render}}</pre>
@@ -392,7 +502,15 @@ var pageTemplate = template.Must(template.New("approve").Parse(`<!doctype html>
     {{if and .Destroys (not .Gone)}}<label><input type="checkbox" name="confirm_destroys" value="yes" required> This change destroys {{.Destroys}} resource(s), and I mean that.</label>{{end}}
     <button type="submit">Approve this change</button>
   </form>
-  <p class="muted">This plan waits here only while the server that made it is running. If that stops before you approve, ask the agent to plan the change again.</p>
+  <form class="decline" method="post" action="{{.DeclinePath}}">
+    <input type="hidden" name="rendered_hash" value="{{.RenderedHash}}">
+    <input type="hidden" name="token" value="{{.DeclineToken}}">
+    <label>If you don't want this change, you can say why. The agent gets this text, and it is not kept in the ledger. (Optional)
+      <textarea name="reason" rows="3" maxlength="{{.MaxReason}}">
+{{.Reason}}</textarea></label>
+    <button type="submit">Decline</button>
+  </form>
+  <p class="muted">This plan waits here only while the server that made it is running. If that stops before you decide, ask the agent to plan the change again.</p>
   <p class="muted">Proposal <code>{{.Hash}}</code><br>Rendered hash <code>{{.RenderedHash}}</code></p>
 {{end}}
 </main></body>

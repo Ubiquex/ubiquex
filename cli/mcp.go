@@ -65,7 +65,7 @@ change it proposed has been approved, and what has happened in the stack:
   state    one served stack's resources from its ledger; with an address, that resource's full state.
            scan is the one that compares them with live infrastructure
   schema   the resource types a served stack's providers offer; with a type, its attributes
-  why      an address, attribute or proposal -> approved/pending/unapproved/not_reverifiable/failed,
+  why      an address, attribute or proposal -> approved/pending/declined/unapproved/not_reverifiable/failed,
            with every record behind it, each one's acceptance re-checked as ubx verify does
   history  one served stack's proposals, newest first, a page at a time
   scan     one resource, or every resource in the stack, read live and compared with the ledger ->
@@ -85,6 +85,8 @@ There is no approve tool. Approval happens on a page this server serves on loopb
 of the proposal, stores those exact bytes, and on approval records an acceptance with method
 "loopback", approver "loopback:presence" (someone at this machine clicked; nothing about who) and
 the hash of what was shown. ubx verify re-checks such an acceptance against the stored bytes.
+A human can also decline a plan there and say why. The server remembers that in memory, tells the
+agent when it calls apply or why, and writes nothing about it to the ledger.
 
 The served stacks are the roots named with --serve <stack-root> (repeatable); each one's .ubx/config
 must set stack = "<name>". Without --serve the server serves one stack: the one whose root is its
@@ -101,8 +103,8 @@ Every tool sees only the served stacks. None takes a path; a $cross in plan may 
 stack, from that stack's own ledger, and is refused, before anything is resolved, when it names any
 other; and the approval page and why refuse a plan whose cross-stack pin names an unserved stack or
 ledger, without opening it. A plan destroys only the named stack's own resources. A proposal id
-resolves only among the named stack's proposals and pending plans; any other id is refused as one
-that does not exist.
+resolves only among the named stack's proposals and its pending and declined plans; any other id is
+refused as one that does not exist.
 The one exception is known_dependents in a served stack's own .ubx/config: a destroy reads
 those ledgers, wherever they are, only to refuse a destroy that would orphan a dependant.
 
