@@ -59,6 +59,11 @@ type Pending struct {
 	Accepted *core.Proposal
 	Declined *Declined
 
+	// Awaited says that the agent is waiting for the human's answer or, if
+	// there is one, that it was when the answer came. It then has the answer,
+	// and has gone on if it was an approval.
+	Awaited bool
+
 	// Recheck, if set, is called before Draft is accepted, with no apply of
 	// the stack running if Draft is one that waits for those. It refuses if
 	// what Draft was made from is not so any more. It is not called to show

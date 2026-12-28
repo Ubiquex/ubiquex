@@ -78,7 +78,9 @@ The other two change a served stack, and neither can approve anything:
   plan     a change written out, a restore to an earlier proposal, or a reconcile, which keeps or
            undoes what somebody changed outside ubx -> a pending proposal, its hash, and an approval
            URL for a human
-  apply    a proposal hash -> refused until a human has approved it; then shipped, idempotently
+  apply    a proposal hash -> shipped once a human has approved it, idempotently. If nobody has
+           answered yet, it waits up to 45 seconds for the answer on the approval page, and is
+           refused if none comes or the human declines
 
 There is no approve tool. Approval happens on a page this server serves on loopback
 (--approval-listen, default 127.0.0.1 on a free port): it shows the human the deterministic render
@@ -139,7 +141,7 @@ the provider download cache. An agent never names a binary for this server to ru
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("mcp: %w", err)}
 			}
 			defer page.Close()
-			if err := newMCPServer(served, page).Run(cmd.Context(), &mcp.StdioTransport{}); err != nil {
+			if err := serveMCP(cmd.Context(), served, page, &mcp.StdioTransport{}); err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("mcp: %w", err)}
 			}
 			return nil
@@ -166,7 +168,7 @@ the provider download cache. An agent never names a binary for this server to ru
 // transport (mcp.NewInMemoryTransports), never a real stdio subprocess.
 func newMCPServer(served *servedStacks, channel approval.Channel) *mcp.Server {
 	if served == nil {
-		served = &servedStacks{byName: map[string]*servedStack{}}
+		served = &servedStacks{byName: map[string]*servedStack{}, startTimer: startTimer}
 	}
 	server := mcp.NewServer(&mcp.Implementation{Name: "ubx", Version: versionString()}, nil)
 	registerStacksTool(server, served)

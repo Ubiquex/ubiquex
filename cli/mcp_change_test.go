@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -68,6 +69,7 @@ func newChangeHarnessForRoots(t *testing.T, roots ...string) *changeHarness {
 	if err != nil {
 		t.Fatal(err)
 	}
+	served.startTimer = noTime
 	page, err := approval.NewLoopback("127.0.0.1:0", pendingLookup(served), servedPlanConsumed(served), servedPlanDeclined(served))
 	if err != nil {
 		t.Fatal(err)
@@ -87,6 +89,14 @@ func newChangeHarnessForRoots(t *testing.T, roots ...string) *changeHarness {
 	}
 	t.Cleanup(func() { session.Close() })
 	return &changeHarness{root: roots[0], served: served, page: page, session: session}
+}
+
+// noTime is a timer that has expired already: an apply that nobody has answered
+// is refused without a wait. Tests of the wait set their own (waitTimer).
+func noTime(time.Duration) (<-chan time.Time, func() bool) {
+	expired := make(chan time.Time)
+	close(expired)
+	return expired, func() bool { return true }
 }
 
 // planArgs is the call to plan that proposes intent, an ubx:intent/v1 document

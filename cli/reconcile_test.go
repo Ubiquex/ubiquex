@@ -126,10 +126,8 @@ func TestReconcile_Keep(t *testing.T) {
 	if strings.Contains(p.Render, "keyed.b") || strings.Count(p.Render, " wins") != 1 {
 		t.Errorf("the page:\n%s", p.Render)
 	}
-	saysAll(t, "next", p.Next, []string{"the resource is not touched", "apply isn't needed", "nothing has been approved"})
-	if strings.Contains(p.Next, "call apply") {
-		t.Errorf("next sends the agent to apply: %s", p.Next)
-	}
+	saysAll(t, "next", p.Next, []string{"the resource is not touched", "Their approval is all there is to do", "nothing has to be applied", "nothing has been approved",
+		"To hear their answer, call apply", "waits up to 45 seconds for it, and then only says that this is recorded"})
 	if got := recordedState(t, h, vaultAddr)["note"]; got != "one" {
 		t.Errorf("planning it changed the ledger: %v", got)
 	}

@@ -52,7 +52,7 @@ func pendingLookup(served *servedStacks) approval.Lookup {
 			return nil, err
 		}
 		if p, err := readStackProposal(ledger, st.Name, hash); err == nil {
-			return &approval.Pending{Ledger: ledger, Close: closeLedger, Accepted: p}, nil
+			return &approval.Pending{Ledger: ledger, Close: closeLedger, Accepted: p, Awaited: st.plans.awaited(hash)}, nil
 		} else if !errors.Is(err, core.ErrProposalNotFound) {
 			closeLedger()
 			return nil, err
@@ -64,7 +64,7 @@ func pendingLookup(served *servedStacks) approval.Lookup {
 		}
 		if !ok {
 			if d := st.plans.declined(hash); d != nil {
-				return &approval.Pending{Ledger: ledger, Close: closeLedger, Declined: d}, nil
+				return &approval.Pending{Ledger: ledger, Close: closeLedger, Declined: d, Awaited: st.plans.awaited(hash)}, nil
 			}
 			closeLedger()
 			return nil, fmt.Errorf("stack %s, plan %s: %w", stack, hash, approval.ErrNotPending)
@@ -73,7 +73,7 @@ func pendingLookup(served *servedStacks) approval.Lookup {
 			closeLedger()
 			return nil, err
 		}
-		return &approval.Pending{Ledger: ledger, Close: closeLedger, Draft: draft, Recheck: func(ctx context.Context, l *core.Ledger) error {
+		return &approval.Pending{Ledger: ledger, Close: closeLedger, Draft: draft, Awaited: st.plans.awaited(hash), Recheck: func(ctx context.Context, l *core.Ledger) error {
 			return recheckReconcile(ctx, l, st.Cfg, draft)
 		}}, nil
 	}
@@ -168,6 +168,7 @@ var planToolDescription = "Propose a change to a served stack. This is the one p
 	"It returns the proposal_hash and an approval_url. " +
 	"The approval page offers only plans this tool made in this running server, and never reads the plan files: changing or adding one there changes nothing on the page. " +
 	"A waiting plan is lost when this server stops, and then has to be planned again. A plan that was approved is in the ledger and is not lost. " +
+	"The page says so if an apply is waiting for the answer when the human opens it. " +
 	"The human can also decline a plan on that page, with a reason or without. It can't be approved after that, its copy in .ubx/plans/ is removed, and nothing about it goes into the ledger: apply and why say that it was declined and give the reason. " +
 	"This server remembers the last 20 plans of a stack that were declined, and forgets them when it stops. " +
 	"You can plan a declined change again. It is a new plan with its own proposal_hash, and if it is the same change with the same summary, next says that it was declined before and why. " +
@@ -214,7 +215,7 @@ var planToolDescription = "Propose a change to a served stack. This is the one p
 	"A plan changes the named stack only: a destroy or override naming another stack's address is refused, whether or not that stack is served. " +
 	"No infrastructure is changed, nothing is added to the ledger, and no acceptance is created: a human has to open approval_url " +
 	"in a browser on the machine running this server and approve it there. You cannot approve it, and no tool can. " +
-	"render is exactly what the human will be shown. After the human says they have approved, call apply with the same proposal_hash."
+	"render is exactly what the human will be shown. Tell the human what the change does and give them approval_url first, and then call apply with the same proposal_hash: it waits for their answer, so they don't have to tell you that they approved."
 
 // planNext is the next string plan returns: what happened, then what the
 // agent asks the human to do.
@@ -236,10 +237,10 @@ func planNext(p *core.Proposal, approvalURL string, pruned int, dropped []string
 	if len(maybe) > 0 {
 		secrets += fmt.Sprintf("Tell the human before they approve: this server has no value for %s. %s. ", nameSecrets(maybe), maybeNeeded)
 	}
-	after := "When they say they have, " +
-		"call apply with stack " + p.Stack + " and this proposal_hash."
+	after := fmt.Sprintf("Say that first. Then call apply with stack %s and this proposal_hash, without waiting for them to say anything: it waits up to %d seconds for their answer, and applies the change as soon as they approve it.", p.Stack, int(answerWait.Seconds()))
 	if p.Kind == core.KindDriftAdopt {
-		after = "That approval is all there is to do: the ledger then has what is there now, and apply isn't needed. To check, call scan with this address."
+		after = fmt.Sprintf("Say that first. Their approval is all there is to do: the ledger then has what is there now, and nothing has to be applied. "+
+			"To hear their answer, call apply with stack %s and this proposal_hash, without waiting for them to say anything: it waits up to %d seconds for it, and then only says that this is recorded.", p.Stack, int(answerWait.Seconds()))
 	}
 	return "The plan is waiting for approval in this server, and is lost if the server stops before then. A copy was saved as a file in the stack's .ubx/plans/" + removed +
 		". " + noRoom + secrets + unappliedNext(unapplied) + earlierCreatesNext(inputs) + notRestoredNext(inputs) + reconcileNext(p) + note + "No infrastructure has been changed and nothing has been approved. Ask the human to open " + approvalURL + " in a browser on the machine running ubx, " +
@@ -449,8 +450,15 @@ func (out *applyJSON) describeApply(p *core.Proposal, attempts []*core.ApplyReco
 // checks. Each safety claim in it is under test: see
 // TestMCPApply_DescriptionClaimsAreTested, which names the test behind
 // every claim (UBI-322).
-const applyToolDescription = "Apply a planned change that a human has already approved. Refuses, and changes nothing, until the stack's ledger holds " +
+const applyToolDescription = "Apply a planned change once a human has approved it. Refuses, and changes nothing, until the stack's ledger holds " +
 	"an acceptance for exactly this proposal_hash; the refusal says what the human has to do. " +
+	"If nobody has answered a waiting plan yet, this call first waits up to 45 seconds for the answer. Give the human approval_url before you call it. " +
+	"If they approve it on the approval page in that time, the change is applied at once, with every check below made after the approval. " +
+	"If they decline it, or the plan is dropped, the call ends at once and nothing is applied. " +
+	"If no answer comes, nothing is applied, and you can call apply again to go on waiting. After three such calls stop, and ask the human to tell you when they are done. " +
+	"Waiting approves nothing and keeps nobody out: the other tools work, and so do an apply of another plan and an approval. " +
+	"If a human accepts the plan with `ubx accept` or `ubx ship` instead, a call that is waiting notices only when its time is over, and then goes on. " +
+	"A plan that needs no apply, which reconcile makes for keep, is waited for in the same way, and the answer then says that it is recorded. " +
 	"If the human declined it on the approval page, the refusal says so and gives the reason as they wrote it, if they gave one: talk to them before you plan again. " +
 	"A proposal_hash that is another stack's is refused before any provider is started, in the same words as one that does not exist. " +
 	"Before starting the provider it also checks the ledger, and refuses with nothing changed if any check fails: " +
@@ -500,6 +508,10 @@ func registerApplyTool(server *mcp.Server, served *servedStacks, channel approva
 		}
 		if !core.IsHash(in.ProposalHash) {
 			return nil, nil, fmt.Errorf("proposal_hash must be the full 64-character hash plan returned, got %q", in.ProposalHash)
+		}
+		// Whatever this reads from the ledger, it reads after the wait.
+		if err := awaitAnswer(ctx, st, in.ProposalHash); err != nil {
+			return nil, nil, err
 		}
 		opened, closeLedger, err := st.openLedger(ctx)
 		if err != nil {
@@ -720,10 +732,11 @@ func notApprovedError(st *servedStack, channel approval.Channel, hash string) er
 	if err != nil {
 		return err
 	}
-	return fmt.Errorf("not applied: nobody has approved this change yet, and nothing was changed. "+
-		"Ask the human to open %s in a browser on the machine running ubx, read the change, and approve it there if it is right, or decline it. "+
-		"You cannot approve it yourself. Once they say they have, call apply again with the same proposal_hash. "+
-		"The plan is lost if this server stops before it is approved, and then you have to call plan again", handle.URL)
+	return fmt.Errorf("not applied: nobody has approved this change yet, and nothing was changed. This call waits up to %d seconds for an answer, and none came. "+
+		"If you have not done so, ask the human to open %s in a browser on the machine running ubx, read the change, and approve it there if it is right, or decline it. "+
+		"You cannot approve it yourself. You can call apply again with the same proposal_hash to go on waiting. "+
+		"If this was the third such call without an answer, stop calling it and ask the human to tell you when they are done. "+
+		"The plan is lost if this server stops before it is approved, and then you have to call plan again", int(answerWait.Seconds()), handle.URL)
 }
 
 // declinedAnswer is what the agent is told about a plan that a human declined.
