@@ -216,7 +216,7 @@ func (l scanLook) render(out io.Writer, st *styler, report *scanServedJSON) {
 			if line := lookedForWho(st, r.Attribution); line != "" {
 				fmt.Fprintf(out, "    %s\n", line)
 			}
-			fmt.Fprintf(out, "    next: %s  (the ledger records what is there now. With revert in place of adopt, what the ledger has is put back)\n", next)
+			fmt.Fprintf(out, "    next: %s  (to keep this. Or --propose revert, to undo it)\n", next)
 		case scanUnmanaged:
 			fmt.Fprintf(out, "%s %s: the ledger records it as destroyed, and something is there\n", st.Yellow("not managed:"), addr)
 			if len(r.ManagedAs) > 0 {
