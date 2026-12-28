@@ -107,6 +107,28 @@ func TestMCPApply_ChangedDestroyTargetStopsTheChange(t *testing.T) {
 	if exitCode(err) != 1 || !strings.Contains(printed, widgetBAddr+" (tags.owner)") || !strings.Contains(printed, "`ubx scan --propose adopt`") {
 		t.Errorf("ubx ship: %v\n%s", err, printed)
 	}
+	_, summary, _ := strings.Cut(printed, "resource(s), ")
+	if !strings.Contains(summary, "outcome: refused") || !strings.Contains(summary, "ubx did not destroy it") || !strings.Contains(summary, "`ubx terminate` again") {
+		t.Errorf("does not say what became of it, and what to do: %s", printed)
+	}
+	for _, not := range []string{"failed", "reconcile", "apply again"} {
+		if strings.Contains(summary, not) {
+			t.Errorf("the end of ship says %q: %s", not, summary)
+		}
+	}
+	// The error is in the ledger, so it is for both kinds of reader.
+	if !strings.Contains(printed, "in the CLI: `ubx scan --propose adopt`") || !strings.Contains(printed, "Over MCP: `plan` with `reconcile`") {
+		t.Errorf("the recorded error does not say what to do on both sides: %s", printed)
+	}
+	why, err := runUbx(t, nil, "why", hash, "--ledger-dir", h.root)
+	if err != nil || !strings.Contains(why, "refused") {
+		t.Errorf("ubx why: %v\n%s", err, why)
+	}
+	// The record itself still has the ledger's own word.
+	doc, _ := runUbx(t, nil, "ship", hash, "--provider", fakeProviderBinary, "--ledger-dir", h.root, "--json")
+	if !strings.Contains(doc, `"outcome": "failed"`) {
+		t.Errorf("--json changed: %s", doc)
+	}
 }
 
 func TestMCPApply_UnreadableDestroyTargetStopsTheChange(t *testing.T) {

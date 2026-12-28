@@ -19,6 +19,7 @@ import (
 // fails synchronously when a request tries to sign, before dispatching
 // anything.
 func TestScan_AttributionDegradesGracefully_NoCredentials(t *testing.T) {
+	fakeIsAWS(t)
 	// Blank every credential source the default chain would otherwise try.
 	t.Setenv("AWS_ACCESS_KEY_ID", "")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "")

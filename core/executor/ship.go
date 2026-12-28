@@ -915,7 +915,7 @@ func reconcileLoop(ctx context.Context, app Applier, addr core.Address, lookup j
 		switch verdict {
 		case OutcomeNeither:
 			rcd.recordErr(ctx, ra, "an earlier attempt asked for this change and never learned the result. The resource is now "+detail+
-				". Somebody has to look at it: plan to keep what is there (`plan` with `reconcile`), which records it, and then plan the change again if it is still wanted", core.ErrorTerminal)
+				". Somebody has to look at it. If the change is still wanted, "+keepAdvice+", and then plan it again", core.ErrorTerminal)
 			rcd.transition(ctx, ra, core.ResourceFailed, "it is neither as it was nor as asked for")
 			return core.ResourceFailed
 		case OutcomeNotShown:
@@ -2414,9 +2414,13 @@ the error names what this provider expects.`,
 func shipModifyNode(ctx, ready context.Context, app Applier, providerSource string, providerConfig json.RawMessage, p *core.Proposal, m core.Modification, ra *core.ResourceApply, resultsByAddr map[string]json.RawMessage, hist resourceHistory, rcd *recorder) error {
 	if paths := redactedAfterPaths(m); len(paths) > 0 {
 		rcd.transition(ready, ra, core.ResourcePending, "")
+		instead := "set it from a declared secret in a new plan"
+		if p.Kind == core.KindDriftRevert {
+			instead = "use `ubx revert-plan` for this resource's manual reconciliation steps"
+		}
 		return rcd.stopped(ready, ra, hist, fmt.Sprintf(
-			"declined: after value(s) at %s are redacted -- the ledger holds a salted hash, not the real secret material, and ubx will never construct a live apply from it; use `ubx revert-plan` for this resource's manual reconciliation steps instead",
-			strings.Join(paths, ", ")), core.ErrorTerminal)
+			"declined: after value(s) at %s are redacted -- the ledger holds a salted hash, not the real secret material, and ubx will never construct a live apply from it; %s instead",
+			strings.Join(paths, ", "), instead), core.ErrorTerminal)
 	}
 
 	lookup, haveLookup := lookupFor(p, m.Target)

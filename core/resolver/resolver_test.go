@@ -1010,6 +1010,9 @@ func TestResolve_MissingRequiredAttribute_AggregatesAcrossWholeBatch(t *testing.
 	if !strings.Contains(msg, `"name" on aws_ecr_repository`) {
 		t.Errorf("missing aws_ecr_repository issue in: %s", msg)
 	}
+	if !strings.Contains(msg, "Set it in the resource's config") || strings.Contains(msg, "--") || strings.Contains(msg, "diagram") {
+		t.Errorf("does not say what to do, or names what is gone: %s", msg)
+	}
 }
 
 // TestResolve_MissingRequiredAttribute_ComputedMarkerCountsAsPresent

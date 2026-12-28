@@ -29,6 +29,9 @@ import (
 // that renders the page.
 const docsConfigRef = "https://docs.ubiquex.io/cli-reference/config"
 
+// orWithAnAgent is the other next step: the same change, proposed by an agent.
+const orWithAnAgent = "or have an AI agent propose changes: connect it to `ubx mcp` -- see https://docs.ubiquex.io/integrations/mcp"
+
 // ubxProviderNamespace is the namespace ubx publishes its own pinned,
 // vendor-sourced provider schemas under. A source in this namespace is a
 // dynamic provider and belongs in [providers]; anything else is a
@@ -289,6 +292,7 @@ Refuses to overwrite an existing config unless --force is given.`,
 					fmt.Fprintf(out, "next: write stack.ts against this provider's bindings and run `ubx plan` -- see %s\n", docsConfigRef)
 				}
 			}
+			fmt.Fprintln(out, orWithAnAgent)
 			return nil
 		},
 	}
@@ -497,7 +501,8 @@ func nextStepComment(hasProvider, isDynamic bool, shortName string) string {
 		return fmt.Sprintf(
 			"# next: add a provider above (uncomment providers/provider_configs, or\n"+
 				"# re-run `ubx init --dynamic-source ubiquex/<name> --provider-version <version>`),\n"+
-				"# then write stack.ts and run `ubx plan` -- see %s\n",
+				"# then write stack.ts and run `ubx plan` -- see %s\n"+
+				"# "+orWithAnAgent+"\n",
 			docsConfigRef)
 	}
 	// The npm line only belongs on the dynamic path. ubx publishes
@@ -508,12 +513,14 @@ func nextStepComment(hasProvider, isDynamic bool, shortName string) string {
 	if isDynamic {
 		return fmt.Sprintf(
 			"# next: install this provider's bindings (`npm install @ubx/sdk-%s`),\n"+
-				"# write stack.ts, and run `ubx plan` -- see %s\n",
+				"# write stack.ts, and run `ubx plan` -- see %s\n"+
+				"# "+orWithAnAgent+"\n",
 			shortName, docsConfigRef)
 	}
 	return fmt.Sprintf(
 		"# next: write stack.ts against this provider's bindings and run\n"+
-			"# `ubx plan` -- see %s\n",
+			"# `ubx plan` -- see %s\n"+
+			"# "+orWithAnAgent+"\n",
 		docsConfigRef)
 }
 

@@ -61,6 +61,17 @@ var auditLogs = map[string]struct {
 	"helm":       {"the Kubernetes audit log", "hashicorp/helm", k8s.Backend},
 }
 
+// declaredSource is the source of the provider that the config names source.
+// Under [providers] that name is a key of the config's own choosing.
+func declaredSource(cfg *Config, source string) string {
+	if cfg != nil {
+		if declared, ok := cfg.Providers[source]["source"].(string); ok && declared != "" {
+			return declared
+		}
+	}
+	return source
+}
+
 // openAuditLog is newAttributionBackend. Tests replace it.
 var openAuditLog = newAttributionBackend
 
@@ -79,10 +90,7 @@ func driftAttribution(ctx context.Context, ledger *core.Ledger, addr core.Addres
 // records it. That tells the cases apart as scan does, and names AWS only for
 // AWS (UBI-352).
 func whoDrifted(ctx context.Context, ledger *core.Ledger, addr core.Address, observed json.RawMessage, prov *stackProvider, cfg *Config) (*scanAttribution, []core.IntentSource) {
-	source := prov.Source
-	if declared, ok := cfg.Providers[source]["source"].(string); ok && declared != "" {
-		source = declared
-	}
+	source := declaredSource(cfg, prov.Source)
 	log, ok := auditLogs[providerShortName(source)]
 	if !ok {
 		which := "provider " + source
@@ -90,7 +98,7 @@ func whoDrifted(ctx context.Context, ledger *core.Ledger, addr core.Address, obs
 			which = "a provider that the stack configures by path"
 		}
 		return &scanAttribution{Result: attributionNoAuditLog,
-			Detail: fmt.Sprintf("ubx has no audit log to read for %s, so nothing was looked up. Who made this change is not known, and that says nothing about whether anyone is on record", which)}, []core.IntentSource{{Kind: "audit_unattributed", Reason: core.ReasonNoAuditLog}}
+			Detail: fmt.Sprintf("ubx has no audit log to read for %s, so nothing was looked up. Who made this change is not known, and that says nothing about whether anyone is on record", which)}, noAuditLog()
 	}
 	unknown := func(reason string) []core.IntentSource {
 		return []core.IntentSource{{Kind: log.backend.UnattributedKind, Reason: reason, Backend: log.backend.Name}}

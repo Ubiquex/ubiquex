@@ -249,7 +249,7 @@ func runScanDiscover(ctx context.Context, out io.Writer, opts scanDiscoverOption
 		// path already uses, unchanged -- see attributeGenesis's own doc
 		// comment for the two real differences from drift attribution.
 		if !opts.NoAttribution {
-			attributeGenesis(ctx, addr, res.Observed, proposal, providerConfig, providerSource, opts.Config.K8sAudit, d.CreationVerbs)
+			attributeGenesis(ctx, addr, res.Observed, proposal, providerConfig, declaredSource(opts.Config, providerSource), opts.Config.K8sAudit, d.CreationVerbs)
 		}
 
 		hash, err := core.Hash(proposal)

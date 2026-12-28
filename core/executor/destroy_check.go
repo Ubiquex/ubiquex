@@ -303,11 +303,16 @@ func refuseAttempt(ctx context.Context, rcd *recorder, nodes []*changeNode, hist
 	return true, rcd.persist()
 }
 
+// keepAdvice is how to have the ledger record what is there. The ledger keeps
+// it in an error that people read in the CLI and agents through the MCP
+// tools, so it says both ways.
+const keepAdvice = "first have the ledger record what is there now (in the CLI: `ubx scan --propose adopt`, and ship what it proposes. Over MCP: `plan` with `reconcile`)"
+
 // destroyAgainAdvice is what to do about a destroy target that drifted. A
 // destroy is planned from the state the ledger recorded, so planning again
 // alone is refused again.
 const destroyAgainAdvice = "ubx does not destroy what nobody reviewed. If it should still go, " +
-	"plan to keep what is there (`plan` with `reconcile`), which records it, and then plan and approve the destroy again"
+	keepAdvice + ", and then plan and approve the destroy again"
 
 // thereAfterAll is what became of a plan that was to record a resource as
 // gone, if it is there.

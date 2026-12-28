@@ -24,14 +24,12 @@ import (
 )
 
 // newSDKCmd is UBI-33/34's own CLI entry point -- a parent command, not
-// a single leaf verb, matching ubiquex-knowledge/records/retired/sdk.md's own naming ("ubx sdk gen")
-// and leaving room for a future "ubx sdk eval"/"ubx resolve --from-code"
-// sibling without renaming anything already shipped (slice 4/5, not this
-// session's).
+// a single leaf verb, matching ubiquex-knowledge/records/retired/sdk.md's own naming ("ubx sdk gen").
+// Programs themselves are evaluated by `ubx plan` and `ubx resolve`.
 func newSDKCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "sdk",
-		Short: "SDK program commands: local codegen today, TypeScript evaluation later",
+		Short: "Commands for SDK programs: generate typed bindings, and set up a provider's SDK repository",
 	}
 	cmd.AddCommand(newSDKGenCmd())
 	cmd.AddCommand(newSDKInitRepoCmd())
@@ -264,7 +262,7 @@ generated code (ubiquex-knowledge/records/retired/sdk.md); re-run this command a
 	cmd.Flags().DurationVar(&timeout, "timeout", 60*time.Second, "timeout for launching each provider and fetching its schema (measured per provider, not once for the whole command)")
 	cmd.Flags().StringVar(&dynamicProviderBin, "dynamic-provider-bin", "", `path to an already-built ubx-provider-dynamic binary, for [dynamic_providers.<name>] entries -- if unset, built on demand from a local checkout (UBX_PROVIDER_DYNAMIC_REPO, default "../ubx-provider-dynamic")`)
 	cmd.Flags().BoolVar(&requireCleanProvenance, "require-clean-provenance", false, `refuse to generate [dynamic_providers.<name>]/group output unless ubx-provider-dynamic's own local checkout is a clean, pushed commit (or --dynamic-provider-bin, always unknown provenance, also refused) -- unset (default) generates anyway with a loud stderr warning, since local iteration on ubx-provider-dynamic itself needs a dirty tree by construction. Pass this for any generation meant to be committed or published (CI, a batch regeneration) -- the real commit (or "explicit-binary"/"dirty"/"unpushed") is always stamped into --dump-ir output and a new PROVENANCE.json in --out, with or without this flag`)
-	cmd.Flags().BoolVar(&describeEnabled, "describe", false, `ALSO fill any field still undescribed after --descriptions-dir via a real, live Claude API call (sdk/codegen/describe) -- opt-in: slow, billed, needs a resolvable Anthropic credential (ANTHROPIC_API_KEY or an `+"`ant auth login`"+` profile). The interim, cost-free default is --descriptions-dir; see that flag's own doc.`)
+	cmd.Flags().BoolVar(&describeEnabled, "describe", false, `ALSO fill any field still undescribed after --descriptions-dir via a real, live Claude API call (sdk/codegen/describe) -- opt-in: slow, billed, needs a resolvable Anthropic credential (ANTHROPIC_API_KEY or an "ant auth login" profile). The interim, cost-free default is --descriptions-dir; see that flag's own doc.`)
 	cmd.Flags().StringVar(&describeModel, "describe-model", "", `model for --describe (default: `+describe.DefaultModel+`)`)
 	cmd.Flags().StringVar(&descriptionsDir, "descriptions-dir", defaultDescriptionsDir, `directory of real, checked-in <provider>.json description files (resource -> dotted field path -> description text) this command reads at zero cost and applies to any field a source model left undescribed, labeled "AI-inferred" in generated doc comments -- the real default enrichment path; pass "" to disable entirely`)
 	cmd.Flags().StringVar(&gapsDir, "list-undescribed", "", `directory to write one real <provider>.json gap file per declared source, listing every field STILL undescribed after --descriptions-dir/--describe (type, required/optional/computed, parent context, and any real enum/constraint signal found) -- the structured "what's missing" list a description-authoring pass (this session or a future one) reads; unset (default) writes nothing`)

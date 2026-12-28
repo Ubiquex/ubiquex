@@ -78,8 +78,8 @@ func TestShip_ModifyRefusedAsStale_LedgerNeverLies(t *testing.T) {
 	if shipErr == nil {
 		t.Fatalf("expected the ship attempt to fail (stale observation), got success: %s", shipOut)
 	}
-	if !strings.Contains(shipOut, "failed") {
-		t.Fatalf("expected the ship output to report a failure, got: %s", shipOut)
+	if !strings.Contains(shipOut, "1 not changed, 0 still unknown -- outcome: refused") {
+		t.Fatalf("expected the ship output to say that nothing was changed, got: %s", shipOut)
 	}
 
 	// The ticket's own exact repro: the acceptance stuck despite the

@@ -397,7 +397,7 @@ func newScanCmd() *cobra.Command {
 				}
 			}
 			if adoptProposal != nil && !noAttribution {
-				attributeDrift(ctx, ledger, addr, res, adoptProposal, json.RawMessage(providerConfig), source, cfg.K8sAudit)
+				attributeDrift(ctx, ledger, addr, res, adoptProposal, json.RawMessage(providerConfig), declaredSource(cfg, source), cfg.K8sAudit)
 			}
 			kindLabel := "new"
 			if res.Outcome == core.ScanDrifted {
@@ -493,7 +493,7 @@ func newScanCmd() *cobra.Command {
 	cmd.Flags().StringVar(&propose, "propose", "adopt", "on drift, which resolution(s) to generate: \"adopt\" (drift_adopt), \"revert\" (drift_revert), or \"both\" (no effect on a new/never-seen resource, which always generates adoption)")
 	cmd.Flags().BoolVar(&all, "all", false, "bulk onboarding: enumerate every resource in --tfstate and generate an adoption proposal for each, instead of scanning a single --type/--name resource")
 	cmd.Flags().StringVar(&tfstatePath, "tfstate", "", "path to a Terraform state v4 JSON file, read once as a bulk-onboarding enumeration source (required with --all)")
-	cmd.Flags().StringVar(&outDir, "out-dir", "", "write each --all-generated proposal to its own file in this directory, instead of printing all of them to stdout")
+	cmd.Flags().StringVar(&outDir, "out-dir", "", "write each proposal that --all generates to its own file in this directory, instead of printing all of them to stdout")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit one JSON document instead of human text (single-resource scan only, not --all)")
 	cmd.Flags().BoolVar(&discover, "discover", false, "cloud-side discovery: enumerate resources via the AWS Resource Groups Tagging API instead of a tfstate file, generating an adoption proposal for each -- requires --tag")
 	cmd.Flags().StringArrayVar(&tagFlags, "tag", nil, "key=value tag filter for --discover (repeatable; multiple --tag with the same key OR-combine, different keys AND-combine)")
