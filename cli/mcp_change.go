@@ -34,7 +34,7 @@ import (
 var noChannelError = errors.New("this server serves no stacks, so nothing can be planned or applied. It has to be started with `ubx mcp --serve <stack-root>`, once per stack; ask the person who configured it to add one")
 
 // pendingLookup is the approval page's view of the served stacks: a
-// pending proposal is one plan made in this running server (madePlans), and
+// pending proposal is one plan made in this running server (mcp_plans.go), and
 // an approved one is the ledger's own entry. A declined one is remembered
 // beside the plans. .ubx/plans/ is never read, so a
 // hash this server did not make is not pending whether or not a file is
@@ -53,39 +53,43 @@ func pendingLookup(served *servedStacks) approval.Lookup {
 			return nil, err
 		}
 		if p, err := readStackProposal(ledger, st.Name, hash); err == nil {
-			return &approval.Pending{Ledger: ledger, Close: closeLedger, Accepted: p, Awaited: st.plans.awaited(hash)}, nil
+			return &approval.Pending{Ledger: ledger, Close: closeLedger, Accepted: p, Awaited: st.waits.awaited(hash)}, nil
 		} else if !errors.Is(err, core.ErrProposalNotFound) {
 			closeLedger()
 			return nil, err
 		}
-		draft, ok, err := st.plans.get(hash)
+		draft, ok, err := st.waitingPlan(ctx, hash)
 		if err != nil {
 			closeLedger()
 			return nil, err
 		}
 		if !ok {
-			if d := st.plans.declined(hash); d != nil {
-				return &approval.Pending{Ledger: ledger, Close: closeLedger, Declined: d, Awaited: st.plans.awaited(hash)}, nil
+			d, err := st.answerTo(ctx, hash)
+			if err == nil && d != nil {
+				return &approval.Pending{Ledger: ledger, Close: closeLedger, Declined: d, Awaited: st.waits.awaited(hash)}, nil
 			}
 			closeLedger()
+			if err != nil {
+				return nil, err
+			}
 			return nil, fmt.Errorf("stack %s, plan %s: %w", stack, hash, approval.ErrNotPending)
 		}
 		if err := checkPendingPlan(ledger, draft, st, hash); err != nil {
 			closeLedger()
 			return nil, err
 		}
-		return &approval.Pending{Ledger: ledger, Close: closeLedger, Draft: draft, Awaited: st.plans.awaited(hash), Shown: func() { st.plans.opened(hash) }, Recheck: func(ctx context.Context, l *core.Ledger) error {
+		return &approval.Pending{Ledger: ledger, Close: closeLedger, Draft: draft, Awaited: st.waits.awaited(hash), Shown: func() { st.waits.opened(hash) }, Recheck: func(ctx context.Context, l *core.Ledger) error {
 			return recheckReconcile(ctx, l, st.Cfg, draft)
 		}}, nil
 	}
 }
 
 // checkPendingPlan is what a plan must satisfy before anyone is asked to
-// approve it: it is the stack's, it hashes to the name it is kept under,
-// its cross-stack pins are still fresh, and its delta forms a dependency
-// graph. The same checks, in the same order, as `ubx ship`'s own
-// resolveAndValidatePlan and ValidateChangeGraph, with three more. A
-// create, modify or destroy of another stack's address is refused (UBI-331),
+// approve it, once waitingPlan has found that it is the stack's and hashes to
+// the name it is kept under: its cross-stack pins are still fresh, and its
+// delta forms a dependency graph. The same checks, in the same order, as
+// `ubx ship`'s own resolveAndValidatePlan and ValidateChangeGraph, with three
+// more. A create, modify or destroy of another stack's address is refused (UBI-331),
 // before any other ledger is opened. A pin naming a ledger outside the
 // served set is refused without that ledger being opened (ADR 0010). So is
 // a plan that would put credentials in the ledger (UBI-340).
@@ -99,16 +103,6 @@ func pendingLookup(served *servedStacks) approval.Lookup {
 // The page only gets plans this server made, and plan makes none that fails
 // the checks on the plan alone. They stay as a second line (ADR 0012).
 func checkPendingPlan(ledger *core.Ledger, draft *core.Proposal, st *servedStack, hash string) error {
-	if draft.Stack != st.Name {
-		return fmt.Errorf("plan %s is for stack %q, not %q", hash, draft.Stack, st.Name)
-	}
-	computed, err := core.Hash(draft)
-	if err != nil {
-		return err
-	}
-	if computed != hash {
-		return fmt.Errorf("the plan kept as %s hashes to %s: it was edited or corrupted after it was made. Ask the agent to plan the change again", hash, computed)
-	}
 	if err := draft.CheckOwnStack(); err != nil {
 		return fmt.Errorf("plan %s cannot be approved: %w. Ask the agent to plan the change again", hash, err)
 	}
@@ -302,6 +296,19 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 		if err := executor.ValidateChangeGraph(p); err != nil {
 			return nil, nil, fmt.Errorf("plan: %w", err)
 		}
+		names, err := secretsIn(p)
+		if err != nil {
+			return nil, nil, fmt.Errorf("plan: %w", err)
+		}
+		// Before the plan waits, so that none does whose secrets can't be read.
+		notSet, err := secretsWithoutValue(ctx, st.Cfg, st.set.parts.Secrets, names)
+		if err != nil {
+			return nil, nil, fmt.Errorf("plan: nothing was planned: %w", err)
+		}
+		maybe, err := secretsWithoutValue(ctx, st.Cfg, st.set.parts.Secrets, secretsMaybeIn(p, names))
+		if err != nil {
+			return nil, nil, fmt.Errorf("plan: nothing was planned: %w", err)
+		}
 		data, err := json.MarshalIndent(p, "", "  ")
 		if err != nil {
 			return nil, nil, fmt.Errorf("plan: marshal proposal: %w", err)
@@ -310,25 +317,19 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 			return nil, nil, fmt.Errorf("plan: %w", err)
 		}
 		// This is the one place a plan is put where the page looks.
-		declinedBefore := st.plans.keep(hash, p, data)
+		declinedBefore, dropped, err := st.keepPlan(ctx, ledger, hash, p, data)
+		if err != nil {
+			_ = os.Remove(planFilePath(st.Root, hash))
+			return nil, nil, fmt.Errorf("plan: %w", err)
+		}
 		// The same tidy-up `ubx plan` does: a plan the ledger has moved
 		// past can never be approved, so it goes. Never fatal.
 		pruned, _ := pruneUnshippablePlans(st.Root, ledger, st.Name, hash)
-		if head, err := ledger.Head(); err == nil {
-			st.plans.prune(head, hash)
-		}
-		dropped := st.plans.dropOldest(maxWaitingPlans)
 
 		unapplied, err := ledger.UnappliedChanges(p, st.declares())
 		if err != nil {
 			return nil, nil, fmt.Errorf("plan: %w", err)
 		}
-		names, err := secretsIn(p)
-		if err != nil {
-			return nil, nil, fmt.Errorf("plan: %w", err)
-		}
-		notSet := secretsWithoutValue(st.Cfg, names)
-		maybe := secretsWithoutValue(st.Cfg, secretsMaybeIn(p, names))
 		render, err := core.RenderProposal(p)
 		if err != nil {
 			return nil, nil, fmt.Errorf("plan: %w", err)
@@ -546,7 +547,7 @@ func registerApplyTool(server *mcp.Server, served *servedStacks, channel approva
 
 		p, err := readStackProposal(ledger, st.Name, in.ProposalHash)
 		if errors.Is(err, core.ErrProposalNotFound) {
-			return nil, nil, notApprovedError(st, channel, in.ProposalHash)
+			return nil, nil, notApprovedError(ctx, st, channel, in.ProposalHash)
 		}
 		if err != nil {
 			return nil, nil, fmt.Errorf("not applied: %w", err)
@@ -636,14 +637,14 @@ func applyProposal(ctx context.Context, st *servedStack, ledger *core.Ledger, p 
 		}
 	}
 	path, source, version := st.providerSelection()
-	secrets := newApplySecrets(st.Cfg)
+	secrets := newApplySecrets(st.Cfg, st.set.parts.Secrets)
 	pool, closePool, err := newShipPool(ctx, st.Cfg, secrets, salt, path, source, version, providerConfig)
 	if err != nil {
 		return nil, fmt.Errorf("apply: %w", err)
 	}
 	defer closePool()
 
-	sealed, err := executor.Ship(ctx, ledger, pool, source, p, secrets.option())
+	sealed, err := executor.Ship(ctx, ledger, pool, source, p, secrets.option(ctx))
 	if errors.Is(err, executor.ErrAlreadyApplied) {
 		attempts, aerr := ledger.ApplyAttempts(p.ID)
 		if aerr != nil {
@@ -762,9 +763,17 @@ func driftedDestroys(rec *core.ApplyRecord) []string {
 // accepted. It is the one error in this surface the agent is expected to
 // hit in normal use, so it is written as an instruction to relay, naming
 // the place a human approves, rather than as a failure.
-func notApprovedError(st *servedStack, channel approval.Channel, hash string) error {
-	if _, ok, err := st.plans.get(hash); err != nil || !ok {
-		if d := st.plans.declined(hash); d != nil {
+func notApprovedError(ctx context.Context, st *servedStack, channel approval.Channel, hash string) error {
+	_, ok, err := st.waitingPlan(ctx, hash)
+	if err != nil {
+		return notApplied(err)
+	}
+	if !ok {
+		d, err := st.answerTo(ctx, hash)
+		if err != nil {
+			return notApplied(err)
+		}
+		if d != nil {
 			return errors.New("not applied: " + declinedAnswer(d))
 		}
 		return fmt.Errorf("stack %s has no plan %s, approved or pending. Only plans made by this running server's plan tool are pending here: "+
@@ -779,6 +788,12 @@ func notApprovedError(st *servedStack, channel approval.Channel, hash string) er
 		"You cannot approve it yourself. You can call apply again with the same proposal_hash to go on waiting. "+
 		"If this was the third such call without an answer, stop calling it and ask the human to tell you when they are done. "+
 		"The plan is lost if this server stops before it is approved, and then you have to call plan again", int(answerWait.Seconds()), handle.URL)
+}
+
+// notApplied is for a plan that nobody has approved, as far as the ledger says,
+// and that could not be looked at.
+func notApplied(err error) error {
+	return fmt.Errorf("not applied: nothing was changed, and whether a human has answered is not known: %w", err)
 }
 
 // declinedAnswer is what the agent is told about a plan that a human declined.
@@ -821,8 +836,16 @@ func servedPlanDeclined(served *servedStacks) approval.Decline {
 		} else if !errors.Is(err, core.ErrProposalNotFound) {
 			return err
 		}
-		if !st.plans.decline(hash, d) {
-			if first := st.plans.declined(hash); first != nil && *first == d {
+		ok, err = st.declinePlan(ctx, hash, d)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			first, err := st.answerTo(ctx, hash)
+			if err != nil {
+				return err
+			}
+			if first != nil && *first == d {
 				return nil
 			} else if first != nil {
 				return approval.ErrAlreadyDeclined
@@ -841,7 +864,7 @@ func servedPlanDeclined(served *servedStacks) approval.Decline {
 func servedPlanConsumed(served *servedStacks) approval.Accepted {
 	return func(stack, hash string) {
 		if st, ok := served.byName[stack]; ok {
-			st.plans.drop(hash)
+			st.planApproved(hash)
 			_ = os.Remove(planFilePath(st.Root, hash))
 		}
 	}

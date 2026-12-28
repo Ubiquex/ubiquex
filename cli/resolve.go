@@ -307,7 +307,7 @@ func loadResolveProviders(ctx context.Context, cmd *cobra.Command, cfg *Config, 
 	} else {
 		applyProviderDefaults(cmd, providerPath, source, providerVersion, cfg)
 	}
-	loaded, err := loadStackSchemas(ctx, cfg, *providerPath, *source, *providerVersion)
+	loaded, err := loadStackSchemas(ctx, cfg, envSecrets{}, *providerPath, *source, *providerVersion)
 	if err != nil {
 		return nil, err
 	}
@@ -335,9 +335,9 @@ type stackSchema struct {
 //
 // Order is the declared keys sorted, so two calls over one config always
 // agree.
-func loadStackSchemas(ctx context.Context, cfg *Config, providerPath, source, providerVersion string) (loaded []stackSchema, err error) {
+func loadStackSchemas(ctx context.Context, cfg *Config, values SecretValues, providerPath, source, providerVersion string) (loaded []stackSchema, err error) {
 	// A provider that does not start can say what is in its environment.
-	defer func() { err = newApplySecrets(cfg).clean(err) }()
+	defer func() { err = newApplySecrets(cfg, values).clean(ctx, err) }()
 	resolved := resolveProviderPrecedence(cfg)
 	if len(resolved) > 0 {
 		keys := make([]string, 0, len(resolved))

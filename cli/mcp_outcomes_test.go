@@ -396,7 +396,7 @@ func TestMCPWhy_CrossStackPins(t *testing.T) {
 	}
 	ask := func(roots ...string) whyServedRecord {
 		t.Helper()
-		served, err := loadServedSet(roots, &strings.Builder{})
+		served, err := loadServedSet(roots, ubxParts(), &strings.Builder{})
 		if err != nil {
 			t.Fatal(err)
 		}

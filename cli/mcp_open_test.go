@@ -333,7 +333,7 @@ func TestOpen_OpenedBefore(t *testing.T) {
 			if res, err := http.Head(p.ApprovalURL); err != nil || res.StatusCode != http.StatusOK {
 				t.Fatalf("%v %v", res, err)
 			}
-			step, done := g.served.byName["payments"].plans.toOpen(p.ProposalHash, true)
+			step, done := g.served.byName["payments"].waits.toOpen(p.ProposalHash, true)
 			if step != openAsk {
 				t.Fatalf("HEAD counts as opening it: %v", step)
 			}

@@ -361,7 +361,7 @@ func TestSecrets_ValueIsReadAtApply(t *testing.T) {
 	}
 
 	reads := 0
-	secrets := newApplySecrets(h.served.byName["payments"].Cfg)
+	secrets := newApplySecrets(h.served.byName["payments"].Cfg, envSecrets{})
 	p, err := core.Open(h.root).Read(h.planApproved(t, change("add d and e", widget("create", "d", ref("db_password")), widget("create", "e", ref("other")))))
 	if err != nil {
 		t.Fatal(err)
@@ -378,7 +378,7 @@ func TestSecrets_ValueIsReadAtApply(t *testing.T) {
 		if !slices.Equal(names, []string{"db_password", "other"}) {
 			t.Errorf("reads %v", names)
 		}
-		return secrets.read(names)
+		return secrets.read(t.Context(), names)
 	})); err != nil || reads != 1 {
 		t.Errorf("read %d times, %v", reads, err)
 	}

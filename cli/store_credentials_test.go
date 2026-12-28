@@ -89,7 +89,7 @@ func TestMCP_NoCredentialsWhenTheStoreFails(t *testing.T) {
 			hash := savePlan(t, root, stackChange("payments", "", "pending"))
 
 			var printed bytes.Buffer
-			served, err := loadServedStacks([]string{root}, &printed)
+			served, err := loadServedStacks([]string{root}, ubxParts(), &printed)
 			if err != nil {
 				t.Fatalf("the server does not start: %v", err)
 			}

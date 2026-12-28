@@ -93,7 +93,7 @@ func TestApplySecrets_Read(t *testing.T) {
 	t.Setenv("UBX_T_EMPTY", "")
 	t.Setenv("UBX_T_BLANK", " \n")
 	cfg := &Config{Secrets: map[string]SecretSource{"set": {"UBX_T_SET"}, "empty": {"UBX_T_EMPTY"}, "blank": {"UBX_T_BLANK"}, "unset": {"UBX_T_UNSET"}}}
-	err := newApplySecrets(cfg).read([]string{"set", "empty", "blank", "unset", "other"})
+	err := newApplySecrets(cfg, envSecrets{}).read(t.Context(), []string{"set", "empty", "blank", "unset", "other"})
 	if err == nil {
 		t.Fatal("no error")
 	}
@@ -101,10 +101,10 @@ func TestApplySecrets_Read(t *testing.T) {
 	if strings.Contains(err.Error(), "UBX_T") || strings.Contains(err.Error(), "made-up") {
 		t.Error(err)
 	}
-	if err := newApplySecrets(cfg).read([]string{"set"}); err != nil {
+	if err := newApplySecrets(cfg, envSecrets{}).read(t.Context(), []string{"set"}); err != nil {
 		t.Error(err)
 	}
-	if got := secretsWithoutValue(cfg, []string{"blank", "empty", "set", "unset"}); !reflect.DeepEqual(got, []string{"blank", "empty", "unset"}) {
+	if got, err := secretsWithoutValue(t.Context(), cfg, envSecrets{}, []string{"blank", "empty", "set", "unset"}); err != nil || !reflect.DeepEqual(got, []string{"blank", "empty", "unset"}) {
 		t.Errorf("%v", got)
 	}
 }

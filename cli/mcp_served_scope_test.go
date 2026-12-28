@@ -20,12 +20,12 @@ import (
 // root's stack.
 func servedModes(t *testing.T, root string) map[string]*mcp.ClientSession {
 	t.Helper()
-	viaServe, err := loadServedSet([]string{root}, &bytes.Buffer{})
+	viaServe, err := loadServedSet([]string{root}, ubxParts(), &bytes.Buffer{})
 	if err != nil {
 		t.Fatalf("--serve mode: %v", err)
 	}
 	withConfigSearchDir(t, root)
-	viaCwd, err := loadServedSet(nil, &bytes.Buffer{})
+	viaCwd, err := loadServedSet(nil, ubxParts(), &bytes.Buffer{})
 	if err != nil {
 		t.Fatalf("working-directory mode: %v", err)
 	}

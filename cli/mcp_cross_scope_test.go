@@ -106,7 +106,7 @@ func TestMCPPlan_CrossToAnUnservedStackIsRefused(t *testing.T) {
 func TestMCPPlan_CrossToAServedStackIsPlanned(t *testing.T) {
 	payments, _ := servedFixtureStack(t)
 	billing := billingStack(t)
-	served, err := loadServedSet([]string{payments, billing}, &strings.Builder{})
+	served, err := loadServedSet([]string{payments, billing}, ubxParts(), &strings.Builder{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +261,7 @@ func TestServedStack_OwnsLedger(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	served, err := loadServedStacks([]string{gitRoot, remoteRoot}, &strings.Builder{})
+	served, err := loadServedStacks([]string{gitRoot, remoteRoot}, ubxParts(), &strings.Builder{})
 	if err != nil {
 		t.Fatal(err)
 	}

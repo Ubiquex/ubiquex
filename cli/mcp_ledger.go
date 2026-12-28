@@ -87,8 +87,21 @@ func (st *servedStack) openLedgerToFold(ctx context.Context) (*core.Ledger, func
 
 func (st *servedStack) open(ctx context.Context, check stackCheck) (*core.Ledger, func() error, error) {
 	return openOneStackLedger(ctx, st.Name, check, func(ctx context.Context) (*core.Ledger, func() error, error) {
-		return openLedgerForStack(ctx, st.Root, st.Name, st.Cfg)
+		if st.set.parts.Ledger == nil {
+			return openLedgerForStack(ctx, st.Root, st.Name, st.Cfg)
+		}
+		return st.openGiven(ctx)
 	})
+}
+
+// openGiven opens st's ledger in the store that the program running this server
+// has for it, and that it names by the stack alone.
+func (st *servedStack) openGiven(ctx context.Context) (*core.Ledger, func() error, error) {
+	store, closeStore, err := st.set.parts.Ledger(ctx, st.Name)
+	if err != nil {
+		return nil, nil, fmt.Errorf("ledger store: %w", err)
+	}
+	return core.OpenStoreForStack(store, st.Cfg.Ledger.Store, st.Cfg.Ledger.External), closeStore, nil
 }
 
 // servedScope is the served set as a resolver.LedgerScope.
@@ -107,7 +120,11 @@ func (s servedScope) OpenNeighbour(ctx context.Context, stack, ref string, folds
 		// Allow found ref to be this served stack's own ledger. ref may
 		// lack the credentials the stack's config has, as every pin does
 		// (UBI-340), so the configured address is the one opened.
-		if st := s.byName[stack]; st.remoteStore() {
+		st := s.byName[stack]
+		if s.parts.Ledger != nil {
+			return st.openGiven(ctx)
+		}
+		if st.remoteStore() {
 			own, err := ledgerstore.WithStack(st.Cfg.Ledger.Store, st.Name)
 			if err != nil {
 				return nil, nil, err

@@ -1,7 +1,6 @@
 package approval
 
 import (
-	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -362,7 +361,7 @@ func (l *Loopback) approve(w http.ResponseWriter, r *http.Request, stack, hash s
 		return
 	}
 
-	if err := accept(r.Context(), pend, renderedHash); err != nil {
+	if err := pend.Accept(r.Context(), renderedHash); err != nil {
 		switch {
 		case errors.Is(err, core.ErrApplyRunning):
 			l.fail(w, http.StatusConflict, "An apply is running", "Nothing was recorded. Another apply of stack "+stack+" is running, and it may change what this plan is about. Go back and approve again when it has ended.")
@@ -382,21 +381,6 @@ func (l *Loopback) approve(w http.ResponseWriter, r *http.Request, stack, hash s
 		l.accepted(stack, hash)
 	}
 	l.toPage(w, r, stack, hash)
-}
-
-func accept(ctx context.Context, pend *Pending, renderedHash string) error {
-	ledger, release, err := pend.Ledger.LockForAcceptance(pend.Draft)
-	if err != nil {
-		return err
-	}
-	defer release()
-	if pend.Recheck != nil {
-		if err := pend.Recheck(ctx, ledger); err != nil {
-			return err
-		}
-	}
-	_, err = core.AcceptFromLoopback(ledger, pend.Draft, renderedHash)
-	return err
 }
 
 type pageData struct {

@@ -386,14 +386,14 @@ func TestMCPPlan_DropsTheOldestWaitingPlan(t *testing.T) {
 		if !strings.Contains(refusal, "enough newer plans") {
 			t.Errorf("apply on the dropped plan: %s", refusal)
 		}
-		if got := len(h.served.byName["payments"].plans.hashes()); got != maxWaitingPlans {
+		if got := len(h.served.byName["payments"].waitingPlans(t)); got != maxWaitingPlans {
 			t.Errorf("%d plans wait, want %d", got, maxWaitingPlans)
 		}
 	}
 	dropsOnly(h.plan(t, createWidget("one-more")), made[0])
 
 	// Planning the second again makes it the newest, so the third goes next.
-	h.served.byName["payments"].plans.keep(made[1].ProposalHash, readPlan(t, h.root, made[1].ProposalHash), planBytes(t, h.root, made[1].ProposalHash))
+	h.served.byName["payments"].addPlan(t, made[1].ProposalHash, planBytes(t, h.root, made[1].ProposalHash))
 	dropsOnly(h.plan(t, createWidget("and-another")), made[2])
 	if status, _ := getPage(t, made[1].ApprovalURL); status != http.StatusOK {
 		t.Errorf("a plan made again: status %d", status)

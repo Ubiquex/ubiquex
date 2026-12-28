@@ -248,7 +248,7 @@ consistency shows its own work instead of sitting silent.`,
 				}
 				// Nor a change that needs a secret this could not read
 				// (ADR 0013). executor.Ship checks again when it reads them.
-				if serr := checkSecretsReady(cfg, draft); serr != nil {
+				if serr := checkSecretsReady(cmd.Context(), cfg, draft); serr != nil {
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: nothing was accepted or applied: %w", serr)}
 				}
 				// Nor is anyone asked to sign while another apply runs. It
@@ -354,7 +354,7 @@ consistency shows its own work instead of sitting silent.`,
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: %w", err)}
 				}
 			}
-			secrets := newApplySecrets(cfg)
+			secrets := newApplySecrets(cfg, envSecrets{})
 			pool, closePool, err := newShipPool(ctx, cfg, secrets, salt, providerPath, source, providerVersion, providerConfig)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: %w", err)}
@@ -376,7 +376,7 @@ consistency shows its own work instead of sitting silent.`,
 				ctx = executor.WithProgress(ctx, progressFn)
 			}
 
-			sealed, err := executor.Ship(ctx, ledger, pool, source, p, executor.CreateAgain(again...), secrets.option())
+			sealed, err := executor.Ship(ctx, ledger, pool, source, p, executor.CreateAgain(again...), secrets.option(ctx))
 			// UBI-83: finish unconditionally, before ANY subsequent write --
 			// success, ErrAlreadyApplied, a real error, all alike -- so a
 			// still-open in-place-redrawn row (the run ending mid-phase,
@@ -456,7 +456,7 @@ func newShipPool(ctx context.Context, cfg *Config, secrets *applySecrets, salt [
 	}
 	client, err := provider.Launch(ready, path)
 	if err != nil {
-		return nil, nil, tooSlow(secrets.clean(err))
+		return nil, nil, tooSlow(secrets.clean(ctx, err))
 	}
 	applier := withSecrets(newApplier(client.Provider, salt, source), secrets.known)
 	return executor.SingleApplierPool(applier, json.RawMessage(providerConfig)), func() { client.Close() }, nil
