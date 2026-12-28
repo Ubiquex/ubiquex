@@ -122,7 +122,7 @@ func TestScan_GenerateProposal_FiltersNormalizationNoise_KeepsRealChangeVisible(
 		"--stack", "payments", "--type", "fake_iamlike_resource", "--name", "role-3",
 		"--lookup", `{"id":"role-3","region":"eu-central-1","labels":{},"force_detach_policies":true,"inline_policy":null}`,
 		"--ledger-dir", ledgerDir, "--no-attribution",
-		"--out", proposalPath,
+		"--propose", "adopt", "--out", proposalPath,
 	)
 	requireExitCode(t, err, 1, scanOut)
 

@@ -72,7 +72,7 @@ func TestShip_DriftAdoptProposal_AlreadyAccepted_RecordOnlySucceeds(t *testing.T
 		"--provider", fakeProviderBinary, "--stack", "payments", "--type", "fake_widget", "--name", "widget-drift",
 		"--lookup", `{"name":"widget-drift","tags":{"env":"prod"}}`,
 		"--ledger-dir", ledgerDir, "--no-attribution",
-		"--out", ledgerDir+"/drift.json",
+		"--propose", "adopt", "--out", ledgerDir+"/drift.json",
 	)
 	requireExitCode(t, err, 1, scanOut)
 	acceptOut, err := runUbx(t, adoptEnv, "accept", ledgerDir+"/drift.json", "--ledger-dir", ledgerDir)

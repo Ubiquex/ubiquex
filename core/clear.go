@@ -42,6 +42,7 @@ type clearPlaces struct {
 	types   map[string][]string // by resource type, as provider.Sensitivity.Places gives them
 	learned map[string]bool     // what LearnSensitive has looked for
 	salt    []byte
+	unsaved []byte // SaltToLook's, if the store has none
 }
 
 // clearPlacesFile is what is kept beside the ledger. It has names only.

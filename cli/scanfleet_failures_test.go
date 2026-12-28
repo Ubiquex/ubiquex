@@ -82,10 +82,10 @@ func TestScanFleet_MissingLookup_Unreadable_ExitTwo(t *testing.T) {
 	if exitErr.Code != 2 {
 		t.Fatalf("Code = %d, want 2", exitErr.Code)
 	}
-	if !strings.Contains(out, "unreadable: payments.fake_widget.widget-no-lookup") || !strings.Contains(out, "no lookup key recorded") {
+	if !strings.Contains(out, "unreadable: payments.fake_widget.widget-no-lookup") || !strings.Contains(out, "the ledger recorded no lookup for this resource") {
 		t.Fatalf("expected an unreadable/no-lookup classification, got: %s", out)
 	}
-	if !strings.Contains(out, "1 resource(s) scanned, 0 drifted, 0 proposal(s) saved, 1 unreadable") {
+	if !strings.Contains(out, "1 resource(s) scanned, 0 drifted, 1 unreadable") {
 		t.Fatalf("expected a 1-unreadable summary, got: %s", out)
 	}
 }
@@ -140,7 +140,7 @@ func TestScanFleet_ProviderFailureMidFleet_ContinuesWalk(t *testing.T) {
 	if !strings.Contains(out, "unknown resource type") {
 		t.Fatalf("expected the underlying error surfaced, got: %s", out)
 	}
-	if !strings.Contains(out, "2 resource(s) scanned, 1 drifted, 1 proposal(s) saved, 1 unreadable") {
+	if !strings.Contains(out, "2 resource(s) scanned, 1 drifted, 1 unreadable") {
 		t.Fatalf("expected a mixed drifted/unreadable summary, got: %s", out)
 	}
 }
@@ -197,7 +197,7 @@ func TestScanFleet_MixedDriftedAndUnreadable_SummaryCorrectness(t *testing.T) {
 	if !strings.Contains(out, "unreadable: payments.fake_widget.widget-mix-nolookup") {
 		t.Fatalf("expected widget-mix-nolookup reported unreadable, got: %s", out)
 	}
-	if !strings.Contains(out, "2 resource(s) scanned, 1 drifted, 1 proposal(s) saved, 1 unreadable") {
+	if !strings.Contains(out, "2 resource(s) scanned, 1 drifted, 1 unreadable") {
 		t.Fatalf("expected a correct 1-drifted/1-unreadable summary, got: %s", out)
 	}
 }

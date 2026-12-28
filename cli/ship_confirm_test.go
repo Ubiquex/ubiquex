@@ -159,7 +159,16 @@ func TestShip_Bare_ResolvesLatestPlanForStack(t *testing.T) {
 	}
 	hash := mustExtractPlanHash(t, ledgerDir, planOut)
 
-	shipOut, err := runUbx(t, env, "ship", "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir, "--yes")
+	// --yes approves without asking, so it takes no plan that nobody named.
+	refused, err := runUbx(t, env, "ship", "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir, "--yes")
+	if exitCode(err) != 2 || !strings.Contains(err.Error(), "ubx ship "+shortRef(hash)+" --yes") {
+		t.Fatalf("ubx ship --yes without a hash: %v\noutput: %s", err, refused)
+	}
+	if _, err := os.Stat(planFilePath(ledgerDir, hash)); err != nil {
+		t.Fatalf("the refused plan: %v", err)
+	}
+
+	shipOut, err := runUbxTTY(t, "yes\n", env, "ship", "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx ship (bare): %v\noutput: %s", err, shipOut)
 	}

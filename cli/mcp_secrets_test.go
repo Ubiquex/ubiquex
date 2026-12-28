@@ -140,9 +140,10 @@ func TestSecrets_ValueGoesOnlyToTheProvider(t *testing.T) {
 					say(what, text)
 					return text
 				}
-				cli := func(args ...string) {
+				cli := func(args ...string) string {
 					out, err := runUbx(t, nil, append(args, "--ledger-dir", h.root)...)
 					say("ubx "+args[0], out+errText(err))
+					return out
 				}
 				withConfigSearchDir(t, h.root)
 				last := ""
@@ -178,10 +179,10 @@ func TestSecrets_ValueGoesOnlyToTheProvider(t *testing.T) {
 							raw, _ := json.Marshal(intent)
 							file := filepath.Join(t.TempDir(), "intent.json")
 							writeFile(t, file, string(raw))
-							cli("plan", file)
+							planned := mustExtractPlanHash(t, h.root, cli("plan", file))
 							cli("resolve", file, "--out", filepath.Join(h.root, "resolved.json"))
 							t.Setenv("FAKEPROVIDER_APPLY_MODE", mode)
-							cli("ship", "--yes")
+							cli("ship", planned, "--yes")
 							id = ledgerHead(t, h.root)
 						}
 						if ra := lastApply(t, h.root, id); len(ra.Secrets) != 1 {
@@ -541,13 +542,14 @@ func TestCLI_SecretsBeforeSigning(t *testing.T) {
 	raw, _ := json.Marshal(intent)
 	file := filepath.Join(t.TempDir(), "intent.json")
 	writeFile(t, file, string(raw))
-	if out, err := runUbx(t, nil, "plan", file, "--ledger-dir", h.root); err != nil || !strings.Contains(out, "$secret:other") {
-		t.Fatalf("ubx plan: %v\n%s", err, out)
+	planned, err := runUbx(t, nil, "plan", file, "--ledger-dir", h.root)
+	if err != nil || !strings.Contains(planned, "$secret:other") {
+		t.Fatalf("ubx plan: %v\n%s", err, planned)
 	}
 	head := ledgerHead(t, h.root)
 
 	t.Setenv(otherVar, "")
-	out, err := runUbx(t, nil, "ship", "--yes", "--ledger-dir", h.root)
+	out, err := runUbx(t, nil, "ship", mustExtractPlanHash(t, h.root, planned), "--yes", "--ledger-dir", h.root)
 	saysAll(t, "ubx ship", errText(err), []string{"nothing was accepted or applied", "the secret other", "not set, or is empty"})
 	if exitCode(err) != 2 || strings.Contains(out, "blast radius") {
 		t.Errorf("exit code %d\n%s", exitCode(err), out)

@@ -75,7 +75,8 @@ accept, scan, revert-plan, resolve and plan only ever read or record.
 
 <hash> is optional: omitted, it resolves to the most recent unshipped plan for the
 resolved stack (--stack, or config's own default) -- shown explicitly before anything happens, never
-silently guessed. If plans for more than one stack exist and --stack wasn't given, nothing is
+silently guessed. That takes the prompt below, so with --yes the hash is required: whoever saved the
+newest plan may not be who approves it. If plans for more than one stack exist and --stack wasn't given, nothing is
 guessed between stacks either: a TTY is prompted to choose, a non-TTY is refused with the same
 list as a teaching error.
 
@@ -85,7 +86,7 @@ or somebody approved it on the page that "ubx mcp" serves) -- shipped immediatel
 acceptance already was the consent moment; if not found there, as a plan "ubx plan" saved at
 .ubx/plans/<hash>.json. For THAT path only, the full receipt renders again and a typed "yes" is
 required before anything is accepted or shipped -- the prompt IS the local-tier signing moment.
---yes skips the prompt (for CI/scripts) but never the receipt render; a non-TTY without --yes
+--yes skips the prompt (for CI/scripts, with a hash) but never the receipt render; a non-TTY without --yes
 refuses outright rather than hang or silently proceed. --confirm-destroys is still
 required, additively, for any plan with blast_radius.destroys > 0 -- two distinct consents for the
 irreversible class, checked before the prompt even renders. A plan consumed this way (accepted,
@@ -172,6 +173,12 @@ consistency shows its own work instead of sitting silent.`,
 				resolved, err := resolveBareShipTarget(cmd, ledgerDir, stack)
 				if err != nil {
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: %w", err)}
+				}
+				// The prompt is what shows somebody which plan this is, and an
+				// agent, a scan or a colleague can have saved the newest one.
+				// So --yes approves only a plan that it is given with (UBI-375).
+				if yes {
+					return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: --yes approves a plan without asking, so say which one. If it is the one above: ubx ship %s --yes", shortRef(resolved))}
 				}
 				hashArg = resolved
 			}
@@ -409,7 +416,7 @@ consistency shows its own work instead of sitting silent.`,
 	cmd.Flags().DurationVar(&timeout, "timeout", 0, "start no resource after this time, and finish those that have begun (default: no limit for the whole)")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit one JSON document instead of human text")
 	cmd.Flags().BoolVar(&confirmDestroys, "confirm-destroys", false, "required for inline local-tier acceptance of any plan with blast_radius.destroys > 0 (ubiquex-knowledge/docs/engine/schema.md); unused when <hash> is already an accepted proposal, since that confirmation already happened at its own accept time")
-	cmd.Flags().BoolVar(&yes, "yes", false, "skip the interactive \"type yes\" confirmation for inline local-tier acceptance (for CI/scripts) -- the receipt still renders; required on a non-TTY, which never prompts")
+	cmd.Flags().BoolVar(&yes, "yes", false, "skip the interactive \"type yes\" confirmation for inline local-tier acceptance (for CI/scripts; requires the hash) -- the receipt still renders; required on a non-TTY, which never prompts")
 	cmd.Flags().StringArrayVar(&createAgain, "confirm-create-again", nil, "address of a resource to create although an earlier attempt may have created it already: it says that you looked at the provider and it is not there. Repeat it for each. --yes does not cover this")
 	cmd.Flags().BoolVar(&fullHashes, "full-hashes", false, "render every hash in full instead of the default 12-char short form")
 
@@ -788,7 +795,7 @@ func resolveBareShipTarget(cmd *cobra.Command, ledgerDir, stack string) (string,
 		return "", fmt.Errorf("list plan store: %w", err)
 	}
 	if len(candidates) == 0 {
-		return "", errors.New("no plans in .ubx/plans/ -- run `ubx plan` or `ubx scan --propose` first, or pass a hash explicitly")
+		return "", errors.New("no plans in .ubx/plans/ -- run `ubx plan` or `ubx scan --propose adopt` first, or pass a hash explicitly")
 	}
 
 	out := cmd.OutOrStdout()

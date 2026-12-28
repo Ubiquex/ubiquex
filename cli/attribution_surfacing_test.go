@@ -36,7 +36,7 @@ func TestScan_Card_SurfacesUnattributedReason(t *testing.T) {
 	// CloudTrail attribution.
 	out, err := runUbx(t, env, "scan",
 		"--provider", fakeProviderBinary, "--stack", "payments", "--type", "fake_widget", "--name", "widget-attr-card",
-		"--lookup", `{"name":"widget-attr-card","tags":{"env":"staging"}}`,
+		"--lookup", `{"name":"widget-attr-card","tags":{"env":"staging"}}`, "--propose", "adopt",
 		"--ledger-dir", ledgerDir,
 	)
 	requireExitCode(t, err, 1, out)
@@ -66,7 +66,7 @@ func TestWhy_SurfacesUnattributedReason(t *testing.T) {
 	driftPath := filepath.Join(ledgerDir, "drift.json")
 	scanOut, err := runUbx(t, env, "scan",
 		"--provider", fakeProviderBinary, "--stack", "payments", "--type", "fake_widget", "--name", "widget-attr-blame",
-		"--lookup", `{"name":"widget-attr-blame","tags":{"env":"staging"}}`,
+		"--lookup", `{"name":"widget-attr-blame","tags":{"env":"staging"}}`, "--propose", "adopt",
 		"--ledger-dir", ledgerDir, "--out", driftPath,
 	)
 	requireExitCode(t, err, 1, scanOut)
@@ -105,7 +105,7 @@ func TestShip_WarnsBeforeAcceptingRecentUnattributedAdopt(t *testing.T) {
 	// exactly the path `ubx ship`'s own inline accept consumes.
 	scanOut, err := runUbx(t, env, "scan",
 		"--provider", fakeProviderBinary, "--stack", "payments", "--type", "fake_widget", "--name", "widget-attr-warn",
-		"--lookup", `{"name":"widget-attr-warn","tags":{"env":"staging"}}`,
+		"--lookup", `{"name":"widget-attr-warn","tags":{"env":"staging"}}`, "--propose", "adopt",
 		"--ledger-dir", ledgerDir,
 	)
 	requireExitCode(t, err, 1, scanOut)

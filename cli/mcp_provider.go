@@ -29,6 +29,10 @@ type stackReaders struct {
 	cfg  *Config
 	salt []byte
 
+	// noSalt is that salt isn't the one the ledger's fingerprints were made
+	// with, so none of them can be compared with a live one.
+	noSalt bool
+
 	pool     *providerPool
 	declared []resolver.DeclaredProvider
 
@@ -91,24 +95,8 @@ func newStackReaders(cfg *Config, salt []byte) (*stackReaders, error) {
 // does.
 func (r *stackReaders) forResource(ctx context.Context, addr core.Address, recorded *core.ProviderRef) (*stackProvider, error) {
 	if r.pool == nil {
-		if r.single == nil {
-			path, source, version := "", "", ""
-			switch {
-			case r.cfg.Provider.Path != "":
-				path = r.cfg.Provider.Path
-			default:
-				source, version = r.cfg.Provider.Source, r.cfg.Provider.Version
-			}
-			bin, _, err := resolveProviderBinary(ctx, path, source, version)
-			if err != nil {
-				return nil, err
-			}
-			client, err := provider.Launch(ctx, bin)
-			if err != nil {
-				return nil, err
-			}
-			r.single = newStateReader(client.Provider, r.salt, source)
-			r.singleSource, r.singleClose = source, client.Close
+		if err := r.launchSingle(ctx); err != nil {
+			return nil, err
 		}
 		return &stackProvider{Reader: r.single, Config: r.singleConfig, Source: r.singleSource}, nil
 	}
@@ -142,6 +130,32 @@ func (r *stackReaders) forResource(ctx context.Context, addr core.Address, recor
 		config = json.RawMessage("{}")
 	}
 	return &stackProvider{Reader: reader, Config: config, Source: source}, nil
+}
+
+// launchSingle starts the one provider of a stack that has no table of them,
+// if it isn't running yet.
+func (r *stackReaders) launchSingle(ctx context.Context) error {
+	if r.single != nil {
+		return nil
+	}
+	path, source, version := "", "", ""
+	switch {
+	case r.cfg.Provider.Path != "":
+		path = r.cfg.Provider.Path
+	default:
+		source, version = r.cfg.Provider.Source, r.cfg.Provider.Version
+	}
+	bin, _, err := resolveProviderBinary(ctx, path, source, version)
+	if err != nil {
+		return err
+	}
+	client, err := provider.Launch(ctx, bin)
+	if err != nil {
+		return err
+	}
+	r.single = newStateReader(client.Provider, r.salt, source)
+	r.singleSource, r.singleClose = source, client.Close
+	return nil
 }
 
 func (r *stackReaders) Close() error {

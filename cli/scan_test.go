@@ -308,6 +308,7 @@ func TestScanAcceptWhy(t *testing.T) {
 		"--type", "fake_widget",
 		"--name", "widget1",
 		"--lookup", `{"name":"widget1","tags":{"env":"staging"}}`,
+		"--propose", "adopt",
 		"--ledger-dir", ledgerDir,
 		"--out", filepath.Join(ledgerDir, "drift.json"),
 		"--no-attribution", // hermetic: never touch real AWS CloudTrail from this suite (see attribution_test.go for the gated live/fake-lookup coverage)

@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"reflect"
 	"sort"
 	"strconv"
 
@@ -44,6 +45,32 @@ func IsRedactedValue(raw json.RawMessage) bool {
 		return false
 	}
 	return isRedactedMarker(m)
+}
+
+// SameButFingerprints reports whether a and b are the same but for what their
+// $redacted markers say. Where the two were made with different salts, that is
+// all a comparison can tell.
+func SameButFingerprints(a, b json.RawMessage) bool {
+	x, errX := decodeAny(a)
+	y, errY := decodeAny(b)
+	return errX == nil && errY == nil && reflect.DeepEqual(blankMarkers(x), blankMarkers(y))
+}
+
+func blankMarkers(v any) any {
+	switch t := v.(type) {
+	case map[string]any:
+		if isRedactedMarker(t) {
+			return map[string]any{RedactedMarkerKey: nil}
+		}
+		for k := range t {
+			t[k] = blankMarkers(t[k])
+		}
+	case []any:
+		for i := range t {
+			t[i] = blankMarkers(t[i])
+		}
+	}
+	return v
 }
 
 // CountRedacted counts how many $redacted markers appear anywhere within

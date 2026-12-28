@@ -11,8 +11,9 @@ import (
 	"github.com/ubiquex/ubiquex/provider"
 )
 
-// runScanFleet is UBI-49 residual round 1's "fleet-scoped --propose": bare
-// `ubx scan --propose <mode>` with a stack resolved (by flag or config)
+// runScanFleet is UBI-49 residual round 1's "fleet-scoped --propose":
+// `ubx scan --propose <mode>` (without --propose it is scanLook, UBI-375)
+// with a stack resolved (by flag or config)
 // but no --type/--name walks every address the stack's own ledger already
 // tracks (core.Ledger.Fleet,
 // ubiquex-knowledge/records/retired/architecture.md — Fleet status) instead of demanding a
@@ -31,7 +32,7 @@ func runScanFleet(ctx context.Context, out io.Writer, st *styler, ledger *core.L
 		return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --stack %s: %w", stack, err)}
 	}
 	if len(fleet) == 0 {
-		fmt.Fprintf(out, "0 resource(s) tracked for stack %s -- nothing to scan (create one first with ubx plan and ubx ship, or adopt one with ubx scan --type, --name and --lookup)\n", stack)
+		noteNothingToScan(out, stack)
 		return nil
 	}
 

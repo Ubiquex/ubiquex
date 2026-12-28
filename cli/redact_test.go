@@ -96,6 +96,7 @@ func TestScan_RedactsSensitiveAttribute_AdoptionAndDriftBothDirections(t *testin
 		"--name", "widget1",
 		"--lookup", `{"id":"widget1"}`,
 		"--ledger-dir", ledgerDir,
+		"--propose", "adopt",
 		"--out", driftPath,
 		"--no-attribution",
 	)

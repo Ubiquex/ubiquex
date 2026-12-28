@@ -58,6 +58,7 @@ func TestScan_AttributionDegradesGracefully_NoCredentials(t *testing.T) {
 		"--type", "fake_widget",
 		"--name", "widget-attribution",
 		"--lookup", `{"name":"widget-attribution","tags":{"env":"staging"}}`,
+		"--propose", "adopt",
 		"--ledger-dir", ledgerDir,
 		"--out", filepath.Join(ledgerDir, "drift.json"),
 	)

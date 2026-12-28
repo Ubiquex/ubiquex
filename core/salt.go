@@ -33,6 +33,9 @@ func (l *Ledger) Salt() ([]byte, error) {
 	} else if found {
 		return b, nil
 	}
+	if b := l.unsavedSalt(); b != nil {
+		return b, nil
+	}
 
 	salt := make([]byte, 32)
 	if _, err := rand.Read(salt); err != nil {
@@ -54,6 +57,38 @@ func (l *Ledger) Salt() ([]byte, error) {
 	default:
 		return nil, fmt.Errorf("generate ledger salt: %w", err)
 	}
+}
+
+// SaltToLook is Salt for a caller that only looks and writes nothing. If the
+// store has none, which is so in a fresh clone, found is false and the salt is
+// a new one that only this Ledger and its views know, and Salt gives them that
+// one too. What it fingerprints can't be compared with what the ledger holds.
+func (l *Ledger) SaltToLook() (salt []byte, found bool, err error) {
+	if salt, found, err = l.store.ReadSalt(context.Background()); err != nil {
+		return nil, false, fmt.Errorf("read ledger salt: %w", err)
+	}
+	if found {
+		return salt, true, nil
+	}
+	l.clear.mu.Lock()
+	defer l.clear.mu.Unlock()
+	if l.clear.unsaved == nil {
+		salt := make([]byte, 32)
+		if _, err := rand.Read(salt); err != nil {
+			return nil, false, fmt.Errorf("make a salt: %w", err)
+		}
+		l.clear.unsaved, l.clear.salt = salt, salt
+	}
+	return l.clear.unsaved, false, nil
+}
+
+func (l *Ledger) unsavedSalt() []byte {
+	if l.clear == nil {
+		return nil
+	}
+	l.clear.mu.Lock()
+	defer l.clear.mu.Unlock()
+	return l.clear.unsaved
 }
 
 // ensureGitignored makes sure entry is listed in dir's .gitignore,
