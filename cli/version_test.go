@@ -267,7 +267,7 @@ func TestWarnIfBinaryOlderThanCheckout(t *testing.T) {
 			// A released build was never built against anyone's checkout
 			// and has nothing to compare against.
 			name:    "a released build says nothing",
-			version: "0.6.0", built: "aaaaaaa", head: "bbbbbbb", isAncestor: true, wantWarn: false,
+			version: "1.2.3", built: "aaaaaaa", head: "bbbbbbb", isAncestor: true, wantWarn: false,
 		},
 		{
 			name:    "outside a git checkout",

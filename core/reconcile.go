@@ -34,13 +34,14 @@ const (
 )
 
 // olderUbxNote is the resource of a data_source input that a plan to record a
-// resource as gone has, and that is no data source (UBI-359). Every ubx that
-// can destroy a resource, from v0.3.0 on, checks a change's data sources
-// before anything else, and refuses one whose resource is not an address with
-// that text in the message. So does one up to v0.6.0, which drops a field it
-// doesn't know without a word and would destroy a resource that is back. (If
-// the stack has a table of providers, it stops one step before that, and says
-// only that provider "" is not declared.)
+// resource as gone has, and that is no data source (UBI-359). It is for a ubx
+// built before 20 December 2026 (commit f6e04454), which drops a field it
+// doesn't know and would destroy a resource that is back. Every ubx built since
+// 25 August 2026 (commit 0fe29e3b) checks a change's data sources before
+// anything else, and refuses one whose resource is not an address with that
+// text in the message. No release that can destroy a resource is older. (If the
+// stack has a table of providers, it stops one step before that, and says only
+// that provider "" is not declared.)
 //
 // It must not parse as an address, and entries hold it, so it stays as it is.
 const olderUbxNote = "upgrade ubx: this only records a resource as gone, and this version would destroy it"

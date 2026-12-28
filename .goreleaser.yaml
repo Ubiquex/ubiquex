@@ -4,11 +4,12 @@ project_name: ubx
 
 # No `before: hooks: - go mod tidy`, deliberately.
 #
-# It used to run here and it is why v0.3.0's own released binary reported
-# 0.3.0+5c6f8a2-DIRTY. Reproduced on a completely fresh recursive clone
-# at that tag: git status is empty, then `go mod tidy` rewrites go.mod
-# (-19 lines) and go.sum (-33 lines), and every binary compiled after
-# that is stamped dirty by Go's own vcs.modified build setting.
+# It used to run here and it is why the binary released from commit
+# 5c6f8a2 (5 September 2026) reported itself as -DIRTY. Reproduced on a
+# completely fresh recursive clone at that commit: git status is empty,
+# then `go mod tidy` rewrites go.mod (-19 lines) and go.sum (-33 lines),
+# and every binary compiled after that is stamped dirty by Go's own
+# vcs.modified build setting.
 #
 # GoReleaser's own git-cleanliness validation runs BEFORE these hooks, so
 # it saw a clean tree and raised nothing while its own hook dirtied it.

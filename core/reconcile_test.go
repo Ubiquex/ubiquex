@@ -307,10 +307,10 @@ func TestAccept_ReconcileWaitsForAnApply(t *testing.T) {
 }
 
 // TestOnlyIfGone_SaidTheThreeWaysOrNone: the resolution input tells this ubx,
-// the field one that doesn't know that input, and the note one up to v0.6.0
-// (UBI-359). A draft that has only some of them is refused. An accepted entry
-// can be from before the last two, and is as good; one that has the field and
-// not the input is not, and still destroys nothing.
+// the field one that doesn't know that input, and the note one that drops a
+// field it doesn't know (UBI-359). A draft that has only some of them is
+// refused. An accepted entry can be from before the last two, and is as good;
+// one that has the field and not the input is not, and still destroys nothing.
 func TestOnlyIfGone_SaidTheThreeWaysOrNone(t *testing.T) {
 	addr := Address{Stack: "payments", Type: "fake_widget", Name: "a"}
 	field := func(p *Proposal, v bool) { p.Delta.Destroys[0].OnlyIfGone = v }
@@ -364,9 +364,9 @@ func TestOnlyIfGone_SaidTheThreeWaysOrNone(t *testing.T) {
 	}
 }
 
-// TestOlderUbxNote_IsRefusedByThem: what makes an ubx up to v0.6.0 refuse is
-// that this is a data_source whose resource is not an address. This ubx does
-// not take it for one.
+// TestOlderUbxNote_IsRefusedByThem: what makes an ubx refuse that drops a field
+// it doesn't know is that this is a data_source whose resource is not an
+// address. This ubx does not take it for one.
 func TestOlderUbxNote_IsRefusedByThem(t *testing.T) {
 	p := goneFixture()
 	in := p.Resolution.Inputs[len(p.Resolution.Inputs)-1]
