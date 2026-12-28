@@ -134,8 +134,8 @@ func planRestore(l *core.Ledger, st *servedStack, providers []resolver.DeclaredP
 }
 
 // restoreTarget is the proposal of stack that to names. One that is another
-// stack's and one that is nobody's get the same answer, and an alias, which
-// is another word for a proposal of any stack, is never looked up.
+// stack's and one that is nobody's get the same answer. A name
+// that somebody gave a proposal, as an older ubx let them, is never looked up.
 func restoreTarget(l *core.Ledger, stack, to string) (*core.Proposal, error) {
 	ref := strings.ToLower(strings.TrimSpace(to))
 	const takes = "restore.to is the id of a proposal in this stack's ledger, or a unique prefix of one, as history lists them. Aliases are not accepted"

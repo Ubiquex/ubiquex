@@ -38,7 +38,7 @@ func newWhyCmd() *cobra.Command {
 	)
 
 	cmd := &cobra.Command{
-		Use:   "why <proposal-id-or-alias> | <stack>.<type>.<name>",
+		Use:   "why <proposal-id> | <stack>.<type>.<name>",
 		Short: "Explain an accepted proposal, or a resource's full proposal history",
 		Args:  cobra.ExactArgs(1),
 		// Exit code is a CI contract (UBI-20, docs/exit-codes.mdx): 0 or
@@ -58,34 +58,20 @@ func newWhyCmd() *cobra.Command {
 			out := cmd.OutOrStdout()
 			st := newStylerFull(cmd, fullHashes)
 
-			// UBI-228: args[0] may be a human-readable alias (ubx alias
-			// set) rather than a hash or an address -- tried only when it
-			// matches neither existing shape, so a raw hash or a real
-			// <stack>.<type>.<name> address behaves exactly as before
-			// this ticket. A failed alias lookup falls through silently;
-			// the existing "not a valid proposal ID or resource address"
-			// error below is still the single source of truth for
-			// "neither shape matched," now also naming alias as a third
-			// option.
 			whyArg := args[0]
-			if !proposalIDPattern.MatchString(whyArg) {
-				if _, ok := core.ParseAddress(whyArg); !ok {
-					resolved, resolvedStack, aerr := resolveHeadOrAlias(ledgerDir, stack, whyArg)
-					switch {
-					case aerr == nil:
-						whyArg = resolved
-						if resolvedStack != "" {
-							stack = resolvedStack
-						}
-					case errors.Is(aerr, ErrRefAmbiguous), errors.Is(aerr, ErrRefTooShort):
-						// These two carry their own advice and have to
-						// survive: one names the candidates, the other says
-						// how many characters are missing. The generic
-						// message below would throw both away and tell the
-						// reader their hash was malformed when it was merely
-						// short or shared.
-						return &ExitCodeError{Code: 2, Err: aerr}
-					}
+			if !proposalIDPattern.MatchString(whyArg) && isHexRef(whyArg) {
+				full, err := resolveProposalPrefix(ledgerDir, whyArg)
+				switch {
+				case err == nil:
+					whyArg = full
+				case errors.Is(err, ErrRefAmbiguous), errors.Is(err, ErrRefTooShort):
+					// These two carry their own advice and have to
+					// survive: one names the candidates, the other says
+					// how many characters are missing. The generic
+					// message below would throw both away and tell the
+					// reader their hash was malformed when it was merely
+					// short or shared.
+					return &ExitCodeError{Code: 2, Err: err}
 				}
 			}
 
@@ -146,7 +132,7 @@ func newWhyCmd() *cobra.Command {
 
 			addr, ok := core.ParseAddress(whyArg)
 			if !ok {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("%q is not a proposal hash or a prefix of one, a resource address (<stack>.<type>.<name>), or a known alias -- `ubx history` lists real candidates", args[0])}
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("%q is not a proposal hash or a prefix of one, or a resource address (<stack>.<type>.<name>) -- `ubx history` lists real candidates", args[0])}
 			}
 			// The address itself already names its own stack -- used
 			// directly, regardless of --stack/config's own default, since
@@ -507,7 +493,7 @@ func renderDestroys(out io.Writer, st *styler, destroys []core.DestroyEntry, ind
 	// UBI-77: one blank line between consecutive destroy blocks -- the
 	// identical i>0 convention renderCreates already uses (its own doc
 	// comment: "one empty line separates resource blocks"). Before this,
-	// nothing separated a multi-address `ubx terminate` receipt's own
+	// nothing separated the receipt of several destroys' own
 	// destroy entries at all: the first block's own leading blank comes
 	// from the section header above it, the last block's own trailing
 	// blank comes from renderPlanReceipt's post-delta spacer below it, but

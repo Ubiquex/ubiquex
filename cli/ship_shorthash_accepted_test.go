@@ -38,9 +38,9 @@ func TestShip_ShortHash_AlreadyAcceptedProposal_ResolvesAgainstLedger(t *testing
 		t.Fatalf("ubx accept (adopt): %v", err)
 	}
 
-	termOut, err := runUbx(t, env, "terminate", addr, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+	termOut, err := planDestroy(t, env, ledgerDir, addr, "--provider", fakeProviderBinary)
 	if err != nil {
-		t.Fatalf("ubx terminate: %v\noutput: %s", err, termOut)
+		t.Fatalf("plan the destroy: %v\noutput: %s", err, termOut)
 	}
 	planHash := mustExtractPlanHash(t, ledgerDir, termOut)
 

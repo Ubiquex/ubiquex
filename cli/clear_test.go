@@ -218,9 +218,9 @@ func TestClear_TheResourceCanStillBeChanged(t *testing.T) {
 func TestClear_DestroyFromTheCLI(t *testing.T) {
 	h, _, _ := clearStack(t)
 	files := ledgerFiles(t, h.root)
-	out, err := runUbx(t, nil, "terminate", vaultAddr, "--provider", fakeProviderBinary, "--ledger-dir", h.root)
+	out, err := planDestroy(t, nil, h.root, vaultAddr, "--provider", fakeProviderBinary)
 	if err != nil {
-		t.Fatalf("terminate: %v\n%s", err, out)
+		t.Fatalf("plan the destroy: %v\n%s", err, out)
 	}
 	hash := mustExtractPlanHash(t, h.root, out)
 	shipped, err := runUbx(t, nil, "ship", hash, "--provider", fakeProviderBinary, "--ledger-dir", h.root, "--yes", "--confirm-destroys")
@@ -242,13 +242,10 @@ func TestClear_DestroyFromTheCLI(t *testing.T) {
 func TestClear_RestoreShowsNoOldValue(t *testing.T) {
 	h, created, _ := clearStack(t)
 	files := ledgerFiles(t, h.root)
-	out, err := runUbx(t, nil, "restore", created, "--provider", fakeProviderBinary, "--ledger-dir", h.root)
-	if err == nil {
-		t.Fatalf("planned:\n%s", out)
-	}
-	saysAll(t, "the refusal", err.Error(), []string{"one.token", "Set the attribute from a secret"})
-	if strings.Contains(out+err.Error(), "Clear-") {
-		t.Errorf("the value is shown: %v\n%s", err, out)
+	refusal := callToolError(t, h.session, "plan", restoreArgs(created))
+	saysAll(t, "the refusal", refusal, []string{"one.token", "Set the attribute from a secret"})
+	if strings.Contains(refusal, "Clear-") {
+		t.Errorf("the value is shown: %s", refusal)
 	}
 	for path, content := range snapshot(t, h.root) {
 		if files[path] == "" && strings.Contains(content, "Clear-") {

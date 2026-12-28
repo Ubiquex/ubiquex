@@ -115,9 +115,9 @@ func TestPlan_DestroyInAnotherStackIsRefused(t *testing.T) {
 	if !strings.Contains(err.Error(), "can only target its own stack") {
 		t.Fatalf("ubx plan: %v", err)
 	}
-	// terminate takes its stack from the address, so it is not affected.
-	if out, err := runUbx(t, nil, "terminate", billingAddr, "--provider", fakeProviderBinary, "--ledger-dir", payments); err != nil {
-		t.Fatalf("ubx terminate %s: %v\n%s", billingAddr, err, out)
+	// An intent of the stack that has it is not affected.
+	if out, err := planDestroy(t, nil, payments, billingAddr, "--provider", fakeProviderBinary); err != nil {
+		t.Fatalf("plan the destroy %s: %v\n%s", billingAddr, err, out)
 	}
 }
 

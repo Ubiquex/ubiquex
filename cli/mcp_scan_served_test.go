@@ -204,9 +204,9 @@ func TestMCPScan_WritesOnlyTheSalt(t *testing.T) {
 func TestMCPScan_RefusedCalls(t *testing.T) {
 	g := newApplyGate(t)
 	destroyed := seedShippedWidget(t, g.root, "payments", "old")
-	planOut, err := runUbx(t, nil, "terminate", destroyed, "--provider", fakeProviderBinary, "--ledger-dir", g.root)
+	planOut, err := planDestroy(t, nil, g.root, destroyed, "--provider", fakeProviderBinary)
 	if err != nil {
-		t.Fatalf("terminate: %v\n%s", err, planOut)
+		t.Fatalf("plan the destroy: %v\n%s", err, planOut)
 	}
 	if out, err := runUbx(t, nil, "ship", mustExtractPlanHash(t, g.root, planOut), "--provider", fakeProviderBinary, "--ledger-dir", g.root, "--yes", "--confirm-destroys"); err != nil {
 		t.Fatalf("ship: %v\n%s", err, out)

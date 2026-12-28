@@ -105,11 +105,7 @@ func TestRestore_CarriesProvenanceForward(t *testing.T) {
 	resolveAcceptShip(t, dir, ledgerDir, env, restoreProvDestroyIntent, "destroy-a", "--confirm-destroys")
 	resolveAcceptShip(t, dir, ledgerDir, env, restoreProvRecreateIntent, "recreate-a-v2")
 
-	restoreOut, err := runUbx(t, env, "restore", targetHead, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir, "--timeout", "60s")
-	if err != nil {
-		t.Fatalf("ubx restore: %v\noutput: %s", err, restoreOut)
-	}
-	restoreID := extractProposalHash(t, restoreOut)
+	restoreID := planRestoreOf(t, ledgerDir, targetHead)
 	raw, err := readPlanFileForTest(t, ledgerDir, restoreID)
 	if err != nil {
 		t.Fatalf("read restore plan: %v", err)
@@ -152,11 +148,7 @@ func TestRestore_HandWrittenStaysHandWritten(t *testing.T) {
 	resolveAcceptShip(t, dir, ledgerDir, env, restoreDestroyAIntent, "batch2-destroy-a", "--confirm-destroys")
 	resolveAcceptShip(t, dir, ledgerDir, env, restoreRecreateAIntent, "batch2-recreate-a")
 
-	restoreOut, err := runUbx(t, env, "restore", targetHead, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir, "--timeout", "60s")
-	if err != nil {
-		t.Fatalf("ubx restore: %v\noutput: %s", err, restoreOut)
-	}
-	restoreID := extractProposalHash(t, restoreOut)
+	restoreID := planRestoreOf(t, ledgerDir, targetHead)
 	raw, err := readPlanFileForTest(t, ledgerDir, restoreID)
 	if err != nil {
 		t.Fatalf("read restore plan: %v", err)

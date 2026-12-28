@@ -1,0 +1,122 @@
+{
+  "schema_version": 3,
+  "id": "8e6f3a234e067b272b07bf8e818418d6b8f7839eba5c67ecec07d3b05a585707",
+  "stack": "payments",
+  "parent": "11418af78ac97650a5c947cceff477e537e177220b67d3accbc3c77a11db0097",
+  "kind": "change",
+  "intent": {
+    "summary": "restore payments to ledger head 93b521328a62…",
+    "sources": [
+      {
+        "kind": "restore",
+        "ref": "93b521328a62e0fe7f1616d495cdf659874c0292368d6f7b233da6e6cc791a21"
+      }
+    ]
+  },
+  "delta": {
+    "modifies": [
+      {
+        "target": {
+          "stack": "payments",
+          "type": "fake_vault",
+          "name": "a"
+        },
+        "before": {
+          "note": "two"
+        },
+        "after": {
+          "note": "one"
+        },
+        "provider": {
+          "source": "",
+          "version": ""
+        }
+      }
+    ],
+    "destroys": [
+      {
+        "address": {
+          "stack": "payments",
+          "type": "fake_vault",
+          "name": "c"
+        },
+        "state": {
+          "api_key": null,
+          "deep": null,
+          "groups": null,
+          "hosts": null,
+          "id": "vault-vault-c",
+          "keyed": null,
+          "login": [],
+          "many": null,
+          "name": "vault-c",
+          "note": "one",
+          "one": null,
+          "password": null,
+          "report": null,
+          "settings": null,
+          "skip_snapshot": null,
+          "some": null,
+          "tags": null,
+          "zone": null
+        },
+        "provider": {
+          "source": "",
+          "version": ""
+        }
+      }
+    ]
+  },
+  "resolution": {
+    "resolved_at": "2026-12-28T16:20:29Z",
+    "inputs": [
+      {
+        "kind": "live_state",
+        "resource": "payments.fake_vault.a",
+        "observed_hash": "1db84bbbe1ea7c51955ab8ea70a87905406d6a922f099190f36f70b07a8edf9e",
+        "lookup": {
+          "id": "vault-vault-a",
+          "name": "vault-a"
+        }
+      },
+      {
+        "kind": "destroy_target",
+        "resource": "payments.fake_vault.c",
+        "observed_hash": "2f50224ca2d523123eb04e9036158c6b265f9cf9e68e6a9a00c16f9a9de17a28",
+        "lookup": {
+          "id": "vault-vault-c",
+          "name": "vault-c"
+        }
+      },
+      {
+        "kind": "cross_stack_orphan_check",
+        "resource": "payments.fake_vault.c",
+        "observed_hash": "",
+        "status": "not_performed"
+      },
+      {
+        "kind": "restore_target",
+        "resource": "",
+        "from": "93b521328a62e0fe7f1616d495cdf659874c0292368d6f7b233da6e6cc791a21",
+        "observed_hash": "",
+        "status": "applied 2026-12-28T16:20:29Z"
+      }
+    ]
+  },
+  "cost_delta": {
+    "monthly_usd": 0
+  },
+  "blast_radius": {
+    "creates": 0,
+    "modifies": 1,
+    "destroys": 1
+  },
+  "acceptance": {
+    "method": "local",
+    "approvers": [
+      "root"
+    ],
+    "accepted_at": "2026-12-28T16:20:29Z"
+  },
+  "status": "accepted"
+}

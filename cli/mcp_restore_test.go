@@ -329,8 +329,7 @@ func TestPlanRestore_ToIsAnIDOrAPrefix(t *testing.T) {
 			t.Errorf("%s: %s", to, p.Render)
 		}
 	}
-	withConfigSearchDir(t, h.root)
-	ubx(t, "alias", "set", "beefcafe", created, "--ledger-dir", h.root)
+	writeFile(t, filepath.Join(h.root, ".ubx", "aliases.json"), `{"schema_version": 1, "aliases": {"payments": {"beefcafe": {"head": "`+created+`"}}}}`)
 	pending := h.plan(t, change("change it", vault("modify", obj{"note": "three"}))).ProposalHash
 	other := newChangeHarness(t)
 	others := other.planApproved(t, createWidgetB)
@@ -808,46 +807,4 @@ func TestPlanRestore_WhyAndHistorySayWhatItWas(t *testing.T) {
 	if out := ubx(t, "why", p.ProposalHash, "--ledger-dir", h.root, "--full-hashes"); !strings.Contains(out, "restored ledger head") {
 		t.Errorf("ubx why:\n%s", out)
 	}
-}
-
-// TestRestore_CLIMakesTheSameChange: `ubx restore` and plan's restore make
-// one change, from the summary down to the delta.
-func TestRestore_CLIMakesTheSameChange(t *testing.T) {
-	h := vaultStack(t)
-	vaultApplied(t, h, change("add b", vault("create", obj{"note": "one", "password": ref("db_password")})))
-	to := vaultApplied(t, h, change("add c", vaultAs("c", "create", obj{"password": ref("other")})))
-	vaultApplied(t, h, change("change b", vault("modify", obj{"note": "two", "password": ref("other")})))
-	vaultApplied(t, h, destroyed("c"))
-	vaultApplied(t, h, change("add d", vaultAs("d", "create", nil)))
-	withConfigSearchDir(t, h.root)
-	tool := sameByCLI(t, h, to)
-	if want := [3]int64{1, 1, 1}; [3]int64{tool.BlastRadius.Creates, tool.BlastRadius.Modifies, tool.BlastRadius.Destroys} != want || len(tool.Intent.Sources) != 1 || tool.Kind != core.KindChange {
-		t.Errorf("%+v", tool)
-	}
-}
-
-// sameByCLI is the restore to to, which `ubx restore` and plan have to make the
-// same.
-func sameByCLI(t *testing.T, h *changeHarness, to string) *core.Proposal {
-	t.Helper()
-	out := ubx(t, "restore", to, "--ledger-dir", h.root)
-	saysAll(t, "ubx restore", out, []string{"restoring payments -> ledger head " + to[:12], "\nplan: ", "\nubx-proposal: ", "\nnext: "})
-	byCLI, err := readPlanFile(h.root, mustExtractPlanHash(t, h.root, out))
-	if err != nil {
-		t.Fatal(err)
-	}
-	tool, err := readPlanFile(h.root, h.planRestore(t, to).ProposalHash)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if byCLI.Intent.Summary != "restore payments to ledger head "+displayHash(to, false) {
-		t.Errorf("summary %q", byCLI.Intent.Summary)
-	}
-	byCLI.Intent.Summary, byCLI.Resolution.ResolvedAt = tool.Intent.Summary, tool.Resolution.ResolvedAt
-	a, _ := json.MarshalIndent(byCLI, "", " ")
-	b, _ := json.MarshalIndent(tool, "", " ")
-	if string(a) != string(b) {
-		t.Errorf("ubx restore:\n%s\nplan:\n%s", a, b)
-	}
-	return tool
 }

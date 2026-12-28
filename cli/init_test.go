@@ -490,8 +490,8 @@ func TestInit_DynamicSource_KeyedByShortName(t *testing.T) {
 
 // TestInit_SourceStillWritesThirdparty guards the sibling flag against
 // regression. --source was deliberately NOT repointed: it means the same
-// thing on eleven commands (init, plan, resolve, scan, ship, status,
-// promote, restore, render, terminate, config), and making it mean
+// thing on every command that has it (plan, resolve, scan and ship among
+// them), and making it mean
 // something different on init alone would let `ubx init --source X`
 // succeed and `ubx plan --source X` then fail at a distance.
 func TestInit_SourceStillWritesThirdparty(t *testing.T) {

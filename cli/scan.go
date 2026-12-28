@@ -593,13 +593,6 @@ func renderScanCard(out io.Writer, st *styler, p *core.Proposal, hash string) {
 // own underlying proposal(s) carry blast_radius.destroys > 0 -- ubx ship
 // refuses those without a confirm flag, so the hint is actively
 // misleading (missing a flag it will demand) if that's left off (UBI-77).
-// --confirm-terminate is the one human-facing spelling shown here
-// regardless of whether the proposal came from `ubx terminate` or a
-// hand-authored destroys[] intent (the founder's own "decide at build"
-// resolution, taken the same direction as shipping/shipped: one
-// vocabulary, not two names for the same wire-level --confirm-destroys
-// flag) -- ship.go's own flag parsing accepts it as a real alias, never
-// just cosmetic text here.
 func nextShipHint(hashes []string, needsConfirm bool) string {
 	var base string
 	switch len(hashes) {
@@ -611,7 +604,7 @@ func nextShipHint(hashes []string, needsConfirm bool) string {
 		base = "ubx ship <hash>"
 	}
 	if needsConfirm {
-		base += " --confirm-terminate"
+		base += " --confirm-destroys"
 	}
 	return base
 }

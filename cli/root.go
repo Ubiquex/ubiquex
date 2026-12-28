@@ -43,12 +43,9 @@ func NewRootCmd() *cobra.Command {
 	root.AddCommand(newStatsCmd())
 	root.AddCommand(newAddressesCmd())
 	root.AddCommand(newPromoteCmd())
-	root.AddCommand(newTerminateCmd())
 	root.AddCommand(newProvidersCmd())
 	root.AddCommand(newStoreCmd())
 	root.AddCommand(newHistoryCmd())
-	root.AddCommand(newRestoreCmd())
-	root.AddCommand(newAliasCmd())
 
 	return root
 }

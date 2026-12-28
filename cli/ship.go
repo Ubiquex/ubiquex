@@ -49,19 +49,18 @@ var errShipDeclined = errors.New("ship: declined")
 // unwanted ceremony on top of a decision already made deliberately.
 func newShipCmd() *cobra.Command {
 	var (
-		ledgerDir        string
-		stack            string
-		providerPath     string
-		source           string
-		providerVersion  string
-		providerConfig   string
-		timeout          time.Duration
-		jsonOut          bool
-		confirmDestroys  bool
-		confirmTerminate bool
-		yes              bool
-		fullHashes       bool
-		createAgain      []string
+		ledgerDir       string
+		stack           string
+		providerPath    string
+		source          string
+		providerVersion string
+		providerConfig  string
+		timeout         time.Duration
+		jsonOut         bool
+		confirmDestroys bool
+		yes             bool
+		fullHashes      bool
+		createAgain     []string
 	)
 
 	cmd := &cobra.Command{
@@ -87,8 +86,7 @@ acceptance already was the consent moment; if not found there, as a plan "ubx pl
 .ubx/plans/<hash>.json. For THAT path only, the full receipt renders again and a typed "yes" is
 required before anything is accepted or shipped -- the prompt IS the local-tier signing moment.
 --yes skips the prompt (for CI/scripts) but never the receipt render; a non-TTY without --yes
-refuses outright rather than hang or silently proceed. --confirm-terminate (or its unchanged
-wire-level name, --confirm-destroys -- both flags set the identical bool, UBI-77) is still
+refuses outright rather than hang or silently proceed. --confirm-destroys is still
 required, additively, for any plan with blast_radius.destroys > 0 -- two distinct consents for the
 irreversible class, checked before the prompt even renders. A plan consumed this way (accepted,
 whether shipped cleanly or not) is pruned from .ubx/plans/ so it never reappears as "latest".
@@ -199,7 +197,7 @@ consistency shows its own work instead of sitting silent.`,
 				// unlike before, this is no longer silent -- the receipt
 				// renders again and a typed "yes" is the real signing
 				// moment (or --yes, for automation).
-				draft, fullHash, verr := resolveAndValidatePlan(ledger, ledgerDir, hashArg, confirmDestroys || confirmTerminate)
+				draft, fullHash, verr := resolveAndValidatePlan(ledger, ledgerDir, hashArg, confirmDestroys)
 				if verr != nil {
 					return &ExitCodeError{Code: acceptErrorCode(verr), Err: fmt.Errorf("ship: %w", verr)}
 				}
@@ -410,8 +408,7 @@ consistency shows its own work instead of sitting silent.`,
 	cmd.Flags().StringVar(&providerConfig, "provider-config", "{}", "JSON object configuring the provider, e.g. {\"region\":\"us-east-1\"}")
 	cmd.Flags().DurationVar(&timeout, "timeout", 0, "start no resource after this time, and finish those that have begun (default: no limit for the whole)")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit one JSON document instead of human text")
-	cmd.Flags().BoolVar(&confirmDestroys, "confirm-destroys", false, "required for inline local-tier acceptance of any plan with blast_radius.destroys > 0 (ubiquex-knowledge/docs/engine/schema.md); unused when <hash> is already an accepted proposal, since that confirmation already happened at its own accept time -- --confirm-terminate is the identical flag under \"ubx terminate\"'s own human-facing name, either spelling satisfies the other")
-	cmd.Flags().BoolVar(&confirmTerminate, "confirm-terminate", false, "alias for --confirm-destroys -- the name \"ubx terminate\"'s own \"next:\" hint shows, since that's the verb a human actually typed; sets the identical requirement, either flag satisfies both")
+	cmd.Flags().BoolVar(&confirmDestroys, "confirm-destroys", false, "required for inline local-tier acceptance of any plan with blast_radius.destroys > 0 (ubiquex-knowledge/docs/engine/schema.md); unused when <hash> is already an accepted proposal, since that confirmation already happened at its own accept time")
 	cmd.Flags().BoolVar(&yes, "yes", false, "skip the interactive \"type yes\" confirmation for inline local-tier acceptance (for CI/scripts) -- the receipt still renders; required on a non-TTY, which never prompts")
 	cmd.Flags().StringArrayVar(&createAgain, "confirm-create-again", nil, "address of a resource to create although an earlier attempt may have created it already: it says that you looked at the provider and it is not there. Repeat it for each. --yes does not cover this")
 	cmd.Flags().BoolVar(&fullHashes, "full-hashes", false, "render every hash in full instead of the default 12-char short form")
@@ -469,7 +466,7 @@ func newShipPool(ctx context.Context, cfg *Config, secrets *applySecrets, salt [
 func resolveAndValidatePlan(ledger *core.Ledger, ledgerDir, hash string, confirmDestroys bool) (draft *core.Proposal, fullHash string, err error) {
 	// resolvePlanHash (UBI-49 finding #6) accepts hash as either a full
 	// content hash or a unique prefix of one -- whatever `ubx scan
-	// --propose`/`ubx terminate` printed as their own short "next: ubx
+	// --propose` printed as its own short "next: ubx
 	// ship <shorthash>" handoff, not just plan.go's own full-hash output.
 	fullHash, draft, err = resolvePlanHash(ledgerDir, hash)
 	if errors.Is(err, core.ErrAmbiguousKeys) || errors.Is(err, core.ErrMisspelledKey) {
@@ -793,7 +790,7 @@ func resolveBareShipTarget(cmd *cobra.Command, ledgerDir, stack string) (string,
 		return "", fmt.Errorf("list plan store: %w", err)
 	}
 	if len(candidates) == 0 {
-		return "", errors.New("no plans in .ubx/plans/ -- run `ubx plan`/`ubx scan --propose`/`ubx terminate` first, or pass a hash explicitly")
+		return "", errors.New("no plans in .ubx/plans/ -- run `ubx plan` or `ubx scan --propose` first, or pass a hash explicitly")
 	}
 
 	out := cmd.OutOrStdout()
@@ -1612,7 +1609,7 @@ func printShipReport(out io.Writer, st *styler, rec *core.ApplyRecord) {
 	}
 	if drifted := driftedDestroys(rec); len(drifted) > 0 {
 		fmt.Fprintf(out, "%s changed after the destroy was planned, so ubx did not destroy it. Shipping this again does not help while it differs. "+
-			"If it should still go: run `ubx scan --propose adopt` to have the ledger record what is there now, ship what it proposes, and then run `ubx terminate` again.\n", strings.Join(drifted, ", "))
+			"If it should still go: run `ubx scan --propose adopt` to have the ledger record what is there now, ship what it proposes, and then give `ubx plan` an intent file with it in destroys again.\n", strings.Join(drifted, ", "))
 	}
 }
 

@@ -11,11 +11,11 @@ import (
 	"github.com/ubiquex/ubiquex/core"
 )
 
-// The six commands that rejected a short hash, all resolving it now.
+// The commands that rejected a short hash, all resolving it now.
 //
 // Every receipt and every `ubx history` line prints a 12-character
-// truncated hash, and six commands then refused it. Three said so
-// (`why`, `alias set`, `restore`); three reported "proposal not found in
+// truncated hash, and six commands then refused it. Three said so (`why`
+// and two that are gone since); three reported "proposal not found in
 // ledger" (`promote`, `revert-plan`, `writeback`), which is worse
 // because the proposal does exist. `ship` alone accepted a prefix, so
 // this was an inconsistency inside the tool rather than a rule.
@@ -39,7 +39,7 @@ func TestShortHash_EverySurfaceResolvesAPrefix(t *testing.T) {
 			// hash invalid.
 			if err != nil {
 				msg := err.Error()
-				for _, bad := range []string{"not found in ledger", "is not a proposal hash", "no alias"} {
+				for _, bad := range []string{"not found in ledger", "is not a proposal hash"} {
 					if strings.Contains(msg, bad) {
 						t.Fatalf("%s rejected a real short hash: %v", verb, err)
 					}
@@ -47,13 +47,6 @@ func TestShortHash_EverySurfaceResolvesAPrefix(t *testing.T) {
 			}
 		})
 	}
-
-	t.Run("alias set", func(t *testing.T) {
-		out, err := runUbx(t, env, "alias", "set", "v1", short, "--ledger-dir", ledgerDir, "--stack", "payments")
-		if err != nil {
-			t.Fatalf("alias set with a short hash: %v\noutput: %s", err, out)
-		}
-	})
 }
 
 // Ambiguity refuses and names the candidates, rather than taking the
@@ -116,9 +109,7 @@ func TestShortHash_BelowFloorSaysSoRatherThanNotFound(t *testing.T) {
 	}
 }
 
-// A name carrying non-hex characters is an alias, not a reference, and
-// the two must not be confused. `alias set` used to report a real hash
-// as a missing alias name, which is the same confusion in reverse.
+// Anything with a character in it that is not hex is no reference.
 func TestIsHexRef(t *testing.T) {
 	for _, ok := range []string{"abcd", "0123456789abcdef", "ABCD"} {
 		if !isHexRef(ok) {
@@ -127,7 +118,7 @@ func TestIsHexRef(t *testing.T) {
 	}
 	for _, no := range []string{"", "v1", "prod-head", "abcz", "abc.def"} {
 		if isHexRef(no) {
-			t.Errorf("%q should read as a name, not a hex reference", no)
+			t.Errorf("%q should not read as a hex reference", no)
 		}
 	}
 }

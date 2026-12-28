@@ -1,21 +1,22 @@
 package cli
 
 import (
+	"encoding/json"
+	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
 
-// TestTerminate_HappyPath_ShipsAndTombstones is UBI-49 finding #7's own
-// acceptance test: a tracked address is terminated with no authoring
-// document at all -- the address is the whole spec -- saved to the plan
-// store like `ubx plan`, then shipped through the standard double
-// consent (--confirm-destroys at ship time, exactly like any other
-// destroy-carrying plan) into a real tombstone. Mirrors
+// TestDestroy_HappyPath_ShipsAndTombstones is UBI-49 finding #7's own
+// acceptance test: a tracked address is destroyed by an intent file that
+// has nothing but the address, given to `ubx plan`, then shipped through the
+// standard double consent (--confirm-destroys at ship time, exactly like any
+// other destroy-carrying plan) into a real tombstone. Mirrors
 // TestWhy_RendersDestroyedResource's own adopt-then-destroy setup, but
-// through `ubx terminate` instead of a hand-written destroys[] intent
-// file + separate `ubx resolve`/`ubx accept`.
-func TestTerminate_HappyPath_ShipsAndTombstones(t *testing.T) {
+// without a separate `ubx resolve`/`ubx accept`.
+func TestDestroy_HappyPath_ShipsAndTombstones(t *testing.T) {
 	ledgerDir := t.TempDir()
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 	addr := "payments.fake_widget.old-widget"
@@ -34,9 +35,9 @@ func TestTerminate_HappyPath_ShipsAndTombstones(t *testing.T) {
 		t.Fatalf("ubx accept (adopt): %v", err)
 	}
 
-	termOut, err := runUbx(t, env, "terminate", addr, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+	termOut, err := planDestroy(t, env, ledgerDir, addr, "--provider", fakeProviderBinary)
 	if err != nil {
-		t.Fatalf("ubx terminate: %v\noutput: %s", err, termOut)
+		t.Fatalf("plan the destroy: %v\noutput: %s", err, termOut)
 	}
 	if !strings.Contains(termOut, "delta: +0 ~0 -1") {
 		t.Fatalf("expected a 1-destroy receipt, got: %s", termOut)
@@ -64,28 +65,28 @@ func TestTerminate_HappyPath_ShipsAndTombstones(t *testing.T) {
 	}
 }
 
-// TestTerminate_MissingTarget_Refused proves terminate surfaces
+// TestDestroy_MissingTarget_Refused proves `ubx plan` surfaces
 // core/resolver/destroys.go's own ErrDestroyTargetMissing for an address
 // the ledger has never heard of -- no new validation, the same check a
 // hand-written destroys[] intent file already gets via resolver.Resolve.
-func TestTerminate_MissingTarget_Refused(t *testing.T) {
+func TestDestroy_MissingTarget_Refused(t *testing.T) {
 	ledgerDir := t.TempDir()
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 
-	out, err := runUbx(t, env, "terminate", "payments.fake_widget.never-existed", "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+	out, err := planDestroy(t, env, ledgerDir, "payments.fake_widget.never-existed", "--provider", fakeProviderBinary)
 	requireExitCode(t, err, 2, out)
 	if !strings.Contains(err.Error(), "never recorded") {
 		t.Fatalf("expected a missing-destroy-target error, got: %v", err)
 	}
 }
 
-// TestTerminate_OrphanProtection_Refused proves terminate surfaces
+// TestDestroy_OrphanProtection_Refused proves `ubx plan` surfaces
 // ErrDestroyOrphaned for a resource another resource still depends on --
 // mirroring TestResolveAcceptShip_CreateChain_RealFakeProvider's own
 // primary+mirror $ref setup (mirror's config genuinely references
-// primary's own name/id), then terminating primary alone without also
+// primary's own name/id), then destroying primary alone without also
 // destroying or updating mirror.
-func TestTerminate_OrphanProtection_Refused(t *testing.T) {
+func TestDestroy_OrphanProtection_Refused(t *testing.T) {
 	ledgerDir := t.TempDir()
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 
@@ -125,21 +126,81 @@ func TestTerminate_OrphanProtection_Refused(t *testing.T) {
 		t.Fatalf("ubx ship: %v", err)
 	}
 
-	out, err := runUbx(t, env, "terminate", "payments.fake_widget.primary", "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+	out, err := planDestroy(t, env, ledgerDir, "payments.fake_widget.primary", "--provider", fakeProviderBinary)
 	requireExitCode(t, err, 2, out)
 	if !strings.Contains(err.Error(), "still referenced by") {
 		t.Fatalf("expected an orphan-protection error, got: %v", err)
 	}
 }
 
-// TestTerminate_AddressesFromDifferentStacks_Refused is terminate's own
-// new validation (not a resolver.Resolve behavior) -- a proposal is
-// always single-stack, so mixed-stack addresses are refused before ever
-// touching a ledger.
-func TestTerminate_AddressesFromDifferentStacks_Refused(t *testing.T) {
-	out, err := runUbx(t, nil, "terminate", "payments.fake_widget.a", "staging.fake_widget.b", "--ledger-dir", t.TempDir())
-	requireExitCode(t, err, 2, out)
-	if !strings.Contains(err.Error(), "different stacks") {
-		t.Fatalf("expected a mixed-stack error, got: %v", err)
+// planDestroy gives `ubx plan` an intent file that destroys addr and does
+// nothing else.
+func planDestroy(t *testing.T, env []string, ledgerDir, addr string, flags ...string) (string, error) {
+	t.Helper()
+	stack, _, _ := strings.Cut(addr, ".")
+	// Not t.TempDir(), which has the test's name: ubx plan prints the path.
+	tmp, err := os.MkdirTemp("", "ubx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(tmp) })
+	path := filepath.Join(tmp, "destroy.json")
+	writeIntentFile(t, path, map[string]any{
+		"schema_version": 1,
+		"kind":           "ubx:intent/v1",
+		"stack":          stack,
+		"intent":         map[string]any{"summary": "remove " + addr},
+		"destroys":       []string{addr},
+	})
+	return runUbx(t, env, append([]string{"plan", path, "--ledger-dir", ledgerDir}, flags...)...)
+}
+
+// plannedDestroy is planDestroy with the provider that the config names, where
+// it has to work.
+func plannedDestroy(t *testing.T, ledgerDir, addr string) string {
+	t.Helper()
+	out, err := planDestroy(t, nil, ledgerDir, addr)
+	if err != nil {
+		t.Fatalf("plan the destroy of %s: %v\n%s", addr, err, out)
+	}
+	return out
+}
+
+// TestDestroy_AsTheHelpSays: the intent file in the help of `ubx plan` does
+// what it is there for, and the "next:" line of its plan ships it.
+func TestDestroy_AsTheHelpSays(t *testing.T) {
+	help := newPlanCmd().Long
+	at := strings.Index(help, "  {\n")
+	if at < 0 {
+		t.Fatalf("no intent file in it:\n%s", help)
+	}
+	var intent map[string]any
+	if err := json.NewDecoder(strings.NewReader(help[at:])).Decode(&intent); err != nil {
+		t.Fatal(err)
+	}
+	if want := []any{"payments.aws_sqs_queue.old"}; !reflect.DeepEqual(intent["destroys"], want) {
+		t.Fatalf("it destroys %v", intent["destroys"])
+	}
+	dir := t.TempDir()
+	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
+	addr := seedShippedWidget(t, dir, "payments", "old")
+	intent["destroys"] = []string{addr}
+	path := filepath.Join(dir, "remove.json")
+	writeIntentFile(t, path, intent)
+	planned, err := runUbx(t, env, "plan", path, "--provider", fakeProviderBinary, "--ledger-dir", dir)
+	if err != nil {
+		t.Fatalf("ubx plan: %v\n%s", err, planned)
+	}
+	_, next, _ := strings.Cut(planned, "next: ubx ")
+	args := strings.Fields(next)
+	if len(args) != 3 || args[2] != "--confirm-destroys" {
+		t.Fatalf("next is %q:\n%s", args, planned)
+	}
+	if out, err := runUbx(t, env, args[0], args[1], "--yes", "--provider", fakeProviderBinary, "--ledger-dir", dir); err == nil || !strings.Contains(err.Error(), "pass --confirm-destroys") {
+		t.Errorf("without the flag: %v\n%s", err, out)
+	}
+	out, err := runUbx(t, env, append(args, "--yes", "--provider", fakeProviderBinary, "--ledger-dir", dir)...)
+	if err != nil || !strings.Contains(out, "1 shipped") {
+		t.Errorf("ubx ship: %v\n%s", err, out)
 	}
 }

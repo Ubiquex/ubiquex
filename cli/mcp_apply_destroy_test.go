@@ -108,7 +108,7 @@ func TestMCPApply_ChangedDestroyTargetStopsTheChange(t *testing.T) {
 		t.Errorf("ubx ship: %v\n%s", err, printed)
 	}
 	_, summary, _ := strings.Cut(printed, "resource(s), ")
-	if !strings.Contains(summary, "outcome: refused") || !strings.Contains(summary, "ubx did not destroy it") || !strings.Contains(summary, "`ubx terminate` again") {
+	if !strings.Contains(summary, "outcome: refused") || !strings.Contains(summary, "ubx did not destroy it") || !strings.Contains(summary, "give `ubx plan` an intent file with it in destroys again") {
 		t.Errorf("does not say what became of it, and what to do: %s", printed)
 	}
 	for _, not := range []string{"failed", "reconcile", "apply again"} {
@@ -128,6 +128,40 @@ func TestMCPApply_ChangedDestroyTargetStopsTheChange(t *testing.T) {
 	doc, _ := runUbx(t, nil, "ship", hash, "--provider", fakeProviderBinary, "--ledger-dir", h.root, "--json")
 	if !strings.Contains(doc, `"outcome": "failed"`) {
 		t.Errorf("--json changed: %s", doc)
+	}
+}
+
+// TestShip_ChangedDestroyTarget_WhatItSaysWorks: scan, ship and plan again, as
+// the end of ship says, and it is destroyed.
+func TestShip_ChangedDestroyTarget_WhatItSaysWorks(t *testing.T) {
+	dir := t.TempDir()
+	addr := seedShippedWidget(t, dir, "payments", "old")
+	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
+	ship := func(hash string) (string, error) {
+		t.Helper()
+		return runUbx(t, env, "ship", hash, "--yes", "--confirm-destroys", "--provider", fakeProviderBinary, "--ledger-dir", dir)
+	}
+	plan := func() string {
+		t.Helper()
+		out, err := planDestroy(t, env, dir, addr, "--provider", fakeProviderBinary)
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		return mustExtractPlanHash(t, dir, out)
+	}
+	hash := plan()
+	t.Setenv("FAKEPROVIDER_EXTRA_TAG", "owner=someone")
+	refused, err := ship(hash)
+	if exitCode(err) != 1 || !strings.Contains(refused, "run `ubx scan --propose adopt` to have the ledger record what is there now, ship what it proposes, and then give `ubx plan` an intent file with it in destroys again") {
+		t.Fatalf("%v\n%s", err, refused)
+	}
+	scanned, err := runUbx(t, env, "scan", "--propose", "adopt", "--no-attribution", "--stack", "payments", "--type", "fake_widget", "--name", "old", "--provider", fakeProviderBinary, "--ledger-dir", dir)
+	requireExitCode(t, err, 1, scanned)
+	if out, err := ship(mustExtractShipHash(t, scanned)); err != nil {
+		t.Fatalf("ship what scan proposes: %v\n%s", err, out)
+	}
+	if out, err := ship(plan()); err != nil || !strings.Contains(out, "1 shipped") {
+		t.Fatalf("the destroy: %v\n%s", err, out)
 	}
 }
 

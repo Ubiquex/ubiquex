@@ -312,14 +312,6 @@ func TestPlanDestroy_OldLedger(t *testing.T) {
 	h.plan(t, destroyed("a"))
 }
 
-// TestPlanRestore_ReferencesByCLI: ubx restore plans the same.
-func TestPlanRestore_ReferencesByCLI(t *testing.T) {
-	h, created := inTwoChanges(t)
-	vaultApplied(t, h, destroyed("b"))
-	withConfigSearchDir(t, h.root)
-	sameByCLI(t, h, created)
-}
-
 // TestPlanDestroy_FromSensitiveAttribute: a value that is no secret can be set
 // on a sensitive attribute, and then the ledger has a fingerprint there.
 func TestPlanDestroy_FromSensitiveAttribute(t *testing.T) {

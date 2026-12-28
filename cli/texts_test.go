@@ -3,9 +3,16 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -25,13 +32,16 @@ func fakeIsAWS(t *testing.T) {
 }
 
 var (
-	quotedCommand = regexp.MustCompile("[\"`]ubx ([a-z][a-z-]*)")
+	quotedCommand = regexp.MustCompile("(?:[\"`']|next: |[Rr]un )ubx ([a-z][a-z-]*)|^ubx ([a-z][a-z-]*)(?:$| %| <| --)")
+	removedNamed  = regexp.MustCompile(`\bubx (` + strings.Join(removedCommands, "|") + `)\b`)
 	namedFlag     = regexp.MustCompile(`(?:^|[\s"` + "`" + `(/])--([a-z][a-z0-9-]*)`)
 )
 
-// TestHelp_NamesOnlyWhatExists reads every help text there is: a command or
-// flag that one names has to be there (UBI-371).
-func TestHelp_NamesOnlyWhatExists(t *testing.T) {
+// TestTexts_NameOnlyWhatExists reads every help text there is, and every other
+// text in the code: errors, hints, what the MCP tools say of themselves, the
+// config that `ubx init` writes. A command or a flag that one names has to be
+// there (UBI-371, UBI-319).
+func TestTexts_NameOnlyWhatExists(t *testing.T) {
 	commands, flags := map[string]bool{}, map[string]bool{"help": true}
 	var all []*cobra.Command
 	var walk func(*cobra.Command)
@@ -51,25 +61,33 @@ func TestHelp_NamesOnlyWhatExists(t *testing.T) {
 	}
 
 	check := func(where, text string) {
+		t.Helper()
+		file, _, _ := strings.Cut(where, ".go:")
+		also := slices.Concat(alsoNamed[where], alsoNamed[file+".go"])
 		for _, m := range quotedCommand.FindAllStringSubmatch(text, -1) {
-			// promote says that it refuses what `ubx chat` recorded.
-			if !commands[m[1]] && !(m[1] == "chat" && strings.HasPrefix(where, "ubx promote")) {
-				t.Errorf("%s names ubx %s, which doesn't exist", where, m[1])
+			if name := m[1] + m[2]; !commands[name] && !slices.Contains(removedCommands, name) && !slices.Contains(also, name) {
+				t.Errorf("%s names ubx %s, which doesn't exist", where, name)
 			}
+		}
+		for _, m := range removedNamed.FindAllString(text, -1) {
+			t.Errorf("%s names %s, which was removed", where, m)
+		}
+		if !strings.Contains(text, " ") {
+			return // an argument that ubx gives another program
 		}
 		for _, m := range namedFlag.FindAllStringSubmatch(text, -1) {
-			if !flags[m[1]] {
+			if !flags[m[1]] && !slices.Contains(also, m[1]) {
 				t.Errorf("%s names --%s, which doesn't exist", where, m[1])
-			}
-		}
-		for _, gone := range []string{"comes later", "PR-merge", "evaluation later", "current live state", "writeback"} {
-			if strings.Contains(text, gone) {
-				t.Errorf("%s says %q", where, gone)
 			}
 		}
 	}
 	for _, c := range all {
-		check(c.CommandPath(), c.Short+"\n"+c.Long)
+		check(c.CommandPath(), c.Use+"\n"+c.Short+"\n"+c.Long+"\n"+c.Example)
+		for _, gone := range []string{"comes later", "PR-merge", "evaluation later", "current live state", "writeback"} {
+			if strings.Contains(c.Short+c.Long, gone) {
+				t.Errorf("%s says %q", c.CommandPath(), gone)
+			}
+		}
 		c.Flags().VisitAll(func(f *pflag.Flag) {
 			check(c.CommandPath()+" --"+f.Name, f.Usage)
 			// pflag takes a word in backquotes for the name of the value.
@@ -78,6 +96,91 @@ func TestHelp_NamesOnlyWhatExists(t *testing.T) {
 			}
 		})
 	}
+	texts := textsInCode(t)
+	if len(texts) < 5000 {
+		t.Fatalf("only %d texts", len(texts))
+	}
+	for _, text := range texts {
+		check(text.where, text.text)
+	}
+}
+
+// alsoNamed is what isn't ubx's and is named all the same: a command that is
+// gone, by a text that says what it left behind, and what another program or a
+// stylesheet has.
+var alsoNamed = map[string][]string{
+	"ubx promote":                 {"chat"},
+	"../cli/promote.go":           {"chat"},
+	"../cli/mcp_why_served.go":    {"chat"},
+	"../core/resolver/retired.go": {"blueprint"},
+	"../conformance/registry.go":  {"replicas", "set"}, // kubectl, helm
+	"../approval/loopback.go":     {"fg", "bg", "muted", "line", "warn", "ok"},
+}
+
+type textInCode struct{ where, text string }
+
+// textsInCode is every text in this module's code, tests aside. What is put
+// together with + is one text, with a line break for what isn't a literal.
+func textsInCode(t *testing.T) (texts []textInCode) {
+	t.Helper()
+	files := token.NewFileSet()
+	var visit func(ast.Node) bool
+	visit = func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.ImportSpec:
+			return false
+		case *ast.BasicLit, *ast.BinaryExpr:
+			var text strings.Builder
+			var add func(ast.Expr)
+			add = func(e ast.Expr) {
+				switch e := e.(type) {
+				case *ast.BinaryExpr:
+					add(e.X)
+					add(e.Y)
+				case *ast.BasicLit:
+					if s, err := strconv.Unquote(e.Value); err == nil && e.Kind == token.STRING {
+						text.WriteString(s)
+					}
+				default:
+					text.WriteString("\n")
+					ast.Inspect(e, visit)
+				}
+			}
+			add(n.(ast.Expr))
+			if strings.TrimSpace(text.String()) != "" {
+				at := files.Position(n.Pos())
+				texts = append(texts, textInCode{fmt.Sprintf("%s:%d", filepath.ToSlash(at.Filename), at.Line), text.String()})
+			}
+			return false
+		}
+		return true
+	}
+	root := ".."
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			_, err := os.Stat(filepath.Join(path, "go.mod"))
+			if path != root && (err == nil || strings.HasPrefix(d.Name(), ".") || d.Name() == "testdata" || d.Name() == "fakeprovider") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") || strings.HasSuffix(path, ".pb.go") {
+			return nil
+		}
+		file, err := parser.ParseFile(files, path, nil, parser.SkipObjectResolution)
+		if err != nil {
+			return err
+		}
+		ast.Inspect(file, visit)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return texts
 }
 
 func TestInit_NamesTheMCPServer(t *testing.T) {
