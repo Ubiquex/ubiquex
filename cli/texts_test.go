@@ -33,16 +33,18 @@ func fakeIsAWS(t *testing.T) {
 
 var (
 	quotedCommand = regexp.MustCompile("(?:[\"`']|next: |[Rr]un )ubx ([a-z][a-z-]*)|^ubx ([a-z][a-z-]*)(?:$| %| <| --)")
+	quotedSub     = regexp.MustCompile("[\"`']ubx ([a-z][a-z-]*) ([a-z][a-z-]*)")
 	removedNamed  = regexp.MustCompile(`\bubx (` + strings.Join(removedCommands, "|") + `)\b|[a-z]/(` + strings.Join(removedCommands, "|") + `)/[a-z]`)
 	namedFlag     = regexp.MustCompile(`(?:^|[\s"` + "`" + `(/])--([a-z][a-z0-9-]*)`)
 )
 
 // TestTexts_NameOnlyWhatExists reads every help text there is, and every other
 // text in the code: errors, hints, what the MCP tools say of themselves, the
-// config that `ubx init` writes. A command or a flag that one names has to be
-// there (UBI-371, UBI-319).
+// config that `ubx init` writes. A command, a command under another or a flag
+// that one names has to be there (UBI-371, UBI-319, UBI-375).
 func TestTexts_NameOnlyWhatExists(t *testing.T) {
 	commands, flags := map[string]bool{}, map[string]bool{"help": true}
+	under, takesWords := map[string][]string{}, map[string]bool{}
 	var all []*cobra.Command
 	var walk func(*cobra.Command)
 	walk = func(c *cobra.Command) {
@@ -51,6 +53,9 @@ func TestTexts_NameOnlyWhatExists(t *testing.T) {
 		for _, sub := range c.Commands() {
 			if !c.HasParent() {
 				commands[sub.Name()] = true
+				takesWords[sub.Name()] = strings.Contains(sub.Use, " ")
+			} else if c.Parent() == c.Root() {
+				under[c.Name()] = append(under[c.Name()], sub.Name())
 			}
 			walk(sub)
 		}
@@ -67,6 +72,11 @@ func TestTexts_NameOnlyWhatExists(t *testing.T) {
 		for _, m := range quotedCommand.FindAllStringSubmatch(text, -1) {
 			if name := m[1] + m[2]; !commands[name] && !slices.Contains(removedCommands, name) && !slices.Contains(also, name) {
 				t.Errorf("%s names ubx %s, which doesn't exist", where, name)
+			}
+		}
+		for _, m := range quotedSub.FindAllStringSubmatch(text, -1) {
+			if commands[m[1]] && !takesWords[m[1]] && !slices.Contains(under[m[1]], m[2]) {
+				t.Errorf("%s names ubx %s %s, which doesn't exist", where, m[1], m[2])
 			}
 		}
 		for _, m := range removedNamed.FindAllString(text, -1) {

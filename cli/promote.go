@@ -86,7 +86,7 @@ target); a CHANGED file is refused outright, since that's new intent, not a prom
 A proposal whose only re-resolvable source is a captured "ubx chat" dialogue is refused
 outright (UBI-224 removed chat as an authoring medium, along with the re-resolution
 machinery a dialogue-sourced promotion depended on) -- the dialogue capture itself stays
-readable with the why tool of "ubx mcp serve", just not re-promotable.
+readable with the why tool of "ubx mcp", just not re-promotable.
 
 Never touches a ledger -- exactly like "ubx resolve"/"ubx plan", this only ever previews;
 the result is saved as a hash-addressed plan file under --to's own .ubx/plans/, ready for
@@ -159,7 +159,7 @@ the result is saved as a hash-addressed plan file under --to's own .ubx/plans/, 
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("%s's own document source (%q) has an unrecognized extension %q -- expected .go, .ts, or .py", p.ID, authSource.Ref, ext)}
 				}
 			case core.SourceKindDialogue:
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("%s's own authoring source is a captured \"ubx chat\" dialogue (%s) -- chat was removed as an authoring medium, and promote no longer re-resolves a dialogue source. The why tool of \"ubx mcp serve\" still shows it", p.ID, authSource.Ref)}
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("%s's own authoring source is a captured \"ubx chat\" dialogue (%s) -- chat was removed as an authoring medium, and promote no longer re-resolves a dialogue source. The why tool of \"ubx mcp\" still shows it", p.ID, authSource.Ref)}
 			default:
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("%s's own authoring source has an unrecognized kind %q", p.ID, authSource.Kind)}
 			}
