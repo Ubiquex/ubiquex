@@ -39,7 +39,7 @@ that one yourself.`,
 		// plan was emitted, or there was nothing to plan) or 2 (error).
 		// Exit 1 meant "manual .tf steps are needed", which ended with
 		// --tf-dir (UBI-301). SilenceUsage/Errors: same reasoning as
-		// status.go.
+		// scan.go.
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {

@@ -14,8 +14,8 @@ import (
 // runScanFleet is UBI-49 residual round 1's "fleet-scoped --propose": bare
 // `ubx scan --propose <mode>` with a stack resolved (by flag or config)
 // but no --type/--name walks every address the stack's own ledger already
-// tracks (core.Ledger.Fleet -- the identical walk `ubx status` already
-// performs, ubiquex-knowledge/records/retired/architecture.md — Fleet status) instead of demanding a
+// tracks (core.Ledger.Fleet,
+// ubiquex-knowledge/records/retired/architecture.md — Fleet status) instead of demanding a
 // human name each tracked resource individually. Only ever reads
 // addresses Fleet already knows about, so ScanNew never legitimately
 // occurs here -- --discover (a different verb entirely) is still the only
@@ -61,8 +61,7 @@ func runScanFleet(ctx context.Context, out io.Writer, st *styler, ledger *core.L
 			// ScanUnchanged: clean, nothing to do. ScanNew: shouldn't
 			// happen (Fleet only ever returns addresses it already
 			// tracks), but never treated as a hard stop if it somehow
-			// does -- same defensive posture status.go's own fleet walk
-			// takes for its analogous "shouldn't happen" case.
+			// does -- this is only defensive.
 			return nil
 		}
 		driftedCount++
@@ -137,8 +136,7 @@ func runScanFleet(ctx context.Context, out io.Writer, st *styler, ledger *core.L
 		}
 	}
 
-	// UBI-76: same closing-summary treatment as status --drift -- blank
-	// line before, bold throughout, whole line green (affirmative-success,
+	// UBI-76: blank line before, bold throughout, whole line green (affirmative-success,
 	// matching ubx init) only for the fully-clean case, yellow/red
 	// per-count otherwise.
 	fmt.Fprintln(out)

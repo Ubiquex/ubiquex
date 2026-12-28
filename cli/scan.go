@@ -69,7 +69,7 @@ or point --ledger-dir at a copy. A scan of one resource with --json saves nothin
 		// drift, 1 a proposal was generated (new resource or drift found --
 		// an actionable finding, not a failure), 2 error. SilenceUsage/Errors
 		// avoid cobra's own usage dump and "Error: ..." doubling ExitCodeError's
-		// own message, same reasoning as status.go.
+		// own message, not cobra's.
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -172,14 +172,14 @@ or point --ledger-dir at a copy. A scan of one resource with --json saves nothin
 
 			// UBI-49 residual round 1's "fleet-scoped --propose": neither
 			// --type nor --name given means "walk every address this
-			// stack's own ledger already tracks" (core.Ledger.Fleet, the
-			// same walk `ubx status` already does) -- not an error. Both
+			// stack's own ledger already tracks" (core.Ledger.Fleet) --
+			// not an error. Both
 			// given still means the single-resource path below, unchanged;
 			// only ONE of the two given is still ambiguous (which one was
 			// meant to narrow what?) and stays a hard error.
 			if resourceType == "" && resourceName == "" {
 				if jsonOut {
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --stack %s: --json is only supported for a single-resource scan -- pass --type and --name to narrow, or use `ubx status --drift --json` for a fleet-wide JSON report", stack)}
+					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --stack %s: --json is only supported for a single-resource scan -- pass --type and --name to narrow. The exit code of a scan of the whole stack says whether there is drift, and the scan tool of `ubx mcp serve` gives a report on it as JSON", stack)}
 				}
 				if out != "" || outDir != "" {
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --stack %s: --out/--out-dir are only supported for a single-resource scan (--type and --name) -- a fleet-wide walk always saves directly to the plan store", stack)}
@@ -302,11 +302,11 @@ or point --ledger-dir at a copy. A scan of one resource with --json saves nothin
 			}
 
 			// UBI-49 finding #5: an already-tracked address's own recorded
-			// lookup (the same source status.go's fleet walk already reads,
+			// lookup (the same source scanfleet.go's walk already reads,
 			// core.Ledger.LastLookup) is consulted first -- --lookup only
 			// wins if given explicitly. Fixes the asymmetry where
-			// status --drift could find a URL-identified resource's drift
-			// but per-resource scan went blind on the exact same address.
+			// a scan of the stack could find a URL-identified resource's
+			// drift but per-resource scan went blind on the exact same address.
 			currentState := json.RawMessage(lookup)
 			if !cmd.Flags().Changed("lookup") {
 				if recorded, found, lerr := ledger.LastLookup(addr); lerr != nil {
@@ -554,17 +554,10 @@ type scanJSON struct {
 // reason it came back empty (attribution:, UBI-49 residual #5's
 // correction: this used to be silently omitted either way).
 //
-// UBI-71 part 2 (founder finding): this used to render the FULL
-// attribute-level before/after diff, one line per changed path -- the
-// exact same diff `ubx status --drift` already just showed for this
-// address, restated verbatim with nothing new beyond the proposal's own
-// kind/hash/attribution. Trimmed to a compact one-line summary (the
-// founder's own "simpler alternative," ridden here rather than
-// conditioning on whether a status check happened to run first: scan and
-// status are separate process invocations with no shared session state
-// to consult, so "was status just run" isn't a thing this command could
-// even ask) -- scan's real news is the proposal and its attribution, not
-// a second copy of the diff.
+// UBI-71 part 2 (founder finding): the diff is a compact one-line summary,
+// not one line per changed path with the values before and after. scan's
+// real news is the proposal and its attribution. `ubx ship` shows the values
+// in the receipt it asks about.
 func renderScanCard(out io.Writer, st *styler, p *core.Proposal, hash string) {
 	var desc string
 	switch p.Kind {

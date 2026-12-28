@@ -13,7 +13,7 @@ import (
 
 // The commands that rejected a short hash, all resolving it now.
 //
-// Every receipt and every `ubx history` line prints a 12-character
+// Every receipt prints a 12-character
 // truncated hash, and six commands then refused it. Three said so (`why`
 // and two that are gone since); three reported "proposal not found in
 // ledger" (`promote`, `revert-plan`, `writeback`), which is worse

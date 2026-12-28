@@ -15,8 +15,8 @@ import (
 	"github.com/ubiquex/ubiquex/core"
 )
 
-// UBI-309: what stacks and state need before `ubx addresses` and
-// `ubx status` can go.
+// UBI-309: what stacks and state have to say, now that no command lists what a
+// stack holds.
 
 func toolDescription(t *testing.T, session *mcp.ClientSession, name string) string {
 	t.Helper()
@@ -245,7 +245,7 @@ func TestMCPStacks_LedgerHasNoCredentials(t *testing.T) {
 }
 
 // TestMCP_ListsWhatStateFinds: whatever happened to a resource, stacks,
-// state, scan, `ubx addresses` and `ubx status` list the same addresses,
+// state and scan list the same addresses,
 // and state on each returns its state (UBI-336).
 func TestMCP_ListsWhatStateFinds(t *testing.T) {
 	l := &liveProviders{types: map[string][]string{"one": {"fake_widget"}}, live: func(_ context.Context, lookup string) (string, error) { return `{"id":"x"}`, nil }}
@@ -340,10 +340,8 @@ func TestMCPState_LeavesDriftToScan(t *testing.T) {
 	if held.DriftChecked || held.Summary.Drifted != 0 || !strings.Contains(string(held.State), `"prod"`) {
 		t.Errorf("state: %+v\n%s", held.statusJSON, held.State)
 	}
-	for _, r := range held.Resources {
-		if r.Status != "" {
-			t.Errorf("state gives %v a status: %q", r.Address, r.Status)
-		}
+	if text := toolTextContent(t, callTool(t, g.session, "state", map[string]any{"stack": "payments", "address": address})); strings.Contains(text, `"status"`) {
+		t.Errorf("state gives a resource a status: %s", text)
 	}
 	if n := g.launches(t) - launched; n != 0 {
 		t.Errorf("state started the provider %d time(s)", n)

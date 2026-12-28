@@ -149,9 +149,7 @@ func TestScan_ProposeBoth_GeneratesBothProposals(t *testing.T) {
 // TestScan_ProposeCard_CompactDiffSummary_NotFullDiff is UBI-71 part 2's
 // own acceptance test: a scan card's own diff renders as ONE compact
 // summary line (count + changed attribute names), never the full
-// before/after value diff `ubx status --drift` already shows for the same
-// address -- scan's card is about the proposal+attribution, not a second
-// copy of the diff.
+// before/after value diff -- scan's card is about the proposal+attribution.
 func TestScan_ProposeCard_CompactDiffSummary_NotFullDiff(t *testing.T) {
 	_, out := adoptThenDrift(t)
 	if !strings.Contains(out, "1 attribute(s) changed: tags.env") {

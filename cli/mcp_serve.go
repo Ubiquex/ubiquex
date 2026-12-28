@@ -472,10 +472,8 @@ type stateToolInput struct {
 	Address string `json:"address,omitempty" jsonschema:"optional: one resource address (<stack>.<type>.<name>) to return the full recorded state of, every attribute and its current value. Omit to list the stack's resources without their values"`
 }
 
-// stateJSON is the format-1 payload of `ubx status --json`
-// (cli/status.go), which is not changed or forked, with one addition: the
-// folded state of one resource, and the provider the ledger recorded for it,
-// when an address is asked for.
+// stateJSON is statusJSON, and when an address is asked for, the folded state
+// of that resource and the provider the ledger recorded for it.
 type stateJSON struct {
 	statusJSON
 	Address  string            `json:"address,omitempty"`

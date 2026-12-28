@@ -22,7 +22,7 @@ import (
 // AWS resource types recorded no lookup key at all and another 53%
 // recorded one that could not re-find the resource. Those resources could
 // not be destroyed through ubx and were never drift-checked, since
-// status --drift counts a resource with no lookup as unreadable rather
+// a scan counts a resource with no lookup as unreadable rather
 // than checking it.
 //
 // The snapshot now publishes the answer, computed once at generation time

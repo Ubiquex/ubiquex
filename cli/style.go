@@ -198,7 +198,7 @@ func (s *styler) YellowBold(text string) string {
 // than simply walking Delta.Creates/Modifies/Destroys) shares the exact
 // three-way color+bold mapping every other header-rendering call site
 // already applies directly (renderCreates' GreenBold, renderDestroys'
-// RedBold, status.go's drift header YellowBold).
+// RedBold, renderModifies' YellowBold).
 type resourceOpKind int
 
 const (
@@ -242,27 +242,12 @@ func (s *styler) forceBold(line string) string {
 	return ansiBold + strings.ReplaceAll(line, ansiReset, ansiReset+ansiBold) + ansiReset
 }
 
-// forceDim is forceBold's own dim sibling (UBI-68): a per-resource line's
-// metadata segment (kind, hash, "accepted <timestamp>") should read as one
-// dim block -- including a hash that Hash() already colored blue -- with
-// the resource's own address, printed outside this call, left at full
-// brightness so it reads brightest. Same reassert-after-every-embedded-
-// reset technique as forceBold, for the same reason: color()'s single-
-// reset-at-the-end design means a naive Dim(text-with-embedded-colors)
-// call would have its dim effect cancelled by the first inner reset.
-func (s *styler) forceDim(line string) string {
-	if s == nil || !s.enabled || line == "" {
-		return line
-	}
-	return ansiDim + strings.ReplaceAll(line, ansiReset, ansiReset+ansiDim) + ansiReset
-}
-
 // displayHash is the one canonical hash-truncation convention for the
 // whole package (ubiquex-knowledge/records/retired/cli-output-spec.md principle 3: "short hashes (12
 // chars) everywhere; --full-hashes opts into full") -- replaces the two
 // slightly-inconsistent truncation helpers this codebase grew
-// independently (plan.go's own shortHash: 12 chars, no marker; ubx why's
-// own shortID: 12 chars + "…"), unified on shortID's own "+ …" shape
+// independently (plan.go's own shortHash: 12 chars, no marker; and a
+// shortID: 12 chars + "…"), unified on shortID's own "+ …" shape
 // since it's the one that visually signals truncation happened at all.
 // full=true (only ever set from a --full-hashes flag) returns the
 // untouched string -- this is purely a display convention, never used

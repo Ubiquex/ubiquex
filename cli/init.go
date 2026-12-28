@@ -692,7 +692,7 @@ func renderConfigTemplateFullTOML(v configTemplateValues) string {
 	b.WriteString("# CLI flags always override these; see " + docsConfigRef + ".\n")
 	b.WriteString("# Unknown keys warn, they don't fail -- safe to hand-edit.\n\n")
 
-	b.WriteString("# Default stack for commands that need one (e.g. `ubx scan`, `ubx status --stack`).\n")
+	b.WriteString("# Default stack for commands that need one (e.g. `ubx scan`, `ubx verify`).\n")
 	if v.Stack != "" {
 		fmt.Fprintf(&b, "stack = %q\n", v.Stack)
 	} else {
@@ -767,7 +767,7 @@ func renderConfigTemplateFullHCL(v configTemplateValues) string {
 	b.WriteString("# Unknown keys warn, they don't fail -- safe to hand-edit.\n")
 	b.WriteString("# Literal values only: no variables, functions, or interpolation.\n\n")
 
-	b.WriteString("# Default stack for commands that need one (e.g. `ubx scan`, `ubx status --stack`).\n")
+	b.WriteString("# Default stack for commands that need one (e.g. `ubx scan`, `ubx verify`).\n")
 	if v.Stack != "" {
 		fmt.Fprintf(&b, "stack = %s\n", literalValue(v.Stack))
 	} else {
@@ -832,7 +832,7 @@ func renderConfigTemplateFullYAML(v configTemplateValues) string {
 	b.WriteString("# Strict mode: quote every value explicitly -- an unquoted numeric-looking\n")
 	b.WriteString("# value that would silently narrow (e.g. 6.60 -> 6.6) is a hard error.\n\n")
 
-	b.WriteString("# Default stack for commands that need one (e.g. `ubx scan`, `ubx status --stack`).\n")
+	b.WriteString("# Default stack for commands that need one (e.g. `ubx scan`, `ubx verify`).\n")
 	if v.Stack != "" {
 		fmt.Fprintf(&b, "stack: %s\n", literalValue(v.Stack))
 	} else {

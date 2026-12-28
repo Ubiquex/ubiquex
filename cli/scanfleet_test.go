@@ -10,8 +10,7 @@ import (
 // TestScanFleet_WalksMultipleAddresses_EachGetsItsOwnCard is UBI-49
 // residual round 1's own headline acceptance test: bare `ubx scan
 // --propose <mode>` with a stack resolved but no --type/--name walks
-// every address the ledger already tracks (core.Ledger.Fleet), exactly
-// like `ubx status` already does -- each drifted address gets its own
+// every address the ledger already tracks (core.Ledger.Fleet), and each drifted address gets its own
 // card and its own saved, ship-able plan (fakeprovider's own
 // FAKEPROVIDER_EXTRA_TAG knob is a whole-process fixture setting, not
 // per-resource, so both addresses drift together here;
@@ -31,8 +30,7 @@ func TestScanFleet_WalksMultipleAddresses_EachGetsItsOwnCard(t *testing.T) {
 		t.Fatalf("expected a card for each drifted address, got: %s", out)
 	}
 	// UBI-71 part 2: scan's own card renders a compact one-line diff
-	// summary now, not the full before/after attribute diff restated
-	// verbatim (that's status --drift's own job) -- one summary line per
+	// summary now, not the full before/after attribute diff -- one summary line per
 	// drifted address here.
 	if strings.Count(out, "attribute(s) changed: tags.drift") != 2 {
 		t.Fatalf("expected the compact diff summary on each of the two cards, got: %s", out)
@@ -127,8 +125,7 @@ func TestScanFleet_ShipShortHash_EndToEnd(t *testing.T) {
 // TestScanFleet_MultiProviderConfig_NoProviderFlagsNeeded proves the
 // fleet walk resolves each tracked address's own provider through the
 // modern [thirdparty_providers] map (declaredProvidersForInference/InferProvider,
-// the same mechanism status.go's own multi-provider fleet walk already
-// uses) rather than demanding --provider/--source on top of an already-
+// the same mechanism scanall.go uses) rather than demanding --provider/--source on top of an already-
 // configured stack.
 func TestScanFleet_MultiProviderConfig_NoProviderFlagsNeeded(t *testing.T) {
 	dir := t.TempDir()

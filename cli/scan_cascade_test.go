@@ -28,10 +28,10 @@ func TestScan_MissingFlagsError_MentionsDiscover(t *testing.T) {
 
 // TestScan_UsesLedgerRecordedLookup_WhenFlagNotGiven is UBI-49 finding
 // #5's own acceptance test: an already-tracked address's recorded lookup
-// (core.Ledger.LastLookup, the same source status.go's fleet walk already
+// (core.Ledger.LastLookup, the same source scanfleet.go's walk already
 // reads) is now consulted when --lookup isn't given, instead of always
 // defaulting to "{}" -- fixing the asymmetry the finding describes
-// (status --drift could see this resource's drift; per-resource scan
+// (a scan of the stack could see this resource's drift; per-resource scan
 // went blind on the identical address). Mirrors TestScanAcceptWhy's own
 // adopt-then-drift-then-accept setup, which already establishes that this
 // fixture's ReadResource is a pure echo of whatever lookup it's given --
@@ -107,8 +107,7 @@ func TestScan_UsesLedgerRecordedLookup_WhenFlagNotGiven(t *testing.T) {
 // real [thirdparty_providers] table (no [provider]/--provider/--source at all) can
 // still run `ubx scan --type --name` -- previously "either --provider or
 // --source (with --provider-version) is required" even though the exact
-// same config already worked for `ubx scan --all`/`--discover`/`ubx ship`/
-// `ubx status --drift`.
+// same config already worked for `ubx scan --all`/`--discover`/`ubx ship`.
 func TestScan_MultiProviderConfig_NoProviderFlagsNeeded(t *testing.T) {
 	dir := t.TempDir()
 	mirrorDir := t.TempDir()

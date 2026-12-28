@@ -23,7 +23,7 @@ import (
 // makes it (newShipPool): a [thirdparty_providers] or [providers] table
 // goes through a provider pool, with the resource's recorded provider or
 // the one inferred for its type; otherwise the single [provider] entry
-// and [provider_config]. The CLI's `ubx scan` and `ubx status` keep their
+// and [provider_config]. The CLI's `ubx scan` keeps its
 // flags: a person typing a path is not the model choosing one.
 type stackReaders struct {
 	cfg  *Config
@@ -88,7 +88,7 @@ func newStackReaders(cfg *Config, salt []byte) (*stackReaders, error) {
 // forResource returns the provider addr is read through. recorded is the
 // provider the ledger recorded for it, if any; otherwise the owner of
 // addr's type is inferred among the declared providers, as `ubx scan`
-// and `ubx status` do.
+// does.
 func (r *stackReaders) forResource(ctx context.Context, addr core.Address, recorded *core.ProviderRef) (*stackProvider, error) {
 	if r.pool == nil {
 		if r.single == nil {

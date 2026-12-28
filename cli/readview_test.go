@@ -5,50 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-	"time"
 )
-
-func TestRelativeTime_Buckets(t *testing.T) {
-	now := time.Date(2026, 9, 8, 12, 0, 0, 0, time.UTC)
-	cases := []struct {
-		ago  time.Duration
-		want string
-	}{
-		{10 * time.Second, "just now"},
-		{60 * time.Second, "a minute ago"},
-		{9 * time.Minute, "9 minutes ago"},
-		{90 * time.Minute, "an hour ago"},
-		{5 * time.Hour, "5 hours ago"},
-		{30 * time.Hour, "yesterday"},
-		{5 * 24 * time.Hour, "5 days ago"},
-		{40 * 24 * time.Hour, "a month ago"},
-		{400 * 24 * time.Hour, "a year ago"},
-	}
-	for _, c := range cases {
-		ts := now.Add(-c.ago).Format(time.RFC3339)
-		if got := relativeTime(ts, now); got != c.want {
-			t.Errorf("relativeTime(%s ago) = %q, want %q", c.ago, got, c.want)
-		}
-	}
-}
-
-// A malformed timestamp is shown, not swallowed. A ledger holding one is
-// telling you something, and rendering a plausible "just now" over it
-// would hide exactly the anomaly worth seeing.
-func TestRelativeTime_MalformedPassesThrough(t *testing.T) {
-	if got := relativeTime("not-a-time", time.Now()); got != "not-a-time" {
-		t.Errorf("got %q, want the input verbatim", got)
-	}
-}
-
-// Clock skew, or a doctored ledger, must not render as "-3 minutes ago".
-func TestRelativeTime_FutureIsCalledOut(t *testing.T) {
-	now := time.Date(2026, 9, 8, 12, 0, 0, 0, time.UTC)
-	ts := now.Add(time.Hour).Format(time.RFC3339)
-	if got := relativeTime(ts, now); !strings.Contains(got, "in the future") {
-		t.Errorf("got %q, want it called out as a future timestamp", got)
-	}
-}
 
 func TestFlattenAttrs_DottedLeaves(t *testing.T) {
 	raw := []byte(`{"env":"prod","nested":{"a":1,"b":[true,null]},"empty":{},"none":[]}`)
@@ -135,7 +92,7 @@ func TestRenderConfigAttr_ObjectFlattens(t *testing.T) {
 // both resolve to.
 func TestReadViewPalette_PlainStylerEmitsNoANSI(t *testing.T) {
 	st := plainStyler()
-	line := readGroup(st, st.Hash("abc123"), st.Dim("just now"))
+	line := st.Hash("abc123") + st.Dim("just now")
 	if strings.Contains(line, "\x1b[") {
 		t.Fatalf("a disabled styler emitted ANSI: %q", line)
 	}

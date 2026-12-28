@@ -39,7 +39,7 @@ func newAcceptCmd() *cobra.Command {
 		// accepted, 1 an actionable finding (stale reverify, a
 		// parent-mismatched or trailer-hash-mismatched proposal -- the
 		// world moved, or the claimed acceptance doesn't check out), 2
-		// error. SilenceUsage/Errors: same reasoning as status.go.
+		// error. SilenceUsage/Errors: main.go prints the error, not cobra.
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {

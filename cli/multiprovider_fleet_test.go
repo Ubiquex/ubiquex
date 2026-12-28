@@ -95,7 +95,7 @@ func TestDeclaredProvidersForInference_BuildsFromPool(t *testing.T) {
 
 	// A second call must reuse the pool's own cached launches, never
 	// re-launch either provider -- the same "no double-launching a
-	// provider just for inference" property status.go/scanall.go rely on.
+	// provider just for inference" property scanfleet.go/scanall.go rely on.
 	if _, err := declaredProvidersForInference(context.Background(), pool, versions); err != nil {
 		t.Fatalf("declaredProvidersForInference (second call): %v", err)
 	}
@@ -105,8 +105,7 @@ func TestDeclaredProvidersForInference_BuildsFromPool(t *testing.T) {
 }
 
 // TestDeclaredProvidersForInference_LaunchFailure_Propagates proves a real
-// launch failure (bad credentials, unreachable registry -- the same
-// condition unreadableProviderUnavailable reports) surfaces as an error
+// launch failure (bad credentials, unreachable registry) surfaces as an error
 // from declaredProvidersForInference rather than a silently-incomplete
 // provider set that would make InferProvider report a false
 // ErrUnknownType.
@@ -129,7 +128,7 @@ func TestDeclaredProvidersForInference_LaunchFailure_Propagates(t *testing.T) {
 // TestDeclaredProvidersForInference_ResolvedVersions_PrecedenceReachesInferProvider
 // proves the same real precedence rule loadResolveProviders enforces for
 // `ubx resolve` also reaches the legacy/adopted-Fleet-entry inference
-// path status.go/scanall.go/scanfleet.go/drift.go/scandiscover.go share
+// path scanall.go/scanfleet.go/drift.go/scandiscover.go share
 // (resolvedProviderVersions feeding declaredProvidersForInference): a
 // stack declaring "aws" under both [providers] and [thirdparty_providers]
 // resolves through the dynamic entry, and the shadowed thirdparty entry

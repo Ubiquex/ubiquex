@@ -60,8 +60,8 @@ func runTerraform(t *testing.T, dir string, args ...string) string {
 // actual repeatable test (same discipline as every other real-AWS-touching
 // test in this codebase): builds a small, disposable Terraform config,
 // applies it for real, onboards from its real state file end to end
-// (scan --all, accept every generated proposal, confirm ubx status
-// --drift reports clean), then destroys everything. Gated behind
+// (scan --all, accept every generated proposal, confirm ubx scan
+// reports clean), then destroys everything. Gated behind
 // UBX_CONFORMANCE_LIVE=1. Leaves the account as found: both resources are
 // created by this test and destroyed by it, nothing pre-existing is
 // touched.

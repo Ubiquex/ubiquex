@@ -31,7 +31,6 @@ func NewRootCmd() *cobra.Command {
 	root.AddCommand(newScanCmd())
 	root.AddCommand(newRevertPlanCmd())
 	root.AddCommand(newShipCmd())
-	root.AddCommand(newStatusCmd())
 	root.AddCommand(newInitCmd())
 	root.AddCommand(newConfigCmd())
 	root.AddCommand(newMCPCmd())

@@ -91,7 +91,7 @@ read) and queries the real, unauthenticated Terraform Registry "list versions" e
 (https://registry.terraform.io/v1/providers/:namespace/:type/versions -- UBI-99's own proven, live-verified call
 shape) for each declared provider's own latest real release, excluding pre-releases.
 
-Exit code matches "ubx status --drift"'s own established contract (UBI-20): 0 if every pin is already current,
+Exit code as for "ubx scan" (UBI-20): 0 if every pin is already current,
 1 if a newer version is available for at least one provider (a real, actionable signal a CI workflow can branch
 on -- never a hard failure on its own), 2 on a real error (registry unreachable, no [thirdparty_providers] declared, ...).
 

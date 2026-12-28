@@ -50,8 +50,7 @@ const (
 	checkRemovedMethod = "removed_method"
 )
 
-// dialogue read statuses. The CLI's `why --dialogue` reads the file a
-// dialogue source names without checking anything. This tool returns the
+// dialogue read statuses. The tool returns the
 // conversation only when the file is inside the stack root and still
 // hashes to the content_hash the signed proposal recorded, because what
 // it returns is offered as the conversation behind an approved change.

@@ -123,7 +123,7 @@ func (s schemaInspectorAdapter) MissingRequiredKeys(typeName string, config map[
 // cli/stateadapter.go's own stateReaderAdapter.Schema) -- NOT the
 // concrete *provider.Schemas schemaInspectorAdapter needs, which a
 // providerPool-launched Applier never hands back (UBI-43 session 5,
-// cli/status.go's own multi-provider fleet-grouping). HasType is a plain
+// cli/scanfleet.go's own multi-provider fleet-grouping). HasType is a plain
 // map lookup; IsComputed/IsProviderOwned/IsSensitive are harmless
 // always-false stubs, since resolver.InferProvider -- the only caller this
 // adapter is ever used for -- calls HasType alone, never the others. Reusing the
@@ -145,7 +145,7 @@ func (s resourceTypeSchemaInspector) IsSensitive(typeName, attrPath string) bool
 
 // UnknownConfigKeys is an always-nil stub, matching IsComputed/
 // IsSensitive above: resolver.InferProvider -- the only caller this
-// adapter is ever used for (cli/status.go's/cli/scanall.go's own
+// adapter is ever used for (cli/scanfleet.go's/cli/scanall.go's own
 // multi-provider fleet-grouping, never a real resolver.Resolve call) --
 // never calls it.
 func (s resourceTypeSchemaInspector) UnknownConfigKeys(typeName string, config map[string]interface{}) []resolver.ConfigKeyIssue {

@@ -1,7 +1,6 @@
 // overridetemplate.go is `ubx render --sync-overrides`/`--from-drift`'s
 // own templating half (UBI-86 Part 2, design comment item 10, CONFIRMED
-// as its own requirement): status --drift (by way of scanDrift,
-// drift.go) already computes the exact address/field/old/new values --
+// as its own requirement): scanDrift (drift.go) already computes the exact address/field/old/new values --
 // turning that into an override-statement call in the calling stack's
 // own SDK language is templating into that language's own grammar,
 // never interpretation. Zero AI anywhere in this file. UBI-224 removed

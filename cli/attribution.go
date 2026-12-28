@@ -229,8 +229,7 @@ func subscriptionFromProviderConfig(raw json.RawMessage) string {
 
 // recordedAttributedActor finds sources' own first (newest, per
 // AttributeDrift's own ordering) real cloudtrail/gcp_audit source with an
-// actor identity -- the "who:" half of a scan card or status --drift's
-// own recorded-attribution surfacing. ok is false if sources carries no
+// actor identity -- the "who:" half of a scan card. ok is false if sources carries no
 // real attribution at all (never attempted, or attempted and empty).
 func recordedAttributedActor(sources []core.IntentSource) (s core.IntentSource, ok bool) {
 	for _, src := range sources {
@@ -254,41 +253,6 @@ func recordedUnattributedReason(sources []core.IntentSource) (reason, backend st
 		}
 	}
 	return "", "", false
-}
-
-// lastRecordedAttribution finds addr's own most recent drift_adopt/
-// adoption proposal and surfaces its recorded attribution, if any --
-// UBI-49 residual round 1 finding #3's own reconciliation of
-// ubiquex-knowledge/records/retired/cli-output-spec.md's status --drift mockup (which shows a "who:"
-// line for the drift being displayed) against the real architecture
-// (attribution only ever happens at scan-propose time, a fresh CloudTrail
-// lookback with its own correlation window -- status --drift has no
-// business attempting one itself, just to render one line). This only
-// ever replays HISTORY: whatever a prior scan --propose/accept cycle
-// already recorded for this exact address, never a live attempt for the
-// drift being shown right now -- callers render it accordingly (e.g. with
-// an explicit "(recorded at ...)" qualifier, not as if it explains the
-// CURRENT drift). Stops at the most recent adopt-kind proposal
-// specifically: if THAT one carries no real attribution, older history
-// isn't consulted either, since surfacing a much staler actor as "who"
-// would be more misleading than surfacing nothing.
-func lastRecordedAttribution(st *styler, ledger *core.Ledger, addr core.Address) (line string, ok bool) {
-	proposals, err := ledger.ProposalsForAddress(addr)
-	if err != nil {
-		return "", false
-	}
-	for i := len(proposals) - 1; i >= 0; i-- {
-		p := proposals[i]
-		if p.Kind != core.KindDriftAdopt && p.Kind != core.KindAdoption {
-			continue
-		}
-		s, found := recordedAttributedActor(p.Intent.Sources)
-		if !found {
-			return "", false
-		}
-		return fmt.Sprintf("%s %s · %s · %s (recorded at %s)", st.Purple("who:"), s.ActorARN, s.EventName, s.EventTime, p.Kind), true
-	}
-	return "", false
 }
 
 // attributionCardLine renders sources' own attribution outcome as one

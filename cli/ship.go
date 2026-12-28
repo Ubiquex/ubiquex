@@ -37,7 +37,7 @@ var errShipDeclined = errors.New("ship: declined")
 // recording. Every mechanism it drives (the failure-state machine,
 // idempotent re-run, freshness re-verification, redaction) is built and
 // tested in core/executor; this command is a thin CLI wrapper over
-// executor.Ship, in the same spirit cli/status.go and cli/accept.go wrap
+// executor.Ship, in the same spirit cli/accept.go wraps
 // core's own primitives.
 //
 // UBI-62 (2026-07-30, founder first-user test): a plan's own inline
@@ -71,7 +71,7 @@ resource's live state to match the ledger's recorded truth; for a change ("ubx r
 output, or "ubx plan"'s fused equivalent), creates and modifies resources for real, in real
 dependency order, feeding each resource's real shipped output into any sibling still carrying a
 $computed marker pointing at it. This is the one ubx command that changes real infrastructure --
-accept/why/status/scan/revert-plan/resolve/plan only ever read or record.
+accept, scan, revert-plan, resolve and plan only ever read or record.
 
 <hash> is optional: omitted, it resolves to the most recent unshipped plan for the
 resolved stack (--stack, or config's own default) -- shown explicitly before anything happens, never
@@ -137,7 +137,7 @@ consistency shows its own work instead of sitting silent.`,
 		// actionable finding -- confirm destroys, resolve staleness,
 		// retry, or investigate why), 2 a genuine error (bad input,
 		// provider/ledger failure). SilenceUsage/Errors: same reasoning as
-		// every other UBI-20-audited command (status.go).
+		// every other UBI-20-audited command (scan.go).
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -1571,8 +1571,7 @@ func printShipReport(out io.Writer, st *styler, rec *core.ApplyRecord) {
 	// UBI-75 (third finding): blank line before the closing summary, bold
 	// throughout, per-count colored (green shipped, red failed, dim
 	// still-unknown -- this package's 7-code palette has no true gray,
-	// and dim already carries "neither a pass nor a verdict" elsewhere,
-	// e.g. forceDim's own metadata use). "shipped"/"outcome: shipped,"
+	// and dim already carries "neither a pass nor a verdict" elsewhere). "shipped"/"outcome: shipped,"
 	// never "applied" (UBI-79) -- displayOutcome only ever touches this
 	// rendered text, never rec.Summary.Outcome's own stored/hashed value.
 	// The total is here because the per-resource durations above cannot
