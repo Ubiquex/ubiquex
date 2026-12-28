@@ -43,7 +43,7 @@ func TestMCPServeRoot_NotAUbxRootIsRefused(t *testing.T) {
 		{"real directory, never a ubx root", notARoot(t)},
 	} {
 		t.Run(dir.name, func(t *testing.T) {
-			_, err := loadServedStacks([]string{dir.path}, &bytes.Buffer{})
+			_, err := loadServedStacks([]string{dir.path}, ubxParts(), &bytes.Buffer{})
 			if err == nil {
 				t.Fatal("a path that is not a ubx root was served")
 			}
@@ -87,7 +87,7 @@ func TestMCPServeRoot_AcceptedLedgerWithoutConfigIsARootWithNoStackName(t *testi
 	if pickConfigFile(ledgerDir) != "" {
 		t.Fatalf("precondition failed: this fixture is meant to have no config file of its own, found %q", pickConfigFile(ledgerDir))
 	}
-	_, err := loadServedStacks([]string{ledgerDir}, &bytes.Buffer{})
+	_, err := loadServedStacks([]string{ledgerDir}, ubxParts(), &bytes.Buffer{})
 	if err == nil || !strings.Contains(err.Error(), "names no stack") || strings.Contains(err.Error(), "not a ubx root") {
 		t.Fatalf("want the no-stack-name refusal, got %v", err)
 	}
@@ -108,7 +108,7 @@ func TestMCPServeRoot_TildeExpandsToTheRealLedger(t *testing.T) {
 	_, addr, _ := buildFixtureLedgerAt(t, stackDir)
 	writeConfig(t, stackDir, "stack = \"payments\"\n")
 
-	served, err := loadServedStacks([]string{"~/payments"}, &bytes.Buffer{})
+	served, err := loadServedStacks([]string{"~/payments"}, ubxParts(), &bytes.Buffer{})
 	if err != nil {
 		t.Fatalf("a tilde root was not expanded: %v", err)
 	}
@@ -131,7 +131,7 @@ func TestMCPServeRoot_BareTildeIsHome(t *testing.T) {
 	buildFixtureLedgerAt(t, home)
 	writeConfig(t, home, "stack = \"payments\"\n")
 
-	served, err := loadServedStacks([]string{"~"}, &bytes.Buffer{})
+	served, err := loadServedStacks([]string{"~"}, ubxParts(), &bytes.Buffer{})
 	if err != nil {
 		t.Fatalf("a bare ~ was not treated as the home directory: %v", err)
 	}
@@ -144,7 +144,7 @@ func TestMCPServeRoot_BareTildeIsHome(t *testing.T) {
 // home is not portably available here, and a wrong guess yields a
 // real-looking absolute path.
 func TestMCPServeRoot_TildeUserIsRefused(t *testing.T) {
-	_, err := loadServedStacks([]string{"~someoneelse/stacks/payments"}, &bytes.Buffer{})
+	_, err := loadServedStacks([]string{"~someoneelse/stacks/payments"}, ubxParts(), &bytes.Buffer{})
 	if err == nil {
 		t.Fatal("expected ~user to be refused")
 	}

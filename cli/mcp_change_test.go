@@ -42,8 +42,26 @@ func (h *changeHarness) pending(t *testing.T, p *core.Proposal) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st.plans.keep(hash, p, data)
+	st.addPlan(t, hash, data)
 	return hash
+}
+
+// addPlan has a plan wait for approval that the plan tool did not make.
+func (st *servedStack) addPlan(t *testing.T, hash string, data []byte) {
+	t.Helper()
+	if err := st.set.parts.Plans.Add(context.Background(), st.Name, hash, data); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// waitingPlans is the hashes of the plans that wait, oldest first.
+func (st *servedStack) waitingPlans(t *testing.T) []string {
+	t.Helper()
+	hashes, err := st.set.parts.Plans.Waiting(context.Background(), st.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return hashes
 }
 
 func newChangeHarness(t *testing.T) *changeHarness {
@@ -64,8 +82,14 @@ func newChangeHarnessFor(t *testing.T, root, addr string) *changeHarness {
 // newChangeHarnessForRoots serves several roots at once. root is the first.
 func newChangeHarnessForRoots(t *testing.T, roots ...string) *changeHarness {
 	t.Helper()
+	return newChangeHarnessWith(t, ubxParts(), roots...)
+}
+
+// newChangeHarnessWith is that with other parts than ubx's, but for the page.
+func newChangeHarnessWith(t *testing.T, parts serverParts, roots ...string) *changeHarness {
+	t.Helper()
 	ensureFakeProviderStateDir(t)
-	served, err := loadServedStacks(roots, &bytes.Buffer{})
+	served, err := loadServedStacks(roots, parts, &bytes.Buffer{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -407,8 +431,8 @@ func TestMCPChange_StaleAndTamperedPlans(t *testing.T) {
 // ubx does.
 func (h *changeHarness) corrupt(t *testing.T, hash, from, to string) {
 	t.Helper()
-	plans := &h.served.byName["payments"].plans
-	p, ok, err := plans.get(hash)
+	st := h.served.byName["payments"]
+	p, ok, err := st.waitingPlan(context.Background(), hash)
 	if err != nil || !ok {
 		t.Fatalf("plan %s: %v, %v", hash, ok, err)
 	}
@@ -416,7 +440,7 @@ func (h *changeHarness) corrupt(t *testing.T, hash, from, to string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plans.keep(hash, p, bytes.Replace(raw, []byte(from), []byte(to), 1))
+	st.addPlan(t, hash, bytes.Replace(raw, []byte(from), []byte(to), 1))
 }
 
 func TestMCPChange_ApplyRefusesUnknownHash(t *testing.T) {

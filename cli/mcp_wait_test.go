@@ -290,7 +290,7 @@ func TestApplyWaits_Cancelled(t *testing.T) {
 		t.Fatalf("%+v", a)
 	}
 	// The client's call ends before the server has heard of it.
-	eventually(t, "the server stops waiting", func() bool { return !g.served.byName["payments"].plans.awaited(p.ProposalHash) })
+	eventually(t, "the server stops waiting", func() bool { return !g.served.byName["payments"].waits.awaited(p.ProposalHash) })
 	check()
 	if got := changed(before, snapshot(t, g.root)); len(got) > 0 {
 		t.Errorf("it changed %v", got)
@@ -314,7 +314,7 @@ func TestApplyWaits_NobodyListens(t *testing.T) {
 	h := newChangeHarness(t)
 	st := h.served.byName["payments"]
 	p := h.plan(t, createWidgetB)
-	draft, data := readPlan(t, h.root, p.ProposalHash), planBytes(t, h.root, p.ProposalHash)
+	data := planBytes(t, h.root, p.ProposalHash)
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
 	closed := make(chan struct{})
@@ -329,11 +329,11 @@ func TestApplyWaits_NobodyListens(t *testing.T) {
 		} {
 			h.served.stopping = c.stopping
 			h.served.startTimer = func(time.Duration) (<-chan time.Time, func() bool) {
-				st.plans.drop(p.ProposalHash) // as an approval does
+				st.planApproved(p.ProposalHash) // as an approval does
 				return nil, func() bool { return true }
 			}
-			st.plans.keep(p.ProposalHash, draft, data)
-			st.plans.opened(p.ProposalHash)
+			st.addPlan(t, p.ProposalHash, data)
+			st.waits.opened(p.ProposalHash)
 			if err := awaitAnswer(c.ctx, st, p.ProposalHash, &callWait{set: st.set}, asker{session: &mcp.ServerSession{}}); err == nil || !strings.Contains(err.Error(), want) {
 				t.Fatalf("%v, want %q", err, want)
 			}
@@ -383,19 +383,30 @@ func TestApplyWaits_ADeclineStandsForTheCall(t *testing.T) {
 	h := newChangeHarness(t)
 	p := h.plan(t, createWidgetB)
 	draft, data := readPlan(t, h.root, p.ProposalHash), planBytes(t, h.root, p.ProposalHash)
-	var plans madePlans
-	plans.keep("x", draft, data)
-	over, done, _ := plans.await("x")
-	plans.keep("x", draft, data) // planned twice in one second: still the same wait
+	st := h.served.byName["payments"]
+	keep := func() {
+		t.Helper()
+		if _, _, err := st.keepPlan(context.Background(), core.Open(h.root), p.ProposalHash, draft, data); err != nil {
+			t.Error(err)
+		}
+	}
+	decline := func() {
+		t.Helper()
+		if ok, err := st.declinePlan(context.Background(), p.ProposalHash, approval.Declined{Reason: "no"}); !ok || err != nil {
+			t.Error(ok, err)
+		}
+	}
+	over, done := st.waits.join(p.ProposalHash)
+	keep() // planned twice in one second: still the same wait
 	select {
 	case <-over:
 		t.Fatal("planning it again ended the wait")
 	default:
 	}
-	plans.decline("x", approval.Declined{Reason: "no"})
-	plans.keep("x", draft, data)
+	decline()
+	keep()
 	<-over
-	later, doneLater, ok := plans.await("x")
+	later, doneLater := st.waits.join(p.ProposalHash)
 	if d := done(); d == nil || d.Reason != "no" {
 		t.Errorf("the call hears %v", d)
 	}
@@ -404,17 +415,16 @@ func TestApplyWaits_ADeclineStandsForTheCall(t *testing.T) {
 		t.Error("the later wait is over")
 	default:
 	}
-	if !ok || !plans.awaited("x") || doneLater() != nil || plans.awaited("x") {
+	if !st.waits.awaited(p.ProposalHash) || doneLater() != nil || st.waits.awaited(p.ProposalHash) {
 		t.Error("the later call is not one that waits for an answer")
 	}
 
-	st := h.served.byName["payments"]
 	h.served.startTimer = func(time.Duration) (<-chan time.Time, func() bool) {
-		st.plans.decline(p.ProposalHash, approval.Declined{Reason: "no"})
-		st.plans.keep(p.ProposalHash, draft, data)
+		decline()
+		keep()
 		return nil, func() bool { return true }
 	}
-	st.plans.opened(p.ProposalHash)
+	st.waits.opened(p.ProposalHash)
 	if err := awaitAnswer(context.Background(), st, p.ProposalHash, &callWait{set: st.set}, asker{session: &mcp.ServerSession{}}); err == nil || !strings.HasSuffix(err.Error(), "The reason they gave: no") {
 		t.Errorf("apply hears %v", err)
 	}
@@ -637,7 +647,7 @@ func TestApplyWaits_EndsWithTheServer(t *testing.T) {
 // that is waited.
 func TestApplyWaits_RealTimer(t *testing.T) {
 	root, _ := servedFixtureStack(t)
-	served, err := loadServedStacks([]string{root}, os.Stderr)
+	served, err := loadServedStacks([]string{root}, ubxParts(), os.Stderr)
 	if err != nil {
 		t.Fatal(err)
 	}

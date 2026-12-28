@@ -14,7 +14,7 @@ import (
 // with --serve over roots.
 func connectMCPTestClientServing(t *testing.T, roots ...string) *mcp.ClientSession {
 	t.Helper()
-	served, err := loadServedStacks(roots, &bytes.Buffer{})
+	served, err := loadServedStacks(roots, ubxParts(), &bytes.Buffer{})
 	if err != nil {
 		t.Fatalf("loadServedStacks: %v", err)
 	}
@@ -196,17 +196,17 @@ func TestMCPServe_Schema(t *testing.T) {
 
 func TestMCPServe_RefusesBadRoots(t *testing.T) {
 	noStack, _, _ := buildFixtureLedger(t)
-	if _, err := loadServedStacks([]string{noStack}, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "names no stack") {
+	if _, err := loadServedStacks([]string{noStack}, ubxParts(), &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "names no stack") {
 		t.Fatalf("root without a stack name: got %v", err)
 	}
-	if _, err := loadServedStacks([]string{t.TempDir()}, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "not a ubx root") {
+	if _, err := loadServedStacks([]string{t.TempDir()}, ubxParts(), &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "not a ubx root") {
 		t.Fatalf("non-root: got %v", err)
 	}
 	a, _, _ := buildFixtureLedger(t)
 	b, _, _ := buildFixtureLedger(t)
 	writeConfig(t, a, "stack = \"payments\"\n")
 	writeConfig(t, b, "stack = \"payments\"\n")
-	if _, err := loadServedStacks([]string{a, b}, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "named by both") {
+	if _, err := loadServedStacks([]string{a, b}, ubxParts(), &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "named by both") {
 		t.Fatalf("duplicate stack names: got %v", err)
 	}
 }

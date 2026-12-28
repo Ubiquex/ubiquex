@@ -1,68 +1,118 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"maps"
 	"slices"
-	"sort"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/ubiquex/ubiquex/approval"
 	"github.com/ubiquex/ubiquex/core"
 )
 
-// madePlans is the plans the plan tool of this running server made for one
-// stack and nobody has approved yet, by proposal hash. It is all the
-// approval page and why know of pending plans
+// maxWaitingPlans is how many plans of one stack can wait for approval.
+// They are all made on the same ledger head, and approving one drops the
+// others, so at most one is ever used and the rest are earlier attempts at
+// it. 20 is more attempts than a person will go back through, and keeps what a
+// stack can take to 20 proposals however often an agent plans (UBI-348).
+const maxWaitingPlans = 20
+
+// maxDeclinedPlans is how many declined plans of one stack are remembered.
+const maxDeclinedPlans = approval.KeptAnswers
+
+// The plans that the plan tool made for a stack, and nobody has approved yet,
+// are in approval.Plans, with the answers of those who declined one (UBI-364).
+// They are all the approval page and why know of pending plans
 // (ubiquex-knowledge/decisions/0012-the-page-offers-only-its-own-plans.md).
 // The file plan writes is a copy, for people and for `ubx ship`, and
 // nothing here reads it: anyone who can write to .ubx/plans/ could
 // otherwise put a proposal on the page that ubx did not make (UBI-346).
 //
-// A plan is kept as the bytes plan wrote, and decoded anew for each reader,
-// because accepting a proposal writes to it.
-//
-// At most maxWaitingPlans are kept (UBI-348).
-//
-// It also remembers the last maxDeclinedPlans that a human declined, and why
-// (UBI-364). That is nowhere else, and is lost when the server stops.
-//
-// A call of apply can wait until a plan is answered (UBI-366). Whatever takes
-// a plan out of byHash wakes it, which is why only leave does that.
-type madePlans struct {
-	mu       sync.Mutex
-	byHash   map[string]madePlan
-	made     int // how many keep and decline have added, which orders them
-	declines map[string]declinedPlan
-	pickedUp []string // see drop
+// Only this file uses it. Another program can have an approval.Plans of its
+// own, so nothing that comes out of it is believed: waitingPlan checks each
+// plan, and the limits are kept here. Whatever takes a plan out also tells
+// st.waits, which wakes the calls of apply that wait for the answer.
+
+// alteredPlan is the error for something that was kept as a plan of this stack
+// and is not that plan.
+type alteredPlan struct{ error }
+
+// waitingPlan is the plan of st with that hash, if it waits for a human. It is
+// decoded anew for each caller, because accepting a proposal writes to it. ok
+// is false if there is none, and never because of an error.
+func (st *servedStack) waitingPlan(ctx context.Context, hash string) (p *core.Proposal, ok bool, err error) {
+	data, ok, err := st.set.parts.Plans.Get(ctx, st.Name, hash)
+	if err != nil {
+		return nil, false, fmt.Errorf("plan %s could not be read from where the waiting plans are kept: %w", hash, err)
+	}
+	if !ok {
+		return nil, false, nil
+	}
+	p = &core.Proposal{}
+	if err := json.Unmarshal(data, p); err != nil {
+		return nil, false, alteredPlan{fmt.Errorf("plan %s: %w", hash, err)}
+	}
+	if p.Stack != st.Name {
+		return nil, false, alteredPlan{fmt.Errorf("plan %s is for stack %q, not %q", hash, p.Stack, st.Name)}
+	}
+	computed, err := core.Hash(p)
+	if err != nil {
+		return nil, false, alteredPlan{fmt.Errorf("plan %s: %w", hash, err)}
+	}
+	if computed != hash {
+		return nil, false, alteredPlan{fmt.Errorf("the plan kept as %s hashes to %s: it was edited or corrupted after it was made. Ask the agent to plan the change again", hash, computed)}
+	}
+	return p, true, nil
 }
 
-// planWait is what the calls that wait for the answer to one plan share.
-type planWait struct {
-	over     chan struct{} // closed when the plan has left madePlans.byHash
-	calls    int
-	declined *approval.Declined // set before over is closed, if that is why
-
-	opened bool // the page has shown the plan
-	asking bool // a call has the client ask the human to open the page
-	told   bool // the agent was told to write the link itself
+// answers is what humans said about the plans of st that were declined last,
+// oldest first.
+func (st *servedStack) answers(ctx context.Context) ([]approval.Answer, error) {
+	answers, err := st.set.parts.Plans.Answers(ctx, st.Name)
+	if err != nil {
+		return nil, fmt.Errorf("the plans that were declined could not be read: %w", err)
+	}
+	return answers[max(0, len(answers)-maxDeclinedPlans):], nil
 }
 
-type declinedPlan struct {
-	approval.Declined
-	change string // see changeKey
-	order  int
-	again  bool // the plan with this very hash waits again, or did
-	heard  bool // a call of apply was waiting for the answer, and got it
+// answerTo is the answer to the plan with that hash, if a human declined it
+// and that very plan has not waited again since. It is nil if not. Ask
+// waitingPlan first.
+func (st *servedStack) answerTo(ctx context.Context, hash string) (*approval.Declined, error) {
+	answers, err := st.answers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range slices.Backward(answers) {
+		if a.Hash == hash && !a.Again {
+			return &a.Declined, nil
+		}
+	}
+	return nil, nil
 }
 
-type madePlan struct {
-	parent string
-	data   []byte
-	change string // see changeKey
-	order  int
-	wait   *planWait
+// planHashes is the hashes of st's plans that wait or were declined. One can be
+// there twice.
+func (st *servedStack) planHashes(ctx context.Context) ([]string, error) {
+	hashes, err := st.set.parts.Plans.Waiting(ctx, st.Name)
+	if err != nil {
+		return nil, fmt.Errorf("the waiting plans could not be read: %w", err)
+	}
+	answers, err := st.answers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	hashes = slices.Clone(hashes)
+	for _, a := range answers {
+		if !a.Again {
+			hashes = append(hashes, a.Hash)
+		}
+	}
+	return hashes, nil
 }
 
 // changeKey is the same for two plans that differ only in when they were made
@@ -78,86 +128,237 @@ func changeKey(p *core.Proposal) string {
 	return key
 }
 
-// maxWaitingPlans is how many plans of one stack can wait for approval.
-// They are all made on the same ledger head, and approving one drops the
-// others, so at most one is ever used and the rest are earlier attempts at
-// it. 20 is more attempts than a person will go back through, and keeps the
-// memory a stack can take to 20 proposals however often an agent plans.
-const maxWaitingPlans = 20
-
-// maxDeclinedPlans is how many declined plans of one stack are remembered.
-const maxDeclinedPlans = maxWaitingPlans
-
-// keep adds the plan p, whose hash is hash and whose encoding is data, as
-// the newest. It is that too if p was there already. before is the last answer
-// if a human declined the same change earlier (changeKey), or nil.
-func (m *madePlans) keep(hash string, p *core.Proposal, data []byte) (before *approval.Declined) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.byHash == nil {
-		m.byHash = map[string]madePlan{}
+// keepPlan puts the plan p, whose hash is hash and whose encoding is data, where
+// the approval page looks, as the newest. The plan tool is the only caller, and
+// this is the only place that does it (ADR 0012).
+//
+// It makes room first. Every plan that was not made on the ledger's head goes,
+// because it can never be approved, as pruneUnshippablePlans does with the
+// files. If there are too many then, the oldest go, and dropped names those,
+// oldest first.
+//
+// before is the last answer if a human declined the same change earlier
+// (changeKey), or nil. After an error p does not wait, as far as is known here.
+func (st *servedStack) keepPlan(ctx context.Context, ledger *core.Ledger, hash string, p *core.Proposal, data []byte) (before *approval.Declined, dropped []string, err error) {
+	st.keeping.Lock()
+	defer st.keeping.Unlock()
+	plans, change := st.set.parts.Plans, changeKey(p)
+	answers, err := st.answers(ctx)
+	if err != nil {
+		return nil, nil, err
 	}
-	m.made++
-	wait := &planWait{over: make(chan struct{})}
-	if there, ok := m.byHash[hash]; ok {
-		wait = there.wait
-	}
-	m.byHash[hash] = madePlan{parent: p.Parent, data: append([]byte(nil), data...), change: changeKey(p), order: m.made, wait: wait}
-	if d, ok := m.declines[hash]; ok {
-		d.again = true
-		m.declines[hash] = d
-	}
-	last := 0
-	for _, d := range m.declines {
-		if d.change == m.byHash[hash].change && d.order > last {
-			before, last = &d.Declined, d.order
+	for _, a := range answers {
+		if a.Change == change {
+			before = &a.Declined
 		}
 	}
-	return before
+	waiting, err := plans.Waiting(ctx, st.Name)
+	if err != nil {
+		return nil, nil, fmt.Errorf("the waiting plans could not be read: %w", err)
+	}
+	drop := func(h string) error {
+		if err := plans.Remove(ctx, st.Name, h); err != nil {
+			return fmt.Errorf("plan %s, which can't be approved any more, could not be dropped: %w", h, err)
+		}
+		st.waits.end(h, nil)
+		return nil
+	}
+	head, headErr := ledger.Head()
+	var others []string
+	for _, h := range waiting {
+		if h == hash {
+			continue
+		}
+		if headErr == nil {
+			// One that was altered stays, for the page and why to say so.
+			switch other, ok, err := st.waitingPlan(ctx, h); {
+			case errors.As(err, new(alteredPlan)):
+			case err != nil:
+				return nil, nil, err
+			case !ok:
+				continue
+			case other.Parent != head:
+				if err := drop(h); err != nil {
+					return nil, nil, err
+				}
+				continue
+			}
+		}
+		others = append(others, h)
+	}
+	dropped = others[:max(0, len(others)+1-maxWaitingPlans)]
+	for _, h := range dropped {
+		if err := drop(h); err != nil {
+			return nil, nil, err
+		}
+	}
+	st.waits.keep(append(others[len(dropped):len(others):len(others)], hash), slices.Contains(waiting, hash))
+	if err := plans.Add(ctx, st.Name, hash, data); err != nil {
+		if len(dropped) > 0 {
+			err = fmt.Errorf("%w. These were dropped to make room for it: %s", err, strings.Join(dropped, ", "))
+		}
+		return nil, nil, fmt.Errorf("the plan could not be kept, so nobody can approve it: %w", err)
+	}
+	return before, dropped, nil
 }
 
-// leave takes the plan with that hash out of those that wait for a human, and
-// wakes the calls that wait for the answer. m.mu is held.
-func (m *madePlans) leave(hash string, declined *approval.Declined) {
-	plan, ok := m.byHash[hash]
-	if !ok {
-		return
+// declinePlan takes the plan with that hash out of those that wait, and has d
+// remembered. It does nothing and returns false if no such plan waits. After an
+// error nothing is known to be remembered, and nobody may be told that it was.
+func (st *servedStack) declinePlan(ctx context.Context, hash string, d approval.Declined) (bool, error) {
+	p, ok, err := st.waitingPlan(ctx, hash)
+	if !ok || err != nil {
+		return false, err
 	}
-	delete(m.byHash, hash)
-	plan.wait.declined = declined
-	close(plan.wait.over)
+	ok, err = st.set.parts.Plans.Decline(ctx, st.Name, approval.Answer{Hash: hash, Declined: d, Change: changeKey(p)})
+	if err != nil {
+		return false, fmt.Errorf("the answer could not be kept: %w", err)
+	}
+	if ok {
+		st.waits.end(hash, &d)
+	}
+	return ok, nil
 }
 
-// await joins the calls that wait for the answer to the plan with that hash.
-// over is closed once the plan does not wait for a human any more. The caller
-// calls done when it stops waiting, whatever the reason, and before it looks at
-// the ledger. done is the answer if a human declined, also if the same plan
-// waits again by then. ok is false if no such plan waits.
-func (m *madePlans) await(hash string) (over <-chan struct{}, done func() *approval.Declined, ok bool) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	plan, ok := m.byHash[hash]
-	if !ok {
-		return nil, nil, false
+// tidyTimeout is how long it may take to drop a plan that was approved.
+const tidyTimeout = 10 * time.Second
+
+// planApproved drops a plan that was approved. The approval is in the ledger by
+// then, so a call that this wakes finds it there. If the plan can't be dropped
+// it does no harm: the ledger is asked first everywhere, and the next plan
+// drops it.
+func (st *servedStack) planApproved(hash string) {
+	ctx, cancel := context.WithTimeout(context.Background(), tidyTimeout)
+	defer cancel()
+	_ = st.set.parts.Plans.Remove(ctx, st.Name, hash)
+	st.waits.approved(hash)
+}
+
+// planWaits is what one running server knows about the calls of apply that wait
+// for a human's answer to a plan (UBI-366), by the plan's hash. None of it is
+// about the plan itself, and none has to outlive the server. A hash that is not
+// here is one that nobody waited for or opened yet.
+type planWaits struct {
+	mu     sync.Mutex
+	byHash map[string]*planWait
+
+	// The last plans that were approved and declined while a call waited.
+	heardYes, heardNo []string
+}
+
+// planWait is what the calls that wait for the answer to one plan share.
+type planWait struct {
+	over     chan struct{} // closed when the plan does not wait any more
+	calls    int
+	declined *approval.Declined // set before over is closed, if that is why
+
+	opened bool // the page has shown the plan
+	asking bool // a call has the client ask the human to open the page
+	told   bool // the agent was told to write the link itself
+}
+
+// of is the planWait for hash. w.mu is held.
+func (w *planWaits) of(hash string) *planWait {
+	if w.byHash == nil {
+		w.byHash = map[string]*planWait{}
 	}
-	wait := plan.wait
+	if w.byHash[hash] == nil {
+		w.byHash[hash] = &planWait{over: make(chan struct{})}
+	}
+	return w.byHash[hash]
+}
+
+// join adds a call to those that wait for the answer to the plan with that
+// hash. Join before looking whether the plan waits, so that nothing is missed.
+// over is closed once this server has taken it out of those that wait. The
+// caller calls done when it stops waiting, whatever the reason, and before it
+// looks at the ledger. done is the answer if a human declined here, also if the
+// same plan waits again by then.
+func (w *planWaits) join(hash string) (over <-chan struct{}, done func() *approval.Declined) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	wait := w.of(hash)
 	wait.calls++
 	return wait.over, func() *approval.Declined {
-		m.mu.Lock()
-		defer m.mu.Unlock()
+		w.mu.Lock()
+		defer w.mu.Unlock()
 		wait.calls--
+		if w.byHash[hash] == wait && wait.calls == 0 && !wait.opened && !wait.asking && !wait.told {
+			delete(w.byHash, hash)
+		}
 		return wait.declined
-	}, true
+	}
+}
+
+// end is for a plan that does not wait for a human any more. It wakes the calls
+// that wait for the answer. heard says whether there was one.
+func (w *planWaits) end(hash string, declined *approval.Declined) (heard bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	wait := w.byHash[hash]
+	if wait != nil {
+		delete(w.byHash, hash)
+		wait.declined = declined
+		close(wait.over)
+	}
+	heard = wait != nil && wait.calls > 0
+	if declined != nil && heard {
+		w.heardNo = remember(w.heardNo, hash, maxDeclinedPlans)
+	}
+	return heard
+}
+
+// approved is end for a plan that was approved.
+func (w *planWaits) approved(hash string) {
+	if !w.end(hash, nil) {
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.heardYes = remember(w.heardYes, hash, maxWaitingPlans)
+}
+
+// remember is hashes with hash as the last, and max of them at most.
+func remember(hashes []string, hash string, max int) []string {
+	hashes = append(hashes, hash)
+	if len(hashes) > max {
+		hashes = hashes[len(hashes)-max:]
+	}
+	return hashes
+}
+
+// keep is for a new plan, the last of hashes, which are all that wait now. It
+// forgets what no plan or call is behind any more. waited says that the new one
+// was there already: then its calls go on waiting, and whoever opened it has.
+func (w *planWaits) keep(hashes []string, waited bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	hash := hashes[len(hashes)-1]
+	for h, wait := range w.byHash {
+		if wait.calls == 0 && (!slices.Contains(hashes, h) || h == hash && !waited) {
+			delete(w.byHash, h)
+		}
+	}
+	w.heardNo = slices.DeleteFunc(w.heardNo, func(h string) bool { return h == hash })
+}
+
+// awaited reports whether a call of apply waits for the answer to the plan with
+// that hash, or was waiting when the answer came.
+func (w *planWaits) awaited(hash string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if wait := w.byHash[hash]; wait != nil {
+		return wait.calls > 0
+	}
+	return slices.Contains(w.heardYes, hash) || slices.Contains(w.heardNo, hash)
 }
 
 // opened notes that the page has shown the plan with that hash. An agent can
 // fetch the page too, so this is only about whether to ask somebody to open it.
-func (m *madePlans) opened(hash string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if plan, ok := m.byHash[hash]; ok {
-		plan.wait.opened = true
-	}
+func (w *planWaits) opened(hash string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.of(hash).opened = true
 }
 
 // openStep is what a call of apply does about a page that nobody has opened.
@@ -169,155 +370,33 @@ const (
 	openTell                    // end, and have the agent write the link
 )
 
-// toOpen is what a call that waits for the plan with that hash does. can says
-// whether its client can ask. Of several calls one has it ask at a time, and
-// once the agent was told to write the link, none does any more.
+// toOpen is what a call that has joined the wait for the plan with that hash
+// does. can says whether its client can ask. Of several calls one has it ask at
+// a time, and once the agent was told to write the link, none does any more.
 //
 // After openAsk the caller calls asked when that is over. failed says that the
 // client did not open the page: asked then reports whether the agent has to
 // write the link, which it has not if somebody opened the page in another way.
-func (m *madePlans) toOpen(hash string, can bool) (step openStep, asked func(failed bool) (tell bool)) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	plan, ok := m.byHash[hash]
-	if !ok || plan.wait.opened || plan.wait.asking || plan.wait.told {
+func (w *planWaits) toOpen(hash string, can bool) (step openStep, asked func(failed bool) (tell bool)) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	wait := w.of(hash)
+	if wait.opened || wait.asking || wait.told {
 		return openNothing, nil
 	}
-	wait := plan.wait
 	if !can {
 		wait.told = true
 		return openTell, nil
 	}
 	wait.asking = true
 	return openAsk, func(failed bool) bool {
-		m.mu.Lock()
-		defer m.mu.Unlock()
+		w.mu.Lock()
+		defer w.mu.Unlock()
 		wait.asking = false
 		if !failed || wait.opened {
 			return false
 		}
 		wait.told = true
 		return true
-	}
-}
-
-// awaited reports whether a call of apply waits for the answer to the plan with
-// that hash, or was waiting when the answer came.
-func (m *madePlans) awaited(hash string) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if plan, ok := m.byHash[hash]; ok {
-		return plan.wait.calls > 0
-	}
-	if d, ok := m.declines[hash]; ok && !d.again {
-		return d.heard
-	}
-	return slices.Contains(m.pickedUp, hash)
-}
-
-// decline takes the plan with that hash out of those that wait, and remembers
-// d. It does nothing and returns false if no such plan waits.
-func (m *madePlans) decline(hash string, d approval.Declined) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	plan, ok := m.byHash[hash]
-	if !ok {
-		return false
-	}
-	m.leave(hash, &d)
-	if m.declines == nil {
-		m.declines = map[string]declinedPlan{}
-	}
-	m.made++
-	m.declines[hash] = declinedPlan{Declined: d, change: plan.change, order: m.made, heard: plan.wait.calls > 0}
-	for len(m.declines) > maxDeclinedPlans {
-		delete(m.declines, slices.MinFunc(slices.Collect(maps.Keys(m.declines)), func(a, b string) int { return m.declines[a].order - m.declines[b].order }))
-	}
-	return true
-}
-
-// declined is the answer to the plan with that hash, if a human declined it
-// and that very plan has not waited again since. It is nil if not.
-func (m *madePlans) declined(hash string) *approval.Declined {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if d, ok := m.declines[hash]; ok && !d.again {
-		return &d.Declined
-	}
-	return nil
-}
-
-// dropOldest drops plans until max are left, and returns the hashes of those
-// it dropped, oldest first.
-func (m *madePlans) dropOldest(max int) []string {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	hashes := slices.SortedFunc(maps.Keys(m.byHash), func(a, b string) int { return m.byHash[a].order - m.byHash[b].order })
-	dropped := hashes[:len(hashes)-min(max, len(hashes))]
-	for _, h := range dropped {
-		m.leave(h, nil)
-	}
-	return dropped
-}
-
-// get is the plan with that hash. ok is false if this server made none, or
-// has dropped it.
-func (m *madePlans) get(hash string) (p *core.Proposal, ok bool, err error) {
-	m.mu.Lock()
-	made, ok := m.byHash[hash]
-	m.mu.Unlock()
-	if !ok {
-		return nil, false, nil
-	}
-	p = &core.Proposal{}
-	if err := json.Unmarshal(made.data, p); err != nil {
-		return nil, true, fmt.Errorf("plan %s: %w", hash, err)
-	}
-	return p, true, nil
-}
-
-// hashes is the plans that wait, and declinedHashes those that declined has.
-func (m *madePlans) hashes() []string {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return slices.Sorted(maps.Keys(m.byHash))
-}
-
-func (m *madePlans) declinedHashes() []string {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	var out []string
-	for h, d := range m.declines {
-		if !d.again {
-			out = append(out, h)
-		}
-	}
-	sort.Strings(out)
-	return out
-}
-
-// drop takes out a plan that was approved. The approval is in the ledger by
-// then, so a call that this wakes finds it there. The page can say for the last
-// maxWaitingPlans of them whether there was such a call.
-func (m *madePlans) drop(hash string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if plan, ok := m.byHash[hash]; ok && plan.wait.calls > 0 {
-		m.pickedUp = append(m.pickedUp, hash)
-		m.pickedUp = m.pickedUp[max(0, len(m.pickedUp)-maxWaitingPlans):]
-	}
-	m.leave(hash, nil)
-}
-
-// prune drops every plan not made on head, which can never be approved, as
-// pruneUnshippablePlans does for the files. keepHash is the plan just made,
-// kept for the reason given there.
-func (m *madePlans) prune(head, keepHash string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for h, made := range m.byHash {
-		if h != keepHash && made.parent != head {
-			m.leave(h, nil)
-		}
 	}
 }

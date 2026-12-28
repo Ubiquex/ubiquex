@@ -33,7 +33,7 @@ func overrideIntent(overrides ...map[string]any) map[string]any {
 // planSession serves root alone, with an approval page, so plan runs.
 func planSession(t *testing.T, root string) *mcp.ClientSession {
 	t.Helper()
-	served, err := loadServedSet([]string{root}, &bytes.Buffer{})
+	served, err := loadServedSet([]string{root}, ubxParts(), &bytes.Buffer{})
 	if err != nil {
 		t.Fatal(err)
 	}

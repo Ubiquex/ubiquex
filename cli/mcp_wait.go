@@ -28,7 +28,7 @@ func startTimer(d time.Duration) (<-chan time.Time, func() bool) {
 }
 
 // awaitAnswer waits until the plan with that hash has been answered or dropped,
-// for answerWait at most. It returns at once if no such plan waits here, or if
+// for answerWait at most. It returns at once if no such plan waits, or if
 // the ledger has it already. An error means that apply has to stop. Without
 // one the caller reads the ledger, whatever ended the wait: this says nothing
 // about whether the plan was approved, and approves nothing.
@@ -39,25 +39,33 @@ func startTimer(d time.Duration) (<-chan time.Time, func() bool) {
 //
 // Only this server's page wakes it. A plan that is accepted in another process,
 // with `ubx accept` or `ubx ship`, is found when the wait is over, because the
-// ledger is read then in any case. That can be up to answerWait later. It is
+// ledger is read then in any case. So is one that was declined in another
+// process, if both have the same approval.Plans: that is asked after the ledger
+// (notApprovedError). That can be up to answerWait later. It is
 // not worth reading the ledger again and again for, which can be a remote one.
 //
 // If nobody has opened the page, it has the client ask the human to, or ends so
 // that the agent gives them the link (mcp_open.go).
 func awaitAnswer(ctx context.Context, st *servedStack, hash string, wait *callWait, by asker) error {
-	p, ok, err := st.plans.get(hash)
-	if !ok || err != nil {
-		return err
+	over, done := st.waits.join(hash)
+	p, ok, err := st.waitingPlan(ctx, hash)
+	if err != nil {
+		done()
+		// An approved plan is applied from the ledger, and needs nothing else.
+		if inLedger, _ := st.holds(ctx, hash); inLedger {
+			return nil
+		}
+		return notApplied(err)
 	}
-	over, done, ok := st.plans.await(hash)
 	if !ok {
+		done()
 		return nil
 	}
 	if inLedger, err := st.holds(ctx, hash); inLedger || err != nil {
 		done()
 		return err
 	}
-	step, asked := st.plans.toOpen(hash, by.canOpen())
+	step, asked := st.waits.toOpen(hash, by.canOpen())
 	var answer <-chan openAnswer
 	switch step {
 	case openTell:

@@ -30,7 +30,7 @@ func readLedger(t *testing.T, dir, tool string, args map[string]any, into any) s
 		ask["stack"] = p.Stack
 	}
 	stack := ask["stack"].(string)
-	served := &servedStacks{byName: map[string]*servedStack{}, startTimer: startTimer}
+	served := newServedStacks(ubxParts())
 	served.byName[stack] = &servedStack{Name: stack, Root: dir, Cfg: &Config{Stack: stack}, set: served}
 	res := callTool(t, connectServed(t, served), tool, ask)
 	text := toolTextContent(t, res)

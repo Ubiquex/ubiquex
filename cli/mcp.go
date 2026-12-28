@@ -205,7 +205,7 @@ func stopOnSignal(ctx context.Context) (context.Context, func()) {
 // transport (mcp.NewInMemoryTransports), never a real stdio subprocess.
 func newMCPServer(served *servedStacks, channel approval.Channel) *mcp.Server {
 	if served == nil {
-		served = &servedStacks{byName: map[string]*servedStack{}, startTimer: startTimer}
+		served = newServedStacks(ubxParts())
 	}
 	server := mcp.NewServer(&mcp.Implementation{Name: "ubx", Version: versionString()}, nil)
 	registerStacksTool(server, served)

@@ -47,8 +47,11 @@ type servedStack struct {
 	// pin in one of st's pending plans, may read (servedStacks.ledgerScope).
 	set *servedStacks
 
-	// plans is what the approval page may offer for st.
-	plans madePlans
+	// waits is the calls of apply that wait for an answer. The plans
+	// themselves are in set.parts.Plans (mcp_plans.go). keeping is held while
+	// one is added, so that the limits hold.
+	waits   planWaits
+	keeping sync.Mutex
 
 	applies applies
 
@@ -59,6 +62,7 @@ type servedStack struct {
 // servedStacks is the server's fixed set, by name.
 type servedStacks struct {
 	byName map[string]*servedStack
+	parts  serverParts
 
 	// stopping is closed when the client has gone or the server is told to
 	// stop (serveMCP). It is nil, and so never closed, where nobody would
@@ -71,6 +75,10 @@ type servedStacks struct {
 
 	// clock measures the applies. It is nil, for the real one, but in tests.
 	clock executor.Clock
+}
+
+func newServedStacks(parts serverParts) *servedStacks {
+	return &servedStacks{byName: map[string]*servedStack{}, parts: parts, startTimer: startTimer}
 }
 
 // servedRoots is where the served set comes from (UBI-302, decided
@@ -101,12 +109,12 @@ func servedRoots(serve []string) ([]string, error) {
 
 // loadServedSet is the served set the server starts with: servedRoots,
 // each loaded by loadServedStacks. It never returns an empty set.
-func loadServedSet(serve []string, warnOut io.Writer) (*servedStacks, error) {
+func loadServedSet(serve []string, parts serverParts, warnOut io.Writer) (*servedStacks, error) {
 	roots, err := servedRoots(serve)
 	if err != nil {
 		return nil, err
 	}
-	return loadServedStacks(roots, warnOut)
+	return loadServedStacks(roots, parts, warnOut)
 }
 
 // loadServedStacks resolves each served root: it must be a ubx root (a
@@ -116,8 +124,8 @@ func loadServedSet(serve []string, warnOut io.Writer) (*servedStacks, error) {
 // from the working directory. Two roots naming the same stack are refused
 // rather than one silently shadowing the other, and so is any ledger that
 // holds more than its one stack (checkServedLedgers).
-func loadServedStacks(roots []string, warnOut io.Writer) (*servedStacks, error) {
-	out := &servedStacks{byName: map[string]*servedStack{}, startTimer: startTimer}
+func loadServedStacks(roots []string, parts serverParts, warnOut io.Writer) (*servedStacks, error) {
+	out := newServedStacks(parts)
 	for _, r := range roots {
 		root, err := resolveStackRoot(r)
 		if err != nil {
@@ -356,7 +364,7 @@ func (st *servedStack) providerSchemas(ctx context.Context) ([]stackSchema, erro
 		return st.schemas, nil
 	}
 	path, source, version := st.providerSelection()
-	loaded, err := loadStackSchemas(ctx, st.Cfg, envSecrets{}, path, source, version)
+	loaded, err := loadStackSchemas(ctx, st.Cfg, st.set.parts.Secrets, path, source, version)
 	if err != nil {
 		return nil, fmt.Errorf("stack %s: load provider schema: %w", st.Name, err)
 	}
@@ -733,15 +741,31 @@ func nestingName(m provider.NestingMode) string {
 	return "invalid"
 }
 
+// serveWith loads the served set for a server with these parts, and has it make
+// its approval channel. serveMCP takes both.
+func serveWith(serve []string, parts serverParts, warnOut io.Writer) (*servedStacks, approval.Channel, error) {
+	served, err := loadServedSet(serve, parts, warnOut)
+	if err != nil {
+		return nil, nil, err
+	}
+	channel, err := parts.Approval(pendingLookup(served), servedPlanConsumed(served), servedPlanDeclined(served))
+	if err != nil {
+		return nil, nil, err
+	}
+	return served, channel, nil
+}
+
 // startServing is everything `ubx mcp` does before the MCP handshake: it
 // loads the served set and starts the approval page. The page always
 // starts, since the served set is never empty.
 func startServing(serve []string, approvalListen string, errOut io.Writer) (*servedStacks, *approval.Loopback, error) {
-	served, err := loadServedSet(serve, errOut)
-	if err != nil {
-		return nil, nil, err
+	var page *approval.Loopback
+	parts := ubxParts()
+	parts.Approval = func(lookup approval.Lookup, accepted approval.Accepted, decline approval.Decline) (_ approval.Channel, err error) {
+		page, err = approval.NewLoopback(approvalListen, lookup, accepted, decline)
+		return page, err
 	}
-	page, err := approval.NewLoopback(approvalListen, pendingLookup(served), servedPlanConsumed(served), servedPlanDeclined(served))
+	served, _, err := serveWith(serve, parts, errOut)
 	if err != nil {
 		return nil, nil, err
 	}

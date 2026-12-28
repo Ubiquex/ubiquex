@@ -311,7 +311,7 @@ func TestPlanRestore_NothingToDo(t *testing.T) {
 	if got := changed(before, snapshot(t, h.root)); len(got) > 0 {
 		t.Errorf("it left %v", got)
 	}
-	if got := h.served.byName["payments"].plans.hashes(); len(got) != 1 || got[0] != waiting.ProposalHash {
+	if got := h.served.byName["payments"].waitingPlans(t); len(got) != 1 || got[0] != waiting.ProposalHash {
 		t.Errorf("waiting: %v", got)
 	}
 }

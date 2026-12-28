@@ -110,7 +110,7 @@ func TestMCPStartup_TwoRootsWithOneLedgerAreRefused(t *testing.T) {
 
 	// Two remote stacks are two ledgers under one base store.
 	roots, _ := remoteStacks(t, "payments", "billing")
-	if _, err := loadServedSet([]string{roots["payments"], roots["billing"]}, &bytes.Buffer{}); err != nil {
+	if _, err := loadServedSet([]string{roots["payments"], roots["billing"]}, ubxParts(), &bytes.Buffer{}); err != nil {
 		t.Errorf("two stacks in one remote store: %v", err)
 	}
 }
@@ -120,7 +120,7 @@ func TestMCPStartup_TwoRootsWithOneLedgerAreRefused(t *testing.T) {
 func TestMCPStartup_RemoteLedgerHoldingAnotherStackIsRefused(t *testing.T) {
 	roots, _ := remoteStacks(t, "payments")
 	putInRemote(t, "payments", "billing")
-	_, err := loadServedSet([]string{roots["payments"]}, &bytes.Buffer{})
+	_, err := loadServedSet([]string{roots["payments"]}, ubxParts(), &bytes.Buffer{})
 	if !errors.Is(err, errSharedLedger) || !strings.Contains(err.Error(), roots["payments"]) {
 		t.Fatalf("got %v", err)
 	}
@@ -158,7 +158,7 @@ func TestMCPStartup_UnreadableLedgerStillStarts(t *testing.T) {
 		return nil, nil, errors.New("the store is unreachable")
 	}
 	var warned bytes.Buffer
-	served, err := loadServedSet([]string{roots["payments"]}, &warned)
+	served, err := loadServedSet([]string{roots["payments"]}, ubxParts(), &warned)
 	if err != nil {
 		t.Fatalf("a store that does not answer stopped the server: %v", err)
 	}
@@ -665,7 +665,7 @@ func TestMCP_LedgersAreOpenedInOnePlace(t *testing.T) {
 // for what Allow allowed, and holds it to the stack either way.
 func TestServedScope_OpenNeighbourHoldsTheLedgerToItsStack(t *testing.T) {
 	payments, _ := servedFixtureStack(t)
-	served, err := loadServedStacks([]string{payments}, &bytes.Buffer{})
+	served, err := loadServedStacks([]string{payments}, ubxParts(), &bytes.Buffer{})
 	if err != nil {
 		t.Fatal(err)
 	}

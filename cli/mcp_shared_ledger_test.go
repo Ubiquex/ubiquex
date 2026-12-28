@@ -296,7 +296,7 @@ func whyDirect(t *testing.T, st *servedStack, address, attribute string) (whySer
 // holds payments alone.
 func servedPayments(t *testing.T, root string) *servedStack {
 	t.Helper()
-	served, err := loadServedStacks([]string{root}, &strings.Builder{})
+	served, err := loadServedStacks([]string{root}, ubxParts(), &strings.Builder{})
 	if err != nil {
 		t.Fatal(err)
 	}

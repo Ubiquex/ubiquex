@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"html"
 	"net/http"
@@ -137,7 +138,9 @@ func TestMCPApproval_HandWrittenPlanFilesAreNotOffered(t *testing.T) {
 		if offered := status == http.StatusOK && strings.Contains(body, "rendered_hash"); offered == c.checked {
 			t.Errorf("%s: with the same plan in memory: offered %v\n%s", name, offered, body)
 		}
-		g.served.byName["payments"].plans.drop(hash)
+		if err := g.served.parts.Plans.Remove(context.Background(), "payments", hash); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if got := ledgerHead(t, g.root); got != head {
 		t.Errorf("the ledger moved from %s to %s", head, got)
@@ -298,7 +301,7 @@ func TestMCPPlan_DropsPlansTheLedgerHasMovedPast(t *testing.T) {
 	held := func(want ...string) {
 		t.Helper()
 		slices.Sort(want)
-		if got := h.served.byName["payments"].plans.hashes(); !slices.Equal(got, want) {
+		if got := slices.Sorted(slices.Values(h.served.byName["payments"].waitingPlans(t))); !slices.Equal(got, want) {
 			t.Fatalf("the server holds %v, want %v", got, want)
 		}
 	}

@@ -110,7 +110,7 @@ func TestMCP_ConfigWithoutServeIsTheCwdRoots(t *testing.T) {
 	cwdRoot := remoteStoreRoot(t)
 	withConfigSearchDir(t, cwdRoot)
 
-	served, err := loadServedSet(nil, &bytes.Buffer{})
+	served, err := loadServedSet(nil, ubxParts(), &bytes.Buffer{})
 	if err != nil {
 		t.Fatalf("loadServedSet: %v", err)
 	}
@@ -137,7 +137,7 @@ func TestMCP_ConfigCascadesUpwardFromTheServedRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	served, err := loadServedStacks([]string{child}, &bytes.Buffer{})
+	served, err := loadServedStacks([]string{child}, ubxParts(), &bytes.Buffer{})
 	if err != nil {
 		t.Fatalf("loadServedStacks: %v", err)
 	}

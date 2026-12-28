@@ -348,20 +348,26 @@ func computeServedWhy(ctx context.Context, st *servedStack, channel approval.Cha
 		}
 		return brokenChain(out), nil
 	}
-	id, pending, declined, err := resolveServedRef(ledger, st, subject)
+	unapproved := func(err error) *whyServedJSON {
+		out.Verdict = verdictUnapproved
+		out.VerdictWhy = "this plan can no longer be approved: " + err.Error() + ". Call plan again to propose the change"
+		return out
+	}
+	id, pending, declined, err := resolveServedRef(ctx, ledger, st, subject)
+	out.Subject.Proposal = id
+	if errors.As(err, new(alteredPlan)) {
+		return unapproved(err), nil
+	}
 	if err != nil {
 		return nil, err
 	}
-	out.Subject.Proposal = id
 	if declined != nil {
 		out.Verdict, out.VerdictWhy = verdictDeclined, declinedAnswer(declined)
 		return out, nil
 	}
 	if pending != nil {
 		if err := checkPendingPlan(ledger, pending, st, id); err != nil {
-			out.Verdict = verdictUnapproved
-			out.VerdictWhy = "this plan can no longer be approved: " + err.Error() + ". Call plan again to propose the change"
-			return out, nil
+			return unapproved(err), nil
 		}
 		head, err := ledger.Head()
 		if err != nil {
@@ -425,12 +431,13 @@ func brokenChain(out *whyServedJSON) *whyServedJSON {
 // ambiguity names the candidates. pending is the plan when the hash is at the
 // gate rather than in the ledger, and declined the answer when a human declined
 // it. Plan files take no part (ADR 0012), so why never calls a
-// plan pending that the approval page does not offer.
+// plan pending that the approval page does not offer. The error is an
+// alteredPlan, and id is set, if what is kept as that plan is another.
 //
 // Another stack's proposals in the same ledger do not take part either
 // (UBI-332): an id of theirs is not found, a prefix is not ambiguous on
 // their account, and no message names them.
-func resolveServedRef(ledger *core.Ledger, st *servedStack, ref string) (id string, pending *core.Proposal, declined *approval.Declined, err error) {
+func resolveServedRef(ctx context.Context, ledger *core.Ledger, st *servedStack, ref string) (id string, pending *core.Proposal, declined *approval.Declined, err error) {
 	ref = strings.ToLower(ref)
 	if len(ref) < minRefLen {
 		return "", nil, nil, fmt.Errorf("%w: %q is only %d character(s) -- give at least %d", ErrRefTooShort, ref, len(ref), minRefLen)
@@ -448,7 +455,11 @@ func resolveServedRef(ledger *core.Ledger, st *servedStack, ref string) (id stri
 		}
 	}
 	inLedger := len(matches)
-	for _, h := range append(st.plans.hashes(), st.plans.declinedHashes()...) {
+	hashes, err := st.planHashes(ctx)
+	if err != nil {
+		return "", nil, nil, fmt.Errorf("why: %w", err)
+	}
+	for _, h := range hashes {
 		if strings.HasPrefix(h, ref) && !seen[h] {
 			seen[h] = true
 			matches = append(matches, h)
@@ -466,12 +477,19 @@ func resolveServedRef(ledger *core.Ledger, st *servedStack, ref string) (id stri
 	if inLedger == 1 {
 		return id, nil, nil, nil
 	}
-	draft, ok, err := st.plans.get(id)
+	draft, ok, err := st.waitingPlan(ctx, id)
+	if errors.As(err, new(alteredPlan)) {
+		return id, nil, nil, err
+	}
 	if err != nil {
 		return "", nil, nil, fmt.Errorf("why: %w", err)
 	}
 	if !ok {
-		if d := st.plans.declined(id); d != nil {
+		d, err := st.answerTo(ctx, id)
+		if err != nil {
+			return "", nil, nil, fmt.Errorf("why: %w", err)
+		}
+		if d != nil {
 			return id, nil, d, nil
 		}
 		// Approved or dropped since it was listed.
