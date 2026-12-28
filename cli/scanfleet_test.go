@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -146,5 +148,68 @@ func TestScanFleet_MultiProviderConfig_NoProviderFlagsNeeded(t *testing.T) {
 	requireExitCode(t, err, 1, out)
 	if !strings.Contains(out, "1 resource(s) scanned, 1 drifted, 1 proposal(s) saved") {
 		t.Fatalf("expected the aggregate summary line, got: %s", out)
+	}
+}
+
+// TestScan_ForAScript holds scan's help to what it says to a script: the
+// exit codes, what a scan of a whole stack saves, and that one of a single
+// resource with --json saves nothing.
+func TestScan_ForAScript(t *testing.T) {
+	h := vaultStack(t)
+	vaultApplied(t, h, change("add b", vault("create", map[string]any{"note": "one"})))
+	vaultApplied(t, h, map[string]any{"intent": map[string]any{"summary": "add c"}, "resources": []any{
+		map[string]any{"type": "fake_vault", "name": "c", "op": "create", "config": map[string]any{"name": "vault-c"}}}})
+	one := func(name string) []string { return []string{"--type", "fake_vault", "--name", name, "--json"} }
+
+	for _, step := range []struct {
+		name        string
+		do          func()
+		stack, b, c int // exit codes
+		plans       int // files a scan of the stack saves
+	}{
+		{"clean", func() {}, 0, 0, 0, 0},
+		{"b changed", func() { setInAPI(t, "note", "by hand") }, 1, 1, 0, 1},
+		{"c deleted too", func() {
+			if err := os.Remove(filepath.Join(os.Getenv("FAKEPROVIDER_STATE_DIR"), "vault-c.json")); err != nil {
+				t.Fatal(err)
+			}
+		}, 2, 1, 2, 1},
+	} {
+		step.do()
+		scan := func(want int, args ...string) []string {
+			t.Helper()
+			before := snapshot(t, h.root)
+			out, err := runUbx(t, nil, append([]string{"scan", "--stack", "payments", "--provider", fakeProviderBinary, "--ledger-dir", h.root}, args...)...)
+			if exitCode(err) != want {
+				t.Errorf("%s: scan %v ended with %d, want %d: %v\n%s", step.name, args, exitCode(err), want, err, out)
+			}
+			return changed(before, snapshot(t, h.root))
+		}
+		for name, want := range map[string]int{"b": step.b, "c": step.c} {
+			if wrote := scan(want, one(name)...); len(wrote) != 0 {
+				t.Errorf("%s: scan of %s wrote %v", step.name, name, wrote)
+			}
+		}
+		wrote := scan(step.stack)
+		if len(wrote) != step.plans {
+			t.Errorf("%s: scan of the stack wrote %v", step.name, wrote)
+		}
+		for _, path := range wrote {
+			if !strings.Contains(path, filepath.Join(".ubx", "plans")) {
+				t.Errorf("%s: scan of the stack wrote %s", step.name, path)
+			}
+			if err := os.Remove(filepath.Join(h.root, path)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	// The newest saved plan is what a bare `ubx ship --yes` takes.
+	if out, err := runUbx(t, nil, "scan", "--stack", "payments", "--provider", fakeProviderBinary, "--ledger-dir", h.root); exitCode(err) != 2 {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	out, err := runUbx(t, nil, "ship", "--stack", "payments", "--yes", "--provider", fakeProviderBinary, "--ledger-dir", h.root)
+	if err != nil || !strings.Contains(out, "drift_adopt") {
+		t.Errorf("ubx ship --yes: %v\n%s", err, out)
 	}
 }

@@ -51,6 +51,20 @@ func newScanCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "scan",
 		Short: "Compare one resource's live state against the ledger and generate an adoption/drift_adopt/drift_revert proposal if it differs",
+		Long: `Reads live infrastructure and compares it with the ledger. With --type and --name it reads one
+resource. With a stack alone (--stack, or the config's own default) it reads every resource the ledger
+holds for it.
+
+For a script, the exit code is the answer:
+
+  0  no drift
+  1  something changed outside ubx, or a resource was found that the ledger doesn't have
+  2  an error, or a resource that couldn't be read, such as one that was deleted. This wins over 1
+
+A scan never changes infrastructure, and adds no proposal to the ledger. A scan of a whole stack that
+finds drift does save a plan for each drifted resource in .ubx/plans, and a later "ubx ship" without a
+hash offers the newest plan there, or ships it if --yes is given. So run a CI job in its own checkout,
+or point --ledger-dir at a copy. A scan of one resource with --json saves nothing.`,
 		// Exit code is a CI contract (UBI-20, docs/exit-codes.mdx): 0 no
 		// drift, 1 a proposal was generated (new resource or drift found --
 		// an actionable finding, not a failure), 2 error. SilenceUsage/Errors
