@@ -385,11 +385,7 @@ func TestMCPWhy_RestoreCarriesBlueprintSourceForward(t *testing.T) {
 	resolveAcceptShip(t, dir, ledgerDir, env, restoreProvDestroyIntent, "destroy-a", "--confirm-destroys")
 	resolveAcceptShip(t, dir, ledgerDir, env, restoreProvRecreateIntent, "recreate-a-v2")
 
-	restoreOut, err := runUbx(t, env, "restore", targetHead, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir, "--timeout", "60s")
-	if err != nil {
-		t.Fatalf("ubx restore: %v\n%s", err, restoreOut)
-	}
-	restoreID := extractProposalHash(t, restoreOut)
+	restoreID := planRestoreOf(t, ledgerDir, targetHead)
 	if out, err := runUbx(t, env, "ship", restoreID, "--yes", "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir); err != nil {
 		t.Fatalf("ubx ship (restore): %v\n%s", err, out)
 	}

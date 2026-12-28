@@ -114,15 +114,7 @@ func TestRestore_ExactState_CreateModifyDestroy_RealFakeProvider(t *testing.T) {
 	resolveAcceptShip(t, dir, ledgerDir, env, restoreRecreateAIntent, "batch2-recreate-a")
 
 	// Restore to the head right after batch 1.
-	restoreOut, err := runUbx(t, env, "restore", targetHead, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir, "--timeout", "60s")
-	if err != nil {
-		t.Fatalf("ubx restore: %v\noutput: %s", err, restoreOut)
-	}
-	// ubx restore's own receipt renders "ubx-proposal: <hash>" like ubx
-	// plan/ubx promote already do, never "accepted ..." -- mustExtractID
-	// only ever matches the latter, so the real hash is read off the
-	// receipt's own plan-file line instead.
-	restoreID, doc := parseRestorePlan(t, ledgerDir, restoreOut)
+	restoreID, doc := parseRestorePlan(t, ledgerDir, planRestoreOf(t, ledgerDir, targetHead))
 	raw, _ := readPlanFileForTest(t, ledgerDir, restoreID)
 
 	if len(doc.Delta.Creates) != 0 {
@@ -189,12 +181,9 @@ type restorePlanDoc struct {
 	} `json:"intent"`
 }
 
-// parseRestorePlan pulls the "ubx-proposal:" hash out of a real "ubx
-// restore" receipt and parses the plan file it points at into a
-// restorePlanDoc.
-func parseRestorePlan(t *testing.T, ledgerDir, restoreOut string) (string, restorePlanDoc) {
+// parseRestorePlan parses the plan file of a restore into a restorePlanDoc.
+func parseRestorePlan(t *testing.T, ledgerDir, restoreID string) (string, restorePlanDoc) {
 	t.Helper()
-	restoreID := extractProposalHash(t, restoreOut)
 	raw, err := readPlanFileForTest(t, ledgerDir, restoreID)
 	if err != nil {
 		t.Fatalf("read restore plan: %v", err)
@@ -242,8 +231,8 @@ func acceptShipRestore(t *testing.T, ledgerDir string, env []string, restoreID s
 //	restore#1 -> H1: {p, q}    -- r destroyed, q recreated
 //	restore#2 -> H2: {p, r}    -- q destroyed, r recreated
 //
-// A third, unshipped "ubx restore H2" after restore#2 should then see
-// current state already exactly matching H2 -- an empty delta -- which is
+// A third restore to H2 after restore#2 should then see current state
+// already exactly matching H2, so that there is nothing to plan, which is
 // the real, end-to-end proof that restoring to a head reached via a prior
 // restore lands on the exact same shape a direct restore would.
 func TestRestore_OfARestore(t *testing.T) {
@@ -276,11 +265,7 @@ func TestRestore_OfARestore(t *testing.T) {
 }`, "batch2", "--confirm-destroys")
 
 	// restore#1: back to H1 -- destroys r, recreates q.
-	restore1Out, err := runUbx(t, env, "restore", h1, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir, "--timeout", "60s")
-	if err != nil {
-		t.Fatalf("ubx restore #1: %v\noutput: %s", err, restore1Out)
-	}
-	restore1ID, doc1 := parseRestorePlan(t, ledgerDir, restore1Out)
+	restore1ID, doc1 := parseRestorePlan(t, ledgerDir, planRestoreOf(t, ledgerDir, h1))
 	if len(doc1.Delta.Creates) != 1 || doc1.Delta.Creates[0].Name != "q" {
 		t.Fatalf("restore #1: expected exactly 1 create, targeting q, got: %+v", doc1.Delta)
 	}
@@ -293,11 +278,7 @@ func TestRestore_OfARestore(t *testing.T) {
 	// the restore-of-a-restore itself: H2 predates restore#1's own head,
 	// so ChainFrom(H2) has to walk correctly regardless of what got
 	// appended to the chain after H2 was originally recorded.
-	restore2Out, err := runUbx(t, env, "restore", h2, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir, "--timeout", "60s")
-	if err != nil {
-		t.Fatalf("ubx restore #2: %v\noutput: %s", err, restore2Out)
-	}
-	restore2ID, doc2 := parseRestorePlan(t, ledgerDir, restore2Out)
+	restore2ID, doc2 := parseRestorePlan(t, ledgerDir, planRestoreOf(t, ledgerDir, h2))
 	if len(doc2.Delta.Creates) != 1 || doc2.Delta.Creates[0].Name != "r" {
 		t.Fatalf("restore #2: expected exactly 1 create, targeting r, got: %+v", doc2.Delta)
 	}
@@ -315,33 +296,29 @@ func TestRestore_OfARestore(t *testing.T) {
 	}
 	acceptShipRestore(t, ledgerDir, env, restore2ID)
 
-	// A third, unshipped restore back to H2 should now be a genuine
+	// A third restore back to H2 should now be a genuine
 	// no-op: current state already exactly matches H2, restore-of-a-
 	// restore having landed on the identical shape a direct restore
 	// would.
-	verifyOut, err := runUbx(t, env, "restore", h2, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir, "--timeout", "60s")
-	if err != nil {
-		t.Fatalf("ubx restore (verify): %v\noutput: %s", err, verifyOut)
-	}
-	_, verifyDoc := parseRestorePlan(t, ledgerDir, verifyOut)
-	if len(verifyDoc.Delta.Creates) != 0 || len(verifyDoc.Delta.Modifies) != 0 || len(verifyDoc.Delta.Destroys) != 0 {
-		t.Fatalf("expected an empty delta restoring to H2 a second time (current state already matches), got: %+v", verifyDoc.Delta)
-	}
+	nothingToRestoreOf(t, ledgerDir, h2)
 }
 
-// extractProposalHash pulls the real "ubx-proposal: <hash>" line a plan-
-// writing command's own receipt always renders, the same real hash "ubx
-// accept"/"ubx ship" need next.
-func extractProposalHash(t *testing.T, out string) string {
+// planRestoreOf has the plan tool plan the restore of the stack payments in
+// ledgerDir to the proposal to, and returns the hash of that plan, which is
+// under .ubx/plans/ for `ubx accept` and `ubx ship`.
+func planRestoreOf(t *testing.T, ledgerDir, to string) string {
 	t.Helper()
-	for _, line := range strings.Split(out, "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "ubx-proposal:") {
-			return strings.TrimSpace(strings.TrimPrefix(line, "ubx-proposal:"))
-		}
+	return serveLedger(t, ledgerDir, "payments").planRestore(t, to).ProposalHash
+}
+
+// nothingToRestoreOf: the plan tool says that the stack is as it was at to.
+func nothingToRestoreOf(t *testing.T, ledgerDir, to string) {
+	t.Helper()
+	var out planNothingJSON
+	callToolJSON(t, serveLedger(t, ledgerDir, "payments").session, "plan", restoreArgs(to), &out)
+	if !out.NothingToPlan {
+		t.Fatalf("there is something to restore: %+v", out)
 	}
-	t.Fatalf("no \"ubx-proposal:\" line found in output:\n%s", out)
-	return ""
 }
 
 // readPlanFileForTest re-reads a saved plan file directly off disk, the

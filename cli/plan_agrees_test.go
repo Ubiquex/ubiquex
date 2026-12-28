@@ -408,10 +408,10 @@ func TestEverythingThatMakesAPlan_MakesOneThatAgrees(t *testing.T) {
 		"ubx terminate": func(t *testing.T, dir, _ string) {
 			ship(t, dir, ubx(t, "terminate", "payments.fake_widget.a", "--ledger-dir", dir))
 		},
-		"ubx restore": func(t *testing.T, dir, first string) {
+		"plan, a restore": func(t *testing.T, dir, first string) {
 			change(t, dir, intentDoc("modify", "a-planned", "test"))
 			t.Setenv("FAKEPROVIDER_EXTRA_TAG", "") // the change took it away
-			ship(t, dir, ubx(t, "restore", first, "--ledger-dir", dir))
+			newChangeHarnessForRoots(t, dir).restored(t, first)
 		},
 		"ubx promote": func(t *testing.T, dir, _ string) {
 			requireHermeticSandbox(t)

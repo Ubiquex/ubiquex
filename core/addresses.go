@@ -40,7 +40,7 @@ func (l *Ledger) Addresses(stack string, includeTombstoned bool) ([]AddressEntry
 }
 
 // AddressesAt is Addresses as of an earlier head, standing in the same
-// relation to it that FoldStateAt does to FoldState: `ubx restore` needs
+// relation to it that FoldStateAt does to FoldState: a restore needs
 // every resource that was live then (UBI-227).
 func (l *Ledger) AddressesAt(headID string, stack string, includeTombstoned bool) ([]AddressEntry, error) {
 	chain, err := l.ChainFrom(headID)

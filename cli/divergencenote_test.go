@@ -130,11 +130,7 @@ func TestPlan_SaysWhenItWouldChangeSomethingSetDeliberately(t *testing.T) {
 
 	// Restore, then actually ship it, so the divergence is what the
 	// resource currently holds rather than a pending idea.
-	restoreOut, err := runUbx(t, env, "restore", targetHead, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir, "--timeout", "60s")
-	if err != nil {
-		t.Fatalf("ubx restore: %v\noutput: %s", err, restoreOut)
-	}
-	restoreID := extractProposalHash(t, restoreOut)
+	restoreID := planRestoreOf(t, ledgerDir, targetHead)
 	planPath := filepath.Join(ledgerDir, ".ubx", "plans", restoreID+".json")
 	acceptOut, err := runUbx(t, env, "accept", planPath, "--ledger-dir", ledgerDir, "--confirm-destroys")
 	if err != nil {

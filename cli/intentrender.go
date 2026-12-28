@@ -145,8 +145,8 @@ func renderQuestions(w io.Writer, st *styler, questions []core.Question) {
 // blocklist of the paths that exist today.
 //
 // Proposal.Kind is NOT the discriminator, though it looks like one.
-// `ubx restore` builds a KindChange proposal with a mechanical summary
-// (cli/restore.go), so gating on kind would print it. The source kind is
+// The CLI's restore, which is gone since, built a KindChange proposal with
+// a mechanical summary, so gating on kind would print it. The source kind is
 // what actually separates them.
 //
 // Promotion keeps working because cli/promote.go APPENDS its own

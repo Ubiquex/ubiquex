@@ -13,7 +13,7 @@ import (
 //
 // Every receipt and every `ubx history` line prints a 12-character
 // truncated hash. Six commands then refused it and demanded all 64:
-// `why`, `alias set` and `restore` with a validation error, and
+// `why` and two that are gone since with a validation error, and
 // `promote`, `revert-plan` and `writeback` with "proposal not found in
 // ledger", which is worse because the proposal does exist. `ship` alone
 // accepted a prefix, because it happened to resolve through
@@ -96,10 +96,8 @@ func resolveProposalPrefix(ledgerDir, ref string) (string, error) {
 }
 
 // isHexRef reports whether ref could be a hash or a prefix of one.
-// Anything carrying a non-hex character is a name, not a reference, and
-// that distinction is what keeps the two error messages honest: `alias
-// set` used to report a real hash as a missing alias name, which sent
-// the reader looking for an alias they had never created.
+// Anything with another character in it is something else: a resource
+// address, or a mistake.
 func isHexRef(ref string) bool {
 	if ref == "" {
 		return false

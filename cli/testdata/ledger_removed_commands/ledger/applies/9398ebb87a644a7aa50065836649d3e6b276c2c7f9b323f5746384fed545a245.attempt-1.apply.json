@@ -1,0 +1,55 @@
+{
+  "schema_version": 2,
+  "id": "9b783b42ff8d2d522086bf6848aa2813dd90921be36583ba13ec5a9cf2751aaf",
+  "proposal": "9398ebb87a644a7aa50065836649d3e6b276c2c7f9b323f5746384fed545a245",
+  "parent": "",
+  "attempt": 1,
+  "acceptance_tier": "convenience",
+  "resources": [
+    {
+      "address": {
+        "stack": "payments",
+        "type": "fake_vault",
+        "name": "b"
+      },
+      "transitions": [
+        {
+          "state": "pending",
+          "at": "2026-12-28T16:20:29Z"
+        },
+        {
+          "state": "in_flight",
+          "at": "2026-12-28T16:20:29Z"
+        },
+        {
+          "state": "unknown_post_timeout",
+          "at": "2026-12-28T16:20:29Z",
+          "detail": "provider reported a successful destroy -- verifying via a post-destroy read-back before recording it as destroyed"
+        },
+        {
+          "state": "applied",
+          "at": "2026-12-28T16:20:29Z",
+          "detail": "confirmed by reconciliation"
+        }
+      ],
+      "reconciliation": [
+        {
+          "at": "2026-12-28T16:20:29Z",
+          "outcome": "present_matches"
+        },
+        {
+          "at": "2026-12-28T16:20:29Z",
+          "outcome": "destroyed"
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "outcome": "applied",
+    "started_at": "2026-12-28T16:20:29Z",
+    "finished_at": "2026-12-28T16:20:29Z",
+    "resources_applied": 1,
+    "resources_failed": 0,
+    "resources_still_unknown": 0
+  }
+}

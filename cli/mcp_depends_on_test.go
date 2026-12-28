@@ -125,8 +125,6 @@ func TestPlanRestore_DependsOn(t *testing.T) {
 	t.Run("one is", func(t *testing.T) {
 		h, created := dependsInTwoChanges(t)
 		vaultApplied(t, h, destroyed("b"))
-		withConfigSearchDir(t, h.root)
-		sameByCLI(t, h, created)
 		p := h.restored(t, created)
 		saysAll(t, "the page", p.Render, []string{"It depends on payments.fake_vault.a, which is there already."})
 		planError(t, h, destroyed("a"))

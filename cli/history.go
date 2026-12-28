@@ -23,8 +23,8 @@ import (
 // Deliberately narrower than "ubx why": this is an overview across the
 // whole chain, not the full per-attribute diff/acceptance/apply-history
 // detail "ubx why <id>" already renders for one proposal at a time --
-// naming a real head from this list is exactly what "ubx restore <head>"
-// and "ubx why <head>" both need next.
+// naming a real head from this list is exactly what "ubx why <head>"
+// needs next.
 func newHistoryCmd() *cobra.Command {
 	var (
 		ledgerDir  string

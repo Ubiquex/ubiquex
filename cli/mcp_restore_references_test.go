@@ -57,8 +57,6 @@ func TestPlanRestore_ReferencesInOneChange(t *testing.T) {
 	vaultApplied(t, h, destroyed("a", "b"))
 	seen := 0
 	did(t, &seen)
-	withConfigSearchDir(t, h.root)
-	sameByCLI(t, h, created)
 	p := h.restored(t, created)
 	saysAll(t, "the page", p.Render, []string{`config.note = {"$computed":{"from":"payments.fake_vault.a.id"}}`, `depends_on[0] = "payments.fake_vault.a"`})
 	if strings.Contains(p.Render, was) {
@@ -244,8 +242,6 @@ func TestPlanRestore_OldValues(t *testing.T) {
 		if strings.Count(p.Render, "the old value") != 1 {
 			t.Errorf("%s", p.Render)
 		}
-		withConfigSearchDir(t, h.root)
-		saysAll(t, "ubx restore", ubx(t, "restore", to, "--ledger-dir", h.root), []string{"warning: " + why, says})
 	})
 	t.Run("kept", func(t *testing.T) {
 		h, to := both(t)
