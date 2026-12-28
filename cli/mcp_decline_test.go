@@ -77,6 +77,7 @@ func TestDecline_SaysWhy(t *testing.T) {
 	h := newChangeHarness(t)
 	p := h.plan(t, createWidgetB)
 	saysAll(t, "next", p.Next, []string{"approve it there if it is right, or decline it", "If they declined it, apply says so and gives their reason"})
+	getPage(t, p.ApprovalURL)
 	saysAll(t, "apply before", h.applyError(t, p.ProposalHash), []string{"nobody has approved this change yet", "or decline it"})
 	saysAll(t, "why before", h.why(t, obj{"subject": p.ProposalHash}).VerdictWhy, []string{"approves or declines it at approval_url"})
 
@@ -281,6 +282,7 @@ func TestDecline_PlannedAgain(t *testing.T) {
 	}
 	saysAll(t, "next", again.Next, []string{before + `and gave this reason: "not today". If they have not asked for it since, tell them`})
 	saysAll(t, "apply on the first", h.applyError(t, p.ProposalHash), []string{saysDeclined})
+	getPage(t, again.ApprovalURL)
 	saysAll(t, "apply on the second", h.applyError(t, again.ProposalHash), []string{"nobody has approved this change yet"})
 	h.decline(t, again, "")
 
@@ -313,6 +315,7 @@ func TestDecline_TheVerySamePlanWaitsAgain(t *testing.T) {
 	if w := h.why(t, obj{"subject": p.ProposalHash}); w.Verdict != verdictPending {
 		t.Errorf("why: %+v", w)
 	}
+	getPage(t, p.ApprovalURL)
 	saysAll(t, "apply", h.applyError(t, p.ProposalHash), []string{"nobody has approved this change yet"})
 	h.approve(t, p.ApprovalURL)
 	if out := h.apply(t, p.ProposalHash); out.Outcome != outcomeApplied {

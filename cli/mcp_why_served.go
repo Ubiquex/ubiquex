@@ -374,7 +374,7 @@ func computeServedWhy(ctx context.Context, st *servedStack, channel approval.Cha
 		}
 		out.Verdict = verdictPending
 		out.ApprovalURL = handle.URL
-		out.VerdictWhy = "this plan is at the gate and nobody has approved it yet. A human approves or declines it at approval_url, in a browser on the machine running ubx"
+		out.VerdictWhy = "this plan is at the gate and nobody has approved it yet. A human approves or declines it at approval_url, " + whereToOpen
 		return out, nil
 	}
 

@@ -74,7 +74,7 @@ func pendingLookup(served *servedStacks) approval.Lookup {
 			closeLedger()
 			return nil, err
 		}
-		return &approval.Pending{Ledger: ledger, Close: closeLedger, Draft: draft, Awaited: st.plans.awaited(hash), Recheck: func(ctx context.Context, l *core.Ledger) error {
+		return &approval.Pending{Ledger: ledger, Close: closeLedger, Draft: draft, Awaited: st.plans.awaited(hash), Shown: func() { st.plans.opened(hash) }, Recheck: func(ctx context.Context, l *core.Ledger) error {
 			return recheckReconcile(ctx, l, st.Cfg, draft)
 		}}, nil
 	}
@@ -215,8 +215,8 @@ var planToolDescription = "Propose a change to a served stack. This is the one p
 	"No plan of this kind can be approved while an apply of the stack runs, except where the ledger is in a remote store, which has no lock for that. " +
 	"A plan changes the named stack only: a destroy or override naming another stack's address is refused, whether or not that stack is served. " +
 	"No infrastructure is changed, nothing is added to the ledger, and no acceptance is created: a human has to open approval_url " +
-	"in a browser on the machine running this server and approve it there. You cannot approve it, and no tool can. " +
-	"render is exactly what the human will be shown. Tell the human what the change does and give them approval_url first, and then call apply with the same proposal_hash: it waits for their answer, so they don't have to tell you that they approved."
+	whereToOpen + ", and approve it there. You cannot approve it, and no tool can. " +
+	"render is exactly what the human will be shown. Tell the human what the change does and give them approval_url first, and then call apply with the same proposal_hash: it waits for their answer, so they don't have to tell you that they approved. " + applyOpens
 
 // planNext is the next string plan returns: what happened, then what the
 // agent asks the human to do.
@@ -244,9 +244,9 @@ func planNext(p *core.Proposal, approvalURL string, pruned int, dropped []string
 			"To hear their answer, call apply with stack %s and this proposal_hash, without waiting for them to say anything: it waits up to %d seconds for it, and then only says that this is recorded.", p.Stack, int(answerWait.Seconds()))
 	}
 	return "The plan is waiting for approval in this server, and is lost if the server stops before then. A copy was saved as a file in the stack's .ubx/plans/" + removed +
-		". " + noRoom + secrets + unappliedNext(unapplied) + earlierCreatesNext(inputs) + notRestoredNext(inputs) + reconcileNext(p) + note + "No infrastructure has been changed and nothing has been approved. Ask the human to open " + approvalURL + " in a browser on the machine running ubx, " +
+		". " + noRoom + secrets + unappliedNext(unapplied) + earlierCreatesNext(inputs) + notRestoredNext(inputs) + reconcileNext(p) + note + "No infrastructure has been changed and nothing has been approved. Ask the human to open " + approvalURL + " " + whereToOpen + ", " +
 		"read the change, and approve it there if it is right, or decline it. You cannot approve it yourself. " + after +
-		" If they declined it, apply says so and gives their reason."
+		" " + applyOpens + " If they declined it, apply says so and gives their reason."
 }
 
 func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval.Channel) {
@@ -454,6 +454,9 @@ func (out *applyJSON) describeApply(p *core.Proposal, attempts []*core.ApplyReco
 const applyToolDescription = "Apply a planned change once a human has approved it. Refuses, and changes nothing, until the stack's ledger holds " +
 	"an acceptance for exactly this proposal_hash; the refusal says what the human has to do. " +
 	"If nobody has answered a waiting plan yet, this call first waits up to 45 seconds for the answer. Give the human approval_url before you call it. " +
+	"If nobody has opened the plan's approval page yet, it has your client ask the human to open it, if the client can, and waits at the same time. The question names the stack and has up to 200 characters of the plan's summary. " +
+	"What they answer to it approves nothing and declines nothing: only the page does that. If they don't want to open the page, or the client says so because it has nobody to ask, this call ends and tells you, the plan keeps waiting, and no later call asks for it again. " +
+	"If the client can't ask, the first call for such a plan does not wait: it ends at once and has you write approval_url in your message to the human, and then call apply again. That call waits. " +
 	"If they approve it on the approval page in that time, the change is applied at once, with every check below made after the approval. " +
 	"If they decline it, or the plan is dropped, the call ends at once and nothing is applied. " +
 	"If no answer comes, nothing is applied, and you can call apply again to go on waiting. After three such calls stop, and ask the human to tell you when they are done. " +
@@ -503,6 +506,7 @@ const applyToolDescription = "Apply a planned change once a human has approved i
 	"words explains each word in the answer that is not plain, such as unknown_post_timeout, which does not mean that anything timed out."
 
 func registerApplyTool(server *mcp.Server, served *servedStacks, channel approval.Channel) {
+	open := newOpener(server)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "apply",
 		Description: applyToolDescription,
@@ -521,7 +525,7 @@ func registerApplyTool(server *mcp.Server, served *servedStacks, channel approva
 		call, wait := st.applies.arrive(), &callWait{set: st.set}
 		defer wait.done()
 		// Whatever this reads from the ledger, it reads after the wait.
-		if err := awaitAnswer(ctx, st, in.ProposalHash, wait); err != nil {
+		if err := awaitAnswer(ctx, st, in.ProposalHash, wait, asker{open, req.Session, channel}); err != nil {
 			return nil, nil, err
 		}
 		// Not with ctx: some remote stores go on using the context they were
@@ -769,7 +773,7 @@ func notApprovedError(st *servedStack, channel approval.Channel, hash string) er
 		return err
 	}
 	return fmt.Errorf("not applied: nobody has approved this change yet, and nothing was changed. This call waits up to %d seconds for an answer, and none came. "+
-		"If you have not done so, ask the human to open %s in a browser on the machine running ubx, read the change, and approve it there if it is right, or decline it. "+
+		"If you have not done so, ask the human to open %s "+whereToOpen+", read the change, and approve it there if it is right, or decline it. "+
 		"You cannot approve it yourself. You can call apply again with the same proposal_hash to go on waiting. "+
 		"If this was the third such call without an answer, stop calling it and ask the human to tell you when they are done. "+
 		"The plan is lost if this server stops before it is approved, and then you have to call plan again", int(answerWait.Seconds()), handle.URL)
