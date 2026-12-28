@@ -323,7 +323,7 @@ func RunScan(ctx context.Context, prov StateReader, l *Ledger, req ScanRequest) 
 // `scan --propose`/`--revert` never records noise as if it were adopted
 // or reverted drift), cli's own live `status --drift` rendering, and
 // (UBI-88) core/resolver's own OpModify diff, so an ordinary `ubx plan`/
-// `ubx why` modify receipt never shows a "null -> (absent)" line either.
+// `ubx ship` modify receipt never shows a "null -> (absent)" line either.
 //
 // resourceSchema is the same opaque handle ScanResult.ResourceSchema
 // carries; a StateReader whose handle doesn't implement

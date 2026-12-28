@@ -52,7 +52,7 @@ that one yourself.`,
 			// A bare proposal ID carries no stack of its own (ubiquex-knowledge/records/retired/architecture.md
 			// -- Addressing) -- --stack (or its config default) is what a
 			// remote store needs to know which chain to open at all, exactly
-			// like `ubx why`/`ubx ship`.
+			// like `ubx ship`.
 			ledger, closeLedger, err := openLedgerForStack(cmd.Context(), ledgerDir, stack, cfg)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("revert-plan: %w", err)}

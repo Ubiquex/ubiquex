@@ -79,9 +79,7 @@ func readGroup(st *styler, lead string, facts ...string) string {
 //
 // Absolute timestamps are for machines. A reader scanning a history
 // wants "3 minutes ago", not a UTC instant they have to subtract from
-// the current time in their head, and `ubx why` was printing the same
-// second five times over because a resource's pending/in_flight/shipped
-// transitions all land inside one second.
+// the current time in their head.
 //
 // --json keeps the absolute value, unchanged and byte-identical: that is
 // the surface where an exact instant is the point.
@@ -223,65 +221,6 @@ func flattenRaw(prefix string, raw []byte, out map[string]string) {
 		return
 	}
 	flattenAttrs(prefix, v, out)
-}
-
-// collapseTransitions renders one resource's ship lifecycle.
-//
-// pending, in_flight and shipped all land inside the same second on an
-// ordinary ship, so `ubx why` printed three lines carrying the identical
-// timestamp, and a five-transition destroy printed five. The timestamps
-// were not telling the reader anything, and the states were the same
-// states every successful ship has.
-//
-// So the ordinary case collapses to a single line naming the terminal
-// state and how long ago it happened. The steps are only worth printing
-// individually when one of them carries a real Detail, which is where a
-// retry, a wait, or a provider message actually lives.
-func collapseTransitions(st *styler, transitions []transitionView, outcome string, now time.Time) []string {
-	if len(transitions) == 0 {
-		return nil
-	}
-	interesting := false
-	for _, t := range transitions {
-		if t.Detail != "" {
-			interesting = true
-			break
-		}
-	}
-	last := transitions[len(transitions)-1]
-	terminal := displayResourceState(last.State)
-	if !interesting {
-		line := st.Green(terminal)
-		if !last.OK {
-			line = st.Red(terminal)
-		}
-		if outcome != "" {
-			line += " " + st.Dim("("+outcome+")")
-		}
-		return []string{line + " " + st.Dim(relativeTime(last.At, now))}
-	}
-	lines := make([]string, 0, len(transitions))
-	for i, t := range transitions {
-		line := displayResourceState(t.State) + " " + st.Dim(relativeTime(t.At, now))
-		if t.Detail != "" {
-			line += " " + st.Dim("--") + " " + t.Detail
-		}
-		if i == len(transitions)-1 && outcome != "" {
-			line += " " + st.Dim("("+outcome+")")
-		}
-		lines = append(lines, line)
-	}
-	return lines
-}
-
-// transitionView is the minimal shape collapseTransitions needs, so this
-// file does not depend on core's own record types and stays testable
-// with a literal.
-type transitionView struct {
-	State  string
-	At     string
-	Detail string
-	OK     bool
 }
 
 // sortedRawKeys is the stable iteration order the attribute renderers

@@ -23,7 +23,7 @@ import (
 // later extension," never a settled "it cascades" claim). Code and
 // design AGREE on today's actual, per-pair-only behavior. Founder
 // confirmed directly, in-conversation, given that finding: build
-// WalkPinChain purely for VISIBILITY (ubx why/ubx addresses render the
+// WalkPinChain purely for VISIBILITY (the why tool renders the
 // full chain), never change VerifyPinsWithin' own blocking semantics. These
 // tests prove BOTH halves of that decision at once: the chain is walked
 // correctly (multiple hops, per-hop staleness), AND an indirect

@@ -175,3 +175,51 @@ func TestStats_AttributionCoverage_RealCLI(t *testing.T) {
 		t.Fatalf("expected 100%% attribution coverage, got: %s", out)
 	}
 }
+
+// handWrittenDriftProposal is a minimal, valid drift_adopt proposal (per
+// core.Validate: zero blast_radius, no destroys, modifies with a matching
+// resolution.inputs entry) carrying one attributed and one unattributed
+// intent source.
+const handWrittenDriftProposal = `{
+	"schema_version": 1,
+	"stack": "conformance",
+	"parent": "",
+	"kind": "drift_adopt",
+	"intent": {
+		"summary": "record drift on conformance.aws_s3_bucket.ubx-states observed outside the ledger",
+		"sources": [
+			{
+				"kind": "cloudtrail",
+				"ref": "9910b32a-2f22-44b9-8d18-88cd3b95841a",
+				"content_hash": "sha256:deadbeef",
+				"event_id": "9910b32a-2f22-44b9-8d18-88cd3b95841a",
+				"event_name": "PutBucketTagging",
+				"event_time": "2026-07-10T21:42:30Z",
+				"actor_arn": "arn:aws:iam::839333509514:user/roozbeh",
+				"source_ip": "93.228.76.41"
+			},
+			{
+				"kind": "cloudtrail_unattributed",
+				"reason": "delivery_window"
+			}
+		]
+	},
+	"delta": {
+		"modifies": [
+			{
+				"target": {"stack": "conformance", "type": "aws_s3_bucket", "name": "ubx-states"},
+				"before": {"tags.env": "prod"},
+				"after": {"tags.env": "staging"}
+			}
+		]
+	},
+	"resolution": {
+		"resolved_at": "2026-07-10T21:42:35Z",
+		"inputs": [
+			{"kind": "live_state", "resource": "conformance.aws_s3_bucket.ubx-states", "observed_hash": "sha256:abc123"}
+		]
+	},
+	"cost_delta": {"monthly_usd": 0},
+	"blast_radius": {"creates": 0, "modifies": 0, "destroys": 0},
+	"status": "draft"
+}`

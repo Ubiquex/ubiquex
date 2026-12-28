@@ -321,8 +321,8 @@ func (a Address) String() string {
 }
 
 // ParseAddress parses s in the canonical "<stack>.<type>.<name>" form
-// (Address.String()'s own output) back into an Address — used by `ubx why`
-// (UBI-11: polish before demo recording) to accept a resource address as an
+// (Address.String()'s own output) back into an Address — used by the why
+// tool (UBI-11) to accept a resource address as an
 // alternative to a proposal ID. Splits on the first two dots only (not
 // strings.Split), so a resource name that itself contains a dot round-trips
 // correctly. ok is false if s doesn't have all three non-empty components.
@@ -650,7 +650,7 @@ type InvariantCheck struct {
 // to re-derive acceptance is already derivable from MergeSHA alone (the
 // platform's own API resolves a commit to its PR/MR; the PR/MR's own
 // history holds the diff) — but recording them directly means
-// re-verification (`ubx why --verify-acceptance`) is self-contained from
+// re-verification, while there was one, was self-contained from
 // the ledger entry alone, never needing the operator to remember or
 // re-supply what path a proposal lived at just to re-check it.
 //

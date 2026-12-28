@@ -86,7 +86,7 @@ func TestShip_ModifyRefusedAsStale_LedgerNeverLies(t *testing.T) {
 	// failed apply -- "accepted ... via local plan" already printed above
 	// the failure summary, and a re-run of `ubx ship <same hash>` would
 	// now find nothing in the plan store (it was consumed on accept) --
-	// confirmed indirectly below via `ubx why`, which only ever shows an
+	// confirmed indirectly below via why, which only ever shows an
 	// ACCEPTED proposal's own content.
 	if why, text := whyOf(t, ledgerDir, "playground.fake_widget.ci-notifications"); len(why.Records) != 2 {
 		t.Fatalf("expected the modify's own acceptance to still be recorded (2 proposals: create + the failed-to-ship modify), got: %s", text)

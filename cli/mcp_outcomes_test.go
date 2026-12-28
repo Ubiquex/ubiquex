@@ -262,8 +262,7 @@ func TestMCP_LastChangeIsOneThatTookEffect(t *testing.T) {
 }
 
 // TestMCPWhy_SaysWhyItFailed: a provider's error, in full, with the steps
-// of the attempt, by proposal id. Everything `ubx why` prints under its
-// attempts is in the tool's answer.
+// of the attempt, by proposal id.
 func TestMCPWhy_SaysWhyItFailed(t *testing.T) {
 	h := newChangeHarness(t)
 	id := h.planApproved(t, map[string]any{"intent": map[string]any{"summary": "b, then last"}, "resources": []any{

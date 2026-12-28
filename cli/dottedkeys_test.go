@@ -239,7 +239,7 @@ func TestReadBack_DottedKey(t *testing.T) {
 	}
 }
 
-// TestShown_DottedKey: the page, why, and ubx why show such a key as it was
+// TestShown_DottedKey: the page and why show such a key as it was
 // written, apart from two keys of the same letters. why takes the same path
 // back, also as the page writes it.
 func TestShown_DottedKey(t *testing.T) {

@@ -113,49 +113,12 @@ func TestRenderConfigAttr_ObjectFlattens(t *testing.T) {
 	}
 }
 
-// Every ordinary ship writes pending, in_flight and shipped inside one
-// second, so printing a line each printed the same timestamp three times
-// and said nothing.
-func TestCollapseTransitions_SameSecondCollapses(t *testing.T) {
-	now := time.Date(2026, 9, 8, 12, 0, 0, 0, time.UTC)
-	at := now.Add(-time.Minute).Format(time.RFC3339)
-	lines := collapseTransitions(plainStyler(), []transitionView{
-		{State: "pending", At: at},
-		{State: "in_flight", At: at},
-		{State: "applied", At: at, OK: true},
-	}, "", now)
-	if len(lines) != 1 {
-		t.Fatalf("expected one collapsed line, got %d: %v", len(lines), lines)
-	}
-	if !strings.Contains(lines[0], "shipped") || !strings.Contains(lines[0], "a minute ago") {
-		t.Errorf("got %q, want the terminal state and a relative time", lines[0])
-	}
-}
-
-// A transition carrying a real Detail is where a retry or a provider
-// message lives, and those are worth their own lines.
-func TestCollapseTransitions_DetailKeepsEveryStep(t *testing.T) {
-	now := time.Date(2026, 9, 8, 12, 0, 0, 0, time.UTC)
-	at := now.Add(-time.Minute).Format(time.RFC3339)
-	lines := collapseTransitions(plainStyler(), []transitionView{
-		{State: "pending", At: at},
-		{State: "unknown_post_timeout", At: at, Detail: "verifying via a read-back"},
-		{State: "applied", At: at, OK: true},
-	}, "destroyed", now)
-	if len(lines) != 3 {
-		t.Fatalf("expected every step when one carries a detail, got %d: %v", len(lines), lines)
-	}
-	if !strings.Contains(lines[2], "(destroyed)") {
-		t.Errorf("expected the terminal outcome annotated, got %q", lines[2])
-	}
-}
-
-// Structure is dim, hashes yellow, values red, the approver blue. A
+// Structure is dim, hashes yellow, values red. A
 // disabled styler emits none of it, which is what NO_COLOR and a non-TTY
 // both resolve to.
 func TestReadViewPalette_PlainStylerEmitsNoANSI(t *testing.T) {
 	st := plainStyler()
-	line := readGroup(st, st.Hash("abc123"), st.Approver("roozbeh"), st.Dim("just now"))
+	line := readGroup(st, st.Hash("abc123"), st.Dim("just now"))
 	if strings.Contains(line, "\x1b[") {
 		t.Fatalf("a disabled styler emitted ANSI: %q", line)
 	}
@@ -170,9 +133,6 @@ func TestReadViewPalette_EnabledUsesTheRatifiedColors(t *testing.T) {
 	st := &styler{enabled: true}
 	if !strings.Contains(st.Hash("abc123"), ansiYellow) {
 		t.Error("a hash should render yellow")
-	}
-	if !strings.Contains(st.Approver("roozbeh"), ansiBlue) {
-		t.Error("an approver should render blue")
 	}
 	attr := st.Attr("tags.env", `"prod"`)
 	if !strings.Contains(attr, ansiYellow) || !strings.Contains(attr, ansiRed) {

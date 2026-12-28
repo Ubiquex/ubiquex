@@ -8,9 +8,8 @@ import (
 	"github.com/ubiquex/ubiquex/core/resolver"
 )
 
-// What why says about how a change was applied (UBI-349): what
-// `ubx why` prints under each attempt, so that nothing about a failed apply
-// is left to a command only a person can run.
+// What why says about how a change was applied (UBI-349), a failed apply
+// included.
 
 // servedSteps is what every attempt recorded, newest attempt first, for
 // each resource or for addr alone.

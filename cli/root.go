@@ -28,7 +28,6 @@ func NewRootCmd() *cobra.Command {
 	root.AddCommand(newAcceptCmd())
 	root.AddCommand(newResolveCmd())
 	root.AddCommand(newPlanCmd())
-	root.AddCommand(newWhyCmd())
 	root.AddCommand(newScanCmd())
 	root.AddCommand(newRevertPlanCmd())
 	root.AddCommand(newShipCmd())

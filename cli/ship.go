@@ -1113,7 +1113,7 @@ func newProgressPrinter(out io.Writer, st *styler, tty bool, termWidth int, kind
 	// long the underlying message is. Nothing is lost PERMANENTLY -- the
 	// full, untruncated text is already durably recorded in the ledger
 	// (core.ResourceApply.Errors/Reconciliation) and always available via
-	// `ubx why`; this only bounds what the LIVE ticking display shows.
+	// the why tool; this only bounds what the LIVE ticking display shows.
 	// termWidth <= 0 (undeterminable, e.g. every hermetic test's
 	// bytes.Buffer) disables truncation entirely -- the pre-UBI-93
 	// behavior -- since non-TTY output never uses this row-tracking
@@ -1564,7 +1564,7 @@ func printShipReport(out io.Writer, st *styler, rec *core.ApplyRecord) {
 	// unconditionally, TTY or not) any error's own detail already got its
 	// own permanent line the moment it happened. Reprinting "✓ shipped:
 	// <address>" and each error's classification/message again here was
-	// pure duplication of what's already on screen -- `ubx why` remains
+	// pure duplication of what's already on screen -- the why tool is
 	// the authoritative place for full per-resource history after the
 	// fact. Only the genuine summary (never shown live) survives below.
 	//
@@ -1627,10 +1627,9 @@ func attemptOutcome(rec *core.ApplyRecord) string {
 }
 
 // shipJSON is `ubx ship --json`'s payload -- format:1, the same contract
-// UBI-20's scan/status/why already established. ApplyRecord is the
+// UBI-20's scan already established. ApplyRecord is the
 // already-well-shaped core.ApplyRecord itself, wrapped rather than
-// re-derived into a bespoke shape (the same convention whyJSON's Proposal
-// field already uses).
+// re-derived into a bespoke shape.
 type shipJSON struct {
 	Format         int               `json:"format"`
 	AlreadyApplied bool              `json:"already_applied,omitempty"`

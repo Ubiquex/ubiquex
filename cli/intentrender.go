@@ -281,7 +281,7 @@ func renderPinnedHeads(out io.Writer, st *styler, inputs []core.ResolutionInput)
 // renderPinnedHeads above rendered cross_stack_pin entries and skipped
 // every other kind, a destroy's receipt said nothing, and neither did
 // `ubx ship --confirm-destroys`'s confirmation. It reached the
-// proposal JSON and `ubx why --json` and stopped there, which inverted
+// proposal JSON and stopped there, which inverted
 // the audience: an assistant reading raw JSON could see it and the
 // person signing could not. A gap recorded for a human's benefit and
 // shown only in JSON reads as diligence to whoever wrote it while

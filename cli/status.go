@@ -558,3 +558,11 @@ func classifyFleetEntry(ctx context.Context, out io.Writer, st *styler, jsonOut,
 		return entry, false, true
 	}
 }
+
+// plural is "1 hop", "2 hops".
+func plural(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
+}

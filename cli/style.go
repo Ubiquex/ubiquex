@@ -94,16 +94,8 @@ func colorEnabled(cmd *cobra.Command) bool {
 // bare bool so call sites read as "st.Green(x)", not a color constant
 // threaded everywhere by hand. The semantic mapping (founder-ratified,
 // ubiquex-knowledge/records/retired/cli-output-spec.md): green creates/confirmations/success, yellow
-// hashes and property names, red destroys and property values, blue the
-// approver identity, dim structure and timestamps, purple AI
-// judgment/attribution.
-//
-// Hashes moved from blue to yellow, which frees blue for the approver.
-// Blue's ratified meaning was "hashes and identities" and an approver is
-// an identity, so the meaning narrows rather than collides: blue now
-// means the person, yellow means the thing being referred to. The
-// approver had no color at all before, and it is the single most scanned
-// field on a receipt.
+// hashes and property names, red destroys and property values, dim
+// structure and timestamps, purple AI judgment/attribution.
 type styler struct {
 	enabled    bool
 	fullHashes bool
@@ -269,7 +261,7 @@ func (s *styler) forceDim(line string) string {
 // whole package (ubiquex-knowledge/records/retired/cli-output-spec.md principle 3: "short hashes (12
 // chars) everywhere; --full-hashes opts into full") -- replaces the two
 // slightly-inconsistent truncation helpers this codebase grew
-// independently (plan.go's own shortHash: 12 chars, no marker; why.go's
+// independently (plan.go's own shortHash: 12 chars, no marker; ubx why's
 // own shortID: 12 chars + "…"), unified on shortID's own "+ …" shape
 // since it's the one that visually signals truncation happened at all.
 // full=true (only ever set from a --full-hashes flag) returns the
@@ -303,7 +295,7 @@ func displayResourceState(s string) string {
 // Outcome sibling (UBI-75/UBI-79): applied/partially_applied -> shipped/
 // partially_shipped for human text only -- failed already carries no
 // apply-family word and passes through unchanged. --json output keeps the
-// real, unmangled stored value (shipJSON/whyJSON wrap core.ApplyRecord
+// real, unmangled stored value (shipJSON wraps core.ApplyRecord
 // directly) -- this helper is never called from a JSON-encoding path.
 func displayOutcome(s string) string {
 	switch s {
@@ -333,11 +325,6 @@ func shortRef(id string) string {
 	}
 	return id[:shortLen]
 }
-
-// Approver renders who accepted something, blue. The one field a reader
-// scans a history for, and it had no color at all until the palette
-// moved hashes off blue to make room for it.
-func (s *styler) Approver(name string) string { return s.Blue(name) }
 
 // Attr renders one "name: value" pair in the ratified palette: the name
 // yellow, the value red. Used by every surface that prints resource

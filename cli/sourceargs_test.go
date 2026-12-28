@@ -98,8 +98,8 @@ func TestWriteBlueprintArgs_SilentWhenNothingRecorded(t *testing.T) {
 	}
 }
 
-// TestRenderIntentSource_ShowsArgs goes through the function `ubx why`
-// actually calls, rather than the helper the rendering lives in.
+// TestRenderIntentSource_ShowsArgs goes through the function the receipts
+// actually call, rather than the helper the rendering lives in.
 //
 // Every other test in this file calls writeBlueprintArgs directly, so
 // deleting its call site from renderIntentSource would leave them all
@@ -128,7 +128,7 @@ func TestRenderIntentSource_ShowsArgs(t *testing.T) {
 		"api_token was declared sensitive",                        // and what it was given that is not repeated
 	} {
 		if !strings.Contains(out, want) {
-			t.Errorf("`ubx why` does not show %q:\n%s", want, out)
+			t.Errorf("the receipt does not show %q:\n%s", want, out)
 		}
 	}
 }

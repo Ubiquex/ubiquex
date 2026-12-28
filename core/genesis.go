@@ -12,7 +12,7 @@ import (
 // creation-verb event name(s) for its own type — distinct from
 // ReasonNoMatchingEvent (attribution ran a real search and found
 // nothing) and ReasonNotLogged (the search itself failed): an operator
-// reading `ubx why` should be able to tell "this type isn't in the
+// reading the why tool's answer should be able to tell "this type isn't in the
 // creation-verb table yet" apart from "attribution genuinely came up
 // empty."
 const ReasonNoCreationVerbs = "no_creation_verb_table"

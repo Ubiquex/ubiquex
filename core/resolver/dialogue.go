@@ -3,8 +3,8 @@ package resolver
 // UBI-224: Turn and Dialogue survive the removal of chat as an
 // authoring medium because explaining an existing proposal is not
 // authoring. A proposal accepted before this change may still carry a
-// core.IntentSource with Kind == core.SourceKindDialogue, and ubx why
-// still needs a real type to unmarshal the referenced dialogues/<hash>.dlg.json
+// core.IntentSource with Kind == core.SourceKindDialogue, and the why
+// tool still needs a real type to unmarshal the referenced dialogues/<hash>.dlg.json
 // file into and render. Living in core/resolver rather than core itself
 // only because Dialogue.Draft needs *IntentFile, which core cannot
 // import without a cycle (resolver already imports core, not the other

@@ -395,8 +395,7 @@ func autodetectMedium(dir string) ([]detectedMedium, error) {
 // renderPlanReceipt is `ubx plan`'s own human-readable preview (also
 // reused, unchanged, by `ubx promote` and `ubx ship`'s own interactive
 // confirmation) -- the same "make the content visible, not just the
-// decision" posture `ubx why` already applies to an accepted proposal
-// (renderProposal, why.go), rendered here for one that's ONLY been
+// decision" posture as for an accepted proposal, here for one that's ONLY been
 // resolved -- nothing about it is accepted or signed yet, this is the
 // review surface a human reads before ever running `ubx ship`.
 //
@@ -441,7 +440,7 @@ func renderPlanReceipt(out io.Writer, st *styler, p *core.Proposal, header strin
 
 	renderCreates(out, st, p.Delta.Creates, "  ")
 	renderModifies(out, st, p.Delta.Modifies, "  ")
-	renderDestroys(out, st, p.Delta.Destroys, "  ", true)
+	renderDestroys(out, st, p.Delta.Destroys, "  ")
 	if len(p.Delta.Creates) > 0 || len(p.Delta.Modifies) > 0 || len(p.Delta.Destroys) > 0 {
 		fmt.Fprintln(out)
 	}

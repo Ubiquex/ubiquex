@@ -168,3 +168,53 @@ func adoptForTestCLI(t *testing.T, l *core.Ledger, addr core.Address, state json
 	}
 	return accepted
 }
+
+// seedLedgerWithPinForTest hand-builds and accepts an adoption-shaped
+// proposal carrying a real cross_stack_pin resolution input alongside
+// its own live_state one -- the cli-package mirror of core/resolver/
+// pinchain_test.go's own seedLedgerWithPin (unexported there, so
+// rebuilt here from the same exported primitives; see that file's own
+// doc comment for exactly why an adoption shape, not a real Resolve
+// call, is what makes FoldState see the neighbor's resource
+// immediately).
+func seedLedgerWithPinForTest(t *testing.T, l *core.Ledger, addr core.Address, state, pinResource, pinLedgerDir, pinHead string) *core.Proposal {
+	t.Helper()
+	node, err := json.Marshal(map[string]interface{}{
+		"stack": addr.Stack, "type": addr.Type, "name": addr.Name,
+		"state": json.RawMessage(state),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, err := l.Head()
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash, err := core.ObservedHash(json.RawMessage(state))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lookup := core.DeriveLookupFromResult(json.RawMessage(state), nil)
+	inputs := []core.ResolutionInput{
+		{Kind: "live_state", Resource: addr.String(), ObservedHash: hash, Lookup: lookup},
+	}
+	if pinLedgerDir != "" {
+		inputs = append(inputs, core.ResolutionInput{Kind: "cross_stack_pin", Resource: pinResource, LedgerDir: pinLedgerDir, PinnedHead: pinHead})
+	}
+	p := &core.Proposal{
+		SchemaVersion: core.SchemaVersion,
+		Stack:         addr.Stack,
+		Parent:        head,
+		Kind:          core.KindAdoption,
+		Intent:        core.Intent{Summary: "seed " + addr.String()},
+		Delta:         core.Delta{Creates: []json.RawMessage{node}},
+		Resolution:    core.Resolution{ResolvedAt: time.Now().UTC().Format(time.RFC3339), Inputs: inputs},
+		CostDelta:     core.CostDelta{MonthlyUSD: json.RawMessage(`0`)},
+		Status:        core.StatusDraft,
+	}
+	accepted, err := core.Accept(l, p)
+	if err != nil {
+		t.Fatalf("seed ledger with pin: accept: %v", err)
+	}
+	return accepted
+}

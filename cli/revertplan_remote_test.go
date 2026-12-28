@@ -9,9 +9,9 @@ import (
 )
 
 // UBI-32: `ubx revert-plan` now reads `.ubx/config`'s own
-// `[ledger]` table exactly like `ubx why`/`ubx ship` already did -- both
-// take a bare proposal ID, which carries no stack of its own, so both
-// gained the identical `--stack` flag those commands already have.
+// `[ledger]` table exactly like `ubx ship` already did: it
+// takes a bare proposal ID, which carries no stack of its own, so it has the
+// same `--stack` flag.
 
 func TestRevertPlan_RemoteStore_RequiresStack(t *testing.T) {
 	storeName, _ := remoteStoreFixture(t)
