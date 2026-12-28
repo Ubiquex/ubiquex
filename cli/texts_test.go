@@ -218,7 +218,7 @@ func TestScan_NoAuditLogForTheProvider(t *testing.T) {
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 	adoptViaCLI(t, ledgerDir, "payments", "fake_widget", "w", `{"name":"w","tags":{"env":"prod"}}`, env)
 	out, err := runUbx(t, env, "scan", "--provider", fakeProviderBinary, "--stack", "payments", "--type", "fake_widget", "--name", "w",
-		"--lookup", `{"name":"w","tags":{"env":"staging"}}`, "--ledger-dir", ledgerDir)
+		"--lookup", `{"name":"w","tags":{"env":"staging"}}`, "--ledger-dir", ledgerDir, "--propose", "adopt")
 	requireExitCode(t, err, 1, out)
 	if !strings.Contains(out, "attribution: not known (ubx has no audit log to read for this provider)") {
 		t.Errorf("does not say that there is no audit log: %s", out)

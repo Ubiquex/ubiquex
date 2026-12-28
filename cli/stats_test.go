@@ -49,6 +49,7 @@ func TestStats_DriftOpen_RealCLI(t *testing.T) {
 		"--type", "fake_widget",
 		"--name", "widget-stats",
 		"--lookup", `{"name":"widget-stats","tags":{"env":"staging"}}`,
+		"--propose", "adopt",
 		"--ledger-dir", ledgerDir,
 		"--out", filepath.Join(ledgerDir, "drift.json"),
 		"--no-attribution",

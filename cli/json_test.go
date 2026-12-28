@@ -68,6 +68,7 @@ func TestScan_JSON_Unchanged(t *testing.T) {
 		"--name", "widget-json-clean",
 		"--lookup", `{"name":"widget-json-clean"}`,
 		"--ledger-dir", ledgerDir,
+		"--propose", "adopt",
 		"--json",
 	)
 	requireExitCode(t, err, 0, out)

@@ -555,7 +555,7 @@ func acceptScan(t *testing.T, h *changeHarness, more ...string) {
 func scanProposal(t *testing.T, h *changeHarness, more ...string) *core.Proposal {
 	t.Helper()
 	out := filepath.Join(t.TempDir(), "proposal.json")
-	msg, err := runUbx(t, nil, append([]string{"scan", "--provider", fakeProviderBinary, "--ledger-dir", h.root, "--stack", "payments", "--type", "fake_vault", "--name", "b", "--out", out}, more...)...)
+	msg, err := runUbx(t, nil, append([]string{"scan", "--provider", fakeProviderBinary, "--ledger-dir", h.root, "--stack", "payments", "--type", "fake_vault", "--name", "b", "--propose", "adopt", "--out", out}, more...)...)
 	raw, rerr := os.ReadFile(out)
 	if rerr != nil {
 		t.Fatalf("%v\n%s", err, msg)

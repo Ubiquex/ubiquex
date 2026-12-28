@@ -46,7 +46,7 @@ func TestApprovedChange_StoppedByADriftRecord(t *testing.T) {
 	g := twoWidgets(t)
 	id := g.planApproved(t, renameWidget("mine", "renamed"))
 	drifted := filepath.Join(t.TempDir(), "drift.json")
-	printed, err := runUbx(t, []string{"FAKEPROVIDER_EXTRA_TAG=by=hand"}, "scan", "--provider", fakeProviderBinary, "--stack", "payments", "--type", "fake_widget", "--name", "mine",
+	printed, err := runUbx(t, []string{"FAKEPROVIDER_EXTRA_TAG=by=hand"}, "scan", "--propose", "adopt", "--provider", fakeProviderBinary, "--stack", "payments", "--type", "fake_widget", "--name", "mine",
 		"--ledger-dir", g.root, "--out", drifted)
 	if exitCode(err) > 1 {
 		t.Fatalf("ubx scan: %v\n%s", err, printed)

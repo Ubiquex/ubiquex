@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -57,6 +58,7 @@ type scanServedResource struct {
 	Attribution *scanAttribution   `json:"attribution,omitempty"` // drifted: who, best effort
 	State       json.RawMessage    `json:"state,omitempty"`       // unmanaged: the live state
 	NotKnown    []string           `json:"not_known,omitempty"`   // clean, drifted: what the status says nothing about
+	unsalted    []string           // those of NotKnown that only the ledger's missing salt keeps from being compared
 
 	// ManagedAs is set for what comes back unmanaged, a destroyed address
 	// or a lookup from the call: the stack's live resources of the same
@@ -263,31 +265,53 @@ func computeServedScan(ctx context.Context, st *servedStack, in scanServedInput)
 		return nil, err
 	}
 	defer readers.Close()
+	scan := stackScan{ledger: ledger, readers: readers, cfg: st.Cfg, fleet: fleet, limit: scanTimeLimit, attribute: true,
+		tooLate: "Call scan with this resource alone"}
+	if err := scan.run(ctx, targets, out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
 
-	limited, cancel := context.WithTimeout(ctx, scanTimeLimit)
+// stackScan compares resources with the ledger, for the scan tool and for a
+// `ubx scan` that only looks.
+type stackScan struct {
+	ledger  *core.Ledger
+	readers *stackReaders
+	cfg     *Config
+	fleet   []core.FleetEntry // what the stack holds
+
+	limit     time.Duration
+	tooLate   string // what to do about a resource that limit left unread
+	attribute bool   // look for who changed what has drifted
+}
+
+// run reads targets and adds what it finds to out.
+func (s *stackScan) run(ctx context.Context, targets []scanTarget, out *scanServedJSON) error {
+	limited, cancel := context.WithTimeout(ctx, s.limit)
 	defer cancel()
 	// Attribution waits until every resource has been read, so that a slow
 	// audit log cannot use up the time the reads need.
 	var attribute []func()
 	for _, target := range targets {
 		r := scanServedResource{Address: target.addr.String()}
-		res, prov, err := readTarget(limited, ledger, readers, target, &r)
+		res, prov, err := readTarget(limited, s.ledger, s.readers, target, &r)
 		if ctx.Err() != nil {
-			return nil, ctx.Err()
+			return ctx.Err()
 		}
 		switch {
 		case err != nil && limited.Err() != nil:
-			r.Status, r.Reason = scanUnreadable, fmt.Sprintf("not read: the scan reached its %s limit. Call scan with this resource alone", scanTimeLimit)
+			r.Status, r.Reason = scanUnreadable, fmt.Sprintf("not read: the scan reached its %s limit. %s", s.limit, s.tooLate)
 		case err != nil:
 			r.Status, r.Reason = scanUnreadable, err.Error()
-		case r.Status == scanDrifted:
+		case r.Status == scanDrifted && s.attribute:
 			i, target := len(out.Resources), target
 			attribute = append(attribute, func() {
-				out.Resources[i].Attribution = driftAttribution(limited, ledger, target.addr, res.Observed, prov, st.Cfg)
+				out.Resources[i].Attribution = driftAttribution(limited, s.ledger, target.addr, res.Observed, prov, s.cfg)
 			})
 		}
 		if r.Status == scanUnmanaged {
-			r.ManagedAs = managedAs(fleet, target)
+			r.ManagedAs = managedAs(s.fleet, target)
 		}
 		out.Resources = append(out.Resources, r)
 		out.Summary.count(r.Status)
@@ -295,10 +319,9 @@ func computeServedScan(ctx context.Context, st *servedStack, in scanServedInput)
 	for _, f := range attribute {
 		f()
 	}
-	if out.RecordedInClear, err = recordedInClear(ledger); err != nil {
-		return nil, err
-	}
-	return out, nil
+	var err error
+	out.RecordedInClear, err = recordedInClear(s.ledger)
+	return err
 }
 
 // managedAs lists the resources in fleet, one stack's live ones, that the
@@ -384,6 +407,10 @@ func readTarget(ctx context.Context, ledger *core.Ledger, readers *stackReaders,
 	default:
 		if r.Diff, err = readers.driftDiff(prov, res); err != nil {
 			return nil, nil, err
+		}
+		if readers.noSalt {
+			r.Diff, r.unsalted = withoutFingerprints(r.Diff)
+			r.NotKnown = slices.Sorted(slices.Values(slices.Concat(r.NotKnown, r.unsalted)))
 		}
 		r.Status = scanDrifted
 		if len(r.Diff) == 0 {

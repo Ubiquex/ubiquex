@@ -69,6 +69,7 @@ func TestScan_UsesLedgerRecordedLookup_WhenFlagNotGiven(t *testing.T) {
 		"--type", "fake_widget",
 		"--name", "widget1",
 		"--lookup", `{"name":"widget1","tags":{"env":"staging"}}`,
+		"--propose", "adopt",
 		"--ledger-dir", ledgerDir,
 		"--out", filepath.Join(ledgerDir, "drift.json"),
 		"--no-attribution",

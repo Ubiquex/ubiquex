@@ -77,16 +77,16 @@ func countProposalLines(out string) int {
 	return len(cardHeaderPattern.FindAllString(out, -1))
 }
 
-func TestScan_ProposeDefault_GeneratesDriftAdoptOnly(t *testing.T) {
-	ledgerDir, out := adoptThenDrift(t)
+func TestScan_ProposeAdopt_GeneratesDriftAdoptOnly(t *testing.T) {
+	ledgerDir, out := adoptThenDrift(t, "--propose", "adopt")
 	if countProposalLines(out) != 1 {
-		t.Fatalf("expected exactly one generated proposal by default, got: %s", out)
+		t.Fatalf("expected exactly one generated proposal, got: %s", out)
 	}
 	if !strings.Contains(out, "drift_adopt") {
 		t.Fatalf("expected a drift_adopt proposal, got: %s", out)
 	}
 	if strings.Contains(out, "drift_revert") {
-		t.Fatalf("default --propose must not generate a drift_revert, got: %s", out)
+		t.Fatalf("--propose adopt must not generate a drift_revert, got: %s", out)
 	}
 
 	// The card's own hash must be a real, ship-able plan-store entry
@@ -151,7 +151,7 @@ func TestScan_ProposeBoth_GeneratesBothProposals(t *testing.T) {
 // summary line (count + changed attribute names), never the full
 // before/after value diff -- scan's card is about the proposal+attribution.
 func TestScan_ProposeCard_CompactDiffSummary_NotFullDiff(t *testing.T) {
-	_, out := adoptThenDrift(t)
+	_, out := adoptThenDrift(t, "--propose", "adopt")
 	if !strings.Contains(out, "1 attribute(s) changed: tags.env") {
 		t.Fatalf("expected a compact one-line diff summary naming the changed attribute, got: %s", out)
 	}

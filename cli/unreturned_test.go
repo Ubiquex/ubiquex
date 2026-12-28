@@ -111,9 +111,6 @@ func TestSecrets_UnreturnedPassword_WholeLife(t *testing.T) {
 				t.Errorf("%s, ubx %v: %v\n%s", when, args[:2], err, out)
 			}
 			out, err = runUbx(t, nil, append(args, "--json")...)
-			if args[0] == "scan" && len(args) == 7 {
-				continue // --json is for one resource
-			}
 			if err != nil || !strings.Contains(strings.Join(strings.Fields(out), ""), `"not_known":["password"]`) {
 				t.Errorf("%s, ubx %v --json: %v\n%s", when, args[:2], err, out)
 			}
@@ -170,7 +167,7 @@ func TestSecrets_UnreturnedPassword_AdoptedDrift(t *testing.T) {
 		t.Fatalf("%s", b)
 	}
 	out := filepath.Join(t.TempDir(), "adopt.json")
-	if msg, err := runUbx(t, nil, "scan", "--provider", fakeProviderBinary, "--ledger-dir", h.root, "--stack", "payments", "--type", "fake_vault", "--name", "b", "--out", out); exitCode(err) != 1 {
+	if msg, err := runUbx(t, nil, "scan", "--provider", fakeProviderBinary, "--ledger-dir", h.root, "--stack", "payments", "--type", "fake_vault", "--name", "b", "--propose", "adopt", "--out", out); exitCode(err) != 1 {
 		t.Fatalf("%v\n%s", err, msg)
 	}
 	var p core.Proposal

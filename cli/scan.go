@@ -50,10 +50,18 @@ func newScanCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "scan",
-		Short: "Compare one resource's live state against the ledger and generate an adoption/drift_adopt/drift_revert proposal if it differs",
+		Short: "Compare live resources with the ledger, and with --propose make a plan that settles what differs",
 		Long: `Reads live infrastructure and compares it with the ledger. With --type and --name it reads one
 resource. With a stack alone (--stack, or the config's own default) it reads every resource the ledger
 holds for it.
+
+A scan only looks, unless you tell it to propose. It shows each resource that changed outside ubx, with
+the values before and after, and saves no plan. --propose adopt makes a plan for each, by which the ledger
+records what is there now. --propose revert makes one that puts back what the ledger has, and both makes
+the two. The plans go to .ubx/plans, and "ubx ship <hash>" takes one from there.
+
+A resource that the ledger doesn't hold can only be adopted. So --type and --name with a --lookup that
+finds one, --discover and --all --tfstate make a proposal without --propose.
 
 For a script, the exit code is the answer:
 
@@ -61,18 +69,27 @@ For a script, the exit code is the answer:
   1  something changed outside ubx, or a resource was found that the ledger doesn't have
   2  an error, or a resource that couldn't be read, such as one that was deleted. This wins over 1
 
-A scan never changes infrastructure, and adds no proposal to the ledger. A scan of a whole stack that
-finds drift does save a plan for each drifted resource in .ubx/plans, and a later "ubx ship" without a
-hash offers the newest plan there, or ships it if --yes is given. So run a CI job in its own checkout,
-or point --ledger-dir at a copy. A scan of one resource with --json saves nothing.`,
+--json gives the same as one JSON document, in the form of the scan tool of "ubx mcp".
+
+A scan never changes infrastructure, and adds nothing to the ledger. One that only looks can write one
+file beside it: if the ledger's files hold the value of a sensitive attribute in clear, the names of such attributes
+go to .ubx/sensitive.json, and every command hides the values from then on. Sensitive values are compared
+by a fingerprint, which takes the ledger's salt. That is .ubx/salt, and it is not in version control. In a
+checkout without it, a scan that only looks says that it doesn't know whether they changed.`,
 		// Exit code is a CI contract (UBI-20, docs/exit-codes.mdx): 0 no
-		// drift, 1 a proposal was generated (new resource or drift found --
-		// an actionable finding, not a failure), 2 error. SilenceUsage/Errors
+		// drift, 1 drift or a new resource was found (an actionable finding,
+		// not a failure), 2 error. SilenceUsage/Errors
 		// avoid cobra's own usage dump and "Error: ..." doubling ExitCodeError's
 		// own message, not cobra's.
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			// Without --propose, a scan of what the ledger holds only looks
+			// (UBI-375). What finds new resources can only adopt them.
+			looks := !cmd.Flags().Changed("propose")
+			if looks {
+				propose = "adopt"
+			}
 			switch propose {
 			case "adopt", "revert", "both":
 			default:
@@ -170,6 +187,11 @@ or point --ledger-dir at a copy. A scan of one resource with --json saves nothin
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan requires --stack (or --all --tfstate <path> for bulk onboarding, or --discover for cloud-side discovery) -- pass --stack or set stack=\"...\" in .ubx/config.hcl")}
 			}
 
+			look := func(one core.Address, lookup json.RawMessage) scanLook {
+				return scanLook{stack: stack, cfg: withProviderFlags(cfg, providerPath, source, providerVersion), providerConfig: providerConfig,
+					timeout: timeout, noAttribution: noAttribution, json: jsonOut, one: one, lookup: lookup}
+			}
+
 			// UBI-49 residual round 1's "fleet-scoped --propose": neither
 			// --type nor --name given means "walk every address this
 			// stack's own ledger already tracks" (core.Ledger.Fleet) --
@@ -178,11 +200,11 @@ or point --ledger-dir at a copy. A scan of one resource with --json saves nothin
 			// only ONE of the two given is still ambiguous (which one was
 			// meant to narrow what?) and stays a hard error.
 			if resourceType == "" && resourceName == "" {
-				if jsonOut {
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --stack %s: --json is only supported for a single-resource scan -- pass --type and --name to narrow. The exit code of a scan of the whole stack says whether there is drift, and the scan tool of `ubx mcp serve` gives a report on it as JSON", stack)}
+				if jsonOut && !looks {
+					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --stack %s: --json with --propose is only supported for a single-resource scan -- pass --type and --name to narrow, or leave --propose out for a report on the whole stack", stack)}
 				}
 				if out != "" || outDir != "" {
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --stack %s: --out/--out-dir are only supported for a single-resource scan (--type and --name) -- a fleet-wide walk always saves directly to the plan store", stack)}
+					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --stack %s: --out/--out-dir are only supported for a single-resource scan (--type and --name) -- a scan of a whole stack saves its plans, if --propose asks for them, in .ubx/plans", stack)}
 				}
 				ctx, cancel := context.WithTimeout(cmd.Context(), timeout)
 				defer cancel()
@@ -195,6 +217,9 @@ or point --ledger-dir at a copy. A scan of one resource with --json saves nothin
 					warnIfLegacyProviderFlagsGiven(cmd, cfg)
 				}
 				st := newStylerFull(cmd, fullHashes)
+				if looks {
+					return look(core.Address{}, nil).run(cmd, st, ledger)
+				}
 				defer warnRecordedInClear(cmd.ErrOrStderr(), ledger)
 				return runScanFleet(ctx, cmd.OutOrStdout(), st, ledger, ledgerDir, stack, propose, noAttribution, cfg, providerPath, source, providerVersion, providerConfig)
 			}
@@ -211,6 +236,26 @@ or point --ledger-dir at a copy. A scan of one resource with --json saves nothin
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan %s: %w", addr, err)}
 			}
 			defer closeLedger()
+
+			if looks {
+				adopts, err := scanAdopts(ledger, addr, cmd.Flags().Changed("lookup"))
+				if err != nil {
+					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan %s: %w", addr, err)}
+				}
+				if !adopts {
+					if out != "" || outDir != "" {
+						return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan %s: --out is for a proposal, and without --propose this scan makes none", addr)}
+					}
+					if hasProviderTable(cfg) {
+						warnIfLegacyProviderFlagsGiven(cmd, cfg)
+					}
+					var given json.RawMessage
+					if cmd.Flags().Changed("lookup") {
+						given = json.RawMessage(lookup)
+					}
+					return look(addr, given).run(cmd, newStylerFull(cmd, fullHashes), ledger)
+				}
+			}
 
 			salt, err := ledger.Salt()
 			if err != nil {
@@ -501,14 +546,14 @@ or point --ledger-dir at a copy. A scan of one resource with --json saves nothin
 	cmd.Flags().StringVar(&lookup, "lookup", "{}", "JSON object identifying the resource to the provider -- the attributes vary by resource type and are frequently not \"id\" (an aws_sqs_queue is identified by queue_url); if the shape is wrong, the error names what this provider expects")
 	cmd.Flags().StringVar(&providerConfig, "provider-config", "{}", "JSON object configuring the provider (e.g. {\"region\":\"us-east-1\"})")
 	cmd.Flags().StringVar(&ledgerDir, "ledger-dir", ".", "root directory containing ledger/ and .ubx/")
-	cmd.Flags().StringVar(&out, "out", "", "write the generated proposal here instead of stdout (single-resource mode only; use --out-dir with --all)")
+	cmd.Flags().StringVar(&out, "out", "", "write the generated proposal here too (a single resource only, with --propose or for one to adopt; use --out-dir with --all)")
 	cmd.Flags().DurationVar(&timeout, "timeout", 60*time.Second, "overall timeout for the scan (or the whole --all walk)")
-	cmd.Flags().BoolVar(&noAttribution, "no-attribution", false, "skip audit-log attribution: drift attribution for drift proposals, or genesis attribution (who created it) for --discover's own adoption proposals")
-	cmd.Flags().StringVar(&propose, "propose", "adopt", "on drift, which resolution(s) to generate: \"adopt\" (drift_adopt), \"revert\" (drift_revert), or \"both\" (no effect on a new/never-seen resource, which always generates adoption)")
+	cmd.Flags().BoolVar(&noAttribution, "no-attribution", false, "skip audit-log attribution: who changed what drifted, or genesis attribution (who created it) for --discover's own adoption proposals")
+	cmd.Flags().StringVar(&propose, "propose", "", "make a plan for each resource that drifted: \"adopt\" (drift_adopt, the ledger records what is there), \"revert\" (drift_revert, what the ledger has is put back), or \"both\". Without it a scan only looks. No effect on a resource that the ledger doesn't hold, which can only be adopted")
 	cmd.Flags().BoolVar(&all, "all", false, "bulk onboarding: enumerate every resource in --tfstate and generate an adoption proposal for each, instead of scanning a single --type/--name resource")
 	cmd.Flags().StringVar(&tfstatePath, "tfstate", "", "path to a Terraform state v4 JSON file, read once as a bulk-onboarding enumeration source (required with --all)")
 	cmd.Flags().StringVar(&outDir, "out-dir", "", "write each proposal that --all generates to its own file in this directory, instead of printing all of them to stdout")
-	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit one JSON document instead of human text (single-resource scan only, not --all)")
+	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit one JSON document instead of human text (not with --all or --discover; with --propose, for a single resource only)")
 	cmd.Flags().BoolVar(&discover, "discover", false, "cloud-side discovery: enumerate resources via the AWS Resource Groups Tagging API instead of a tfstate file, generating an adoption proposal for each -- requires --tag")
 	cmd.Flags().StringArrayVar(&tagFlags, "tag", nil, "key=value tag filter for --discover (repeatable; multiple --tag with the same key OR-combine, different keys AND-combine)")
 	cmd.Flags().StringArrayVar(&discoverTypes, "discover-type", nil, "Terraform resource type allowlist for --discover (repeatable, e.g. aws_sqs_queue) -- narrows client-side; omit to classify every tag-matched resource")
