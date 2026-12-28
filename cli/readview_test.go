@@ -101,6 +101,23 @@ func TestRenderConfigAttr_EmbeddedJSONStringStaysABlock(t *testing.T) {
 	}
 }
 
+// A number is printed as it is in the plan: a reader who approves one with
+// more digits than a float holds must not see another one.
+func TestRenderConfigAttr_NumbersKeepTheirDigits(t *testing.T) {
+	for name, raw := range map[string]string{
+		"a number":         `9007199254740993`,
+		"in an object":     `{"id":9007199254740993}`,
+		"in a list":        `[9007199254740993]`,
+		"in a JSON string": `"{\"id\":9007199254740993,\"more\":[123456789012345678901.5]}"`,
+	} {
+		var buf bytes.Buffer
+		renderConfigAttr(&buf, plainStyler(), "  ", "attr", []byte(raw))
+		if out := buf.String(); !strings.Contains(out, "9007199254740993") || strings.Contains(raw, "8901.5") && !strings.Contains(out, "123456789012345678901.5") {
+			t.Errorf("%s: %s", name, out)
+		}
+	}
+}
+
 func TestRenderConfigAttr_ObjectFlattens(t *testing.T) {
 	var buf bytes.Buffer
 	renderConfigAttr(&buf, plainStyler(), "  ", "tags", []byte(`{"env":"prod","team":"billing"}`))

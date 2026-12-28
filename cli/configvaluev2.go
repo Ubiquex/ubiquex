@@ -27,8 +27,8 @@ func formatConfigValueV2(indent string, raw json.RawMessage) string {
 	if core.IsRedactedValue(raw) {
 		return "(redacted)"
 	}
-	var v interface{}
-	if err := json.Unmarshal(raw, &v); err != nil {
+	v, err := core.DecodeEmbedded(string(raw))
+	if err != nil {
 		return string(raw)
 	}
 	return formatValueV2(indent, v)
@@ -71,8 +71,7 @@ func formatValueV2(indent string, v interface{}) string {
 		// the resource itself treats as nested JSON (an IAM/trust policy
 		// document). Rendered as a formatted block, not the escaped
 		// single-line string it's stored as.
-		var inner interface{}
-		if err := json.Unmarshal([]byte(t), &inner); err == nil {
+		if inner, err := core.DecodeEmbedded(t); err == nil {
 			switch inner.(type) {
 			case map[string]interface{}, []interface{}:
 				return formatValueV2(indent, inner)

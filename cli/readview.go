@@ -213,10 +213,10 @@ func compactJSON(v any) string {
 
 // flattenRaw is flattenAttrs over raw JSON, the shape most callers
 // actually hold. Unparseable JSON is surfaced verbatim under its own
-// key rather than dropped.
+// key rather than dropped. A number keeps all its digits.
 func flattenRaw(prefix string, raw []byte, out map[string]string) {
-	var v any
-	if err := json.Unmarshal(raw, &v); err != nil {
+	v, err := core.DecodeEmbedded(string(raw))
+	if err != nil {
 		out[prefix] = strings.TrimSpace(string(raw))
 		return
 	}
