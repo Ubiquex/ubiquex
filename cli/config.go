@@ -70,7 +70,7 @@ type Config struct {
 // can carry -- so the table survives for it alone.
 type IntentConfig struct {
 	// ShowDefaults is UBI-72's own [intent] key: whether `ubx plan`'s
-	// receipt renders the full "AI defaults — you are signing these:"
+	// receipt renders the full "AI defaults, which you approve with the plan:"
 	// block, or collapses it to a one-line count. A pointer, not a bare
 	// bool, specifically so "never set anywhere in the cascade" (nil) is
 	// distinguishable from "explicitly set to false" -- the default is

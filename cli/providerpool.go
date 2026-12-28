@@ -114,7 +114,7 @@ func newRealLaunchFunc(salt []byte, secrets *stackSecrets) launchFunc {
 // caller doesn't know or doesn't care (drift_revert's own single-provider
 // call shape), never a real request for "any version." A recorded version
 // that no longer matches this stack's own currently-pinned one is refused
-// outright, not silently substituted: the proposal was signed against a
+// outright, not silently substituted: the proposal was approved against a
 // specific version, and launching a different one than what was reviewed
 // is exactly the kind of silent drift this project exists to catch, not
 // reproduce -- re-resolve against the current config instead.

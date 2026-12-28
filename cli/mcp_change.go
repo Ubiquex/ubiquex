@@ -39,7 +39,7 @@ var noChannelError = errors.New("this server serves no stacks, so nothing can be
 // beside the plans. .ubx/plans/ is never read, so a
 // hash this server did not make is not pending whether or not a file is
 // there for it (ADR 0012). Every check `ubx ship` runs on a plan before its
-// signing moment runs here before a human is asked to approve, so a page can
+// approval runs here before a human is asked to approve, so a page can
 // never offer something that could not then ship. A hash that is another
 // stack's is not pending here, exactly as one that is nobody's (UBI-332).
 func pendingLookup(served *servedStacks) approval.Lookup {
@@ -858,7 +858,7 @@ func servedPlanDeclined(served *servedStacks) approval.Decline {
 }
 
 // servedPlanConsumed drops a plan, and removes its file, once its proposal
-// is accepted, the same tidy-up `ubx ship` does at its signing moment. The
+// is accepted, the same tidy-up `ubx ship` does when a plan is approved. The
 // ledger now holds the proposal, so both are redundant. Failure is ignored:
 // a leftover file is pruned by the next plan for that stack.
 func servedPlanConsumed(served *servedStacks) approval.Accepted {

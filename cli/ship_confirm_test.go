@@ -33,7 +33,7 @@ func runUbxTTY(t *testing.T, stdin string, env []string, args ...string) (string
 
 // TestShip_TTY_TypedYes_Accepts is UBI-62's own core acceptance test: on
 // a real (forced) terminal, the receipt renders again and a typed "yes"
-// is what actually signs the plan -- no --yes flag involved at all.
+// is what actually approves the plan -- no --yes flag involved at all.
 func TestShip_TTY_TypedYes_Accepts(t *testing.T) {
 	ledgerDir := t.TempDir()
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}

@@ -221,7 +221,7 @@ func TestDestroy_FlagDoesNotReplaceConfiguredDependents(t *testing.T) {
 	}
 }
 
-// The ship confirmation is the last moment before a destroy is signed,
+// The ship confirmation is the last moment before a destroy is approved,
 // and often a different person, or the same person days later, than the
 // one who read the plan.
 func TestShip_ConfirmationSurfacesUncheckedOrphanRisk(t *testing.T) {

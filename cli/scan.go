@@ -610,7 +610,7 @@ func renderScanCard(out io.Writer, st *styler, p *core.Proposal, hash string) {
 	case core.KindAdoption:
 		desc = "record-only · adopts into the ledger"
 	case core.KindDriftAdopt:
-		desc = "record-only · records reality as signed"
+		desc = "record-only · records what is there now"
 	case core.KindDriftRevert:
 		desc = "restores the ledger's own recorded state"
 	default:

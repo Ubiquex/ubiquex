@@ -35,6 +35,7 @@ var (
 	quotedCommand = regexp.MustCompile("(?:[\"`']|next: |[Rr]un )ubx ([a-z][a-z-]*)|^ubx ([a-z][a-z-]*)(?:$| %| <| --)")
 	quotedSub     = regexp.MustCompile("[\"`']ubx ([a-z][a-z-]*) ([a-z][a-z-]*)")
 	removedNamed  = regexp.MustCompile(`\bubx (` + strings.Join(removedCommands, "|") + `)\b|[a-z]/(` + strings.Join(removedCommands, "|") + `)/[a-z]`)
+	saysSigned    = regexp.MustCompile(`(?i)\b(?:un|co|counter|re)?-?sign(?:s|ed|ing|er|ers|ature|atures|-?off)?\b`)
 	namedFlag     = regexp.MustCompile(`(?:^|[\s"` + "`" + `(/])--([a-z][a-z0-9-]*)`)
 )
 
@@ -42,6 +43,10 @@ var (
 // text in the code: errors, hints, what the MCP tools say of themselves, the
 // config that `ubx init` writes. A command, a command under another or a flag
 // that one names has to be there (UBI-371, UBI-319, UBI-375).
+//
+// None of them, nor the README or the release notes, says that something is
+// signed, except for what is (UBI-297). An approval is recorded, and nothing
+// signs it.
 func TestTexts_NameOnlyWhatExists(t *testing.T) {
 	commands, flags := map[string]bool{}, map[string]bool{"help": true}
 	under, takesWords := map[string][]string{}, map[string]bool{}
@@ -82,6 +87,9 @@ func TestTexts_NameOnlyWhatExists(t *testing.T) {
 		for _, m := range removedNamed.FindAllString(text, -1) {
 			t.Errorf("%s names %s, which was removed", where, m)
 		}
+		if m := saysSigned.FindString(text); m != "" && !slices.Contains(reallySigned, file+".go") {
+			t.Errorf("%s says %q. An approval or a proposal is not signed. If this is about something that is, add the file to reallySigned: %s", where, m, text)
+		}
 		if !strings.Contains(text, " ") {
 			return // an argument that ubx gives another program
 		}
@@ -106,6 +114,19 @@ func TestTexts_NameOnlyWhatExists(t *testing.T) {
 			}
 		})
 	}
+	notes, err := filepath.Glob("../.github/release-notes/*.md")
+	if err != nil || len(notes) == 0 {
+		t.Fatalf("the release notes: %v, %v", notes, err)
+	}
+	for _, path := range append(notes, "../README.md") {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m := saysSigned.FindString(string(b)); m != "" {
+			t.Errorf("%s says %q, and an approval or a proposal is not signed", path, m)
+		}
+	}
 	texts := textsInCode(t)
 	if len(texts) < 5000 {
 		t.Fatalf("only %d texts", len(texts))
@@ -126,6 +147,10 @@ var alsoNamed = map[string][]string{
 	"../conformance/registry.go":  {"replicas", "set"}, // kubectl, helm
 	"../approval/loopback.go":     {"fg", "bg", "muted", "line", "warn", "ok"},
 }
+
+// reallySigned is the code whose texts are about a signature that there is: the
+// one of a provider that ubx downloads.
+var reallySigned = []string{"../provider/acquire.go", "../provider/verify.go"}
 
 type textInCode struct{ where, text string }
 

@@ -12,11 +12,10 @@ import (
 // once already.
 var ErrAlreadyAccepted = errors.New("proposal already accepted")
 
-// Accept computes p's canonical hash, fills in ID/Status/Acceptance — the
-// "local" acceptance tier (ubiquex-knowledge/records/retired/architecture.md: "Acceptance = PR merge
-// binding ... or local `ubx accept`; optional hardened cryptographic
-// signing tier later" — this is that local tier: it records who/how/when,
-// not a cryptographic signature) — and appends the result to l.
+// Accept computes p's canonical hash, fills in ID/Status/Acceptance and
+// appends the result to l. This is the "local" acceptance tier: it records
+// who (the operating system's name for the user), how and when. It signs
+// nothing. ADR 0017 decides on a signature, and that is not built.
 //
 // p must be draft-shaped: ID and Acceptance unset. p.Parent must already be
 // set to the ledger's current head (callers are expected to have read

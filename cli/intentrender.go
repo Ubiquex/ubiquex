@@ -16,9 +16,9 @@ import (
 // ubiquex-knowledge/records/retired/cli-output-spec.md principle 4 ("the AI's judgment gets visual
 // rank") sets the shape: questions (blocking review items) render first,
 // in their own red-accented block; assumptions and defaults merge into
-// ONE purple "AI defaults — you are signing these:" block, since both are
+// ONE purple "AI defaults, which you approve with the plan:" block, since both are
 // the same thing from a reviewer's chair -- an interpretive choice the
-// human is being asked to sign off on, not two separate kinds of content.
+// human is being asked to approve, not two separate kinds of content.
 //
 // showDefaults is UBI-72's own [intent]
 // show_defaults/--show-defaults/--hide-defaults resolution (config.go's
@@ -41,7 +41,7 @@ func renderAmbiguityStyled(w io.Writer, st *styler, assumptions, defaults []core
 }
 
 // renderAIDefaults is ubiquex-knowledge/records/retired/cli-output-spec.md principle 4's own titled
-// block, literally: "AI defaults — you are signing these:" followed by
+// block, literally: "AI defaults, which you approve with the plan:" followed by
 // one "◦"-bulleted line per assumption/default -- the two are rendered
 // as one merged list (order: assumptions then defaults, both already
 // human-readable AmbiguityNote text), not two separately-labeled
@@ -58,7 +58,7 @@ func renderAIDefaults(w io.Writer, st *styler, assumptions, defaults []core.Ambi
 	// after the header and between every entry -- never a trailing blank
 	// after the LAST entry, since every caller's own footer already
 	// starts with its own leading blank line (double-blank otherwise).
-	fmt.Fprintln(w, st.forceBold(st.Purple("AI defaults — you are signing these:")))
+	fmt.Fprintln(w, st.forceBold(st.Purple("AI defaults, which you approve with the plan:")))
 	fmt.Fprintln(w)
 	for i, n := range all {
 		if i > 0 {
@@ -75,7 +75,7 @@ func renderAIDefaults(w io.Writer, st *styler, assumptions, defaults []core.Ambi
 // rendering: the same content renderAIDefaults would render, replaced
 // with a one-line count and a pointer to how to see it in full -- never
 // an omission (the full content is always in the saved plan file and the
-// signed proposal itself, this is a display toggle only, see
+// recorded proposal itself, this is a display toggle only, see
 // IntentConfig.ShowDefaults's own doc comment). Never called when the
 // merged list is empty, matching renderAIDefaults' own early return.
 func renderAIDefaultsCollapsed(w io.Writer, st *styler, assumptions, defaults []core.AmbiguityNote) {
@@ -240,7 +240,7 @@ func isPricedCostDelta(c core.CostDelta) bool {
 // proposal recording which neighbour head it resolved against is the
 // ledger argument in one line, and it was previously visible only
 // after the fact, once it was recorded. It belongs on the receipt a reader
-// is signing.
+// is approving.
 //
 // Deduplicated by (ledger, head): several references into one neighbour
 // stack all pin the same head, and repeating the line once per reference
@@ -275,7 +275,7 @@ func renderPinnedHeads(out io.Writer, st *styler, inputs []core.ResolutionInput)
 // This evidence has existed since UBI-30 and was visible nowhere. The
 // resolver records "not_performed" precisely so the gap is never
 // silently indistinguishable from a real check (ubiquex-knowledge/docs/engine/resolver.md), and
-// the whole point of recording it is that a human reviewing and signing
+// the whole point of recording it is that a human reviewing and approving
 // a destroy sees it. Grepped before writing this: "not_performed"
 // appeared only in the resolver that writes it and in doc comments.
 // renderPinnedHeads above rendered cross_stack_pin entries and skipped
@@ -283,7 +283,7 @@ func renderPinnedHeads(out io.Writer, st *styler, inputs []core.ResolutionInput)
 // `ubx ship --confirm-destroys`'s confirmation. It reached the
 // proposal JSON and stopped there, which inverted
 // the audience: an assistant reading raw JSON could see it and the
-// person signing could not. A gap recorded for a human's benefit and
+// person approving could not. A gap recorded for a human's benefit and
 // shown only in JSON reads as diligence to whoever wrote it while
 // protecting nobody.
 //

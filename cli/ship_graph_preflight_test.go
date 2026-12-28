@@ -11,7 +11,7 @@ import (
 )
 
 // A proposal whose delta cannot form a dependency graph cannot ship.
-// executor.Ship discovered that only AFTER the signing moment, so the
+// executor.Ship discovered that only AFTER the approval, so the
 // ledger kept an accepted proposal that could never be shipped and
 // could never be retracted, an append-only store having no way to take
 // one back (UBI-267).

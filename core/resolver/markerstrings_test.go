@@ -105,7 +105,7 @@ func TestResolve_JSONEmbeddedRef_ResolvesAndOrdersDependency(t *testing.T) {
 // each other's ARNs inside IAM policy JSON (a role's inline policy
 // naming a sibling queue's ARN, created together) is the flagship AWS
 // pattern, and refusing it forced an unacceptable two-proposal
-// workaround. The signed proposal instead carries a TEMPLATE: the
+// workaround. The approved proposal instead carries a TEMPLATE: the
 // $computed marker persists, re-serialized, inside the string -- still
 // resolved enough to contribute a real dependency edge (so the executor
 // ships the referenced resource first) -- and core/executor's own

@@ -52,7 +52,7 @@ const (
 
 // dialogue read statuses. The tool returns the
 // conversation only when the file is inside the stack root and still
-// hashes to the content_hash the signed proposal recorded, because what
+// hashes to the content_hash the approved proposal recorded, because what
 // it returns is offered as the conversation behind an approved change.
 const (
 	dialogueRead          = "read"
@@ -970,7 +970,7 @@ func servedDialogue(root string, p *core.Proposal) *whyServedDialogue {
 		sum := sha256.Sum256(data)
 		if got := "sha256:" + hex.EncodeToString(sum[:]); got != s.ContentHash {
 			d.Status = dialogueHashMismatch
-			d.Detail = fmt.Sprintf("the file hashes to %s, not the %s the proposal recorded: it changed after the proposal was signed", got, s.ContentHash)
+			d.Detail = fmt.Sprintf("the file hashes to %s, not the %s the proposal recorded: it changed after the proposal was made", got, s.ContentHash)
 			return d
 		}
 		var dlg resolver.Dialogue

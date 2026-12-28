@@ -531,10 +531,10 @@ func TestSecrets_ProviderThatGivesNoValueBack(t *testing.T) {
 	}
 }
 
-// TestCLI_SecretsBeforeSigning: nobody is asked to sign, and nothing is
+// TestCLI_SecretsBeforeApproval: nobody is asked to approve, and nothing is
 // accepted, if the change can't be applied for want of a secret, and
 // ubx accept takes no reference that nothing declares.
-func TestCLI_SecretsBeforeSigning(t *testing.T) {
+func TestCLI_SecretsBeforeApproval(t *testing.T) {
 	h := secretStack(t)
 	withConfigSearchDir(t, h.root)
 	intent := change("add b", widget("create", "b", ref("other")))

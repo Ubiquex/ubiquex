@@ -298,7 +298,7 @@ func TestMCPWhy_HCLBlueprintFixture(t *testing.T) {
 		bp[0].DeclaredArgs["primary_name"] != "widget-from-hcl" || bp[0].CarriedForward != nil {
 		t.Fatalf("blueprint provenance on the address: %+v", w.Records[0].Sources)
 	}
-	if !strings.Contains(w.Words["blueprint"], "nobody signed the blueprint itself") {
+	if !strings.Contains(w.Words["blueprint"], "nobody approved the blueprint itself") {
 		t.Errorf("words: %v", w.Words)
 	}
 	// As a proposal, both resources' sources are listed.
@@ -330,7 +330,7 @@ const dialogueFile = `{"schema_version": 1, "stack": "demo", "adapter": "claude"
  "draft": null}`
 
 // TestMCPWhy_DialogueSourcedRecord: a record from `ubx chat` carries the
-// conversation, and only while the file still matches what was signed.
+// conversation, and only while the file still matches what was approved.
 func TestMCPWhy_DialogueSourcedRecord(t *testing.T) {
 	sum := sha256.Sum256([]byte(dialogueFile))
 	hash := "sha256:" + hex.EncodeToString(sum[:])

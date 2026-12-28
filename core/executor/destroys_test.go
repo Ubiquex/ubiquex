@@ -52,7 +52,7 @@ func TestShipDestroy_CleanApply(t *testing.T) {
 func TestShipDestroy_TargetDriftedSinceAcceptance_Refused(t *testing.T) {
 	l, fake, addr, p := singleResourceDestroy(t)
 
-	// A real, independent change since the destroy was signed away.
+	// A real, independent change since the destroy was approved.
 	fake.setState(addr.String(), fakeState(addr, "v2-drifted"))
 
 	sealed, err := Ship(context.Background(), l, SingleApplierPool(fake, nil), "", p)
@@ -81,7 +81,7 @@ func TestShipDestroy_TargetDriftedSinceAcceptance_Refused(t *testing.T) {
 // hermetic repro of a real, live divergence blocking the founder's actual
 // cleanup: `ubx scan` on a role/policy reported clean seconds before `ubx
 // terminate` on the EXACT SAME, untouched resources refused with "destroy
-// target drifted since it was signed away" -- same resource, same real
+// target drifted since it was approved" -- same resource, same real
 // state, back to back, nothing touched in between. Root cause: this
 // precheck compared core.ReadAndFingerprint's raw ObservedHash directly,
 // a pipeline that never applies fix 1's own normalization (which lives
