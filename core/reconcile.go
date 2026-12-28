@@ -146,6 +146,18 @@ func (p *Proposal) ReadThrough(addr Address) string {
 	return ""
 }
 
+// ReadWith is the provider, with its version, that the read of addr that p was
+// made from went through. It is nil if p says none, as one from before UBI-381
+// does.
+func (p *Proposal) ReadWith(addr Address) *ProviderRef {
+	for i := range p.Resolution.Inputs {
+		if in := &p.Resolution.Inputs[i]; in.Provider != nil && in.Resource == addr.String() {
+			return in.Provider
+		}
+	}
+	return nil
+}
+
 // NotUndone lists the attributes of addr that differ and that p, a
 // drift_revert, does not put back.
 func (p *Proposal) NotUndone(addr Address) []string {

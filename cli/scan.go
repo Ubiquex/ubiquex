@@ -71,6 +71,9 @@ For a script, the exit code is the answer:
 
 --json gives the same as one JSON document, in the form of the scan tool of "ubx mcp".
 
+A resource is read with the version of its provider that the config pins now. If the ledger recorded
+another one, a scan of the stack says so with what it found, because the difference can come from that.
+
 A scan never changes infrastructure, and adds nothing to the ledger. One that only looks can write one
 file beside it: if the ledger's files hold the value of a sensitive attribute in clear, the names of such attributes
 go to .ubx/sensitive.json, and every command hides the values from then on. Sensitive values are compared
@@ -288,6 +291,7 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 			// entry route through pool.Get, which dispatches on the key
 			// itself, so neither is a special case here.
 			var reader core.StateReader
+			var through *core.ProviderRef
 			var checksum string
 
 			secrets := newStackSecrets(cfg, envSecrets{})
@@ -299,8 +303,7 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 				}
 				defer pool.Close()
 
-				versions := resolvedProviderVersions(cfg)
-				declared, derr := declaredProvidersForInference(ctx, pool, versions)
+				declared, derr := declaredProvidersForInference(ctx, pool, declaredProviders(cfg))
 				if derr != nil {
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan %s: %w", addr, derr)}
 				}
@@ -323,7 +326,7 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan %s: provider %q cannot read state", addr, winner.Source)}
 				}
 				reader = sr
-				source = winner.Source
+				source, through = winner.Source, winner.Ref()
 				providerVersion = winner.Version
 				providerPath = ""
 				if !cmd.Flags().Changed("provider-config") && len(poolConfig) > 0 {
@@ -345,6 +348,7 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 				defer client.Close()
 				reader = newStateReader(client.Provider, salt, source, secrets)
 				checksum = ck
+				through = namedProvider(source, providerVersion)
 			}
 
 			// UBI-49 finding #5: an already-tracked address's own recorded
@@ -368,6 +372,7 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 				CurrentState:     currentState,
 				ProviderChecksum: checksum,
 				ProviderSource:   source,
+				Through:          through,
 			})
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: err}

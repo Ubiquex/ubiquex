@@ -111,7 +111,7 @@ func runScanAll(ctx context.Context, out io.Writer, opts scanAllOptions) error {
 			return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --all: %w", err)}
 		}
 		defer pool.Close()
-		declared, err = declaredProvidersForInference(ctx, pool, resolvedProviderVersions(opts.Config))
+		declared, err = declaredProvidersForInference(ctx, pool, declaredProviders(opts.Config))
 		if err != nil {
 			return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --all: %w", err)}
 		}
@@ -174,6 +174,7 @@ func runScanAll(ctx context.Context, out io.Writer, opts scanAllOptions) error {
 		app := stateReader
 		providerConfig := json.RawMessage(opts.ProviderConfig)
 		providerSource := opts.Source
+		through := namedProvider(opts.Source, opts.ProviderVersion)
 		if pool != nil {
 			winner, ierr := resolver.InferProvider(declared, r.Type, nil)
 			if ierr != nil {
@@ -188,7 +189,7 @@ func runScanAll(ctx context.Context, out io.Writer, opts scanAllOptions) error {
 				fmt.Fprintf(out, "skipped: %s -- provider unavailable: %v\n", addr, cerr)
 				continue
 			}
-			providerSource = winner.Source
+			providerSource, through = winner.Source, winner.Ref()
 		}
 
 		res, err := core.RunScan(ctx, app, ledger, core.ScanRequest{
@@ -197,6 +198,7 @@ func runScanAll(ctx context.Context, out io.Writer, opts scanAllOptions) error {
 			CurrentState:     lookup,
 			ProviderChecksum: checksum,
 			ProviderSource:   providerSource,
+			Through:          through,
 		})
 		if err != nil {
 			skipped["provider read failed"]++

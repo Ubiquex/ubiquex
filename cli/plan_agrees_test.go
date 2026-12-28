@@ -434,9 +434,7 @@ func TestEverythingThatMakesAPlan_MakesOneThatAgrees(t *testing.T) {
 		},
 		"ubx scan, revert": func(t *testing.T, dir, _ string) {
 			t.Setenv("FAKEPROVIDER_EXTRA_TAG", "env=drifted")
-			// A revert names no provider, and ubx ship does not look one up
-			// in the stack's provider table.
-			ubx(t, "ship", scanFor(t, dir, "revert"), "--source", "fake/widget", "--provider-version", version(t, dir), "--yes", "--ledger-dir", dir)
+			ubx(t, "ship", scanFor(t, dir, "revert"), "--yes", "--ledger-dir", dir)
 		},
 	}
 	for after, history := range histories {

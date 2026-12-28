@@ -381,3 +381,24 @@ func TestVerifyPlan_AdoptedLookupIsNotAnothers(t *testing.T) {
 		t.Errorf("a lookup for another stack's address: %v", err)
 	}
 }
+
+// TestDecodeProposal_NewerFormat: the decode would drop a field that this ubx
+// does not know, wherever it is, but for a create, which stays as it is.
+func TestDecodeProposal_NewerFormat(t *testing.T) {
+	const known = `{"stack":"payments","kind":"change","delta":{"creates":[{"stack":"payments","type":"fake_widget","name":"a","config":{"later":1},"later":1}],
+		"modifies":[{"target":{"stack":"payments","type":"fake_widget","name":"b"},"after":{"later":3},"provider":{"source":"aws","version":"1.4.0"}}]},
+		"resolution":{"inputs":[{"kind":"live_state","resource":"payments.fake_widget.b","lookup":{"later":"1"}}]}}`
+	if _, err := DecodeProposal([]byte(known)); err != nil {
+		t.Errorf("a resource's own keys: %v", err)
+	}
+	for _, at := range []string{`"kind":"change"`, `"modifies":[{`, `"name":"b"`, `"version":"1.4.0"`, `"kind":"live_state"`} {
+		more := at + `,"later":1`
+		if strings.HasSuffix(at, "{") {
+			more = at + `"later":1,`
+		}
+		_, err := DecodeProposal([]byte(strings.Replace(known, at, more, 1)))
+		if !errors.Is(err, ErrProposalNewerFormat) || !strings.Contains(err.Error(), `"later"`) || !strings.Contains(err.Error(), "Upgrade ubx") {
+			t.Errorf("after %s: %v", at, err)
+		}
+	}
+}

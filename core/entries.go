@@ -68,6 +68,10 @@ func (p *Proposal) CheckEntries() error {
 	return nil
 }
 
+// ErrProposalNewerFormat means that a proposal in a file has something that
+// this ubx does not know.
+var ErrProposalNewerFormat = errors.New("this proposal was made by a newer ubx")
+
 // DecodeProposal decodes a proposal someone wrote to a file. It refuses one
 // that gives any of a proposal's own fields twice, in the same case or
 // not, because the decode would keep the last without a word (UBI-348).
@@ -75,10 +79,19 @@ func (p *Proposal) CheckEntries() error {
 // The keys of a value are the resource's and not a proposal's, so they are
 // left alone: a config, a state, a lookup, or the attribute paths of a
 // modify. Tags named "Env" and "env" are two tags.
+//
+// It refuses a field that this ubx does not know, as reading the ledger does
+// (ADR 0009). The decode drops one without a word, and what is recorded then
+// is not what the file says and somebody approved (UBI-381). A create stays as
+// it was written, so nothing in one is dropped.
 func DecodeProposal(data []byte) (*Proposal, error) {
 	var p Proposal
 	if err := json.Unmarshal(data, &p); err != nil {
 		return nil, err
+	}
+	if field, ok := unknownLedgerField(data); ok {
+		return nil, fmt.Errorf("%w: it has the field %s, which this ubx does not know and would leave out, so what it records would not be what was approved. "+
+			"Nothing was recorded or applied. Upgrade ubx and run the command again. If the file was written by hand, look at how the field is spelled", ErrProposalNewerFormat, field)
 	}
 	if err := checkKeys(data, reflect.TypeFor[Proposal](), "", false); err != nil {
 		return nil, err

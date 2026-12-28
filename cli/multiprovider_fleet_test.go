@@ -71,7 +71,7 @@ func TestDeclaredProvidersForInference_BuildsFromPool(t *testing.T) {
 		}
 	}
 
-	declared, err := declaredProvidersForInference(context.Background(), pool, versions)
+	declared, err := declaredProvidersForInference(context.Background(), pool, declaredProviders(&Config{ThirdpartyProviders: versions}))
 	if err != nil {
 		t.Fatalf("declaredProvidersForInference: %v", err)
 	}
@@ -96,7 +96,7 @@ func TestDeclaredProvidersForInference_BuildsFromPool(t *testing.T) {
 	// A second call must reuse the pool's own cached launches, never
 	// re-launch either provider -- the same "no double-launching a
 	// provider just for inference" property scanfleet.go/scanall.go rely on.
-	if _, err := declaredProvidersForInference(context.Background(), pool, versions); err != nil {
+	if _, err := declaredProvidersForInference(context.Background(), pool, declaredProviders(&Config{ThirdpartyProviders: versions})); err != nil {
 		t.Fatalf("declaredProvidersForInference (second call): %v", err)
 	}
 	if len(launches) != 2 {
@@ -120,7 +120,7 @@ func TestDeclaredProvidersForInference_LaunchFailure_Propagates(t *testing.T) {
 		return nil, nil, wantErr
 	}
 
-	if _, err := declaredProvidersForInference(context.Background(), pool, versions); err == nil {
+	if _, err := declaredProvidersForInference(context.Background(), pool, declaredProviders(&Config{ThirdpartyProviders: versions})); err == nil {
 		t.Fatal("expected the launch failure to propagate")
 	}
 }
@@ -129,7 +129,7 @@ func TestDeclaredProvidersForInference_LaunchFailure_Propagates(t *testing.T) {
 // proves the same real precedence rule loadResolveProviders enforces for
 // `ubx resolve` also reaches the legacy/adopted-Fleet-entry inference
 // path scanall.go/scanfleet.go/drift.go/scandiscover.go share
-// (resolvedProviderVersions feeding declaredProvidersForInference): a
+// (declaredProviders feeding declaredProvidersForInference): a
 // stack declaring "aws" under both [providers] and [thirdparty_providers]
 // resolves through the dynamic entry, and the shadowed thirdparty entry
 // is never even launched.
@@ -156,7 +156,7 @@ func TestDeclaredProvidersForInference_ResolvedVersions_PrecedenceReachesInferPr
 		return schemaStubApplier{types: []string{"aws_sqs_queue"}}, io.NopCloser(nil), nil
 	}
 
-	declared, err := declaredProvidersForInference(context.Background(), pool, resolvedProviderVersions(cfg))
+	declared, err := declaredProvidersForInference(context.Background(), pool, declaredProviders(cfg))
 	if err != nil {
 		t.Fatalf("declaredProvidersForInference: %v", err)
 	}

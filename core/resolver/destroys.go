@@ -217,7 +217,7 @@ func resolveDestroys(
 			Address:   addr,
 			State:     state,
 			DependsOn: dependsOn[key],
-			Provider:  &core.ProviderRef{Source: prov.Source, Version: prov.Version},
+			Provider:  prov.Ref(),
 			Sources:   sources,
 		})
 

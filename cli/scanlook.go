@@ -116,25 +116,14 @@ func (l scanLook) report(ctx context.Context, ledger *core.Ledger) (report *scan
 	if err != nil {
 		return nil, false, err
 	}
-	if !hasProviderTable(l.cfg) {
-		if err := validateProviderSelection(l.cfg.Provider.Path, l.cfg.Provider.Source, l.cfg.Provider.Version); err != nil {
-			return nil, false, err
-		}
-	}
 	limited, cancel := context.WithTimeout(ctx, l.timeout)
 	defer cancel()
-	readers, err := newStackReaders(l.cfg, salt, newStackSecrets(l.cfg, envSecrets{}))
+	readers, err := commandReaders(limited, l.cfg, salt, newStackSecrets(l.cfg, envSecrets{}), l.providerConfig)
 	if err != nil {
 		return nil, false, err
 	}
 	defer readers.Close()
 	readers.noSalt = !salted
-	if readers.pool == nil {
-		readers.singleConfig = json.RawMessage(l.providerConfig)
-		if err := readers.launchSingle(limited); err != nil {
-			return nil, false, err
-		}
-	}
 	scan := stackScan{ledger: ledger, readers: readers, cfg: l.cfg, fleet: fleet, limit: l.timeout, attribute: !l.noAttribution,
 		tooLate: "Give it more with --timeout"}
 	if err := scan.run(ctx, targets, report); err != nil {
@@ -211,7 +200,7 @@ func (l scanLook) render(out io.Writer, st *styler, report *scanServedJSON) {
 				fmt.Fprintf(out, "    %s %s: %s -> %s\n", st.Yellow("~"), d.Path, rawOrAbsent(d.Before), rawOrAbsent(d.After))
 			}
 			if r.ReadVersion != "" {
-				fmt.Fprintf(out, "    read through version %s of the provider. The ledger recorded %s, and the difference can come from that\n", r.ReadVersion, r.RecordedVersion)
+				fmt.Fprintf(out, "    %s\n", readThroughNote(r.ReadVersion, r.RecordedVersion))
 			}
 			if line := lookedForWho(st, r.Attribution); line != "" {
 				fmt.Fprintf(out, "    %s\n", line)

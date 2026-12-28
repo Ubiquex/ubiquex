@@ -69,6 +69,26 @@ func newRecorder(l *core.Ledger, rec *core.ApplyRecord, seed map[string]json.Raw
 	return &recorder{l: l, rec: rec, resultsByAddr: m, readSecrets: readSecrets}
 }
 
+// notingPool notes in the apply record which program each provider is that it
+// hands out, if the provider can say.
+type notingPool struct {
+	ApplierPool
+	rcd *recorder
+}
+
+func (n notingPool) Get(ctx context.Context, source, version string) (Applier, json.RawMessage, error) {
+	app, config, err := n.ApplierPool.Get(ctx, source, version)
+	if p, ok := app.(interface{ Program() *core.ProviderProgram }); err == nil && ok && p.Program() != nil {
+		n.rcd.mu.Lock()
+		defer n.rcd.mu.Unlock()
+		if n.rcd.rec.ProviderPrograms == nil {
+			n.rcd.rec.ProviderPrograms = map[string]core.ProviderProgram{}
+		}
+		n.rcd.rec.ProviderPrograms[source] = *p.Program()
+	}
+	return app, config, err
+}
+
 // markStale notes that a resource was not what its change was approved for.
 func (r *recorder) markStale() {
 	r.mu.Lock()

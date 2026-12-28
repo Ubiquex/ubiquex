@@ -150,16 +150,19 @@ func SingleApplierPool(app Applier, config json.RawMessage) ApplierPool {
 	return singleApplierPool{app: app, config: config}
 }
 
-// declaredBy is the declared argument of core.Ledger.VerifyPlan for pool:
-// what pool itself says if it has a Declares method, as the CLI's pool of a
+// providersOf is the stack argument of core.Ledger.VerifyPlan for pool: what
+// pool itself says if it has a Providers method, as the CLI's pool of a
 // stack's declared providers does. The one provider of a SingleApplierPool
-// is source. Any other pool cannot say, so nothing is assumed to be gone.
-func declaredBy(pool ApplierPool, source string) func(string) bool {
+// is source, and its version is not known here. Any other pool cannot say, so
+// nothing is assumed to be gone.
+func providersOf(pool ApplierPool, source string) core.StackProviders {
 	switch p := pool.(type) {
-	case interface{ Declares(source string) bool }:
-		return p.Declares
+	case interface{ Providers() core.StackProviders }:
+		return p.Providers()
+	case notingPool:
+		return providersOf(p.ApplierPool, source)
 	case singleApplierPool:
-		return func(s string) bool { return s == source }
+		return core.StackProviders{source: {Source: source}}
 	}
 	return nil
 }
@@ -476,8 +479,8 @@ func parseDebugDelay(envVar string) time.Duration {
 // multi-provider stacks" client pool -- a change proposal's own combined
 // walk (shipChange) routes each node to its own recorded provider (and
 // that provider's own config, session 4's own amendment) via pool.Get;
-// a drift_revert names no provider, so its resources go to the one that the
-// ledger recorded for them (revertProvider). providerConfig no
+// a drift_revert's resources go to the one that they were read with, or that
+// the ledger recorded for them (revertProvider). providerConfig no
 // longer exists as a Ship-level parameter -- it comes exclusively from
 // the pool now, per provider, never a single value assumed correct for
 // every node.
@@ -524,7 +527,7 @@ func Ship(ctx context.Context, l *core.Ledger, pool ApplierPool, providerSource 
 	if err != nil {
 		return nil, err
 	}
-	if err := l.VerifyPlan(p, declaredBy(pool, providerSource)); err != nil {
+	if err := l.VerifyPlan(p, providersOf(pool, providerSource)); err != nil {
 		return nil, fmt.Errorf("ship: nothing was applied: %w", err)
 	}
 	if err := o.checkUnknownCreates(l, p); err != nil {
@@ -536,7 +539,7 @@ func Ship(ctx context.Context, l *core.Ledger, pool ApplierPool, providerSource 
 	if learned, err := learnSensitive(ctx, l, pool, providerSource, p); err != nil {
 		return nil, fmt.Errorf("ship: nothing was applied: %w", err)
 	} else if learned {
-		if err := l.VerifyPlan(p, declaredBy(pool, providerSource)); err != nil {
+		if err := l.VerifyPlan(p, providersOf(pool, providerSource)); err != nil {
 			return nil, fmt.Errorf("ship: nothing was applied: %w", err)
 		}
 	}
@@ -596,7 +599,7 @@ func learnSensitive(ctx context.Context, l *core.Ledger, pool ApplierPool, provi
 	for _, m := range p.Delta.Modifies {
 		ref := m.Provider
 		if p.Kind == core.KindDriftRevert {
-			ref = &core.ProviderRef{Source: revertProvider(l, p, m.Target, pool, providerSource)}
+			ref = revertProvider(l, p, m, pool, providerSource)
 		}
 		learn(m.Target, ref)
 	}
@@ -745,6 +748,7 @@ func shipDriftRevert(ctx context.Context, l *core.Ledger, pool ApplierPool, prov
 	// operations existing alongside it. An uncontended mutex here costs
 	// nothing observable.
 	rcd := newRecorder(l, rec, nil, readSecrets)
+	pool = notingPool{pool, rcd}
 	defer func() { err = rcd.unsaved(err) }()
 
 	for _, m := range modifies {
@@ -769,16 +773,16 @@ func shipDriftRevert(ctx context.Context, l *core.Ledger, pool ApplierPool, prov
 			continue
 		}
 
-		source := revertProvider(l, p, m.Target, pool, providerSource)
+		through := revertProvider(l, p, m, pool, providerSource)
 		if err := func() error {
 			ready, done := GettingReady(ctx)
 			defer done()
-			app, providerConfig, err := pool.Get(ready, source, "")
+			app, providerConfig, err := pool.Get(ready, through.Source, through.Version)
 			if err != nil {
 				rcd.transition(ctx, ra, core.ResourcePending, "")
 				return rcd.stopped(ready, ra, hist, fmt.Sprintf("get provider: %v", err), core.ErrorRetryable)
 			}
-			return shipModifyNode(ctx, ready, app, source, providerConfig, p, m, ra, nil, hist, rcd)
+			return shipModifyNode(ctx, ready, app, through.Source, providerConfig, p, m, ra, nil, hist, rcd)
 		}(); err != nil {
 			return nil, err
 		}
@@ -789,18 +793,23 @@ func shipDriftRevert(ctx context.Context, l *core.Ledger, pool ApplierPool, prov
 	return sealOutcome(l, rec, startedAt, resourcesApplied, resourcesFailed, resourcesStillUnknown, halted)
 }
 
-// revertProvider is the source of the provider that p, a drift_revert, puts
-// addr back through: the one that the ledger recorded, or that p was read
-// through if there is none. fallback is the stack's own single one.
-func revertProvider(l *core.Ledger, p *core.Proposal, addr core.Address, pool ApplierPool, fallback string) string {
-	declared := declaredBy(pool, fallback)
-	recorded, err := l.ProviderSource(addr)
-	for _, source := range []string{recorded, p.ReadThrough(addr)} {
-		if err == nil && source != "" && (declared == nil || declared(source)) {
-			return source
+// revertProvider is the provider that m, of the drift_revert p, is put back
+// through: the one that it was read with. One from before UBI-381 has none. Then it is
+// the one that the ledger recorded, or that p was read through if there is
+// none, and which version of it is not known. fallback is the stack's own
+// single one.
+func revertProvider(l *core.Ledger, p *core.Proposal, m core.Modification, pool ApplierPool, fallback string) *core.ProviderRef {
+	if with := p.ReadWith(m.Target); with != nil {
+		return with
+	}
+	stack := providersOf(pool, fallback)
+	recorded, err := l.ProviderSource(m.Target)
+	for _, source := range []string{recorded, p.ReadThrough(m.Target)} {
+		if err == nil && source != "" && stack.Declares(source) {
+			return &core.ProviderRef{Source: source}
 		}
 	}
-	return fallback
+	return &core.ProviderRef{Source: fallback}
 }
 
 // readPrior reads addr before a change to it, and returns the read and the
@@ -1690,6 +1699,7 @@ func shipChange(ctx context.Context, l *core.Ledger, pool ApplierPool, providerS
 	}
 
 	rcd := newRecorder(l, rec, seed, readSecrets)
+	pool = notingPool{pool, rcd}
 	defer func() { err = rcd.unsaved(err) }()
 
 	// Pre-allocate every node's own *core.ResourceApply, in changeNodesOf's
@@ -2022,6 +2032,7 @@ func reconcileSameBatchEffects(ctx context.Context, l *core.Ledger, pool Applier
 				ProviderConfig: providerConfig,
 				CurrentState:   lookup,
 				ProviderSource: provSource,
+				Through:        n.provider,
 			})
 		}
 		tooSlow := ready.Err() != nil

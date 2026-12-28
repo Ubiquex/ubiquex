@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 const madeUp = "Made-up-7"
@@ -105,8 +106,16 @@ func TestClean_WhatAProviderSays(t *testing.T) {
 				if errors.As(err, &diag) != (says == "read-diagnostic") {
 					t.Errorf("it is a diagnostic: %v", diag)
 				}
-				if log := c.Stderr(t.Context()); says != "read-diagnostic" && (strings.Contains(log, madeUp) || !strings.Contains(log, want)) {
-					t.Errorf("Stderr: %s", log)
+				// What the process wrote can get here after its answer does.
+				for until := time.Now().Add(10 * time.Second); says != "read-diagnostic"; time.Sleep(5 * time.Millisecond) {
+					log := c.Stderr(t.Context())
+					if strings.Contains(log, madeUp) || time.Now().After(until) {
+						t.Errorf("Stderr: %s", log)
+						break
+					}
+					if strings.Contains(log, want) {
+						break
+					}
 				}
 
 				if c, err = launchSaying(t, mode, says, oneSecret{errors.New("not known")}); err != nil {

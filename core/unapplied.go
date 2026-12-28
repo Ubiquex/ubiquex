@@ -27,11 +27,11 @@ type UnappliedChange struct {
 // p changes too, oldest first for each address. Once one of the two is
 // applied the other is refused (VerifyPlan). One whose apply failed is
 // listed: it can be applied again. One that VerifyPlan refuses by now is
-// not, because it can't. declared is as for VerifyPlan.
+// not, because it can't. stack is as for VerifyPlan.
 //
 // A drift_adopt is a change to its address once it is accepted. An adoption is
 // not asked about.
-func (l *Ledger) UnappliedChanges(p *Proposal, declared func(source string) bool) ([]UnappliedChange, error) {
+func (l *Ledger) UnappliedChanges(p *Proposal, stack StackProviders) ([]UnappliedChange, error) {
 	if p.Kind == KindAdoption {
 		return nil, nil
 	}
@@ -58,7 +58,7 @@ func (l *Ledger) UnappliedChanges(p *Proposal, declared func(source string) bool
 			}
 			can, checked := canApply[earlier.ID]
 			if !checked {
-				err := l.VerifyPlan(earlier, declared)
+				err := l.VerifyPlan(earlier, stack)
 				if err != nil && !refusesPlan(err) {
 					return nil, fmt.Errorf("unapplied changes: %w", err)
 				}
@@ -76,7 +76,7 @@ func (l *Ledger) UnappliedChanges(p *Proposal, declared func(source string) bool
 // refusesPlan tells what VerifyPlan says of a proposal from a ledger it
 // could not read.
 func refusesPlan(err error) bool {
-	for _, refusal := range []error{ErrDisagreesWithLedger, ErrAlreadyManaged, ErrOutsideStack, ErrTwoEntries, ErrAmbiguousKeys, ErrMisspelledKey} {
+	for _, refusal := range []error{ErrDisagreesWithLedger, ErrAlreadyManaged, ErrOutsideStack, ErrTwoEntries, ErrAmbiguousKeys, ErrMisspelledKey, ErrOtherProviderVersion} {
 		if errors.Is(err, refusal) {
 			return true
 		}

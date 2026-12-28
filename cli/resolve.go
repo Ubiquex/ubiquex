@@ -313,7 +313,7 @@ func loadResolveProviders(ctx context.Context, cmd *cobra.Command, cfg *Config, 
 	}
 	providers := make([]resolver.DeclaredProvider, 0, len(loaded))
 	for _, l := range loaded {
-		providers = append(providers, resolver.DeclaredProvider{Source: l.Source, Version: l.Version, Schema: newSchemaInspector(l.Source, l.Schemas)})
+		providers = append(providers, resolver.DeclaredProvider{Source: l.Source, Version: l.Version, SchemaSource: l.SchemaSource, Schema: newSchemaInspector(l.Source, l.Schemas)})
 	}
 	return providers, nil
 }
@@ -321,9 +321,10 @@ func loadResolveProviders(ctx context.Context, cmd *cobra.Command, cfg *Config, 
 // stackSchema is one declared provider of a stack together with its full
 // schema, as loadStackSchemas fetched it.
 type stackSchema struct {
-	Source  string
-	Version string
-	Schemas *provider.Schemas
+	Source       string // the name that the ledger has for it
+	Version      string
+	SchemaSource string // core.ProviderRef.Schema
+	Schemas      *provider.Schemas
 }
 
 // loadStackSchemas fetches the full schema of every provider a stack
@@ -352,7 +353,8 @@ func loadStackSchemas(ctx context.Context, cfg *Config, secrets *stackSecrets, p
 				if err != nil {
 					return nil, err
 				}
-				out = append(out, stackSchema{Source: r.Key, Version: "", Schemas: schemas})
+				ref := ownProvider(r.Key, r.Params)
+				out = append(out, stackSchema{Source: ref.Source, Version: ref.Version, SchemaSource: ref.Schema, Schemas: schemas})
 				continue
 			}
 			schemas, err := fetchThirdpartySchema(ctx, r.Source, r.Version, secrets)

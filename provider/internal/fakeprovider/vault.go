@@ -152,6 +152,9 @@ func (vaultServerV6) ReadResource(_ context.Context, req *tfplugin6.ReadResource
 		return &tfplugin6.ReadResource_Response{NewState: req.CurrentState}, nil
 	}
 	name, _ := sent["name"].(string)
+	if id, _ := sent["id"].(string); name == "" { // what a Terraform state file gives
+		name = strings.TrimPrefix(id, "vault-")
+	}
 	held, err := vaultFile(name)
 	if err != nil || held == nil {
 		return &tfplugin6.ReadResource_Response{}, err

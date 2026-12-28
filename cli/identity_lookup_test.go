@@ -178,7 +178,7 @@ func TestStateReaderAdapter_IdentityAttributes(t *testing.T) {
 func TestNewApplierWithIdentity_CarriesTheMapToTheReadSide(t *testing.T) {
 	app := newApplierWithIdentity(nil, nil, "ubiquex/aws", noSecrets(), map[string][]string{
 		"aws_sqs_queue": {"queue_url"},
-	})
+	}, nil)
 
 	// Exactly the assertion cli/scan.go performs on the pool's return.
 	sr, ok := app.(core.StateReader)

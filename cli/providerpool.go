@@ -5,9 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"sort"
+	"strings"
 	"sync"
 
+	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/core/executor"
 	"github.com/ubiquex/ubiquex/core/resolver"
 	"github.com/ubiquex/ubiquex/provider"
@@ -108,43 +112,36 @@ func newRealLaunchFunc(salt []byte, secrets *stackSecrets) launchFunc {
 	}
 }
 
-// Get satisfies executor.ApplierPool. version is the (source, version)
-// pair the resolved proposal itself recorded (core/resolver's own
-// inference, ubiquex-knowledge/docs/engine/resolver.md's amendment) -- version-empty means the
-// caller doesn't know or doesn't care (drift_revert's own single-provider
-// call shape), never a real request for "any version." A recorded version
-// that no longer matches this stack's own currently-pinned one is refused
-// outright, not silently substituted: the proposal was approved against a
-// specific version, and launching a different one than what was reviewed
-// is exactly the kind of silent drift this project exists to catch, not
-// reproduce -- re-resolve against the current config instead.
+// Get satisfies executor.ApplierPool. version is what the proposal recorded for
+// source. Empty means that it recorded none, or that the caller has no
+// proposal. Another one than the stack has now is refused and not replaced
+// without a word: the proposal was approved for that version. executor.Ship has
+// refused it before that (core.Ledger.VerifyPlan), so this is the second check.
 func (p *providerPool) Get(ctx context.Context, source, version string) (executor.Applier, json.RawMessage, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	if _, isDynamic := p.dynamic[source]; isDynamic {
-		return p.getDynamic(ctx, source)
-	}
-
-	pinned, declared := p.versions[source]
+	now, declared := declaredNow(p.tables(), source)
 	if !declared {
 		return nil, nil, fmt.Errorf("provider %q is not declared in this stack's [thirdparty_providers] config", source)
 	}
-	if version != "" && version != pinned {
-		return nil, nil, fmt.Errorf("provider %q is pinned to %s in this stack's [thirdparty_providers] config, but this proposal recorded %s -- re-resolve against the current config", source, pinned, version)
+	if err := (core.StackProviders{source: now}).Check(&core.ProviderRef{Source: source, Version: version}); err != nil {
+		return nil, nil, err
 	}
 
 	config := p.configs[source]
 	if config == nil {
 		config = json.RawMessage("{}")
 	}
-
-	key := source + "@" + pinned
+	key := source + "@" + now.Version
 	if app, ok := p.launched[key]; ok {
 		return app, config, nil
 	}
-
-	app, closer, err := p.launch(ctx, source, pinned)
+	launch := p.launch
+	if _, own := p.dynamic[source]; own {
+		launch = p.dynamicLaunch
+	}
+	app, closer, err := launch(ctx, source, now.Version)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -153,53 +150,47 @@ func (p *providerPool) Get(ctx context.Context, source, version string) (executo
 	return app, config, nil
 }
 
-// getDynamic is Get's own real routing branch for a key declared under
-// [providers] (ubx's own, dynamic-provider-backed) -- called with p.mu
-// already held. Real, deliberate difference from the thirdparty path:
-// no version concept at all (ubx-provider-dynamic has no real,
-// independently-pinned release process yet, the same honest gap
-// dynamicprovider.go's own resolveDynamicProviderBinary doc comment
-// already names) -- launched at most once per key, per this pool's own
-// lifetime, exactly like a thirdparty provider.
-func (p *providerPool) getDynamic(ctx context.Context, key string) (executor.Applier, json.RawMessage, error) {
-	config := p.configs[key]
-	if config == nil {
-		config = json.RawMessage("{}")
-	}
+// tables is the config that p was made from, as far as it names providers.
+func (p *providerPool) tables() *Config {
+	return &Config{ThirdpartyProviders: p.versions, Providers: p.dynamic}
+}
 
-	cacheKey := "dynamic:" + key
-	if app, ok := p.launched[cacheKey]; ok {
-		return app, config, nil
-	}
+// Providers is what the stack declares, for core.Ledger.VerifyPlan.
+func (p *providerPool) Providers() core.StackProviders { return declaredProviders(p.tables()) }
 
-	app, closer, err := p.dynamicLaunch(ctx, key, "")
+// stackProviders is what a stack declares, before there is a pool. Without a
+// provider table it has the one provider that path, or source and version,
+// names, and one given by path has no name.
+func stackProviders(cfg *Config, path, source, version string) core.StackProviders {
+	if hasProviderTable(cfg) {
+		return declaredProviders(cfg)
+	}
+	if path != "" || source == "" {
+		return core.StackProviders{}
+	}
+	return core.StackProviders{source: {Source: source, Version: version}}
+}
+
+// declaredNow is the provider that the tables of cfg have under the name that
+// the ledger has for it. A [thirdparty_providers] entry is found even if a
+// [providers] one replaces it for new plans.
+func declaredNow(cfg *Config, name string) (core.ProviderRef, bool) {
+	if params, ok := cfg.Providers[name]; ok {
+		return ownProvider(name, params), true
+	}
+	version, ok := cfg.ThirdpartyProviders[name]
+	return core.ProviderRef{Source: name, Version: version}, ok
+}
+
+// ownProvider is one of ubx's own providers as the ledger records it. An entry
+// that is not pinned says nothing here, and cannot be started either
+// (acquirePinnedSchemaAndBinary).
+func ownProvider(key string, params map[string]any) core.ProviderRef {
+	source, version, _, err := pinnedSchemaFields(params)
 	if err != nil {
-		return nil, nil, err
+		return core.ProviderRef{Source: key}
 	}
-	p.launched[cacheKey] = app
-	p.closers = append(p.closers, closer)
-	return app, config, nil
-}
-
-// Declares reports whether the stack's config declares source, under the
-// name a proposal records for it (core.Ledger.VerifyPlan). A
-// [thirdparty_providers] entry that a [providers] one replaces is not.
-func (p *providerPool) Declares(source string) bool {
-	_, ok := resolvedProviderVersions(&Config{ThirdpartyProviders: p.versions, Providers: p.dynamic})[source]
-	return ok
-}
-
-// declaresProvider is what providerPool.Declares says for a stack with a
-// provider table, before there is a pool. Without a table, a stack has the
-// one provider that path or source names.
-func declaresProvider(cfg *Config, path, source string) func(string) bool {
-	return func(s string) bool {
-		if hasProviderTable(cfg) {
-			_, ok := resolvedProviderVersions(cfg)[s]
-			return ok
-		}
-		return path == "" && s == source
-	}
+	return core.ProviderRef{Source: key, Version: version, Schema: strings.TrimPrefix(source, "github.com/")}
 }
 
 // Close closes every provider client this pool actually launched (never
@@ -223,7 +214,7 @@ func (p *providerPool) Close() error {
 	return nil
 }
 
-// declaredProvidersForInference launches every source in versions via pool
+// declaredProvidersForInference launches every provider in stack via pool
 // (its own Get-level caching means a source already launched for an
 // explicitly-provider-tagged Fleet entry is never launched twice) and
 // wraps each into a resolver.DeclaredProvider backed by
@@ -233,24 +224,25 @@ func (p *providerPool) Close() error {
 // cli/scanall.go, UBI-43 session 5). Called lazily -- only once the walk
 // actually hits its first such entry -- so a stack where every resource
 // already carries its own recorded provider never pays for this at all.
-// sortedProviderSources keeps the result (and therefore any
-// ErrAmbiguousType's own "checked:" listing) in reproducible order.
-func declaredProvidersForInference(ctx context.Context, pool *providerPool, versions map[string]string) ([]resolver.DeclaredProvider, error) {
-	sources := sortedProviderSources(versions)
-	declared := make([]resolver.DeclaredProvider, 0, len(sources))
-	for _, source := range sources {
-		app, _, err := pool.Get(ctx, source, versions[source])
+// Sorted names keep the result (and therefore any ErrAmbiguousType's own
+// "checked:" listing) in reproducible order.
+func declaredProvidersForInference(ctx context.Context, pool *providerPool, stack core.StackProviders) ([]resolver.DeclaredProvider, error) {
+	declared := make([]resolver.DeclaredProvider, 0, len(stack))
+	for _, name := range slices.Sorted(maps.Keys(stack)) {
+		ref := stack[name]
+		app, _, err := pool.Get(ctx, name, ref.Version)
 		if err != nil {
 			return nil, fmt.Errorf("declared providers: %w", err)
 		}
 		_, resourceSchemas, err := app.Schema(ctx)
 		if err != nil {
-			return nil, fmt.Errorf("declared providers: %s: schema: %w", source, err)
+			return nil, fmt.Errorf("declared providers: %s: schema: %w", name, err)
 		}
 		declared = append(declared, resolver.DeclaredProvider{
-			Source:  source,
-			Version: versions[source],
-			Schema:  resourceTypeSchemaInspector{resourceSchemas: resourceSchemas},
+			Source:       name,
+			Version:      ref.Version,
+			SchemaSource: ref.Schema,
+			Schema:       resourceTypeSchemaInspector{resourceSchemas: resourceSchemas},
 		})
 	}
 	return declared, nil
@@ -298,55 +290,20 @@ func resolveProviderPrecedence(cfg *Config) map[string]resolvedProviderSource {
 	return out
 }
 
-// resolvedProviderVersions closes the resolver preference gap named in
-// the prior checkpoint: providerPool.Get already routes a [providers]
-// key through the real dynamic launch, but nothing fed InferProvider a
-// declared-provider set that reflected that same precedence -- an
-// unrecorded resource's own inference (`ubx resolve`'s own
-// loadResolveProviders, and every legacy/adopted Fleet entry inferred
-// fresh via declaredProvidersForInference: status/scanall/scanfleet/
-// drift) only ever built its declared set from
-// cfg.ThirdpartyProviders directly, so a [providers] entry was never
-// even a candidate, reachable only by a caller that already knew to
-// ask for it by its dynamic key.
-//
-// Real, deliberate fix shape: resolveProviderPrecedence already computes
-// the correct, precedence-resolved set (one entry per real key, dynamic
-// wins on collision) -- this function only re-shapes that same real
-// result into the map[string]string declaredProvidersForInference (and
-// providerPool.Get) already accept, version="" for a dynamic entry
-// (Get's own dynamic branch ignores version entirely, matching
-// getDynamic's own doc comment: no real per-target version pin exists
-// for a dynamic provider yet). No new inference logic was needed --
-// InferProvider itself never changes; it only ever sees whichever
-// declared set it's handed, and a precedence-collapsed set means the
-// shadowed thirdparty entry is never even launched, not just never
-// picked among two live candidates.
-func resolvedProviderVersions(cfg *Config) map[string]string {
-	resolved := resolveProviderPrecedence(cfg)
-	out := make(map[string]string, len(resolved))
-	for _, r := range resolved {
+// declaredProviders is every provider that a new plan of a stack with provider
+// tables can use, by the name that the ledger has for it. That is the key of a
+// [providers] entry, and the source of a [thirdparty_providers] one. Of two
+// with one short name it has only the first kind (resolveProviderPrecedence).
+func declaredProviders(cfg *Config) core.StackProviders {
+	stack := core.StackProviders{}
+	for _, r := range resolveProviderPrecedence(cfg) {
+		name := r.Source
 		if r.Dynamic {
-			// A dynamic entry's own real routing key is the [providers.<key>]
-			// table key itself (pool.dynamic's own keying, providerPool.Get's
-			// doc comment) -- version="" since getDynamic ignores it entirely
-			// (no real per-target version pin exists for a dynamic provider
-			// yet, see that method's own doc comment).
-			out[r.Key] = ""
-		} else {
-			// A thirdparty entry's own real routing key is the FULL real
-			// registry source string ("hashicorp/aws"), matching
-			// pool.versions' own keying (cfg.ThirdpartyProviders' own real
-			// keys, never short-keyed) -- this is also the exact string a
-			// resolved proposal records into its own IR node `provider`
-			// field, so it must stay the real source, not r.Key (the short
-			// form is only ever used for precedence COMPARISON, never as a
-			// stand-in for the real identity thirdparty providers are
-			// launched/recorded by).
-			out[r.Source] = r.Version
+			name = r.Key
 		}
+		stack[name], _ = declaredNow(cfg, name)
 	}
-	return out
+	return stack
 }
 
 // sortedProviderSources returns versions' own keys, sorted -- determinism

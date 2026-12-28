@@ -288,7 +288,7 @@ record the approval on its own and "ubx ship <hash>" later.`,
 			if derr != nil {
 				fmt.Fprintf(cmd.ErrOrStderr(), "note: could not check whether this plan changes anything that was set deliberately: %v\n", derr)
 			}
-			unapplied, uerr := ledger.UnappliedChanges(p, declaresProvider(cfg, providerPath, source))
+			unapplied, uerr := ledger.UnappliedChanges(p, stackProviders(cfg, providerPath, source, providerVersion))
 			if uerr != nil {
 				fmt.Fprintf(cmd.ErrOrStderr(), "note: could not check whether an approved change that has not been applied touches any of this: %v\n", uerr)
 			}
@@ -615,6 +615,12 @@ func readPlanFile(ledgerDir, hash string) (*core.Proposal, error) {
 		return nil, fmt.Errorf("parse plan file: %w", err)
 	}
 	return p, nil
+}
+
+// refusesPlanFile reports whether err is about what a plan file says, which
+// was found.
+func refusesPlanFile(err error) bool {
+	return errors.Is(err, core.ErrAmbiguousKeys) || errors.Is(err, core.ErrMisspelledKey) || errors.Is(err, core.ErrProposalNewerFormat)
 }
 
 // ErrPlanNotFound and ErrPlanAmbiguous are resolvePlanHash's own sentinel

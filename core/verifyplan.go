@@ -33,7 +33,8 @@ var ErrDisagreesWithLedger = errors.New("this proposal disagrees with the ledger
 //     may be sent again from, with the recorded ones.
 //   - The provider source, with that of the last applied change. A
 //     resource only ever adopted has none recorded. The version is not
-//     compared: it comes from the stack's config, and changes with it.
+//     compared with the ledger's: it can change from one plan to the next.
+//     What the stack has now is below.
 //
 // A change may not create at an address the ledger holds as live, nor carry
 // the state of what it creates: the fold takes a create that has one as the
@@ -85,9 +86,10 @@ var ErrDisagreesWithLedger = errors.New("this proposal disagrees with the ledger
 // what a scan has just read. So are a drift_adopt's after values, hash and
 // lookup. Those are only compared with the proposal's other inputs.
 //
-// declared reports whether the stack's config still declares a provider
-// source. If it does not declare the recorded one, another may take the
-// resource over. nil counts every source as declared.
+// stack is what the stack declares now. If it does not declare the recorded
+// provider, another may take the resource over. If it has another version of a
+// provider than p was made with, p is refused (StackProviders.Check). Only an
+// apply sends anything, so a proposal that needs none is not.
 //
 // The rest reads the ledger up to p's parent, which is what p was planned on.
 // All of it works for a draft and for an accepted proposal alike. A target p
@@ -96,7 +98,7 @@ var ErrDisagreesWithLedger = errors.New("this proposal disagrees with the ledger
 // An apply that runs at the same time could still change the ledger after
 // this has read it. executor.Ship calls it with the stack's apply lock held
 // (LockApply).
-func (l *Ledger) VerifyPlan(p *Proposal, declared func(source string) bool) error {
+func (l *Ledger) VerifyPlan(p *Proposal, stack StackProviders) error {
 	if err := p.CheckOwnStack(); err != nil {
 		return err
 	}
@@ -117,7 +119,7 @@ func (l *Ledger) VerifyPlan(p *Proposal, declared func(source string) bool) erro
 	if err != nil {
 		return fmt.Errorf("verify plan: %w", err)
 	}
-	if err := l.checkAgainstLedger(p, declared); err != nil {
+	if err := l.checkAgainstLedger(p, stack); err != nil {
 		return err
 	}
 	if err := l.checkReferences(p); err != nil {
@@ -126,7 +128,7 @@ func (l *Ledger) VerifyPlan(p *Proposal, declared func(source string) bool) erro
 	return l.checkAdoptedLookups(p)
 }
 
-func (l *Ledger) checkAgainstLedger(p *Proposal, declared func(source string) bool) error {
+func (l *Ledger) checkAgainstLedger(p *Proposal, stack StackProviders) error {
 	var creates []json.RawMessage
 	if p.Kind == KindChange {
 		creates = p.Delta.Creates
@@ -155,8 +157,15 @@ func (l *Ledger) checkAgainstLedger(p *Proposal, declared func(source string) bo
 	}
 
 	var wrong []string
+	var otherVersion error // said last: what disagrees with the ledger has to be planned again anyway
+	sameVersion := func(planned *ProviderRef) error {
+		if !p.Kind.NeedsApply() {
+			return nil
+		}
+		return stack.Check(planned)
+	}
 	check := func(t planTarget, applied func() (bool, error)) error {
-		says, err := l.disagreements(chain, p, t, declared)
+		says, err := l.disagreements(chain, p, t, stack)
 		if err != nil {
 			return fmt.Errorf("verify plan: %w", err)
 		}
@@ -172,15 +181,26 @@ func (l *Ledger) checkAgainstLedger(p *Proposal, declared func(source string) bo
 				says = append(says, d.String()+" has come to need it since this change was planned")
 			}
 		}
-		if len(says) == 0 {
+		planned := t.provider
+		if planned == nil {
+			planned = p.ReadWith(t.addr) // a revert, which is applied with that
+		}
+		other := sameVersion(planned)
+		if len(says) == 0 && other == nil {
 			return nil
 		}
 		done, err := applied()
 		if err != nil {
 			return fmt.Errorf("verify plan: %w", err)
 		}
-		if !done {
+		if done {
+			return nil
+		}
+		if len(says) > 0 {
 			wrong = append(wrong, t.addr.String()+": "+strings.Join(says, ", "))
+		}
+		if otherVersion == nil {
+			otherVersion = other
 		}
 		return nil
 	}
@@ -200,6 +220,9 @@ func (l *Ledger) checkAgainstLedger(p *Proposal, declared func(source string) bo
 		}
 		if len(says) > 0 {
 			wrong = append(wrong, addr.String()+": "+strings.Join(says, ", "))
+		}
+		if otherVersion == nil {
+			otherVersion = sameVersion(createNodeProvider(raw))
 		}
 	}
 	for i := range p.Delta.Modifies {
@@ -221,7 +244,7 @@ func (l *Ledger) checkAgainstLedger(p *Proposal, declared func(source string) bo
 		}
 	}
 	if len(wrong) == 0 {
-		return nil
+		return otherVersion
 	}
 	again := "Plan the change again"
 	if _, _, ok := p.Reconciles(); ok {
@@ -395,7 +418,7 @@ type planTarget struct {
 // disagreements names what p says about t that the ledger, as of chain,
 // does not. It names attributes and never their values, which can be
 // sensitive.
-func (l *Ledger) disagreements(chain []*Proposal, p *Proposal, t planTarget, declared func(string) bool) ([]string, error) {
+func (l *Ledger) disagreements(chain []*Proposal, p *Proposal, t planTarget, stack StackProviders) ([]string, error) {
 	fold, err := l.foldStateOverChain(chain, t.addr)
 	if err != nil {
 		return nil, err
@@ -538,7 +561,7 @@ func (l *Ledger) disagreements(chain []*Proposal, p *Proposal, t planTarget, dec
 		}
 	}
 
-	if fold.ProviderSource != "" && (declared == nil || declared(fold.ProviderSource)) {
+	if fold.ProviderSource != "" && stack.Declares(fold.ProviderSource) {
 		switch {
 		case t.provider == nil:
 			if p.Kind == KindChange {
