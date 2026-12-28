@@ -32,7 +32,7 @@ const (
 // took effect. The proposal's overall outcome cannot stand in for it:
 // partially_applied does not say which resources were.
 func changeOutcome(kind core.ProposalKind, attempts []*core.ApplyRecord, addr core.Address) string {
-	if isRecordOnlyKind(kind) {
+	if kind.OnlyRecords() {
 		return outcomeRecorded
 	}
 	outcome := outcomeNotApplied
@@ -90,7 +90,7 @@ func neverAsked(ra *core.ResourceApply) bool {
 // proposalOutcome is what became of p as a whole, out of what became of
 // each resource it changes.
 func proposalOutcome(p *core.Proposal, attempts []*core.ApplyRecord) string {
-	if isRecordOnlyKind(p.Kind) {
+	if p.Kind.OnlyRecords() {
 		return outcomeRecorded
 	}
 	n := map[string]int{}
@@ -174,7 +174,7 @@ var wordMeanings = map[string]string{
 	outcomeUnknown:    "the provider was asked, and answered with an error or not at all; ubx does not know whether the change was made, so the resource may or may not be as asked. The error says what went wrong",
 	outcomeUnfinished: "an apply began and recorded no end: it is still running, or was interrupted",
 	outcomeNotApplied: "approved, and no apply has recorded it, so it has not happened",
-	outcomeRecorded:   "the infrastructure was already like this; the proposal only wrote it down, and there is nothing to apply",
+	outcomeRecorded:   "the approval was all there is to it, and there is nothing to apply: the proposal wrote down infrastructure that was already like this, or, if its kind is settings, the settings of the stack",
 
 	string(core.ResourcePending):            "ubx had not asked the provider for the change yet; as a last step it means it never did",
 	string(core.ResourceInFlight):           "ubx was asking the provider for the change",

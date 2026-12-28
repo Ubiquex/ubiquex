@@ -37,6 +37,7 @@ type Proposal struct {
 	Kind              ProposalKind     `json:"kind"`
 	Intent            Intent           `json:"intent"`
 	Delta             Delta            `json:"delta"`
+	Settings          *SettingsChange  `json:"settings,omitempty"` // of kind settings, and of no other
 	Resolution        Resolution       `json:"resolution"`
 	CostDelta         CostDelta        `json:"cost_delta"`
 	BlastRadius       BlastRadius      `json:"blast_radius"`
@@ -58,12 +59,19 @@ const (
 	KindDriftAdopt  ProposalKind = "drift_adopt"
 	KindDriftRevert ProposalKind = "drift_revert"
 	KindRevert      ProposalKind = "revert"
+	KindSettings    ProposalKind = "settings"
 )
 
 // NeedsApply reports whether nothing has happened until a proposal of kind k
 // is applied. The others record what is already there, and take effect once
 // they are accepted.
 func (k ProposalKind) NeedsApply() bool { return k == KindChange || k == KindDriftRevert }
+
+// OnlyRecords reports whether accepting a proposal of kind k is all there is to
+// it.
+func (k ProposalKind) OnlyRecords() bool {
+	return k == KindAdoption || k == KindDriftAdopt || k == KindSettings
+}
 
 // Status is Proposal.Status — excluded from the content hash (it is
 // recorded, and changes, after the hash exists).

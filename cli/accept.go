@@ -167,6 +167,9 @@ func newAcceptCmd() *cobra.Command {
 			}
 
 			fmt.Fprintf(cmd.OutOrStdout(), "accepted %s (stack %s)\n", accepted.ID, accepted.Stack)
+			if accepted.Kind == core.KindSettings {
+				fmt.Fprintln(cmd.OutOrStdout(), settingsNotUsed)
+			}
 			return nil
 		},
 	}

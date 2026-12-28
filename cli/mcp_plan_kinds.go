@@ -192,6 +192,11 @@ func notRestoredNext(inputs []core.ResolutionInput) string {
 	if len(each) > 0 {
 		next = "Tell the human that these attributes are not put back to what they were: " + strings.Join(each, "; ") + ". "
 	}
+	for _, in := range inputs {
+		if says, ok := in.SettingsKeptSays(); ok {
+			next += "Tell the human: " + says + " "
+		}
+	}
 	if old := oldValues(inputs); len(old) > 0 {
 		next += "Tell the human before they approve: " + strings.Join(old, "; ") + ". " + core.WhyOldValue + ". "
 	}

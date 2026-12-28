@@ -31,6 +31,10 @@ const (
 	// resource, with its address, that the provider had made that value for
 	// (UBI-358).
 	inputKindOldValue = "restore_old_value"
+
+	// inputKindSettingsKept has in From the last proposal that changed the
+	// stack's settings since the target (UBI-382).
+	inputKindSettingsKept = "restore_settings_kept"
 )
 
 // Why a restore does not put an attribute back.
@@ -138,7 +142,7 @@ func (l *Ledger) RestoreTarget(target *Proposal) (ResolutionInput, error) {
 }
 
 func (l *Ledger) effectOf(p *Proposal) (string, error) {
-	if p.Kind == KindAdoption || p.Kind == KindDriftAdopt {
+	if p.Kind.OnlyRecords() {
 		if p.Acceptance == nil || p.Acceptance.AcceptedAt == "" {
 			return effectAll, nil
 		}
@@ -214,6 +218,41 @@ func appliedAt(attempts []*ApplyRecord, addr Address) string {
 	return at
 }
 
+// SettingsKept is the resolution input that says that a restore to target leaves
+// the stack's settings as they are, if they have changed since.
+func (l *Ledger) SettingsKept(target *Proposal) (in ResolutionInput, changed bool, err error) {
+	chain, err := l.Chain()
+	if err != nil {
+		return ResolutionInput{}, false, fmt.Errorf("restore target: %w", err)
+	}
+	in, changed = settingsKept(chain, target)
+	return in, changed, nil
+}
+
+func settingsKept(chain []*Proposal, target *Proposal) (ResolutionInput, bool) {
+	for i, q := range chain {
+		if q.ID != target.ID {
+			continue
+		}
+		if _, last := settingsIn(chain[i+1:], target.Stack); last != nil {
+			return ResolutionInput{Kind: inputKindSettingsKept, From: last.ID}, true
+		}
+	}
+	return ResolutionInput{}, false
+}
+
+// SettingsKeptSays is what a person reads about a SettingsKept input, and ok is
+// false for any other input.
+func (in ResolutionInput) SettingsKeptSays() (says string, ok bool) {
+	if in.Kind != inputKindSettingsKept {
+		return "", false
+	}
+	return fmt.Sprintf(settingsKeptText, in.From), true
+}
+
+const settingsKeptText = "The settings of the stack have changed since, last with proposal %s, and a restore does not put them back. " +
+	"It works with the providers, and the versions of them, that the stack has now."
+
 // checkRestore refuses a restore that names a target the stack's ledger, up
 // to p's parent, does not have, or two of them. A draft also has to say about
 // it what the ledger does: whoever approves it reads that. The target of an
@@ -252,6 +291,15 @@ func (l *Ledger) checkRestore(p *Proposal) error {
 		}
 		if effect != target.Status {
 			return fmt.Errorf("%w about proposal %s, which it restores: what became of that one has changed. Plan the restore again", ErrDisagreesWithLedger, q.ID)
+		}
+		var says []ResolutionInput
+		for _, in := range p.Resolution.Inputs {
+			if in.Kind == inputKindSettingsKept {
+				says = append(says, in)
+			}
+		}
+		if kept, changed := settingsKept(chain, q); changed != (len(says) == 1) || len(says) > 1 || changed && says[0].From != kept.From {
+			return fmt.Errorf("%w about whether the settings of the stack have changed since proposal %s, which it restores. Plan the restore again", ErrDisagreesWithLedger, q.ID)
 		}
 		return nil
 	}

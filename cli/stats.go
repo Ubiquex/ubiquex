@@ -94,7 +94,7 @@ func renderStatsHuman(out io.Writer, r *core.StatsResult) {
 	fmt.Fprintf(out, "ubx stats: %d proposal(s) total\n\n", r.TotalProposals)
 
 	fmt.Fprintln(out, "By kind:")
-	for _, kind := range []core.ProposalKind{core.KindAdoption, core.KindChange, core.KindDriftAdopt, core.KindDriftRevert} {
+	for _, kind := range []core.ProposalKind{core.KindAdoption, core.KindChange, core.KindDriftAdopt, core.KindDriftRevert, core.KindSettings} {
 		if n := r.ByKind[kind]; n > 0 {
 			fmt.Fprintf(out, "  %s: %d\n", kind, n)
 		}
