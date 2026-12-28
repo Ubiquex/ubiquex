@@ -138,6 +138,13 @@ type whyServedAcceptance struct {
 	Method       string   `json:"method"`
 	Approvers    []string `json:"approvers"`
 	RenderedHash string   `json:"rendered_hash,omitempty"`
+
+	// Of the removed methods pr_merge and pr_review: where people approved
+	// it, and what the reviewer wrote.
+	Platform      string `json:"platform,omitempty"`
+	PRNumber      int64  `json:"pr_number,omitempty"`
+	MergeSHA      string `json:"merge_sha,omitempty"`
+	ReviewComment string `json:"review_comment,omitempty"`
 }
 
 // whyServedSource is one recorded source, as recorded, plus where on the
@@ -232,6 +239,7 @@ const whyServedToolDescription = "Answer \"is this what someone approved, and wh
 	"chain_intact is on every answer. On a broken chain the verdict is failed and there are no records: the ledger will not read past an entry altered after it was written. " +
 	"records, newest first, are this stack's own proposals that touched the subject, each with its acceptance, its own check (the same check `ubx verify` runs), " +
 	"its sources, drift attribution, apply outcome, changes, and a captured `ubx chat` conversation where one is named and still matches its recorded hash. " +
+	"An acceptance by a removed method, pr_merge or pr_review, also says which pull request it was (platform, pr_number, merge_sha) and what the reviewer wrote (review_comment). " +
 	"A source of kind restore says that the proposal is a restore, and its ref is the proposal that it takes the stack back to. The plan tool lets nobody but restore write one. " +
 	"changes is what the proposal sets out to change, as the ledger recorded it: for each resource an op (create, modify or destroy) and each attribute's value before and after, " +
 	"where one that is missing was not recorded. For an address, a record holds that resource's changes only, and other_resources counts the other resources the proposal changes; " +
@@ -669,7 +677,8 @@ func buildServedRecord(ledger *core.Ledger, st *servedStack, p *core.Proposal, a
 	}
 	if a := p.Acceptance; a != nil {
 		rec.AcceptedAt = a.AcceptedAt
-		rec.Acceptance = &whyServedAcceptance{Method: a.Method, Approvers: a.Approvers, RenderedHash: a.RenderedHash}
+		rec.Acceptance = &whyServedAcceptance{Method: a.Method, Approvers: a.Approvers, RenderedHash: a.RenderedHash,
+			Platform: a.Platform, PRNumber: a.PRNumber, MergeSHA: a.MergeSHA, ReviewComment: a.ReviewComment}
 		if rec.Acceptance.Approvers == nil {
 			rec.Acceptance.Approvers = []string{}
 		}

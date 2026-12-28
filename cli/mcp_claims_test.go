@@ -162,6 +162,7 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"history", "restored on an entry is the proposal that a restore takes the stack back to", "TestPlanRestore_WhyAndHistorySayWhatItWas"},
 		{"why", "A source of kind restore says that the proposal is a restore, and its ref is the proposal that it takes the stack back to", "TestPlanRestore_WhyAndHistorySayWhatItWas"},
 		{"why", "The plan tool lets nobody but restore write one", "TestPlan_ChangeCannotSayItIsARestore"},
+		{"why", "An acceptance by a removed method, pr_merge or pr_review, also says which pull request it was (platform, pr_number, merge_sha) and what the reviewer wrote (review_comment)", "TestMCPWhy_RemovedMethodsFixture"},
 		{"why", "It never contacts a provider", "TestMCPWhy_NeverContactsAProvider"},
 		{"why", "writes nothing", "TestMCPWhy_WritesNothing"},
 		{"why", "changes is what the proposal sets out to change, as the ledger recorded it", "TestMCPWhy_ChangesCreateModifyDestroy"},

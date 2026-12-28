@@ -120,8 +120,8 @@ func whyWords(records []whyServedRecord) words {
 	return w
 }
 
-// servedPins walks the ledgers p's $cross references read, as `ubx why`
-// does, through the served stacks only. unread is why it could not.
+// servedPins walks the ledgers p's $cross references read,
+// through the served stacks only. unread is why it could not.
 func servedPins(ctx context.Context, st *servedStack, p *core.Proposal) (pins []whyServedPin, unread string) {
 	hops, err := resolver.WalkPinChain(ctx, p, st.set.ledgerScope())
 	if err != nil {
