@@ -55,7 +55,7 @@ func remoteStoreRoot(t *testing.T) string {
 // served set, with the approval page started as `ubx mcp` starts it.
 func connectServed(t *testing.T, served *servedStacks) *mcp.ClientSession {
 	t.Helper()
-	page, err := approval.NewLoopback("127.0.0.1:0", pendingLookup(served), servedPlanConsumed(served))
+	page, err := approval.NewLoopback("127.0.0.1:0", pendingLookup(served), servedPlanConsumed(served), servedPlanDeclined(served))
 	if err != nil {
 		t.Fatalf("approval page: %v", err)
 	}

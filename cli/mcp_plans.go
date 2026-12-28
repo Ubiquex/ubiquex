@@ -8,6 +8,7 @@ import (
 	"sort"
 	"sync"
 
+	"github.com/ubiquex/ubiquex/approval"
 	"github.com/ubiquex/ubiquex/core"
 )
 
@@ -23,16 +24,41 @@ import (
 // because accepting a proposal writes to it.
 //
 // At most maxWaitingPlans are kept (UBI-348).
+//
+// It also remembers the last maxDeclinedPlans that a human declined, and why
+// (UBI-364). That is nowhere else, and is lost when the server stops.
 type madePlans struct {
-	mu     sync.Mutex
-	byHash map[string]madePlan
-	made   int // how many keep has added, which orders them
+	mu       sync.Mutex
+	byHash   map[string]madePlan
+	made     int // how many keep and decline have added, which orders them
+	declines map[string]declinedPlan
+}
+
+type declinedPlan struct {
+	approval.Declined
+	change string // see changeKey
+	order  int
+	again  bool // the plan with this very hash waits again, or did
 }
 
 type madePlan struct {
 	parent string
 	data   []byte
+	change string // see changeKey
 	order  int
+}
+
+// changeKey is the same for two plans that differ only in when they were made
+// and on which ledger head. Both are part of a plan's hash, so somebody who
+// plans the same change a second later gets another hash.
+func changeKey(p *core.Proposal) string {
+	same := *p
+	same.Parent, same.Resolution.ResolvedAt = "", ""
+	key, err := core.Hash(&same)
+	if err != nil {
+		return "" // p has a hash, so this one has too
+	}
+	return key
 }
 
 // maxWaitingPlans is how many plans of one stack can wait for approval.
@@ -42,16 +68,63 @@ type madePlan struct {
 // memory a stack can take to 20 proposals however often an agent plans.
 const maxWaitingPlans = 20
 
+// maxDeclinedPlans is how many declined plans of one stack are remembered.
+const maxDeclinedPlans = maxWaitingPlans
+
 // keep adds the plan p, whose hash is hash and whose encoding is data, as
-// the newest. It is that too if p was there already.
-func (m *madePlans) keep(hash string, p *core.Proposal, data []byte) {
+// the newest. It is that too if p was there already. before is the last answer
+// if a human declined the same change earlier (changeKey), or nil.
+func (m *madePlans) keep(hash string, p *core.Proposal, data []byte) (before *approval.Declined) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.byHash == nil {
 		m.byHash = map[string]madePlan{}
 	}
 	m.made++
-	m.byHash[hash] = madePlan{parent: p.Parent, data: append([]byte(nil), data...), order: m.made}
+	m.byHash[hash] = madePlan{parent: p.Parent, data: append([]byte(nil), data...), change: changeKey(p), order: m.made}
+	if d, ok := m.declines[hash]; ok {
+		d.again = true
+		m.declines[hash] = d
+	}
+	last := 0
+	for _, d := range m.declines {
+		if d.change == m.byHash[hash].change && d.order > last {
+			before, last = &d.Declined, d.order
+		}
+	}
+	return before
+}
+
+// decline takes the plan with that hash out of those that wait, and remembers
+// d. It does nothing and returns false if no such plan waits.
+func (m *madePlans) decline(hash string, d approval.Declined) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	plan, ok := m.byHash[hash]
+	if !ok {
+		return false
+	}
+	delete(m.byHash, hash)
+	if m.declines == nil {
+		m.declines = map[string]declinedPlan{}
+	}
+	m.made++
+	m.declines[hash] = declinedPlan{Declined: d, change: plan.change, order: m.made}
+	for len(m.declines) > maxDeclinedPlans {
+		delete(m.declines, slices.MinFunc(slices.Collect(maps.Keys(m.declines)), func(a, b string) int { return m.declines[a].order - m.declines[b].order }))
+	}
+	return true
+}
+
+// declined is the answer to the plan with that hash, if a human declined it
+// and that very plan has not waited again since. It is nil if not.
+func (m *madePlans) declined(hash string) *approval.Declined {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if d, ok := m.declines[hash]; ok && !d.again {
+		return &d.Declined
+	}
+	return nil
 }
 
 // dropOldest drops plans until max are left, and returns the hashes of those
@@ -83,12 +156,21 @@ func (m *madePlans) get(hash string) (p *core.Proposal, ok bool, err error) {
 	return p, true, nil
 }
 
+// hashes is the plans that wait, and declinedHashes those that declined has.
 func (m *madePlans) hashes() []string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	out := make([]string, 0, len(m.byHash))
-	for h := range m.byHash {
-		out = append(out, h)
+	return slices.Sorted(maps.Keys(m.byHash))
+}
+
+func (m *madePlans) declinedHashes() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []string
+	for h, d := range m.declines {
+		if !d.again {
+			out = append(out, h)
+		}
 	}
 	sort.Strings(out)
 	return out

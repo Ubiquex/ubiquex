@@ -13,7 +13,7 @@ func nothingPending(context.Context, string, string) (*Pending, error) { return 
 
 func TestNewLoopback_RefusesNonLoopback(t *testing.T) {
 	for _, listen := range []string{"0.0.0.0:0", "[::]:0", "192.0.2.1:0", "localhost:0", "example.com:80"} {
-		if l, err := NewLoopback(listen, nothingPending, nil); err == nil {
+		if l, err := NewLoopback(listen, nothingPending, nil, nil); err == nil {
 			l.Close()
 			t.Errorf("%s: served on a non-loopback address", listen)
 		}
@@ -21,7 +21,7 @@ func TestNewLoopback_RefusesNonLoopback(t *testing.T) {
 }
 
 func TestLoopback_Request(t *testing.T) {
-	l, err := NewLoopback("127.0.0.1:0", nothingPending, nil)
+	l, err := NewLoopback("127.0.0.1:0", nothingPending, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestLoopback_Request(t *testing.T) {
 }
 
 func TestLoopback_UnknownPathsAndMethods(t *testing.T) {
-	l, err := NewLoopback("127.0.0.1:0", nothingPending, nil)
+	l, err := NewLoopback("127.0.0.1:0", nothingPending, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestLoopback_UnknownPathsAndMethods(t *testing.T) {
 // browser's form POST carry its Origin. Under "no-referrer" browsers send
 // "Origin: null" on that POST, and every real approval was refused.
 func TestLoopback_ReferrerPolicyKeepsOrigin(t *testing.T) {
-	l, err := NewLoopback("127.0.0.1:0", nothingPending, nil)
+	l, err := NewLoopback("127.0.0.1:0", nothingPending, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

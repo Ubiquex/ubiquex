@@ -47,15 +47,17 @@ type Handle struct {
 
 // Pending is one proposal a channel can show a human, found by Lookup.
 //
-// Exactly one of Draft and Accepted is set. Draft is a resolved proposal
-// that is not in the ledger yet, already checked to hash to the handle it
-// was looked up under. The channel may write to it. Accepted is the ledger's
-// own entry, when the proposal was approved already.
+// Exactly one of Draft, Accepted and Declined is set. Draft is a resolved
+// proposal that is not in the ledger yet, already checked to hash to the
+// handle it was looked up under. The channel may write to it. Accepted is the
+// ledger's own entry, when the proposal was approved already. Declined is
+// what a human said when they declined it.
 type Pending struct {
 	Ledger   *core.Ledger
 	Close    func() error
 	Draft    *core.Proposal
 	Accepted *core.Proposal
+	Declined *Declined
 
 	// Recheck, if set, is called before Draft is accepted, with no apply of
 	// the stack running if Draft is one that waits for those. It refuses if
@@ -77,3 +79,26 @@ type Lookup func(ctx context.Context, stack, proposalHash string) (*Pending, err
 // Accepted is told about each approval after the acceptance is in the
 // ledger, so the caller can tidy whatever held the pending proposal.
 type Accepted func(stack, proposalHash string)
+
+// Declined is a human's answer that they do not want a proposal (UBI-364).
+type Declined struct {
+	Reason string // as they wrote it, "" if they gave none
+}
+
+// MaxReason is how long a reason can be, in characters.
+const MaxReason = 1000
+
+// Decline takes a pending proposal out of what waits and remembers why, so
+// that the agent can be told. It writes nothing to the ledger. If there is
+// nothing to decline it returns ErrAlreadyApproved or ErrNotPending, wrapped. If
+// the proposal was declined already, that answer stands, and Decline returns
+// ErrAlreadyDeclined unless d is the same.
+//
+// It does not check that the proposal could still be approved. A human can say
+// no to one that the stack has moved past since they opened the page.
+type Decline func(ctx context.Context, stack, proposalHash string, d Declined) error
+
+var (
+	ErrAlreadyApproved = errors.New("the proposal was approved already")
+	ErrAlreadyDeclined = errors.New("the proposal was declined already")
+)

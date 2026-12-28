@@ -247,7 +247,7 @@ func TestMCPWhy_AnotherStacksPrefixIsNotAmbiguous(t *testing.T) {
 				h.pending(t, plan)
 			}
 
-			got, _, err := resolveServedRef(core.Open(root), h.served.byName["payments"], prefix)
+			got, _, _, err := resolveServedRef(core.Open(root), h.served.byName["payments"], prefix)
 			if c.ambiguous {
 				if err == nil || !strings.Contains(err.Error(), "ambiguous") || !strings.Contains(err.Error(), accepted.ID) || !strings.Contains(err.Error(), planHash) {
 					t.Fatalf("two of payments' own proposals share %s: %v", prefix, err)
