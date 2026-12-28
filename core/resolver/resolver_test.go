@@ -777,6 +777,8 @@ func TestResolve_DuplicateResource_Rejected(t *testing.T) {
 
 // --- ephemeral: atomic pass-through ----------------------------------------
 
+// Only a restore can bring one. In a change it is refused
+// (TestResolve_MalformedMarkers).
 func TestResolve_EphemeralMarker_PassesThroughAtomically(t *testing.T) {
 	l := core.Open(t.TempDir())
 	schema := newFakeSchema()
@@ -784,7 +786,7 @@ func TestResolve_EphemeralMarker_PassesThroughAtomically(t *testing.T) {
 		ri("aws_db_instance", "db", OpCreate, `{"session_token":{"$ephemeral":true}}`),
 	)
 
-	p, err := Resolve(l, singleProvider(schema), intent, nil)
+	p, err := Resolve(l, singleProvider(schema), intent, nil, recordedValues())
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
@@ -1015,13 +1017,11 @@ func TestResolve_MissingRequiredAttribute_AggregatesAcrossWholeBatch(t *testing.
 	}
 }
 
-// TestResolve_MissingRequiredAttribute_ComputedMarkerCountsAsPresent
-// proves presence, not concreteness, is the whole check: a Required
-// attribute referencing a not-yet-concrete $computed marker (a real,
-// legitimate cross-resource reference, resolved later in the pipeline)
-// must never be flagged missing -- it IS present, just not a literal value
-// yet.
-func TestResolve_MissingRequiredAttribute_ComputedMarkerCountsAsPresent(t *testing.T) {
+// TestResolve_MissingRequiredAttribute_ReferenceCountsAsPresent proves
+// presence, not concreteness, is the whole check: a Required attribute
+// that refers to another resource's not-yet-known value must never be
+// flagged missing -- it IS present, just not a literal value yet.
+func TestResolve_MissingRequiredAttribute_ReferenceCountsAsPresent(t *testing.T) {
 	l := core.Open(t.TempDir())
 	schema := newFakeSchema()
 	schema.required = map[string]map[string]bool{
@@ -1029,7 +1029,7 @@ func TestResolve_MissingRequiredAttribute_ComputedMarkerCountsAsPresent(t *testi
 	}
 	intent := intentFile("payments",
 		ri("aws_vpc", "main", OpCreate, `{}`),
-		ri("aws_db_instance", "db", OpCreate, `{"identifier":{"$computed":{"from":"payments.aws_vpc.main.id"}}}`),
+		ri("aws_db_instance", "db", OpCreate, `{"identifier":{"$ref":{"to":"payments.aws_vpc.main.id"}}}`),
 	)
 
 	if _, err := Resolve(l, singleProvider(schema), intent, nil); err != nil {

@@ -100,7 +100,7 @@ func Restore(l *core.Ledger, providers []DeclaredProvider, target *core.Proposal
 	if err := r.oldValues(); err != nil {
 		return nil, nil, err
 	}
-	if p, err = Resolve(l, providers, intent, knownDependents, opts...); err != nil {
+	if p, err = Resolve(l, providers, intent, knownDependents, append(slices.Clone(opts), recordedValues())...); err != nil {
 		return nil, nil, restoreCycle(err)
 	}
 	if err := l.AddReferences(p, r.used); err != nil {

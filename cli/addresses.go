@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/core/resolver"
+	"github.com/ubiquex/ubiquex/ledgerstore"
 	"github.com/ubiquex/ubiquex/provider"
 )
 
@@ -53,7 +55,7 @@ func newAddressesCmd() *cobra.Command {
 			}
 			applyStackDefault(cmd, &stack, cfg)
 
-			ledger, closeLedger, filterStack, err := resolveAddressesLedger(cmd.Context(), ledgerDir, stack, cfg)
+			ledger, ledgerRef, closeLedger, filterStack, err := resolveAddressesLedger(cmd.Context(), ledgerDir, stack, cfg)
 			if err != nil {
 				return err
 			}
@@ -66,7 +68,7 @@ func newAddressesCmd() *cobra.Command {
 
 			ctx, cancel := context.WithTimeout(cmd.Context(), timeout)
 			defer cancel()
-			listing, err := buildAddressListing(ctx, ledger, entries)
+			listing, err := buildAddressListing(ctx, ledger, ledgerRef, entries)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("addresses: %w", err)}
 			}
@@ -119,33 +121,42 @@ func newAddressesCmd() *cobra.Command {
 // proven by TestResolve_CrossStack_ByStackName_NoBaseIsGitLocal_Refused)
 // -- --ledger-dir pointed directly at the neighbor is the honest
 // alternative in that case, not a silent guess.
-func resolveAddressesLedger(ctx context.Context, ledgerDir, stack string, cfg *Config) (ledger *core.Ledger, closeFn func() error, filterStack string, err error) {
+//
+// ref is that ledger's address, as core.OpenRef takes it.
+func resolveAddressesLedger(ctx context.Context, ledgerDir, stack string, cfg *Config) (ledger *core.Ledger, ref string, closeFn func() error, filterStack string, err error) {
 	isRemoteBase := cfg.Ledger.Store != "" && cfg.Ledger.Store != "git"
 	if isRemoteBase || stack == "" || stack == cfg.Stack {
 		l, closeFn, err := openLedgerForStack(ctx, ledgerDir, stack, cfg)
 		if err != nil {
-			return nil, nil, "", &ExitCodeError{Code: 2, Err: fmt.Errorf("addresses: %w", err)}
+			return nil, "", nil, "", &ExitCodeError{Code: 2, Err: fmt.Errorf("addresses: %w", err)}
 		}
-		return l, closeFn, stack, nil
+		ref := ledgerDir
+		if isRemoteBase {
+			if ref, err = ledgerstore.WithStack(cfg.Ledger.Store, stack); err != nil {
+				closeFn()
+				return nil, "", nil, "", &ExitCodeError{Code: 2, Err: fmt.Errorf("addresses: ledger store: %w", err)}
+			}
+		}
+		return l, ref, closeFn, stack, nil
 	}
 
 	base, ok := cfg.Ledger.External[stack]
 	if !ok {
-		return nil, nil, "", knownStacksError(stack, cfg)
+		return nil, "", nil, "", knownStacksError(stack, cfg)
 	}
-	ref, err := core.StackAddress(base, stack)
+	ref, err = core.StackAddress(base, stack)
 	if err != nil {
-		return nil, nil, "", &ExitCodeError{Code: 2, Err: fmt.Errorf("addresses: [ledger.external] entry %q: %w", stack, err)}
+		return nil, "", nil, "", &ExitCodeError{Code: 2, Err: fmt.Errorf("addresses: [ledger.external] entry %q: %w", stack, err)}
 	}
 	neighbor, closeFn, err := core.OpenRef(ctx, ref)
 	if err != nil {
-		return nil, nil, "", &ExitCodeError{Code: 2, Err: fmt.Errorf("addresses: open stack %q via [ledger.external]: %w", stack, err)}
+		return nil, "", nil, "", &ExitCodeError{Code: 2, Err: fmt.Errorf("addresses: open stack %q via [ledger.external]: %w", stack, err)}
 	}
 	if !neighbor.Exists() {
 		closeFn()
-		return nil, nil, "", knownStacksError(stack, cfg)
+		return nil, "", nil, "", knownStacksError(stack, cfg)
 	}
-	return neighbor, closeFn, stack, nil
+	return neighbor, ref, closeFn, stack, nil
 }
 
 // knownStacksError is the ticket's own "teaching error naming known
@@ -229,7 +240,18 @@ type addressAttribute struct {
 // failing the whole listing -- the identical "one resource's own gap
 // never blocks the rest" posture the schema-fetch branch above already
 // holds to.
-func buildAddressListing(ctx context.Context, ledger *core.Ledger, entries []core.AddressEntry) (*addressListing, error) {
+//
+// ledgerRef is ledger's address, for the $cross that each attribute is listed
+// with. Another stack's change can be made in another directory, so a
+// directory is written in full, and a store without any credentials.
+func buildAddressListing(ctx context.Context, ledger *core.Ledger, ledgerRef string, entries []core.AddressEntry) (*addressListing, error) {
+	ledgerDir, err := core.RecordedLedgerAddress(ledgerRef)
+	if err == nil && !strings.Contains(ledgerRef, "://") {
+		ledgerDir, err = filepath.Abs(ledgerRef)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the ledger's address: %w", err)
+	}
 	cache := map[string]*provider.Schemas{}
 	failed := map[string]error{}
 	proposalCache := map[string]*core.Proposal{}
@@ -274,7 +296,7 @@ func buildAddressListing(ctx context.Context, ledger *core.Ledger, entries []cor
 			le.Attributes = append(le.Attributes, addressAttribute{
 				Name:      attr.Name,
 				Computed:  attr.Computed,
-				CrossForm: "@" + e.Address.String() + "." + attr.Name,
+				CrossForm: resolver.CrossTo(ledgerDir, e.Address.String()+"."+attr.Name),
 			})
 		}
 		listing.Entries = append(listing.Entries, le)

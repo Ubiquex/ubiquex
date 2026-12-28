@@ -596,12 +596,11 @@ var (
 	// else that ever produces an intent file is equally capable of the
 	// same mistake) that means to reference another resource but never
 	// reaches the actual marker encoding. A string shaped like this is
-	// never a plausible, intended literal value -- refused here,
-	// unconditionally, regardless of which upstream producer it came
-	// from, rather than trusted to reach a real provider as a broken,
-	// literal placeholder (ubiquex-knowledge/records/resolver-adversarial.md's own "hard
-	// refusal, not a silent pass-through" standard, applied to a failure
-	// mode found live rather than designed in from the start).
+	// never a plausible, intended literal value, so checkIntentMarkers
+	// refuses it, whoever wrote it, before it can reach a real provider as
+	// a broken placeholder (ubiquex-knowledge/records/resolver-adversarial.md's
+	// own "hard refusal, not a silent pass-through" standard). In a JSON
+	// string it has to have an address after the marker's name.
 	ErrMarkerStringLiteral = errors.New("resolve: config value looks like a mis-encoded marker string, not the real wire-shape object")
 
 	// ErrSecretEmbeddedInString means a $secret marker survived resolution
@@ -911,6 +910,8 @@ type resolveOptions struct {
 	inferOp bool
 	scope   LedgerScope
 	secrets []string
+
+	recorded bool // see recordedValues
 }
 
 // WithInferredOp derives each resource's op from whether the ledger
@@ -976,7 +977,7 @@ func Resolve(l *core.Ledger, providers []DeclaredProvider, intent *IntentFile, k
 	dsCache := newDataSourceReadCache()
 	o := applyResolveOptions(opts)
 	// First, because the errors of what follows quote parts of a config.
-	if err := checkIntentSecrets(providers, intent, o); err != nil {
+	if err := errors.Join(checkIntentSecrets(providers, intent, o), checkIntentMarkers(providers, intent, o)); err != nil {
 		return nil, err
 	}
 	// A $cross outside the scope is refused here, before any resource is

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 
 	"github.com/zclconf/go-cty/cty"
 	ctyjson "github.com/zclconf/go-cty/cty/json"
@@ -185,6 +186,47 @@ func (s *Schema) IsComputedAt(path string) bool {
 		l, _, isKey = l.at(seg)
 	}
 	return computed
+}
+
+// TakesKey reports whether what is at path can be an object with key in it. It
+// is false only where the schema rules that out: in an attribute that takes a
+// string, for example, or a block that has no such attribute. path is what
+// IsComputedAt takes.
+func (s *Schema) TakesKey(path, key string) bool {
+	if s == nil {
+		return true
+	}
+	at, err := blockObjectType(s.Block)
+	if err != nil {
+		return true
+	}
+	var keys []string
+	if path != "" {
+		if keys, err = attrpath.Split(path); err != nil {
+			return true
+		}
+	}
+	for _, k := range keys {
+		if at.IsListType() || at.IsSetType() {
+			at = at.ElementType()
+			if _, err := strconv.Atoi(k); err == nil {
+				continue
+			}
+			// One block can stand without the list around it.
+		}
+		switch {
+		case at.IsMapType():
+			at = at.ElementType()
+		case at.IsObjectType() && at.HasAttribute(k):
+			at = at.AttributeType(k)
+		default:
+			return true
+		}
+	}
+	if at.IsListType() || at.IsSetType() {
+		at = at.ElementType()
+	}
+	return !at.IsPrimitiveType() && (!at.IsObjectType() || at.HasAttribute(key))
 }
 
 func schemaFromV6(s *tfplugin6.Schema) (*Schema, error) {

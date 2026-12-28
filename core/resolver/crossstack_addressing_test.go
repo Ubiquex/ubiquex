@@ -155,8 +155,8 @@ func TestResolve_CrossStack_BothLedgerDirAndStack_Refused(t *testing.T) {
 	)
 
 	_, err := Resolve(l, singleProvider(schema), intent, nil)
-	if !errors.Is(err, ErrRefNotFound) {
-		t.Fatalf("err = %v, want ErrRefNotFound", err)
+	if !errors.Is(err, ErrMarkerShape) {
+		t.Fatalf("err = %v, want ErrMarkerShape", err)
 	}
 	if !strings.Contains(err.Error(), "exactly one") {
 		t.Fatalf("expected the error to explain exactly one of ledger_dir/stack is allowed, got: %v", err)

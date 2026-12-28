@@ -18,6 +18,7 @@ import (
 	"github.com/ubiquex/ubiquex/approval"
 	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/core/executor"
+	"github.com/ubiquex/ubiquex/core/resolver"
 	"github.com/ubiquex/ubiquex/ledgerstore"
 	"github.com/ubiquex/ubiquex/provider"
 )
@@ -390,10 +391,10 @@ type destroyedJSON struct {
 	DestroyedBy string `json:"destroyed_by"` // the proposal's id, as why takes it
 }
 
-// crossExample is the one place an agent is told how to write a $cross.
+// crossExample is how an agent is told to write a $cross, in stacks and in plan.
 // TestMCPStacks_CrossExamplePlans fills it in from what the tools return
 // and plans it, so it cannot drift from what core/resolver/refs.go takes.
-const crossExample = `{"$cross": {"ledger_dir": "<ledger>", "to": "<stack>.<type>.<name>.<attribute>"}}`
+const crossExample = resolver.CrossForm
 
 const stacksToolDescription = "List the stacks this server serves, with each one's current ledger head and the address of every live resource " +
 	"(<stack>.<type>.<name>): one an applied change created or an adoption recorded, and that has not been destroyed since. A data source is not listed. " +

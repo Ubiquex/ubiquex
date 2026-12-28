@@ -1,0 +1,63 @@
+{
+  "schema_version": 2,
+  "id": "5855b213697fe2c2fa23ce890f71f9165869696a3a8ad83626941001e69d705c",
+  "proposal": "6292dfd33624c271298a540875db92d314c97ab308f764a6037827987036b11b",
+  "parent": "",
+  "attempt": 1,
+  "acceptance_tier": "convenience",
+  "resources": [
+    {
+      "address": {
+        "stack": "payments",
+        "type": "fake_vault",
+        "name": "b"
+      },
+      "transitions": [
+        {
+          "state": "pending",
+          "at": "2026-12-28T17:19:36Z"
+        },
+        {
+          "state": "in_flight",
+          "at": "2026-12-28T17:19:36Z"
+        },
+        {
+          "state": "applied",
+          "at": "2026-12-28T17:19:36Z"
+        }
+      ],
+      "provider_result": {
+        "api_key": null,
+        "deep": null,
+        "groups": null,
+        "hosts": null,
+        "id": "vault-vault-b",
+        "keyed": null,
+        "login": [],
+        "many": null,
+        "name": "vault-b",
+        "note": "plain",
+        "one": null,
+        "password": null,
+        "report": null,
+        "settings": null,
+        "skip_snapshot": null,
+        "some": null,
+        "tags": null,
+        "zone": null
+      },
+      "lookup": {
+        "id": "vault-vault-b",
+        "name": "vault-b"
+      }
+    }
+  ],
+  "summary": {
+    "outcome": "applied",
+    "started_at": "2026-12-28T17:19:36Z",
+    "finished_at": "2026-12-28T17:19:36Z",
+    "resources_applied": 1,
+    "resources_failed": 0,
+    "resources_still_unknown": 0
+  }
+}

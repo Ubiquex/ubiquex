@@ -140,8 +140,7 @@ func walkCross(v interface{}, fn func(map[string]interface{}) error) error {
 			}
 		}
 	case string:
-		var decoded interface{}
-		if err := json.Unmarshal([]byte(t), &decoded); err == nil && containsMarker(decoded) {
+		if decoded, err := core.DecodeEmbedded(t); err == nil && containsMarker(decoded) {
 			return walkCross(decoded, fn)
 		}
 	}
