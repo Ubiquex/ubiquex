@@ -226,6 +226,7 @@ import (
 )
 
 func main() {
+	sayAndExit()
 	mode := os.Getenv("FAKEPROVIDER_MODE")
 
 	switch mode {
@@ -296,7 +297,7 @@ func serveV6(server tfplugin6.ProviderServer) {
 		os.Exit(1)
 	}
 
-	srv := grpc.NewServer()
+	srv := grpc.NewServer(grpc.UnaryInterceptor(sayInCall))
 	tfplugin6.RegisterProviderServer(srv, server)
 
 	fmt.Printf("1|6|unix|%s|grpc\n", lis.Addr().String())
@@ -314,7 +315,7 @@ func serveV5() {
 		os.Exit(1)
 	}
 
-	srv := grpc.NewServer()
+	srv := grpc.NewServer(grpc.UnaryInterceptor(sayInCall))
 	tfplugin5.RegisterProviderServer(srv, &fakeProviderServerV5{})
 
 	fmt.Printf("1|5|unix|%s|grpc\n", lis.Addr().String())
@@ -907,6 +908,9 @@ func echoAppliedState(msgpackBytes []byte) ([]byte, error) {
 	}
 	if pw := vals["password"]; os.Getenv("FAKEPROVIDER_APPLY_MODE") == "copy-password" && !pw.IsNull() && pw.IsKnown() {
 		vals["tags"] = cty.MapVal(map[string]cty.Value{"dsn": cty.StringVal("db://app:" + pw.AsString() + "@localhost/app")})
+	}
+	if text, ok := says("returned"); ok {
+		vals["tags"] = cty.MapVal(map[string]cty.Value{"note": cty.StringVal(text)})
 	}
 	out, err := ctymsgpack.Marshal(cty.ObjectVal(vals), fakeWidgetType)
 	if err != nil {
