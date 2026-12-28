@@ -60,8 +60,8 @@ func runTerraform(t *testing.T, dir string, args ...string) string {
 // actual repeatable test (same discipline as every other real-AWS-touching
 // test in this codebase): builds a small, disposable Terraform config,
 // applies it for real, onboards from its real state file end to end
-// (scan --all, accept every generated proposal, confirm ubx status
-// --drift reports clean), then destroys everything. Gated behind
+// (scan --all, accept every generated proposal, confirm ubx scan
+// reports clean), then destroys everything. Gated behind
 // UBX_CONFORMANCE_LIVE=1. Leaves the account as found: both resources are
 // created by this test and destroyed by it, nothing pre-existing is
 // touched.
@@ -124,14 +124,14 @@ func TestScanAll_LiveEndToEnd(t *testing.T) {
 		}
 	}
 
-	statusOut, err := runUbx(t, nil, "status",
-		"--ledger-dir", ledgerDir, "--drift",
+	scanOut, err := runUbx(t, nil, "scan", "--stack", "onboard-live",
+		"--ledger-dir", ledgerDir,
 		"--provider", providerPath, "--provider-config", `{"region":"us-east-1"}`,
 	)
 	if err != nil {
-		t.Fatalf("ubx status --drift (expected clean): %v\noutput: %s", err, statusOut)
+		t.Fatalf("ubx scan --stack (expected clean): %v\noutput: %s", err, scanOut)
 	}
-	if !strings.Contains(statusOut, "2 resource(s), 0 drifted, 0 unreadable") {
-		t.Fatalf("expected both onboarded resources reported clean, got: %s", statusOut)
+	if !strings.Contains(scanOut, "no drift: all 2 resource(s)") {
+		t.Fatalf("expected both onboarded resources reported clean, got: %s", scanOut)
 	}
 }

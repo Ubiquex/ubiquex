@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -89,38 +88,6 @@ path = "`+fakeProviderBinary+`"
 	requireExitCode(t, err, 1, out)
 	if !strings.Contains(out, "payments.fake_widget.config-provider-widget") {
 		t.Fatalf("expected the scan to succeed using config's provider path, got: %s", out)
-	}
-}
-
-func TestStatus_DoesNotApplyConfigStackDefault(t *testing.T) {
-	setUpConfig(t, `stack = "payments"`)
-	ledgerDir := t.TempDir()
-	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
-
-	// Adopt a resource in a DIFFERENT stack than config's default.
-	adoptPath := filepath.Join(t.TempDir(), "adopt.json")
-	if _, err := runUbx(t, env, "scan",
-		"--stack", "network",
-		"--provider", fakeProviderBinary,
-		"--type", "fake_widget",
-		"--name", "vpc",
-		"--lookup", `{"name":"vpc"}`,
-		"--ledger-dir", ledgerDir,
-		"--out", adoptPath,
-	); exitCode(err) != 1 {
-		t.Fatalf("ubx scan (adopt): %v", err)
-	}
-	if _, err := runUbx(t, env, "accept", adoptPath, "--ledger-dir", ledgerDir); err != nil {
-		t.Fatalf("ubx accept: %v", err)
-	}
-
-	out, err := runUbx(t, nil, "status", "--ledger-dir", ledgerDir)
-	if err != nil {
-		t.Fatalf("ubx status: %v\noutput: %s", err, out)
-	}
-	if !strings.Contains(out, "network.fake_widget.vpc") {
-		t.Fatalf("expected the network-stack resource still reported despite config's stack=payments default "+
-			"(status deliberately ignores it -- see ubiquex-knowledge/records/retired/architecture.md), got: %s", out)
 	}
 }
 

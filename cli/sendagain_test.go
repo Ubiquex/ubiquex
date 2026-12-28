@@ -252,10 +252,8 @@ func TestSendAgain_ValueGoesOnlyToTheProvider(t *testing.T) {
 					}
 					tool("why", map[string]any{"subject": plan.ProposalHash})
 					tool("history", map[string]any{})
-					cli("why", plan.ProposalHash)
-					cli("why", plan.ProposalHash, "--json")
 				})
-				saysAll(t, "why", seen.String(), []string{"sent_again_unchanged", "sent again, not changed: password", core.MaySendAgain})
+				saysAll(t, "why", seen.String(), []string{"sent_again_unchanged", core.MaySendAgain})
 				if quoted := strings.Contains(seen.String(), "bad request"); quoted != (mode != "") {
 					t.Errorf("the provider's error: %s", seen.String())
 				}
@@ -434,9 +432,8 @@ func TestSendAgain_ProviderMadeIt(t *testing.T) {
 		if held := inAPI(t); held["note"] != by || held["api_key"] == nil {
 			t.Errorf("the provider has %v", held)
 		}
-		out, err := runUbx(t, nil, "why", plan.ProposalHash, "--ledger-dir", h.root)
-		if err != nil || !strings.Contains(out, "does not return it: api_key") {
-			t.Errorf("ubx why: %v\n%s", err, out)
+		if why, text := whyOf(t, h.root, plan.ProposalHash); !reflect.DeepEqual(why.Records[0].Applied.Steps[0].NotKnown, []string{"api_key"}) {
+			t.Errorf("why: %s", text)
 		}
 	}
 }

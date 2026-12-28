@@ -304,13 +304,11 @@ func servedPayments(t *testing.T, root string) *servedStack {
 }
 
 // TestWhyAddress_ListsOnlyTheStacksOwnProposals: billing's change that
-// read payments' resource is not payments' history. The CLI lists it, as
-// before.
+// read payments' resource is not payments' history.
 func TestWhyAddress_ListsOnlyTheStacksOwnProposals(t *testing.T) {
 	payments, paymentsAddr := servedFixtureStack(t)
 	st := servedPayments(t, payments)
 	pinAcross(t, payments, "billing", payments, paymentsAddr)
-	reader := ledgerHead(t, payments)
 
 	w, err := whyDirect(t, st, paymentsAddr, "")
 	if err != nil || len(w.Records) != 1 || w.Records[0].Kind != core.KindAdoption || w.Verdict != verdictNotReverifiable || !strings.Contains(w.VerdictWhy, "approved by") {
@@ -323,10 +321,6 @@ func TestWhyAddress_ListsOnlyTheStacksOwnProposals(t *testing.T) {
 	}
 	if own := ownProposals(touched, "payments"); len(own) != 1 || own[0].Stack != "payments" {
 		t.Errorf("ownProposals kept %d", len(own))
-	}
-	out, err := runUbx(t, nil, "why", paymentsAddr, "--ledger-dir", payments, "--json")
-	if err != nil || !strings.Contains(out, reader) {
-		t.Errorf("ubx why no longer lists billing's change: %v\n%s", err, out)
 	}
 }
 
@@ -342,6 +336,14 @@ func TestWhyAddress_ValueSetUnderAnotherStackIsNotApproved(t *testing.T) {
 		w, err := whyDirect(t, st, address, attribute)
 		if err != nil || w.Verdict != verdictNotReverifiable || !strings.Contains(w.VerdictWhy, want) || strings.Contains(w.VerdictWhy, foreign) || len(w.Records) != 1 {
 			t.Errorf("why %s %s: %v %s: %s (%d records)", address, attribute, err, w.Verdict, w.VerdictWhy, len(w.Records))
+		}
+		// It says where a person can read the proposal, which has to be so.
+		const place = "ledger/proposals"
+		if !strings.Contains(w.VerdictWhy, "one of the files in "+place+" under the root") {
+			t.Errorf("why %s does not say where the proposal is: %s", address, w.VerdictWhy)
+		}
+		if b, err := os.ReadFile(filepath.Join(st.Root, place, foreign+".prop.json")); err != nil || !strings.Contains(string(b), address) {
+			t.Errorf("the proposal is not in %s: %v", place, err)
 		}
 	}
 	setup := func(t *testing.T, edit func(p *core.Proposal, addr core.Address)) (*servedStack, *core.Ledger, *core.Proposal, core.Address) {

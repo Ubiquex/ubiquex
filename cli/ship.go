@@ -37,7 +37,7 @@ var errShipDeclined = errors.New("ship: declined")
 // recording. Every mechanism it drives (the failure-state machine,
 // idempotent re-run, freshness re-verification, redaction) is built and
 // tested in core/executor; this command is a thin CLI wrapper over
-// executor.Ship, in the same spirit cli/status.go and cli/accept.go wrap
+// executor.Ship, in the same spirit cli/accept.go wraps
 // core's own primitives.
 //
 // UBI-62 (2026-07-30, founder first-user test): a plan's own inline
@@ -71,7 +71,7 @@ resource's live state to match the ledger's recorded truth; for a change ("ubx r
 output, or "ubx plan"'s fused equivalent), creates and modifies resources for real, in real
 dependency order, feeding each resource's real shipped output into any sibling still carrying a
 $computed marker pointing at it. This is the one ubx command that changes real infrastructure --
-accept/why/status/scan/revert-plan/resolve/plan only ever read or record.
+accept, scan, revert-plan, resolve and plan only ever read or record.
 
 <hash> is optional: omitted, it resolves to the most recent unshipped plan for the
 resolved stack (--stack, or config's own default) -- shown explicitly before anything happens, never
@@ -137,7 +137,7 @@ consistency shows its own work instead of sitting silent.`,
 		// actionable finding -- confirm destroys, resolve staleness,
 		// retry, or investigate why), 2 a genuine error (bad input,
 		// provider/ledger failure). SilenceUsage/Errors: same reasoning as
-		// every other UBI-20-audited command (status.go).
+		// every other UBI-20-audited command (scan.go).
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -654,8 +654,7 @@ func confirmCreateAgain(cmd *cobra.Command, ledger *core.Ledger, st *styler, p *
 // ledger head"), prints an empty string for a plan built against an
 // empty ledger, prints a full 64-character head nobody can act on, and
 // never mentions `ubx plan`. Every other refusal on this path teaches:
-// shipping without a TTY names --yes, `ubx why` on an unknown address
-// names `ubx history`. This one did not.
+// shipping without a TTY names --yes. This one did not.
 //
 // The realistic trigger is not a contrived sequence. It is a shared
 // stack: you plan, a teammate accepts something, you ship.
@@ -681,9 +680,8 @@ func parseResolvedAt(p *core.Proposal) (time.Time, bool) {
 }
 
 // warnIfRecentUnattributedAdopt is UBI-49 residual #5's one behavioral
-// addition (the display-only surfacing lives in attributionCardLine/
-// blame.go instead): an unattributed adoption/drift_adopt is PERMANENT
-// once accepted -- core.Blame/why never re-attempt attribution later,
+// addition (the display-only surfacing lives in attributionCardLine): an
+// unattributed adoption/drift_adopt is PERMANENT once accepted -- core.Blame/why never re-attempt attribution later,
 // they only ever replay what was recorded at accept time. A drift this
 // recent (<10 minutes since it was resolved) may simply be too new for
 // CloudTrail's own delivery window (typically 2-5 minutes, per
@@ -1115,7 +1113,7 @@ func newProgressPrinter(out io.Writer, st *styler, tty bool, termWidth int, kind
 	// long the underlying message is. Nothing is lost PERMANENTLY -- the
 	// full, untruncated text is already durably recorded in the ledger
 	// (core.ResourceApply.Errors/Reconciliation) and always available via
-	// `ubx why`; this only bounds what the LIVE ticking display shows.
+	// the why tool; this only bounds what the LIVE ticking display shows.
 	// termWidth <= 0 (undeterminable, e.g. every hermetic test's
 	// bytes.Buffer) disables truncation entirely -- the pre-UBI-93
 	// behavior -- since non-TTY output never uses this row-tracking
@@ -1566,15 +1564,14 @@ func printShipReport(out io.Writer, st *styler, rec *core.ApplyRecord) {
 	// unconditionally, TTY or not) any error's own detail already got its
 	// own permanent line the moment it happened. Reprinting "✓ shipped:
 	// <address>" and each error's classification/message again here was
-	// pure duplication of what's already on screen -- `ubx why` remains
+	// pure duplication of what's already on screen -- the why tool is
 	// the authoritative place for full per-resource history after the
 	// fact. Only the genuine summary (never shown live) survives below.
 	//
 	// UBI-75 (third finding): blank line before the closing summary, bold
 	// throughout, per-count colored (green shipped, red failed, dim
 	// still-unknown -- this package's 7-code palette has no true gray,
-	// and dim already carries "neither a pass nor a verdict" elsewhere,
-	// e.g. forceDim's own metadata use). "shipped"/"outcome: shipped,"
+	// and dim already carries "neither a pass nor a verdict" elsewhere). "shipped"/"outcome: shipped,"
 	// never "applied" (UBI-79) -- displayOutcome only ever touches this
 	// rendered text, never rec.Summary.Outcome's own stored/hashed value.
 	// The total is here because the per-resource durations above cannot
@@ -1629,10 +1626,9 @@ func attemptOutcome(rec *core.ApplyRecord) string {
 }
 
 // shipJSON is `ubx ship --json`'s payload -- format:1, the same contract
-// UBI-20's scan/status/why already established. ApplyRecord is the
+// UBI-20's scan already established. ApplyRecord is the
 // already-well-shaped core.ApplyRecord itself, wrapped rather than
-// re-derived into a bespoke shape (the same convention whyJSON's Proposal
-// field already uses).
+// re-derived into a bespoke shape.
 type shipJSON struct {
 	Format         int               `json:"format"`
 	AlreadyApplied bool              `json:"already_applied,omitempty"`

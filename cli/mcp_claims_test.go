@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"sort"
 	"strings"
@@ -161,6 +162,7 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"history", "restored on an entry is the proposal that a restore takes the stack back to", "TestPlanRestore_WhyAndHistorySayWhatItWas"},
 		{"why", "A source of kind restore says that the proposal is a restore, and its ref is the proposal that it takes the stack back to", "TestPlanRestore_WhyAndHistorySayWhatItWas"},
 		{"why", "The plan tool lets nobody but restore write one", "TestPlan_ChangeCannotSayItIsARestore"},
+		{"why", "An acceptance by a removed method, pr_merge or pr_review, also says which pull request it was (platform, pr_number, merge_sha) and what the reviewer wrote (review_comment)", "TestMCPWhy_RemovedMethodsFixture"},
 		{"why", "It never contacts a provider", "TestMCPWhy_NeverContactsAProvider"},
 		{"why", "writes nothing", "TestMCPWhy_WritesNothing"},
 		{"why", "changes is what the proposal sets out to change, as the ledger recorded it", "TestMCPWhy_ChangesCreateModifyDestroy"},
@@ -174,6 +176,9 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"why", "A sensitive value is returned as a fingerprint", "TestMCPWhy_ChangesAreAsRecorded"},
 		{"why", "one an older ubx recorded in the clear, once a scan or plan of this stack has found it", "TestClear_NothingShowsWhatTheLedgerHoldsInClear"},
 		{"why", "until then it is returned as stored", "TestMCPWhy_ChangesAreAsRecorded"},
+		{"state", "provider, the source and version of the provider that the ledger recorded with the last change approved for that resource", "TestMCPState_RecordedProvider"},
+		{"state", "It can be another version than the one in the stack's config", "TestMCPState_RecordedProvider"},
+		{"state", "An adopted resource has none until a change to it is approved", "TestMCPState_RecordedProvider"},
 		{"state", "The state is what ubx last recorded", "TestMCPState_LeavesDriftToScan"},
 		{"state", "An attribute that the provider does not return is there as ubx sent it, and nothing has checked it since", "TestScan_AnUnreturnedChangeIsNotSeen"},
 		{"state", "A sensitive value is returned as a fingerprint", "TestSecrets_EveryKind"},
@@ -563,6 +568,56 @@ func TestMCPState_NeverContactsAProvider(t *testing.T) {
 	// makes the state call above evidence rather than luck.
 	if msg := callToolError(t, h.session, "schema", map[string]any{"stack": "payments"}); msg == "" {
 		t.Fatal("schema succeeded with no provider")
+	}
+}
+
+// TestMCPState_RecordedProvider: the provider is the ledger's, and not the
+// config's, which has another version here. Without address there is none.
+func TestMCPState_RecordedProvider(t *testing.T) {
+	root := t.TempDir()
+	l := core.Open(root)
+	created := core.Address{Stack: "payments", Type: "fake_widget", Name: "created"}
+	adopted := core.Address{Stack: "payments", Type: "fake_widget", Name: "adopted"}
+	shipFakeWidgetCreate(t, l, created, "w-1")
+	adoptForTestCLI(t, l, adopted, json.RawMessage(`{"id":"w-2","name":"b"}`))
+	writeConfig(t, root, `stack = "payments"
+
+[thirdparty_providers]
+"fake/widget" = "0.3.0"
+`)
+	h := newChangeHarnessFor(t, root, "")
+	recorded := func(args map[string]any, want *core.ProviderRef) {
+		t.Helper()
+		args["stack"] = "payments"
+		var out stateJSON
+		callToolJSON(t, h.session, "state", args, &out)
+		if !reflect.DeepEqual(out.Provider, want) {
+			t.Errorf("%v: %+v, want %+v", args, out.Provider, want)
+		}
+	}
+	recorded(map[string]any{}, nil)
+	recorded(map[string]any{"address": created.String()}, &core.ProviderRef{Source: "fake/widget", Version: "0.1.0"})
+	recorded(map[string]any{"address": adopted.String()}, nil)
+
+	for _, addr := range []core.Address{created, adopted} {
+		head, err := l.Head()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := core.Accept(l, &core.Proposal{
+			SchemaVersion: core.SchemaVersion, Stack: "payments", Parent: head, Kind: core.KindChange,
+			Intent: core.Intent{Summary: "with a newer provider"},
+			Delta: core.Delta{Modifies: []core.Modification{{
+				Target: addr, Provider: &core.ProviderRef{Source: "fake/widget", Version: "0.2.0"},
+				Before: map[string]json.RawMessage{"name": json.RawMessage(`"a"`)}, After: map[string]json.RawMessage{"name": json.RawMessage(`"c"`)},
+			}}},
+			Resolution:  core.Resolution{ResolvedAt: "2026-12-28T10:00:00Z", Inputs: []core.ResolutionInput{{Kind: "live_state", Resource: addr.String(), ObservedHash: "deadbeef"}}},
+			CostDelta:   core.CostDelta{MonthlyUSD: json.RawMessage(`0`)},
+			BlastRadius: core.BlastRadius{Modifies: 1}, Status: core.StatusDraft,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		recorded(map[string]any{"address": addr.String()}, &core.ProviderRef{Source: "fake/widget", Version: "0.2.0"})
 	}
 }
 

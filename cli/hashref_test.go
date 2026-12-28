@@ -13,7 +13,7 @@ import (
 
 // The commands that rejected a short hash, all resolving it now.
 //
-// Every receipt and every `ubx history` line prints a 12-character
+// Every receipt prints a 12-character
 // truncated hash, and six commands then refused it. Three said so (`why`
 // and two that are gone since); three reported "proposal not found in
 // ledger" (`promote`, `revert-plan`, `writeback`), which is worse
@@ -30,7 +30,7 @@ func TestShortHash_EverySurfaceResolvesAPrefix(t *testing.T) {
 	full := headOf(t, ledgerDir)
 	short := full[:12]
 
-	for _, verb := range []string{"why", "revert-plan", "writeback"} {
+	for _, verb := range []string{"revert-plan", "writeback"} {
 		t.Run(verb, func(t *testing.T) {
 			_, err := runUbx(t, env, verb, short, "--ledger-dir", ledgerDir)
 			// The command may still refuse for its own reasons (a
@@ -161,14 +161,7 @@ func writeTwoProposalsSharingAPrefix(t *testing.T, dir string) {
 
 func headOf(t *testing.T, ledgerDir string) string {
 	t.Helper()
-	out, err := runUbx(t, nil, "history", "--ledger-dir", ledgerDir, "--full-hashes", "--json")
-	if err != nil {
-		t.Fatalf("history: %v", err)
-	}
-	i := strings.Index(out, `"id": "`)
-	if i < 0 {
-		t.Fatalf("no proposal id in history output: %s", out)
-	}
-	rest := out[i+len(`"id": "`):]
-	return rest[:strings.Index(rest, `"`)]
+	var out historyJSON
+	readLedger(t, ledgerDir, "history", nil, &out)
+	return out.Entries[0].ID
 }

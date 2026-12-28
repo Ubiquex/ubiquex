@@ -193,12 +193,13 @@ func TestMalformedRefs_LedgersStillRead(t *testing.T) {
 	if !slices.Equal(ids, []string{malformedModify, malformedCreate}) {
 		t.Errorf("history: %v", ids)
 	}
-	if rec := h.why(t, obj{"subject": malformedCreate}).Records[0]; len(rec.Changes) != 2 {
+	why, text := whyOf(t, h.root, malformedCreate[:12])
+	if rec := why.Records[0]; len(rec.Changes) != 2 {
 		t.Errorf("why: %+v", rec)
 	}
+	saysAll(t, "why", text, []string{`"payments.fake_vault.a.id"`, `"network.fake_vault.a.id"`})
 	var held stateJSON
 	callToolJSON(t, h.session, "state", obj{"stack": "payments", "address": vaultAddr}, &held)
-	saysAll(t, "ubx why", ubx(t, "why", malformedCreate[:12], "--ledger-dir", h.root), []string{`"payments.fake_vault.a.id"`, `"network.fake_vault.a.id"`})
 	saysAll(t, "ubx verify", ubx(t, "verify", "--ledger-dir", h.root), []string{"2 proposal(s) checked", "chain: intact"})
 
 	if diff := changed(before, snapshot(t, h.root)); len(diff) > 0 {

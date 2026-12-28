@@ -16,6 +16,7 @@ import (
 
 	"github.com/ubiquex/ubiquex/approval"
 	"github.com/ubiquex/ubiquex/core"
+	"github.com/ubiquex/ubiquex/core/resolver"
 	"github.com/ubiquex/ubiquex/ledgerstore"
 )
 
@@ -363,10 +364,11 @@ func TestRecordedPin_KeepsWorking(t *testing.T) {
 			t.Fatal(err)
 		}
 
+		// As plan, accept and ship read a neighbour in the terminal.
 		withConfigSearchDir(t, roots["payments"])
-		out, err := runUbx(t, nil, "why", id, "--stack", "payments", "--ledger-dir", roots["payments"])
-		if err != nil || !strings.Contains(out, "pin chain (1 hop)") || strings.Contains(out, "STALE") {
-			t.Errorf("ubx why on a pin on %s: %v\n%s", address, err, out)
+		hops, err := resolver.WalkPinChain(context.Background(), p, allowAllLedgers{payments})
+		if err != nil || len(hops) != 1 || hops[0].Stale {
+			t.Errorf("a pin on %s: %v %+v", address, err, hops)
 		}
 		// Through the address in payments' config, whichever was recorded.
 		if !slices.Equal(*opened, []string{billingOpened}) {
@@ -496,22 +498,5 @@ func TestPromotion_NoCredentialsInBase(t *testing.T) {
 	requireNoCredentials(t, "why", text)
 	if !strings.Contains(text, safe) {
 		t.Errorf("why does not name the source stack's store: %s", text)
-	}
-}
-
-// TestAddresses_CrossStack_StoreWithAQuery: --stack finds the neighbour's
-// ledger where a $cross with "stack" does.
-func TestAddresses_CrossStack_StoreWithAQuery(t *testing.T) {
-	_, opened := remoteStacks(t, "billing")
-	local := t.TempDir()
-	withConfigSearchDir(t, local)
-	writeConfig(t, local, "stack = \"payments\"\n\n[ledger.external]\nbilling = \"mem://usr1name:pw2word@acme-ledger/prod?region=eu-west-1&session_token=sek3ret\"\n")
-	_, env := addressesMirrorEnv(t)
-	out, err := runUbx(t, env, "addresses", "--ledger-dir", local, "--stack", "billing")
-	if err != nil || !strings.Contains(out, "billing.fake_widget.main") {
-		t.Fatalf("ubx addresses --stack billing: %v\n%s", err, out)
-	}
-	if len(*opened) != 1 || (*opened)[0] != billingOpened {
-		t.Errorf("opened %v", *opened)
 	}
 }

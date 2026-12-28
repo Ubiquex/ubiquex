@@ -177,11 +177,8 @@ func TestResolveAcceptShip_DynamicAttribute_SurvivesTheRealWire(t *testing.T) {
 	// The decode half of this defect did not fail, it returned go-cty's
 	// own {"value":..,"type":..} wrapper, so asserting "it shipped" is
 	// not enough. The stored value has to be the JSON that went in.
-	whyOut, err := runUbx(t, env, "why", changeID, "--ledger-dir", ledgerDir)
-	if err != nil {
-		t.Fatalf("ubx why: %v\noutput: %s", err, whyOut)
-	}
-	if strings.Contains(whyOut, `"type":[`) {
+	_, whyOut := whyOf(t, ledgerDir, changeID)
+	if strings.Contains(whyOut, `"type":[`) || strings.Contains(whyOut, `\"type\":[`) {
 		t.Fatalf("the applied state carries go-cty's type wrapper instead of the policy document:\n%s", whyOut)
 	}
 	for _, want := range []string{"2012-10-17", "sns.amazonaws.com", "sqs:SendMessage", "arn:aws:sqs:us-east-1:111122223333:orders"} {

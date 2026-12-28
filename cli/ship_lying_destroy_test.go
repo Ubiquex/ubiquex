@@ -88,11 +88,8 @@ func TestShip_LyingDestroy_ResolvesFailed_NeverDestroyed(t *testing.T) {
 		t.Fatalf("expected the summary to show 0 shipped, 1 failed, got: %s", shipOut)
 	}
 
-	whyOut, err := runUbx(t, env, "why", destroyID, "--ledger-dir", ledgerDir)
-	if err != nil {
-		t.Fatalf("ubx why %s: %v\noutput: %s", destroyID, err, whyOut)
-	}
+	_, whyOut := whyOf(t, ledgerDir, destroyID)
 	if !strings.Contains(whyOut, "the provider reported a successful destroy") {
-		t.Fatalf("expected ubx why to surface the honest provider_reported_success_but_present detail, got: %s", whyOut)
+		t.Fatalf("expected why to surface the honest provider_reported_success_but_present detail, got: %s", whyOut)
 	}
 }

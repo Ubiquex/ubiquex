@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -251,13 +252,16 @@ func TestMCPWhy_RefusesAliasesAndBadSubjects(t *testing.T) {
 func TestMCPWhy_RemovedMethodsFixture(t *testing.T) {
 	dir, mergeID, reviewID := writeRemovedMethodLedger(t)
 	h := serveLedger(t, dir, "demo")
-	for id, want := range map[string][]string{mergeID: {"roozbeh", "alice"}, reviewID: {"bob"}} {
+	for id, want := range map[string]whyServedAcceptance{
+		mergeID:  {Method: "pr_merge", Approvers: []string{"roozbeh", "alice"}, Platform: "github", PRNumber: 42, MergeSHA: "8c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d"},
+		reviewID: {Method: "pr_review", Approvers: []string{"bob"}, Platform: "gitlab", PRNumber: 7, ReviewComment: "LGTM, matches the runbook"},
+	} {
 		w := h.why(t, map[string]any{"stack": "demo", "subject": id})
 		if w.Verdict != verdictNotReverifiable || !w.ChainIntact || len(w.Records) != 1 {
 			t.Fatalf("why %s: %+v", id, w)
 		}
 		r := w.Records[0]
-		if r.Check != checkRemovedMethod || strings.Join(r.Acceptance.Approvers, ",") != strings.Join(want, ",") {
+		if r.Check != checkRemovedMethod || !reflect.DeepEqual(*r.Acceptance, want) {
 			t.Fatalf("record %s: %+v", id, r)
 		}
 		if v := verifyNoteFor(t, dir, id); r.CheckDetail != v.Note || !v.RemovedMethod {
@@ -267,7 +271,7 @@ func TestMCPWhy_RemovedMethodsFixture(t *testing.T) {
 			t.Fatalf("verdict_detail does not mark the method removed: %s", w.VerdictWhy)
 		}
 	}
-	// Neither create was ever applied, so, as for `ubx why`, no record
+	// Neither create was ever applied, so no record
 	// touches the address yet: the proposal is the subject to ask about.
 	if msg := callToolError(t, h.session, "why", map[string]any{"stack": "demo", "subject": "demo.fake_widget.queue"}); !strings.Contains(msg, "has not taken effect: its outcome is not_applied") {
 		t.Fatalf("why on an address whose create never applied: %s", msg)
@@ -293,6 +297,9 @@ func TestMCPWhy_HCLBlueprintFixture(t *testing.T) {
 	if len(bp) != 1 || bp[0].Address != "demo.fake_widget.primary" || bp[0].DeclaredSource != "/srv/blueprints/platform" ||
 		bp[0].DeclaredArgs["primary_name"] != "widget-from-hcl" || bp[0].CarriedForward != nil {
 		t.Fatalf("blueprint provenance on the address: %+v", w.Records[0].Sources)
+	}
+	if !strings.Contains(w.Words["blueprint"], "nobody signed the blueprint itself") {
+		t.Errorf("words: %v", w.Words)
 	}
 	// As a proposal, both resources' sources are listed.
 	w = h.why(t, map[string]any{"stack": "demo", "subject": id[:8]})

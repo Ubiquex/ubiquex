@@ -96,9 +96,9 @@ func TestRemovedCommands_LedgersStillRead(t *testing.T) {
 	if len(verified.Acceptance.Checks) != 4 {
 		t.Errorf("ubx verify --json: %+v", verified)
 	}
-	saysAll(t, "ubx history", ubx(t, "history", "--ledger-dir", h.root), []string{"4 proposals", "restore payments to ledger head", "terminate payments.fake_vault.b"})
-	saysAll(t, "ubx why of the restore", ubx(t, "why", removedRestore[:12], "--ledger-dir", h.root), []string{"source: restored ledger head 93b521328a62", "~ payments.fake_vault.a", "- payments.fake_vault.c destroy"})
-	saysAll(t, "ubx why of b", ubx(t, "why", vaultAddr, "--ledger-dir", h.root), []string{"2 proposal(s)", "terminate payments.fake_vault.b", "(destroyed)"})
+	if w := h.why(t, obj{"subject": vaultAddr}); len(w.Records) != 2 || w.Records[0].Summary != "terminate payments.fake_vault.b" {
+		t.Errorf("why of b: %+v", w.Records)
+	}
 
 	if diff := changed(before, snapshot(t, h.root)); len(diff) > 0 {
 		t.Errorf("reading it changed %q", diff)
@@ -117,14 +117,12 @@ func TestRemovedCommands_AliasesAreLeftAlone(t *testing.T) {
 	}
 	for _, content := range []string{string(held), "not JSON"} {
 		writeFile(t, path, content)
-		out, err := runUbx(t, nil, "why", "before-c", "--stack", "payments", "--ledger-dir", h.root)
+		out, err := runUbx(t, nil, "revert-plan", "before-c", "--ledger-dir", h.root)
 		requireExitCode(t, err, 2, out)
-		if want := "\"before-c\" is not a proposal hash or a prefix of one, or a resource address (<stack>.<type>.<name>) -- `ubx history` lists real candidates"; err.Error() != want {
-			t.Errorf("ubx why: %v", err)
-		}
+		saysAll(t, "ubx revert-plan", err.Error(), []string{"proposal before-c: proposal not found in ledger"})
 		saysAll(t, "plan", h.restoreError(t, "before-c"), []string{"stack payments has no proposal before-c"})
 		// The rest works, a restore to what the alias meant and a change too.
-		ubx(t, "why", removedCreate[:12], "--ledger-dir", h.root)
+		h.why(t, obj{"subject": removedCreate[:12]})
 		ubx(t, "verify", "--ledger-dir", h.root)
 		if p := h.planRestore(t, removedCreate); radius(p) != [3]int64{1, 0, 0} {
 			t.Errorf("%s", p.Render)

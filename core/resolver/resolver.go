@@ -199,8 +199,8 @@ type ProviderHint struct {
 // it's declared but doesn't genuinely own typeName -- the hint can only
 // select among real owners, never manufacture ownership).
 //
-// Exported (2026-07-18, UBI-43 session 5) for `ubx status --drift`/
-// `ubx scan --all`'s own multi-provider fleet-grouping (cli/status.go,
+// Exported (2026-07-18, UBI-43 session 5) for `ubx scan --stack`/
+// `ubx scan --all`'s own multi-provider fleet-grouping (cli/scanfleet.go,
 // cli/scanall.go): a legacy/adopted Fleet entry with no recorded provider
 // of its own needs its provider inferred fresh by type, the identical
 // mechanism a brand-new resource's own resolve already uses -- one

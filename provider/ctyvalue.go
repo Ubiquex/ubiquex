@@ -590,7 +590,7 @@ func decodeDynamicValue(block Block, msgpackBytes, jsonBytes []byte) (json.RawMe
 		// document came back as
 		// {"value":{...},"type":["object",{...}]} instead of the JSON
 		// the user wrote. That shape would then be what the ledger
-		// stored, what `ubx why` printed, and what the next plan
+		// stored, what the why tool said, and what the next plan
 		// compared against the user's own config, which would never
 		// match again.
 		//

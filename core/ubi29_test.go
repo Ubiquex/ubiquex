@@ -203,7 +203,7 @@ func TestUBI29_ProposalsForAddress_ShippedCreate_IncludesCreateProposal(t *testi
 		t.Fatalf("ProposalsForAddress: %v", err)
 	}
 	if len(proposals) != 1 || proposals[0].ID != p.ID {
-		t.Fatalf("proposals = %+v, want exactly [%s] -- ubx why <address> must show the create as genesis", proposals, p.ID)
+		t.Fatalf("proposals = %+v, want exactly [%s] -- why must show the create as genesis", proposals, p.ID)
 	}
 }
 

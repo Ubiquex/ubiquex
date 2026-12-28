@@ -243,7 +243,7 @@ func (p *providerPool) Close() error {
 // wraps each into a resolver.DeclaredProvider backed by
 // resourceTypeSchemaInspector -- the set resolver.InferProvider needs to
 // answer "which declared provider owns this type" for a legacy/adopted
-// Fleet entry with no recorded provider of its own (cli/status.go,
+// Fleet entry with no recorded provider of its own (cli/scanfleet.go,
 // cli/scanall.go, UBI-43 session 5). Called lazily -- only once the walk
 // actually hits its first such entry -- so a stack where every resource
 // already carries its own recorded provider never pays for this at all.

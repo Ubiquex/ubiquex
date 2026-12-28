@@ -803,8 +803,4 @@ func TestPlanRestore_WhyAndHistorySayWhatItWas(t *testing.T) {
 	if want := (map[string]string{created: "", modified: "", p.ProposalHash: created}); !maps.Equal(got, want) {
 		t.Errorf("history: %v", got)
 	}
-	withConfigSearchDir(t, h.root)
-	if out := ubx(t, "why", p.ProposalHash, "--ledger-dir", h.root, "--full-hashes"); !strings.Contains(out, "restored ledger head") {
-		t.Errorf("ubx why:\n%s", out)
-	}
 }

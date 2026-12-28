@@ -26,7 +26,7 @@ import (
 // rather than failing the whole draft -- one malformed/legacy entry
 // should never block drafting against everything else that's fine, the
 // same defensive posture this codebase's other Fleet walks
-// (cli/status.go, cli/scanfleet.go) already take for their own
+// (cli/scanfleet.go) already take for their own
 // per-resource failures.
 func knownResourcesForStack(l *core.Ledger, stack string) (map[string]json.RawMessage, error) {
 	fleet, err := l.Fleet(stack)

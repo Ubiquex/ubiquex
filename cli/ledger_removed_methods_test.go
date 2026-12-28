@@ -153,24 +153,18 @@ func TestLedger_RemovedAcceptanceMethodsStillRead(t *testing.T) {
 		}
 	}
 
-	// ubx why: the record, as recorded, with the method marked removed.
-	out, err = runUbx(t, nil, "why", mergeID, "--ledger-dir", dir, "--full-hashes")
-	if err != nil {
-		t.Fatalf("ubx why: %v\n%s", err, out)
+	// The record, as recorded, with the method marked removed. What why says
+	// of each is TestMCPWhy_RemovedMethodsFixture's, and history
+	// TestMCPHistory_RemovedMethodsFixture's.
+	why, text := whyOf(t, dir, mergeID)
+	if !strings.Contains(why.VerdictWhy, "via pr_merge (removed method)") || !strings.Contains(why.VerdictWhy, "roozbeh") {
+		t.Fatalf("why does not show the historical acceptance as a removed method:\n%s", text)
 	}
-	if !strings.Contains(out, "via pr_merge (removed method)") || !strings.Contains(out, "roozbeh") {
-		t.Fatalf("ubx why does not show the historical acceptance as a removed method:\n%s", out)
-	}
-	out, err = runUbx(t, nil, "why", "--json", reviewID, "--ledger-dir", dir)
-	if err != nil || !strings.Contains(out, `"review_comment": "LGTM, matches the runbook"`) || !strings.Contains(out, `"method": "pr_review"`) {
-		t.Fatalf("ubx why --json lost the pr_review record: %v\n%s", err, out)
+	if why, text = whyOf(t, dir, reviewID); why.Records[0].Acceptance.ReviewComment != "LGTM, matches the runbook" || why.Records[0].Acceptance.Method != "pr_review" {
+		t.Fatalf("why lost the pr_review record:\n%s", text)
 	}
 
-	// ubx history and ubx stats: shown, and marked.
-	out, err = runUbx(t, nil, "history", "--stack", "demo", "--ledger-dir", dir)
-	if err != nil || !strings.Contains(out, "via pr_review (removed method)") || !strings.Contains(out, "via pr_merge (removed method)") {
-		t.Fatalf("ubx history: %v\n%s", err, out)
-	}
+	// ubx stats: shown, and marked.
 	out, err = runUbx(t, nil, "stats", "--ledger-dir", dir)
 	if err != nil || !strings.Contains(out, "pr_merge (removed method): 1") || !strings.Contains(out, "pr_review (removed method): 1") {
 		t.Fatalf("ubx stats: %v\n%s", err, out)

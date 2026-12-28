@@ -294,12 +294,8 @@ func TestScanAcceptWhy(t *testing.T) {
 	}
 	adoptID := mustExtractID(t, acceptOut)
 
-	whyOut, err := runUbx(t, env, "why", adoptID, "--ledger-dir", ledgerDir)
-	if err != nil {
-		t.Fatalf("ubx why (adopt): %v\noutput: %s", err, whyOut)
-	}
-	if !strings.Contains(whyOut, "adoption") {
-		t.Fatalf("why output missing adoption kind: %s", whyOut)
+	if why, text := whyOf(t, ledgerDir, adoptID); why.Records[0].Kind != core.KindAdoption {
+		t.Fatalf("why output missing adoption kind: %s", text)
 	}
 
 	// Scan again with a different lookup -- the fixture just echoes its
@@ -327,12 +323,8 @@ func TestScanAcceptWhy(t *testing.T) {
 	}
 	driftID := mustExtractID(t, acceptOut2)
 
-	whyOut2, err := runUbx(t, env, "why", driftID, "--ledger-dir", ledgerDir)
-	if err != nil {
-		t.Fatalf("ubx why (drift): %v\noutput: %s", err, whyOut2)
-	}
-	if !strings.Contains(whyOut2, "drift_adopt") {
-		t.Fatalf("why output missing drift_adopt kind: %s", whyOut2)
+	if why, text := whyOf(t, ledgerDir, driftID); why.Records[0].Kind != core.KindDriftAdopt {
+		t.Fatalf("why output missing drift_adopt kind: %s", text)
 	}
 
 	// Scanning again with the same (post-drift) lookup should now report

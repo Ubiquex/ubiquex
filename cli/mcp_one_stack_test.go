@@ -577,13 +577,13 @@ func TestMCP_AlteredEntryKeepsItsOwnError(t *testing.T) {
 // TestCLI_StillWorksOnASharedLedger: ADR 0011 is about MCP. The refusals
 // send a person to the CLI, so it has to work there.
 func TestCLI_StillWorksOnASharedLedger(t *testing.T) {
-	payments, paymentsAddr, _, billingAddr := sharedLedger(t)
+	payments, _, _, billingAddr := sharedLedger(t)
 	for _, args := range [][]string{
-		{"status", "--stack", "payments"},
-		{"history", "--stack", "payments"},
-		{"why", paymentsAddr},
-		{"why", billingAddr},
 		{"verify"},
+		{"verify", "--stack", "payments"},
+		{"stats"},
+		{"scan", "--stack", "payments", "--provider", fakeProviderBinary},
+		{"scan", "--stack", "billing", "--provider", fakeProviderBinary},
 	} {
 		if out, err := runUbx(t, nil, append(args, "--ledger-dir", payments)...); err != nil {
 			t.Errorf("ubx %v: %v\n%s", args, err, out)
@@ -615,7 +615,7 @@ func TestMCP_LedgersAreOpenedInOnePlace(t *testing.T) {
 		"core.Open": true, "core.OpenRef": true, "core.OpenStore": true, "core.OpenStoreForStack": true,
 		"ledgerstore.Open": true, "ledgerstore.New": true,
 		// The CLI's scope, which allows an agent any ledger (UBI-331).
-		"allowAllLedgers": true, "verifyPins": true, "renderPinChain": true, "pinChainForEntry": true,
+		"allowAllLedgers": true, "verifyPins": true,
 	}
 	files, err := filepath.Glob("mcp*.go")
 	if err != nil {

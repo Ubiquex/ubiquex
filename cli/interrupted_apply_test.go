@@ -251,7 +251,7 @@ func TestMCPApply_NeitherOldNorNewIsForAPerson(t *testing.T) {
 	}
 }
 
-// TestWhy_DestroyGoneByAnUnknownCause: both forms of why say what is known
+// TestWhy_DestroyGoneByAnUnknownCause: why and apply say what is known
 // about a destroy that a later attempt found done.
 func TestWhy_DestroyGoneByAnUnknownCause(t *testing.T) {
 	h := withDependent(t)
@@ -267,9 +267,9 @@ func TestWhy_DestroyGoneByAnUnknownCause(t *testing.T) {
 	if _, err := l.SealApply(rec, core.ApplySummary{Outcome: "applied", ResourcesApplied: 1}); err != nil {
 		t.Fatal(err)
 	}
-	printed, err := runUbx(t, nil, "why", widgetCAddr, "--ledger-dir", h.root)
-	if err != nil || !strings.Contains(printed, "("+executor.OutcomeGoneCauseUnknown+")") {
-		t.Errorf("ubx why: %v\n%s", err, printed)
+	why := h.why(t, map[string]any{"subject": widgetCAddr})
+	if steps := why.Records[0].Applied.Steps; len(steps) != 1 || len(steps[0].ReadBacks) != 1 || steps[0].ReadBacks[0].Outcome != executor.OutcomeGoneCauseUnknown || why.Words[executor.OutcomeGoneCauseUnknown] == "" {
+		t.Errorf("why: %+v, words %v", steps, why.Words)
 	}
 	if out := h.apply(t, hash); out.Outcome != "already_applied" || out.Words[executor.OutcomeGoneCauseUnknown] == "" {
 		t.Errorf("%s, words %v", out.Outcome, out.Words)

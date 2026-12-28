@@ -1517,7 +1517,7 @@ func substituteComputed(v interface{}, resultsByAddr map[string]json.RawMessage)
 // substituteModificationComputed returns a copy of m with every $computed
 // marker in After's own dot-path values substituted per substituteComputed
 // -- never mutating the proposal's own Modification in place (the
-// original, marker-bearing After is what a future `ubx why`/re-resolve
+// original, marker-bearing After is what the why tool or a re-resolve
 // must keep reading; only ship's own transient PlannedState construction
 // and reconciliation-verdict comparison need the substituted, concrete
 // form).

@@ -94,16 +94,8 @@ func colorEnabled(cmd *cobra.Command) bool {
 // bare bool so call sites read as "st.Green(x)", not a color constant
 // threaded everywhere by hand. The semantic mapping (founder-ratified,
 // ubiquex-knowledge/records/retired/cli-output-spec.md): green creates/confirmations/success, yellow
-// hashes and property names, red destroys and property values, blue the
-// approver identity, dim structure and timestamps, purple AI
-// judgment/attribution.
-//
-// Hashes moved from blue to yellow, which frees blue for the approver.
-// Blue's ratified meaning was "hashes and identities" and an approver is
-// an identity, so the meaning narrows rather than collides: blue now
-// means the person, yellow means the thing being referred to. The
-// approver had no color at all before, and it is the single most scanned
-// field in `ubx why` and `ubx history`.
+// hashes and property names, red destroys and property values, dim
+// structure and timestamps, purple AI judgment/attribution.
 type styler struct {
 	enabled    bool
 	fullHashes bool
@@ -206,7 +198,7 @@ func (s *styler) YellowBold(text string) string {
 // than simply walking Delta.Creates/Modifies/Destroys) shares the exact
 // three-way color+bold mapping every other header-rendering call site
 // already applies directly (renderCreates' GreenBold, renderDestroys'
-// RedBold, status.go's drift header YellowBold).
+// RedBold, renderModifies' YellowBold).
 type resourceOpKind int
 
 const (
@@ -250,27 +242,12 @@ func (s *styler) forceBold(line string) string {
 	return ansiBold + strings.ReplaceAll(line, ansiReset, ansiReset+ansiBold) + ansiReset
 }
 
-// forceDim is forceBold's own dim sibling (UBI-68): a per-resource line's
-// metadata segment (kind, hash, "accepted <timestamp>") should read as one
-// dim block -- including a hash that Hash() already colored blue -- with
-// the resource's own address, printed outside this call, left at full
-// brightness so it reads brightest. Same reassert-after-every-embedded-
-// reset technique as forceBold, for the same reason: color()'s single-
-// reset-at-the-end design means a naive Dim(text-with-embedded-colors)
-// call would have its dim effect cancelled by the first inner reset.
-func (s *styler) forceDim(line string) string {
-	if s == nil || !s.enabled || line == "" {
-		return line
-	}
-	return ansiDim + strings.ReplaceAll(line, ansiReset, ansiReset+ansiDim) + ansiReset
-}
-
 // displayHash is the one canonical hash-truncation convention for the
 // whole package (ubiquex-knowledge/records/retired/cli-output-spec.md principle 3: "short hashes (12
 // chars) everywhere; --full-hashes opts into full") -- replaces the two
 // slightly-inconsistent truncation helpers this codebase grew
-// independently (plan.go's own shortHash: 12 chars, no marker; why.go's
-// own shortID: 12 chars + "…"), unified on shortID's own "+ …" shape
+// independently (plan.go's own shortHash: 12 chars, no marker; and a
+// shortID: 12 chars + "…"), unified on shortID's own "+ …" shape
 // since it's the one that visually signals truncation happened at all.
 // full=true (only ever set from a --full-hashes flag) returns the
 // untouched string -- this is purely a display convention, never used
@@ -303,7 +280,7 @@ func displayResourceState(s string) string {
 // Outcome sibling (UBI-75/UBI-79): applied/partially_applied -> shipped/
 // partially_shipped for human text only -- failed already carries no
 // apply-family word and passes through unchanged. --json output keeps the
-// real, unmangled stored value (shipJSON/whyJSON wrap core.ApplyRecord
+// real, unmangled stored value (shipJSON wraps core.ApplyRecord
 // directly) -- this helper is never called from a JSON-encoding path.
 func displayOutcome(s string) string {
 	switch s {
@@ -320,7 +297,7 @@ func displayOutcome(s string) string {
 // where truncation must stay directly reusable as a real command
 // argument: a "next: ubx ship <hash>" handoff (or any other hint meant to
 // be copied and run verbatim). displayHash's trailing "…" is exactly
-// right for a purely informational display (blame/why/status/promote's
+// right for a purely informational display (a receipt's
 // own "set by"/"accepted"/"promoted from" lines, never re-typed), but
 // would silently corrupt a copy-pasted argument here -- "…" isn't a legal
 // hex char, so resolvePlanHash would refuse it as a non-matching prefix.
@@ -333,11 +310,6 @@ func shortRef(id string) string {
 	}
 	return id[:shortLen]
 }
-
-// Approver renders who accepted something, blue. The one field a reader
-// scans a history for, and it had no color at all until the palette
-// moved hashes off blue to make room for it.
-func (s *styler) Approver(name string) string { return s.Blue(name) }
 
 // Attr renders one "name: value" pair in the ratified palette: the name
 // yellow, the value red. Used by every surface that prints resource

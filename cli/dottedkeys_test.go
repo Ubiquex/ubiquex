@@ -239,7 +239,7 @@ func TestReadBack_DottedKey(t *testing.T) {
 	}
 }
 
-// TestShown_DottedKey: the page, why, and ubx why show such a key as it was
+// TestShown_DottedKey: the page and why show such a key as it was
 // written, apart from two keys of the same letters. why takes the same path
 // back, also as the page writes it.
 func TestShown_DottedKey(t *testing.T) {
@@ -259,8 +259,8 @@ func TestShown_DottedKey(t *testing.T) {
 		}
 	}
 	id := vaultApplied(t, h, change("change one", vault("modify", groups("2", "1"))))
-	if text := ubx(t, "why", id, "--ledger-dir", h.root); !strings.Contains(text, `groups.x["y.z"]: "1" -> "2"`) {
-		t.Errorf("ubx why: %s", text)
+	if c := h.why(t, obj{"subject": id}).Records[0].Changes[0].Attributes; len(c) == 0 || c[0].Path != `groups.x["y.z"]` || string(c[0].Before) != `"1"` || string(c[0].After) != `"2"` {
+		t.Errorf("why: %+v", c)
 	}
 	setBy := func(path string) string {
 		var out whyServedJSON

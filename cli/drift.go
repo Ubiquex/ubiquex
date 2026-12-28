@@ -38,19 +38,16 @@ type DriftedResource struct {
 	Observed json.RawMessage
 }
 
-// scanDrift walks fleet via core.RunScan, reusing `ubx status --drift`'s
-// own EXACT classification mechanism (core.RunScan/core.DiffAttributes/
-// core.FilterNormalizationNoise -- classifyFleetEntry in status.go calls
-// the identical three functions) -- never a second, competing drift
-// algorithm -- and returns every resource that came back
+// scanDrift walks fleet via core.RunScan, core.DiffAttributes and
+// core.FilterNormalizationNoise, as `ubx scan` does -- never a second,
+// competing drift algorithm -- and returns every resource that came back
 // core.ScanDrifted, plus its own per-field diff. A resource that's
 // clean, unreadable, or has no recorded lookup key is silently skipped,
 // never an error: a fleet with SOME resources ubx currently can't read
 // shouldn't block rendering or override-generation for the ones it CAN.
-// Mirrors newStatusCmd's own single-provider/multi-provider branching
-// exactly (cli/status.go), so a real user's own [thirdparty_providers] config
-// works here identically to how it already does for `ubx status
-// --drift`.
+// Mirrors runScanFleet's own single-provider/multi-provider branching
+// exactly (cli/scanfleet.go), so a real user's own [thirdparty_providers]
+// config works here identically to how it already does for `ubx scan`.
 func scanDrift(ctx context.Context, ledger *core.Ledger, cfg *Config, providerPath, source, providerVersion, providerConfig string, fleet []core.FleetEntry) ([]DriftedResource, error) {
 	salt, err := ledger.Salt()
 	if err != nil {

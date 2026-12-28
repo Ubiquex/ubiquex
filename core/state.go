@@ -258,7 +258,7 @@ func (l *Ledger) LastObservationTime(addr Address) (t time.Time, found bool, err
 // never gets a resolution.inputs entry for its own address. In practice
 // this is addr's adoption (or shipped-create) proposal plus every
 // subsequent drift_adopt/modify, in ledger (oldest-first) order — addr's
-// full recorded history, `ubx why <address>`'s own genesis chain. An empty
+// full recorded history, what the why tool shows for an address. An empty
 // (nil) result means addr was never recorded; that's not an error, callers
 // decide what "unknown address" should mean at their layer.
 func (l *Ledger) ProposalsForAddress(addr Address) ([]*Proposal, error) {
@@ -317,7 +317,7 @@ func (l *Ledger) ProposalsForAddress(addr Address) ([]*Proposal, error) {
 // correctly re-seeds current/found from scratch, exactly as if addr had
 // never been recorded before that later create at all. The ledger's own
 // chain is never rewritten to make this true -- only FoldState's own
-// derived, current-truth view folds through the tombstone; `ubx why`'s
+// derived, current-truth view folds through the tombstone; the why tool's
 // full biography (ubiquex-knowledge/docs/engine/schema.md's own "permanent history" posture) keeps
 // showing the destroy proposal, and everything before and after it,
 // unchanged.

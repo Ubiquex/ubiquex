@@ -122,7 +122,7 @@ version = "3.0.0"
 [provider_configs.aws]
 region = "us-east-1"
 `)
-	out, err := runUbx(t, nil, "history", "--stack", "playground", "--ledger-dir", dir)
+	out, err := runUbx(t, nil, "verify", "--stack", "playground", "--ledger-dir", dir)
 	if err == nil {
 		t.Fatalf("expected the config to be refused at load, got success: %s", out)
 	}
@@ -131,7 +131,7 @@ region = "us-east-1"
 		t.Fatalf("expected the refusal to name the snapshot's own auth block, got: %s", all)
 	}
 	// Refused at load means every command, not only the two that configure
-	// a provider. history touches no provider at all and must still refuse.
+	// a provider. verify touches no provider at all and must still refuse.
 	if !strings.Contains(all, "provider_configs") {
 		t.Fatalf("expected the offending table named, got: %s", all)
 	}
@@ -152,7 +152,7 @@ stack = "playground"
 [provider_configs."fake/widget"]
 region = "us-east-1"
 `)
-	out, err := runUbx(t, nil, "history", "--stack", "playground", "--ledger-dir", dir)
+	out, err := runUbx(t, nil, "verify", "--stack", "playground", "--ledger-dir", dir)
 	if err != nil {
 		t.Fatalf("a registry provider's own [provider_configs] entry must still load: %v\noutput: %s", err, out)
 	}
@@ -177,7 +177,7 @@ version = "3.0.0"
 [provider_configs."fake/widget"]
 region = "us-east-1"
 `)
-	out, err := runUbx(t, nil, "history", "--stack", "playground", "--ledger-dir", dir)
+	out, err := runUbx(t, nil, "verify", "--stack", "playground", "--ledger-dir", dir)
 	if err != nil {
 		t.Fatalf("only the dynamic key's entry should be refused, but the whole config was: %v\noutput: %s", err, out)
 	}

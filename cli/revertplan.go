@@ -39,7 +39,7 @@ that one yourself.`,
 		// plan was emitted, or there was nothing to plan) or 2 (error).
 		// Exit 1 meant "manual .tf steps are needed", which ended with
 		// --tf-dir (UBI-301). SilenceUsage/Errors: same reasoning as
-		// status.go.
+		// scan.go.
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -52,7 +52,7 @@ that one yourself.`,
 			// A bare proposal ID carries no stack of its own (ubiquex-knowledge/records/retired/architecture.md
 			// -- Addressing) -- --stack (or its config default) is what a
 			// remote store needs to know which chain to open at all, exactly
-			// like `ubx why`/`ubx ship`.
+			// like `ubx ship`.
 			ledger, closeLedger, err := openLedgerForStack(cmd.Context(), ledgerDir, stack, cfg)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("revert-plan: %w", err)}

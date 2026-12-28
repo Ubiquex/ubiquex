@@ -122,7 +122,7 @@ func TestRenderFromDrift_NotDrifted_ExitOne(t *testing.T) {
 // TestRenderFromDrift_UsesConfigFileProviderDefault is a real, live-found
 // fix: the first version of --from-drift/--sync-overrides required
 // --provider on every invocation even when .ubx/config already declared
-// one -- every OTHER provider-launching command (ubx status --drift, ubx
+// one -- every OTHER provider-launching command (ubx scan, ubx
 // resolve) applies that config-file default automatically
 // (applyProviderDefaults). Caught during this ticket's own required live
 // verification (a real `ubx render --sync-overrides` run against a

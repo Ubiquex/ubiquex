@@ -1,0 +1,227 @@
+package cli
+
+import (
+	"encoding/json"
+	"errors"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/ubiquex/ubiquex/core"
+)
+
+func adoptViaCLI(t *testing.T, ledgerDir, stack, resourceType, name, lookup string, env []string) {
+	t.Helper()
+	adoptPath := filepath.Join(t.TempDir(), name+".json")
+	scanOut, err := runUbx(t, env, "scan",
+		"--provider", fakeProviderBinary,
+		"--stack", stack,
+		"--type", resourceType,
+		"--name", name,
+		"--lookup", lookup,
+		"--ledger-dir", ledgerDir,
+		"--out", adoptPath,
+		"--no-attribution",
+	)
+	requireExitCode(t, err, 1, scanOut)
+	if _, err := runUbx(t, env, "accept", adoptPath, "--ledger-dir", ledgerDir); err != nil {
+		t.Fatalf("ubx accept (adopt %s): %v", name, err)
+	}
+}
+
+// adoptedNode is what an adoption of address records in its delta: without
+// it the ledger holds no resource there.
+func adoptedNode(address string) json.RawMessage {
+	addr, _ := core.ParseAddress(address)
+	return json.RawMessage(`{"stack":"` + addr.Stack + `","type":"` + addr.Type + `","name":"` + addr.Name + `","state":{"id":"x"}}`)
+}
+
+func mustHead(t *testing.T, l *core.Ledger) string {
+	t.Helper()
+	head, err := l.Head()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return head
+}
+
+func TestScanFleet_MissingLookup_Unreadable_ExitTwo(t *testing.T) {
+	ledgerDir := t.TempDir()
+	ledger := core.Open(ledgerDir)
+
+	// A proposal recorded before the resolution.inputs lookup amendment
+	// existed -- no Lookup field at all.
+	p := &core.Proposal{
+		SchemaVersion: core.SchemaVersion,
+		Stack:         "payments",
+		Kind:          core.KindAdoption,
+		Intent:        core.Intent{Summary: "x"},
+		Delta:         core.Delta{Creates: []json.RawMessage{adoptedNode("payments.fake_widget.widget-no-lookup")}},
+		Resolution: core.Resolution{
+			ResolvedAt: "2026-07-16T00:00:00Z",
+			Inputs: []core.ResolutionInput{
+				{Kind: "live_state", Resource: "payments.fake_widget.widget-no-lookup", ObservedHash: "deadbeef"},
+			},
+		},
+		Acceptance: &core.Acceptance{Method: "local", Approvers: []string{"roozbeh"}, AcceptedAt: "2026-07-16T00:00:00Z"},
+		Status:     core.StatusAccepted,
+	}
+	setFixtureID(t, p)
+	if err := ledger.Append(p); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := runUbx(t, []string{"FAKEPROVIDER_MODE=ok-v6"}, "scan", "--stack", "payments", "--ledger-dir", ledgerDir, "--provider", fakeProviderBinary)
+	if err == nil {
+		t.Fatal("expected a non-nil error (exit code 2) for an unreadable resource")
+	}
+	var exitErr *ExitCodeError
+	if !errors.As(err, &exitErr) {
+		t.Fatalf("expected an *ExitCodeError, got: %T (%v)", err, err)
+	}
+	if exitErr.Code != 2 {
+		t.Fatalf("Code = %d, want 2", exitErr.Code)
+	}
+	if !strings.Contains(out, "unreadable: payments.fake_widget.widget-no-lookup") || !strings.Contains(out, "no lookup key recorded") {
+		t.Fatalf("expected an unreadable/no-lookup classification, got: %s", out)
+	}
+	if !strings.Contains(out, "1 resource(s) scanned, 0 drifted, 0 proposal(s) saved, 1 unreadable") {
+		t.Fatalf("expected a 1-unreadable summary, got: %s", out)
+	}
+}
+
+func TestScanFleet_ProviderFailureMidFleet_ContinuesWalk(t *testing.T) {
+	ledgerDir := t.TempDir()
+	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
+	adoptViaCLI(t, ledgerDir, "payments", "fake_widget", "widget-ok", `{"name":"widget-ok","tags":{"env":"prod"}}`, env)
+
+	// A second resource of a type the fake provider doesn't serve at all
+	// -- core.ErrUnknownResourceType, a real per-resource provider failure,
+	// not a hand-crafted one.
+	ledger := core.Open(ledgerDir)
+	unknownAddr := core.Address{Stack: "payments", Type: "aws_totally_made_up", Name: "widget-unknown-type"}
+	unknownProposal := &core.Proposal{
+		SchemaVersion: core.SchemaVersion,
+		Stack:         "payments",
+		Parent:        mustHead(t, ledger),
+		Kind:          core.KindAdoption,
+		Intent:        core.Intent{Summary: "x"},
+		Delta:         core.Delta{Creates: []json.RawMessage{adoptedNode(unknownAddr.String())}},
+		Resolution: core.Resolution{
+			ResolvedAt: "2026-07-16T00:00:00Z",
+			Inputs: []core.ResolutionInput{
+				{Kind: "live_state", Resource: unknownAddr.String(), ObservedHash: "deadbeef", Lookup: []byte(`{"id":"x"}`)},
+			},
+		},
+		Acceptance: &core.Acceptance{Method: "local", Approvers: []string{"roozbeh"}, AcceptedAt: "2026-07-16T00:00:00Z"},
+		Status:     core.StatusAccepted,
+	}
+	setFixtureID(t, unknownProposal)
+	if err := ledger.Append(unknownProposal); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := runUbx(t, append(env, "FAKEPROVIDER_EXTRA_TAG=mutated=yes"), "scan", "--stack", "payments", "--ledger-dir", ledgerDir, "--provider", fakeProviderBinary)
+	if err == nil {
+		t.Fatal("expected a non-nil error (exit code 2) -- one resource is unreadable")
+	}
+	var exitErr *ExitCodeError
+	if !errors.As(err, &exitErr) || exitErr.Code != 2 {
+		t.Fatalf("expected exit code 2, got: %v", err)
+	}
+	// The walk must have continued past the failing resource: the good one
+	// comes after it, and its drift is in the report.
+	if !strings.Contains(out, "payments.fake_widget.widget-ok") {
+		t.Fatalf("expected the good resource's drift reported, got: %s", out)
+	}
+	if !strings.Contains(out, "unreadable: payments.aws_totally_made_up.widget-unknown-type") {
+		t.Fatalf("expected the bad resource reported unreadable, got: %s", out)
+	}
+	if !strings.Contains(out, "unknown resource type") {
+		t.Fatalf("expected the underlying error surfaced, got: %s", out)
+	}
+	if !strings.Contains(out, "2 resource(s) scanned, 1 drifted, 1 proposal(s) saved, 1 unreadable") {
+		t.Fatalf("expected a mixed drifted/unreadable summary, got: %s", out)
+	}
+}
+
+// TestScanFleet_MixedDriftedAndUnreadable_SummaryCorrectness covers a single
+// walk with more than one non-clean classification at once (clean is
+// already covered in isolation by TestScanFleet_AllClean_ExitZero; every
+// fake_widget resource in one launched provider process shares
+// FAKEPROVIDER_EXTRA_TAG's effect, so a clean+drifted split within the same
+// invocation isn't reachable with this fixture -- drifted+unreadable
+// together already exercises the summary math and exit-code precedence
+// that matters).
+func TestScanFleet_MixedDriftedAndUnreadable_SummaryCorrectness(t *testing.T) {
+	ledgerDir := t.TempDir()
+	adoptEnv := []string{"FAKEPROVIDER_MODE=ok-v6"}
+	adoptViaCLI(t, ledgerDir, "payments", "fake_widget", "widget-mix-drifted", `{"name":"widget-mix-drifted","tags":{"env":"prod"}}`, adoptEnv)
+
+	// A second resource with no recorded lookup at all -- unreadable,
+	// independent of the fake provider's own behavior.
+	ledger := core.Open(ledgerDir)
+	p := &core.Proposal{
+		SchemaVersion: core.SchemaVersion,
+		Stack:         "payments",
+		Parent:        mustHead(t, ledger),
+		Kind:          core.KindAdoption,
+		Intent:        core.Intent{Summary: "x"},
+		Delta:         core.Delta{Creates: []json.RawMessage{adoptedNode("payments.fake_widget.widget-mix-nolookup")}},
+		Resolution: core.Resolution{
+			ResolvedAt: "2026-07-16T00:00:00Z",
+			Inputs: []core.ResolutionInput{
+				{Kind: "live_state", Resource: "payments.fake_widget.widget-mix-nolookup", ObservedHash: "deadbeef"},
+			},
+		},
+		Acceptance: &core.Acceptance{Method: "local", Approvers: []string{"roozbeh"}, AcceptedAt: "2026-07-16T00:00:00Z"},
+		Status:     core.StatusAccepted,
+	}
+	setFixtureID(t, p)
+	if err := ledger.Append(p); err != nil {
+		t.Fatal(err)
+	}
+
+	driftEnv := []string{"FAKEPROVIDER_MODE=ok-v6", "FAKEPROVIDER_EXTRA_TAG=mutated=yes"}
+	out, err := runUbx(t, driftEnv, "scan", "--stack", "payments", "--ledger-dir", ledgerDir, "--provider", fakeProviderBinary)
+	if err == nil {
+		t.Fatal("expected a non-nil error (exit code 2, unreadable wins over drifted)")
+	}
+	var exitErr *ExitCodeError
+	if !errors.As(err, &exitErr) || exitErr.Code != 2 {
+		t.Fatalf("expected exit code 2 (unreadable outranks drifted), got: %v", err)
+	}
+	if !strings.Contains(out, "payments.fake_widget.widget-mix-drifted") {
+		t.Fatalf("expected widget-mix-drifted reported drifted, got: %s", out)
+	}
+	if !strings.Contains(out, "unreadable: payments.fake_widget.widget-mix-nolookup") {
+		t.Fatalf("expected widget-mix-nolookup reported unreadable, got: %s", out)
+	}
+	if !strings.Contains(out, "2 resource(s) scanned, 1 drifted, 1 proposal(s) saved, 1 unreadable") {
+		t.Fatalf("expected a correct 1-drifted/1-unreadable summary, got: %s", out)
+	}
+}
+
+func TestScanFleet_ProviderLaunchFailure_ExitTwo(t *testing.T) {
+	ledgerDir := t.TempDir()
+	adoptViaCLI(t, ledgerDir, "payments", "fake_widget", "widget-launch-fail", `{"name":"widget-launch-fail","tags":{"env":"prod"}}`, []string{"FAKEPROVIDER_MODE=ok-v6"})
+
+	// FAKEPROVIDER_MODE explicitly cleared this time (t.Setenv from the
+	// adopt call above otherwise persists for the rest of this test) --
+	// the provider process itself fails to complete its handshake, a
+	// whole-command failure, not a per-resource one.
+	_, err := runUbx(t, []string{"FAKEPROVIDER_MODE="}, "scan", "--stack", "payments", "--ledger-dir", ledgerDir, "--provider", fakeProviderBinary)
+	if err == nil {
+		t.Fatal("expected an error when the provider itself fails to launch")
+	}
+	var exitErr *ExitCodeError
+	if !errors.As(err, &exitErr) {
+		t.Fatalf("expected an *ExitCodeError, got: %T (%v)", err, err)
+	}
+	if exitErr.Code != 2 {
+		t.Fatalf("Code = %d, want 2", exitErr.Code)
+	}
+	if exitErr.Err == nil {
+		t.Fatal("expected a wrapped error describing the launch failure")
+	}
+}

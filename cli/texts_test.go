@@ -33,7 +33,7 @@ func fakeIsAWS(t *testing.T) {
 
 var (
 	quotedCommand = regexp.MustCompile("(?:[\"`']|next: |[Rr]un )ubx ([a-z][a-z-]*)|^ubx ([a-z][a-z-]*)(?:$| %| <| --)")
-	removedNamed  = regexp.MustCompile(`\bubx (` + strings.Join(removedCommands, "|") + `)\b`)
+	removedNamed  = regexp.MustCompile(`\bubx (` + strings.Join(removedCommands, "|") + `)\b|[a-z]/(` + strings.Join(removedCommands, "|") + `)/[a-z]`)
 	namedFlag     = regexp.MustCompile(`(?:^|[\s"` + "`" + `(/])--([a-z][a-z0-9-]*)`)
 )
 
@@ -56,7 +56,7 @@ func TestTexts_NameOnlyWhatExists(t *testing.T) {
 		}
 	}
 	walk(NewRootCmd())
-	if len(all) < 25 {
+	if len(all) < 20 {
 		t.Fatalf("only %d commands", len(all))
 	}
 
@@ -227,11 +227,12 @@ func TestScan_NoAuditLogForTheProvider(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v: %s", err, shipped)
 	}
-	blamed, err := runUbx(t, nil, "blame", "payments.fake_widget.w", "--ledger-dir", ledgerDir)
-	if err != nil || !strings.Contains(blamed, "unattributed (ubx has no audit log to read for this provider)") {
-		t.Errorf("blame: %v: %s", err, blamed)
+	why, _ := whyOf(t, ledgerDir, "payments.fake_widget.w")
+	told := why.Words[core.ReasonNoAuditLog]
+	if a := why.Records[0].Attribution; a == nil || a.UnattributedReason != core.ReasonNoAuditLog || !strings.Contains(told, "ubx has no audit log to read for this provider") {
+		t.Errorf("why: %+v, %q", a, told)
 	}
-	for where, text := range map[string]string{"scan": out, "ship": shipped, "blame": blamed} {
+	for where, text := range map[string]string{"scan": out, "ship": shipped, "why": told} {
 		for _, not := range []string{"CloudTrail", "cloudtrail", "re-scan"} {
 			if strings.Contains(text, not) {
 				t.Errorf("%s says %q: %s", where, not, text)

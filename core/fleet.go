@@ -6,7 +6,7 @@ import (
 	"sort"
 )
 
-// FleetEntry is one resource's ledger-recorded state, as `ubx status`
+// FleetEntry is one resource's ledger-recorded state, as the state tool
 // reports it (ubiquex-knowledge/records/retired/architecture.md — Fleet status). Kind/ProposalID/
 // AcceptedAt describe the last proposal that took effect on Address, not
 // Ledger.Head() (the single global chain head, an unrelated concept) — see

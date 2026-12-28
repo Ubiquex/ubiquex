@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/ubiquex/ubiquex/core"
 )
 
 var acceptedIDPattern = regexp.MustCompile(`accepted ([0-9a-f]{64}) \(stack`)
@@ -49,12 +51,8 @@ func TestShip_AdoptionProposal_InlineAccept_RecordOnlySucceeds(t *testing.T) {
 		t.Fatalf("expected the record-only success message, got: %s", shipOut)
 	}
 
-	whyOut, err := runUbx(t, env, "why", "payments.fake_widget.widget-new", "--ledger-dir", ledgerDir)
-	if err != nil {
-		t.Fatalf("ubx why: %v\noutput: %s", err, whyOut)
-	}
-	if !strings.Contains(whyOut, "adoption") {
-		t.Fatalf("expected the adoption to really be recorded (accepted, not just previewed), got: %s", whyOut)
+	if why, text := whyOf(t, ledgerDir, "payments.fake_widget.widget-new"); why.Records[0].Kind != core.KindAdoption {
+		t.Fatalf("expected the adoption to really be recorded (accepted, not just previewed), got: %s", text)
 	}
 }
 

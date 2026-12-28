@@ -5,50 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-	"time"
 )
-
-func TestRelativeTime_Buckets(t *testing.T) {
-	now := time.Date(2026, 9, 8, 12, 0, 0, 0, time.UTC)
-	cases := []struct {
-		ago  time.Duration
-		want string
-	}{
-		{10 * time.Second, "just now"},
-		{60 * time.Second, "a minute ago"},
-		{9 * time.Minute, "9 minutes ago"},
-		{90 * time.Minute, "an hour ago"},
-		{5 * time.Hour, "5 hours ago"},
-		{30 * time.Hour, "yesterday"},
-		{5 * 24 * time.Hour, "5 days ago"},
-		{40 * 24 * time.Hour, "a month ago"},
-		{400 * 24 * time.Hour, "a year ago"},
-	}
-	for _, c := range cases {
-		ts := now.Add(-c.ago).Format(time.RFC3339)
-		if got := relativeTime(ts, now); got != c.want {
-			t.Errorf("relativeTime(%s ago) = %q, want %q", c.ago, got, c.want)
-		}
-	}
-}
-
-// A malformed timestamp is shown, not swallowed. A ledger holding one is
-// telling you something, and rendering a plausible "just now" over it
-// would hide exactly the anomaly worth seeing.
-func TestRelativeTime_MalformedPassesThrough(t *testing.T) {
-	if got := relativeTime("not-a-time", time.Now()); got != "not-a-time" {
-		t.Errorf("got %q, want the input verbatim", got)
-	}
-}
-
-// Clock skew, or a doctored ledger, must not render as "-3 minutes ago".
-func TestRelativeTime_FutureIsCalledOut(t *testing.T) {
-	now := time.Date(2026, 9, 8, 12, 0, 0, 0, time.UTC)
-	ts := now.Add(time.Hour).Format(time.RFC3339)
-	if got := relativeTime(ts, now); !strings.Contains(got, "in the future") {
-		t.Errorf("got %q, want it called out as a future timestamp", got)
-	}
-}
 
 func TestFlattenAttrs_DottedLeaves(t *testing.T) {
 	raw := []byte(`{"env":"prod","nested":{"a":1,"b":[true,null]},"empty":{},"none":[]}`)
@@ -101,6 +58,23 @@ func TestRenderConfigAttr_EmbeddedJSONStringStaysABlock(t *testing.T) {
 	}
 }
 
+// A number is printed as it is in the plan: a reader who approves one with
+// more digits than a float holds must not see another one.
+func TestRenderConfigAttr_NumbersKeepTheirDigits(t *testing.T) {
+	for name, raw := range map[string]string{
+		"a number":         `9007199254740993`,
+		"in an object":     `{"id":9007199254740993}`,
+		"in a list":        `[9007199254740993]`,
+		"in a JSON string": `"{\"id\":9007199254740993,\"more\":[123456789012345678901.5]}"`,
+	} {
+		var buf bytes.Buffer
+		renderConfigAttr(&buf, plainStyler(), "  ", "attr", []byte(raw))
+		if out := buf.String(); !strings.Contains(out, "9007199254740993") || strings.Contains(raw, "8901.5") && !strings.Contains(out, "123456789012345678901.5") {
+			t.Errorf("%s: %s", name, out)
+		}
+	}
+}
+
 func TestRenderConfigAttr_ObjectFlattens(t *testing.T) {
 	var buf bytes.Buffer
 	renderConfigAttr(&buf, plainStyler(), "  ", "tags", []byte(`{"env":"prod","team":"billing"}`))
@@ -113,49 +87,12 @@ func TestRenderConfigAttr_ObjectFlattens(t *testing.T) {
 	}
 }
 
-// Every ordinary ship writes pending, in_flight and shipped inside one
-// second, so printing a line each printed the same timestamp three times
-// and said nothing.
-func TestCollapseTransitions_SameSecondCollapses(t *testing.T) {
-	now := time.Date(2026, 9, 8, 12, 0, 0, 0, time.UTC)
-	at := now.Add(-time.Minute).Format(time.RFC3339)
-	lines := collapseTransitions(plainStyler(), []transitionView{
-		{State: "pending", At: at},
-		{State: "in_flight", At: at},
-		{State: "applied", At: at, OK: true},
-	}, "", now)
-	if len(lines) != 1 {
-		t.Fatalf("expected one collapsed line, got %d: %v", len(lines), lines)
-	}
-	if !strings.Contains(lines[0], "shipped") || !strings.Contains(lines[0], "a minute ago") {
-		t.Errorf("got %q, want the terminal state and a relative time", lines[0])
-	}
-}
-
-// A transition carrying a real Detail is where a retry or a provider
-// message lives, and those are worth their own lines.
-func TestCollapseTransitions_DetailKeepsEveryStep(t *testing.T) {
-	now := time.Date(2026, 9, 8, 12, 0, 0, 0, time.UTC)
-	at := now.Add(-time.Minute).Format(time.RFC3339)
-	lines := collapseTransitions(plainStyler(), []transitionView{
-		{State: "pending", At: at},
-		{State: "unknown_post_timeout", At: at, Detail: "verifying via a read-back"},
-		{State: "applied", At: at, OK: true},
-	}, "destroyed", now)
-	if len(lines) != 3 {
-		t.Fatalf("expected every step when one carries a detail, got %d: %v", len(lines), lines)
-	}
-	if !strings.Contains(lines[2], "(destroyed)") {
-		t.Errorf("expected the terminal outcome annotated, got %q", lines[2])
-	}
-}
-
-// Structure is dim, hashes yellow, values red, the approver blue. A
+// Structure is dim, hashes yellow, values red. A
 // disabled styler emits none of it, which is what NO_COLOR and a non-TTY
 // both resolve to.
 func TestReadViewPalette_PlainStylerEmitsNoANSI(t *testing.T) {
 	st := plainStyler()
-	line := readGroup(st, st.Hash("abc123"), st.Approver("roozbeh"), st.Dim("just now"))
+	line := st.Hash("abc123") + st.Dim("just now")
 	if strings.Contains(line, "\x1b[") {
 		t.Fatalf("a disabled styler emitted ANSI: %q", line)
 	}
@@ -170,9 +107,6 @@ func TestReadViewPalette_EnabledUsesTheRatifiedColors(t *testing.T) {
 	st := &styler{enabled: true}
 	if !strings.Contains(st.Hash("abc123"), ansiYellow) {
 		t.Error("a hash should render yellow")
-	}
-	if !strings.Contains(st.Approver("roozbeh"), ansiBlue) {
-		t.Error("an approver should render blue")
 	}
 	attr := st.Attr("tags.env", `"prod"`)
 	if !strings.Contains(attr, ansiYellow) || !strings.Contains(attr, ansiRed) {

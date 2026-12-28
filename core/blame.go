@@ -10,8 +10,8 @@ import (
 	"github.com/ubiquex/ubiquex/internal/attrpath"
 )
 
-// BlameEntry is one dot-path attribute's own provenance -- ubx blame's
-// own "git blame for infrastructure" unit: the value as currently folded
+// BlameEntry is one dot-path attribute's own provenance, the unit of
+// "git blame for infrastructure": the value as currently folded
 // (which may itself be a $redacted marker, inherited verbatim from
 // whichever proposal set it -- redaction happens at the provider
 // boundary, long before a value ever reaches the ledger, so there is

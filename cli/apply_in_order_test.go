@@ -92,9 +92,7 @@ func TestApply_OneAtATime(t *testing.T) {
 	g.why(t, map[string]any{"subject": "payments.fake_widget.mine"})
 	callTool(t, g.session, "state", map[string]any{"stack": "payments"})
 	g.plan(t, createWidget("new"))
-	for _, args := range [][]string{{"why", accepted}, {"history"}, {"status"}, {"verify"}} {
-		ubx(t, append(args, "--ledger-dir", g.root)...)
-	}
+	ubx(t, "verify", "--ledger-dir", g.root)
 
 	release()
 	if out := g.apply(t, accepted); out.Outcome != outcomeApplied {

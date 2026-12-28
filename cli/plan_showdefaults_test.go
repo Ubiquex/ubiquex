@@ -238,3 +238,13 @@ func TestPlan_ShowDefaults_TTY_CollapsedLineIsPurple_NOCOLORStripsIt(t *testing.
 		t.Fatalf("expected the collapsed text to still render plainly under NO_COLOR, got: %s", noColorOut)
 	}
 }
+
+// lineContaining returns the first line of out containing needle, or "".
+func lineContaining(out, needle string) string {
+	for _, line := range strings.Split(out, "\n") {
+		if strings.Contains(line, needle) {
+			return line
+		}
+	}
+	return ""
+}

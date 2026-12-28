@@ -7,8 +7,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ubiquex/ubiquex/core"
 )
 
 // requireDeno skips a test when the real deno binary isn't on PATH --
@@ -86,15 +89,20 @@ func TestResolveFromCode_SimpleCreate(t *testing.T) {
 	}
 	changeID := mustExtractID(t, acceptOut)
 
-	whyOut, err := runUbx(t, env, "why", changeID, "--ledger-dir", ledgerDir)
-	if err != nil {
-		t.Fatalf("ubx why (from-code change): %v\noutput: %s", err, whyOut)
+	requireFromDocument(t, ledgerDir, changeID, entryPath)
+}
+
+// requireFromDocument fails unless the ledger has id as a change that came
+// from the program at path.
+func requireFromDocument(t *testing.T, ledgerDir, id, path string) {
+	t.Helper()
+	why, text := whyOf(t, ledgerDir, id)
+	rec := why.Records[0]
+	if rec.Kind != core.KindChange {
+		t.Fatalf("why output missing change kind: %s", text)
 	}
-	if !strings.Contains(whyOut, "change") {
-		t.Fatalf("why output missing change kind: %s", whyOut)
-	}
-	if !strings.Contains(whyOut, "document "+entryPath) {
-		t.Fatalf("why output missing the document provenance source: %s", whyOut)
+	if !slices.ContainsFunc(rec.Sources, func(s whyServedSource) bool { return s.Kind == core.SourceKindDocument && s.Ref == path }) {
+		t.Fatalf("why output missing the document provenance source: %s", text)
 	}
 }
 
@@ -169,13 +177,7 @@ func TestResolveFromCode_Go_SimpleCreate(t *testing.T) {
 	}
 	changeID := mustExtractID(t, acceptOut)
 
-	whyOut, err := runUbx(t, env, "why", changeID, "--ledger-dir", ledgerDir)
-	if err != nil {
-		t.Fatalf("ubx why (from-code go change): %v\noutput: %s", err, whyOut)
-	}
-	if !strings.Contains(whyOut, "document "+entryPath) {
-		t.Fatalf("why output missing the document provenance source: %s", whyOut)
-	}
+	requireFromDocument(t, ledgerDir, changeID, entryPath)
 }
 
 // TestResolveFromCode_Go_MissingRequiredAttribute_Refused is UBI-90's own
@@ -269,13 +271,7 @@ func TestResolveFromCode_Py_SimpleCreate(t *testing.T) {
 	}
 	changeID := mustExtractID(t, acceptOut)
 
-	whyOut, err := runUbx(t, env, "why", changeID, "--ledger-dir", ledgerDir)
-	if err != nil {
-		t.Fatalf("ubx why (from-code py change): %v\noutput: %s", err, whyOut)
-	}
-	if !strings.Contains(whyOut, "document "+entryPath) {
-		t.Fatalf("why output missing the document provenance source: %s", whyOut)
-	}
+	requireFromDocument(t, ledgerDir, changeID, entryPath)
 }
 
 func TestResolveFromCode_MutuallyExclusiveWithPositionalArg(t *testing.T) {

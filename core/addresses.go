@@ -3,11 +3,9 @@ package core
 import "fmt"
 
 // AddressEntry is one resource this ledger holds or has held, active or
-// (with includeTombstoned) destroyed -- the ledger-level half of
-// `ubx addresses` (UBI-48, the fourth of the read-only projection quartet).
-// Deliberately narrower than FleetEntry: no Lookup (addresses' own job is
-// "what can I reference," not "how would status re-observe this
-// resource"), but the same Provider *ProviderRef a caller needs to fetch
+// (with includeTombstoned) destroyed. Deliberately narrower than FleetEntry:
+// no Lookup (its question is "what does this ledger hold," not "how would a
+// scan re-observe this resource"), but the same Provider *ProviderRef a caller needs to fetch
 // the real schema this address's own referenceable attributes are drawn
 // from, at the version this address itself was actually built against --
 // never whatever a stack's [providers] table happens to pin today.
@@ -29,8 +27,7 @@ type AddressEntry struct {
 // canonical address string. With includeTombstoned false this is exactly
 // Fleet(stack)'s own address set: both read resourcesOverChain. true also
 // returns every resource that was destroyed and not created again, each
-// annotated Tombstoned/TombstonedBy, since `ubx addresses --all` is an
-// inventory that includes history.
+// annotated Tombstoned/TombstonedBy.
 func (l *Ledger) Addresses(stack string, includeTombstoned bool) ([]AddressEntry, error) {
 	chain, err := l.Chain()
 	if err != nil {

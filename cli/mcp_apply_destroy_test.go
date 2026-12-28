@@ -120,9 +120,8 @@ func TestMCPApply_ChangedDestroyTargetStopsTheChange(t *testing.T) {
 	if !strings.Contains(printed, "in the CLI: `ubx scan --propose adopt`") || !strings.Contains(printed, "Over MCP: `plan` with `reconcile`") {
 		t.Errorf("the recorded error does not say what to do on both sides: %s", printed)
 	}
-	why, err := runUbx(t, nil, "why", hash, "--ledger-dir", h.root)
-	if err != nil || !strings.Contains(why, "refused") {
-		t.Errorf("ubx why: %v\n%s", err, why)
+	if w := h.why(t, map[string]any{"subject": hash}); w.Records[0].Applied.Outcome != outcomeRefused {
+		t.Errorf("why: %+v", w.Records[0].Applied)
 	}
 	// The record itself still has the ledger's own word.
 	doc, _ := runUbx(t, nil, "ship", hash, "--provider", fakeProviderBinary, "--ledger-dir", h.root, "--json")
@@ -214,8 +213,7 @@ func TestMCPApply_ExcusedDifferenceIsRecorded(t *testing.T) {
 			t.Errorf("detail does not say %q: %s", want, b.Reconciliation[0].Detail)
 		}
 	}
-	printed, err := runUbx(t, nil, "why", hash, "--ledger-dir", h.root)
-	if err != nil || !strings.Contains(printed, "present_differs_excused") || !strings.Contains(printed, "tags.touched_by") {
-		t.Errorf("ubx why: %v\n%s", err, printed)
+	if _, text := whyOf(t, h.root, hash); !strings.Contains(text, "present_differs_excused") || !strings.Contains(text, "tags.touched_by") {
+		t.Errorf("why: %s", text)
 	}
 }

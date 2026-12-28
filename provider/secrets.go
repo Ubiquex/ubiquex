@@ -16,8 +16,8 @@ import (
 // Secrets holds the sensitive attribute values that have passed through
 // one provider, so that they can be taken out of what the provider says
 // when it fails (UBI-349). A provider's error can quote what it was sent,
-// and an apply's errors are recorded in the ledger, where `ubx why` and
-// the why tool show them. Values are kept in memory only.
+// and an apply's errors are recorded in the ledger, where the why
+// tool shows them. Values are kept in memory only.
 //
 // It finds a value it has seen, as it was sent or in one of the encodings
 // forms lists. It cannot find one the provider made itself, changed or cut

@@ -86,18 +86,14 @@ func TestShip_ModifyRefusedAsStale_LedgerNeverLies(t *testing.T) {
 	// failed apply -- "accepted ... via local plan" already printed above
 	// the failure summary, and a re-run of `ubx ship <same hash>` would
 	// now find nothing in the plan store (it was consumed on accept) --
-	// confirmed indirectly below via `ubx why`, which only ever shows an
+	// confirmed indirectly below via why, which only ever shows an
 	// ACCEPTED proposal's own content.
-	whyOut, err := runUbx(t, nil, "why", "playground.fake_widget.ci-notifications", "--ledger-dir", ledgerDir)
-	if err != nil {
-		t.Fatalf("ubx why: %v\noutput: %s", err, whyOut)
-	}
-	if !strings.Contains(whyOut, "2 proposal(s)") {
-		t.Fatalf("expected the modify's own acceptance to still be recorded (2 proposals: create + the failed-to-ship modify), got: %s", whyOut)
+	if why, text := whyOf(t, ledgerDir, "playground.fake_widget.ci-notifications"); len(why.Records) != 2 {
+		t.Fatalf("expected the modify's own acceptance to still be recorded (2 proposals: create + the failed-to-ship modify), got: %s", text)
 	}
 
 	// The decisive assertion: ledger truth (core.Ledger.FoldState, what
-	// `ubx status --drift`/a future `ubx plan`/`resolve` against this
+	// `ubx scan`/a future `ubx plan`/`resolve` against this
 	// stack would all read) must still show the resource's ORIGINAL name
 	// -- the failed modify's own attempted rename never actually reached
 	// the real (fake) resource, so it must never be reported as if it

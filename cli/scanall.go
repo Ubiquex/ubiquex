@@ -27,7 +27,7 @@ import (
 // multi-provider stack -- when set, every enumerated resource gets its
 // provider inferred fresh by type (resolver.InferProvider) against the
 // declared set, since a tfstate-imported resource has no ledger history
-// of its own to fall back on at all (unlike cli/status.go's mixed
+// of its own to fall back on at all (unlike cli/scanfleet.go's mixed
 // legacy/explicit Fleet case). ProviderPath/Source/ProviderVersion are
 // ignored when Providers is non-empty, mirroring cli/resolve.go's own
 // established single-vs-multi branching convention.
@@ -95,7 +95,7 @@ func runScanAll(ctx context.Context, out io.Writer, opts scanAllOptions) error {
 	// UBI-43 session 5: a real [thirdparty_providers] table means every enumerated
 	// resource gets its provider inferred fresh by type, since a
 	// tfstate-imported resource has no ledger history to carry a recorded
-	// provider forward from at all (unlike cli/status.go's mixed legacy/
+	// provider forward from at all (unlike cli/scanfleet.go's mixed legacy/
 	// explicit Fleet case) -- built eagerly, not lazily, since virtually
 	// every resource in a multi-provider walk needs it.
 	var (

@@ -472,13 +472,13 @@ type stateToolInput struct {
 	Address string `json:"address,omitempty" jsonschema:"optional: one resource address (<stack>.<type>.<name>) to return the full recorded state of, every attribute and its current value. Omit to list the stack's resources without their values"`
 }
 
-// stateJSON is the format-1 payload of `ubx status --json`
-// (cli/status.go), which is not changed or forked, with one addition: the
-// folded state of one resource when an address is asked for.
+// stateJSON is statusJSON, and when an address is asked for, the folded state
+// of that resource and the provider the ledger recorded for it.
 type stateJSON struct {
 	statusJSON
-	Address string          `json:"address,omitempty"`
-	State   json.RawMessage `json:"state,omitempty"`
+	Address  string            `json:"address,omitempty"`
+	Provider *core.ProviderRef `json:"provider,omitempty"`
+	State    json.RawMessage   `json:"state,omitempty"`
 }
 
 func registerStateTool(server *mcp.Server, served *servedStacks) {
@@ -487,7 +487,8 @@ func registerStateTool(server *mcp.Server, served *servedStacks) {
 		Description: "Report what a served stack holds now, from its ledger: every live resource, with the last proposal that took effect on it (kind and proposal_id) and when that one was approved (accepted_at). " +
 			"One that was approved and not applied, or whose apply failed or was refused, changed nothing, so it is not the one named here; history lists it. " +
 			"Pass address to also get that one resource's full recorded state (every attribute's current value), which is what a modify " +
-			"in plan has to be written against. summary.proposals_total counts every proposal the stack has recorded, so a stack with no live " +
+			"in plan has to be written against, and provider, the source and version of the provider that the ledger recorded with the last change approved for that resource. " +
+			"It can be another version than the one in the stack's config, which is what schema answers from. An adopted resource has none until a change to it is approved, and one made with a provider that the config names by path has none at all. summary.proposals_total counts every proposal the stack has recorded, so a stack with no live " +
 			"resources can still have a history: if it has proposals and no resources, call history to see what happened. Reads the ledger only; it never contacts a provider, so it cannot say whether live " +
 			"infrastructure still matches. For that, call scan. The state is what ubx last recorded. An attribute that the provider does not return is there as ubx sent it, and nothing has checked it since. " +
 			"A sensitive value is returned as a fingerprint. That includes one an older ubx recorded in the clear, once a scan or plan of this stack has found it; until then it is returned as stored. " +
@@ -523,6 +524,17 @@ func registerStateTool(server *mcp.Server, served *servedStacks) {
 		}
 		if !found {
 			return nil, nil, fmt.Errorf("stack %s holds no live resource at %s. Call stacks to see the addresses it does hold", st.Name, in.Address)
+		}
+		fleet, err := ledger.Fleet(st.Name)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, e := range fleet {
+			if e.Address == addr {
+				if p := e.Provider; p != nil && *p != (core.ProviderRef{}) {
+					out.Provider = p
+				}
+			}
 		}
 		out.Address = addr.String()
 		out.State = folded

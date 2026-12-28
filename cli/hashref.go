@@ -11,15 +11,14 @@ import (
 
 // Resolving a proposal reference the way git resolves a commit.
 //
-// Every receipt and every `ubx history` line prints a 12-character
-// truncated hash. Six commands then refused it and demanded all 64:
-// `why` and two that are gone since with a validation error, and
-// `promote`, `revert-plan` and `writeback` with "proposal not found in
-// ledger", which is worse because the proposal does exist. `ship` alone
-// accepted a prefix, because it happened to resolve through
-// resolvePlanHash, which had always done prefix matching over
-// .ubx/plans/. So this was an inconsistency inside the tool rather than
-// a rule anyone had decided.
+// Every receipt prints a 12-character truncated hash. Six commands then
+// refused it and demanded all 64: three that are gone since with a
+// validation error, and `promote`, `revert-plan` and `writeback` with
+// "proposal not found in ledger", which is worse because the proposal does
+// exist. `ship` alone accepted a prefix, because it happened to resolve
+// through resolvePlanHash, which had always done prefix matching over
+// .ubx/plans/. So this was an inconsistency inside the tool rather than a
+// rule anyone had decided.
 //
 // Any unambiguous prefix resolves. Not "exactly 12": the display length
 // is a presentation choice that could change, and a reader pasting from

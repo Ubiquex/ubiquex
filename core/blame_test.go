@@ -293,8 +293,8 @@ func TestBlame_UnshippedCreate_NotFound(t *testing.T) {
 // claimed to mirror FoldState "mechanically," but its own modify loop had
 // no shipped-gate at all before this session -- an accepted-but-never-
 // attempted kind:change modify would attribute its own attempted value to
-// "who set this," exactly the same trust-boundary lie, just surfaced via
-// `ubx blame` instead of `ubx why`/`ubx status --drift`.
+// "who set this," exactly the same trust-boundary lie, just surfaced per
+// attribute.
 func TestBlame_UnshippedModify_AttributesNothingNew(t *testing.T) {
 	l := Open(t.TempDir())
 	addr := Address{Stack: "payments", Type: "fake_widget", Name: "main"}

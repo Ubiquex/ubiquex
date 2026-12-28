@@ -112,12 +112,8 @@ func TestResolveAcceptShip_NumericConfig_SurvivesEncodeUnchanged(t *testing.T) {
 	// -- proves the value actually survived a REAL cty-msgpack encode, a
 	// REAL gRPC call to a REAL separate process, and a REAL decode back --
 	// not just what ubx's own client claims to have sent.
-	whyOut, err := runUbx(t, env, "why", changeID, "--ledger-dir", ledgerDir)
-	if err != nil {
-		t.Fatalf("ubx why: %v\noutput: %s", err, whyOut)
-	}
-	if !strings.Contains(whyOut, "2592000") {
-		t.Fatalf("ubx why doesn't show the real applied message_retention_seconds=2592000 -- the value was corrupted somewhere in the real encode/wire round trip:\n%s", whyOut)
+	if _, text := whyOf(t, ledgerDir, changeID); !strings.Contains(text, "2592000") {
+		t.Fatalf("why doesn't show the real applied message_retention_seconds=2592000 -- the value was corrupted somewhere in the real encode/wire round trip:\n%s", text)
 	}
 }
 

@@ -15,8 +15,8 @@ import (
 	"github.com/ubiquex/ubiquex/core"
 )
 
-// UBI-309: what stacks and state need before `ubx addresses` and
-// `ubx status` can go.
+// UBI-309: what stacks and state have to say, now that no command lists what a
+// stack holds.
 
 func toolDescription(t *testing.T, session *mcp.ClientSession, name string) string {
 	t.Helper()
@@ -245,7 +245,7 @@ func TestMCPStacks_LedgerHasNoCredentials(t *testing.T) {
 }
 
 // TestMCP_ListsWhatStateFinds: whatever happened to a resource, stacks,
-// state, scan, `ubx addresses` and `ubx status` list the same addresses,
+// state and scan list the same addresses,
 // and state on each returns its state (UBI-336).
 func TestMCP_ListsWhatStateFinds(t *testing.T) {
 	l := &liveProviders{types: map[string][]string{"one": {"fake_widget"}}, live: func(_ context.Context, lookup string) (string, error) { return `{"id":"x"}`, nil }}
@@ -319,27 +319,8 @@ func TestMCP_ListsWhatStateFinds(t *testing.T) {
 	for _, r := range scanned.Resources {
 		fromScan = append(fromScan, r.Address)
 	}
-	cli := func(into any, args ...string) {
-		t.Helper()
-		out, err := runUbx(t, nil, append(args, "--ledger-dir", root, "--json")...)
-		if err != nil {
-			t.Fatalf("%v: %v\n%s", args, err, out)
-		}
-		if err := json.Unmarshal([]byte(out), into); err != nil {
-			t.Fatalf("%v: %v\n%s", args, err, out)
-		}
-	}
-	var status statusJSON
-	cli(&status, "status")
-	var inventory addressesJSON
-	cli(&inventory, "addresses")
-	var fromAddresses []string
-	for _, e := range inventory.Entries {
-		fromAddresses = append(fromAddresses, e.Address.Stack+"."+e.Address.Type+"."+e.Address.Name)
-	}
 	for what, got := range map[string][]string{
 		"stacks": listed.Stacks[0].Resources, "state": fromStatus(whole.statusJSON), "scan": fromScan,
-		"ubx status": fromStatus(status), "ubx addresses": fromAddresses,
 	} {
 		if g := names(got); g != want {
 			t.Errorf("%s lists %q, want %q", what, g, want)
@@ -359,10 +340,8 @@ func TestMCPState_LeavesDriftToScan(t *testing.T) {
 	if held.DriftChecked || held.Summary.Drifted != 0 || !strings.Contains(string(held.State), `"prod"`) {
 		t.Errorf("state: %+v\n%s", held.statusJSON, held.State)
 	}
-	for _, r := range held.Resources {
-		if r.Status != "" {
-			t.Errorf("state gives %v a status: %q", r.Address, r.Status)
-		}
+	if text := toolTextContent(t, callTool(t, g.session, "state", map[string]any{"stack": "payments", "address": address})); strings.Contains(text, `"status"`) {
+		t.Errorf("state gives a resource a status: %s", text)
 	}
 	if n := g.launches(t) - launched; n != 0 {
 		t.Errorf("state started the provider %d time(s)", n)

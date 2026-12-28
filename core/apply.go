@@ -257,7 +257,7 @@ func (l *Ledger) shippedCreateFold(proposalID string, addr Address) (result, loo
 // entry), so found alone is sufficient to know addr is tombstoned --
 // outcome (the last Reconciliation entry's own Outcome) is returned
 // alongside purely so a caller that wants to render WHICH of them
-// actually happened (`ubx why`) doesn't need its own separate fold.
+// actually happened (the why tool) doesn't need its own separate fold.
 func (l *Ledger) shippedDestroyFold(proposalID string, addr Address) (outcome string, found bool, err error) {
 	attempts, err := l.applyAttempts(proposalID)
 	if err != nil {
@@ -300,8 +300,8 @@ func (l *Ledger) shippedDestroyFold(proposalID string, addr Address) (outcome st
 // straight to ResourceFailed on that path, never reaching ResourceApplied
 // and never recording a ProviderResult) -- confirmed live, the founder's
 // own repro: a modify accepted into the ledger while the real resource
-// never actually changed, every reader of ledger truth (`ubx why`, `ubx
-// status --drift`, a future `ubx plan`/`resolve` against this stack)
+// never actually changed, every reader of ledger truth (the why tool, a
+// scan, a future `ubx plan`/`resolve` against this stack)
 // lied about it. A modify's own resulting STATE is still reconstructed by
 // FoldState's own walk over mod's paths, never substituted wholesale
 // from ProviderResult here (the minimal, surgical UBI-89 fix: gate the
@@ -351,8 +351,8 @@ func (l *Ledger) shippedModifyFold(proposalID string, addr Address) (lookup json
 // cumulative per-resource accounting for the proposal as of the end of
 // THIS attempt (including resources that were already applied in a prior
 // attempt and simply carried forward untouched) -- not just what this one
-// attempt itself newly did. This is a deliberate choice: a reader (a
-// future `ubx why`/`ubx status`) should be able to answer "what's the
+// attempt itself newly did. This is a deliberate choice: a reader (the
+// why or the state tool) should be able to answer "what's the
 // state of this proposal" from the single latest apply record alone,
 // without also folding every earlier attempt.
 type ApplySummary struct {

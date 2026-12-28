@@ -129,12 +129,8 @@ func TestShip_NoProviderRoute_RefusesBeforeAccepting(t *testing.T) {
 	if strings.Contains(shipAll, "via local plan") {
 		t.Fatalf("ship accepted the plan before discovering it had no provider: %s", shipAll)
 	}
-	historyOut, herr := runUbx(t, env, "history", "--stack", "payments", "--ledger-dir", ledgerDir)
-	if herr != nil {
-		t.Fatalf("ubx history: %v\noutput: %s", herr, historyOut)
-	}
-	if strings.Contains(historyOut, hash) {
-		t.Fatalf("the refused proposal was appended to the ledger anyway:\n%s", historyOut)
+	if head := ledgerHead(t, ledgerDir); head != "" {
+		t.Fatalf("a proposal was appended to the ledger anyway: %s, planned was %s", head, hash)
 	}
 }
 

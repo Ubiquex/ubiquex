@@ -11,8 +11,7 @@ import (
 // TestFleetWalks_AfterARenameThereIsNoDrift: a modify changed the attribute
 // that identifies the resource, and nothing has changed since. Every walk
 // that reads live state by the fleet's lookup used to read it by the old
-// key and report the rename back as drift (UBI-335): `ubx status --drift`,
-// the fleet scan, which also saved a proposal to record it, the walk
+// key and report the rename back as drift (UBI-335): the fleet scan, which also saved a proposal to record it, the walk
 // `ubx render --from-drift` uses, and the scan tool's walk.
 func TestFleetWalks_AfterARenameThereIsNoDrift(t *testing.T) {
 	noCloudCredentials(t)
@@ -26,11 +25,7 @@ func TestFleetWalks_AfterARenameThereIsNoDrift(t *testing.T) {
 }`, "rename")
 	provider := []string{"--stack", "payments", "--ledger-dir", root, "--provider", fakeProviderBinary}
 
-	out, err := runUbx(t, nil, append([]string{"status", "--drift"}, provider...)...)
-	if err != nil || !strings.Contains(out, "2 resource(s), 0 drifted, 0 unreadable") {
-		t.Errorf("ubx status --drift: %v\n%s", err, out)
-	}
-	out, err = runUbx(t, nil, append([]string{"scan", "--propose", "adopt"}, provider...)...)
+	out, err := runUbx(t, nil, append([]string{"scan", "--propose", "adopt"}, provider...)...)
 	if err != nil || !strings.Contains(out, "no drift: all 2 resource(s)") {
 		t.Errorf("ubx scan: %v\n%s", err, out)
 	}

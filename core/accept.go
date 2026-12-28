@@ -183,7 +183,7 @@ func localApprover() string {
 // pr_merge and pr_review were removed in UBI-300, with the pull-request
 // workflow that produced them. Records already written with them are
 // history and stay readable: their fields are still on Acceptance, the
-// chain they sit in still verifies, and ubx why and ubx verify still show
+// chain they sit in still verifies, and the why tool and ubx verify still show
 // them. Nothing can re-derive them any more, so they are reported as from
 // a removed method rather than as verified or failed.
 func RemovedAcceptanceMethod(method string) string {

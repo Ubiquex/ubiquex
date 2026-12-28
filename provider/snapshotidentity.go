@@ -26,7 +26,7 @@ const identityFilename = "identity.json"
 // excludes as unstable, so 10% of AWS resource types recorded no lookup
 // key at all and another 53% recorded one that could not re-find the
 // resource. Those resources could not be destroyed through ubx and, more
-// seriously, were never drift-monitored: status --drift counts them
+// seriously, were never drift-monitored: a scan counts them
 // unreadable rather than checking them.
 //
 // The snapshot carries it instead of the protocol because the schema is

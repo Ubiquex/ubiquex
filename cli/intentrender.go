@@ -238,9 +238,9 @@ func isPricedCostDelta(c core.CostDelta) bool {
 //
 // So the receipt states it directly rather than hoping prose does. A
 // proposal recording which neighbour head it resolved against is the
-// ledger argument in one line, and it was previously visible only in
-// `ubx why`'s pin chain, after the fact, or as JSON from
-// `ubx addresses`. It belongs on the receipt a reader is signing.
+// ledger argument in one line, and it was previously visible only
+// after the fact, once it was recorded. It belongs on the receipt a reader
+// is signing.
 //
 // Deduplicated by (ledger, head): several references into one neighbour
 // stack all pin the same head, and repeating the line once per reference
@@ -281,7 +281,7 @@ func renderPinnedHeads(out io.Writer, st *styler, inputs []core.ResolutionInput)
 // renderPinnedHeads above rendered cross_stack_pin entries and skipped
 // every other kind, a destroy's receipt said nothing, and neither did
 // `ubx ship --confirm-destroys`'s confirmation. It reached the
-// proposal JSON and `ubx why --json` and stopped there, which inverted
+// proposal JSON and stopped there, which inverted
 // the audience: an assistant reading raw JSON could see it and the
 // person signing could not. A gap recorded for a human's benefit and
 // shown only in JSON reads as diligence to whoever wrote it while

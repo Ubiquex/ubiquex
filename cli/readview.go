@@ -6,138 +6,15 @@ import (
 	"io"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/internal/attrpath"
 )
 
-// The shared shape every read command renders in.
-//
-// `ubx history`, `ubx status`, `ubx why` and `ubx blame` answer four
-// questions about the same ledger, and each one used to print in a
-// format of its own: history a two-space-separated line plus two
-// indented continuations, status a bare colon-separated line with no
-// header at all and a trailing count that read like a warning, why a
-// left-aligned key/value block, and blame alone with a real header and
-// grouped sections.
-//
-// blame was the only one with structure, so it became the pattern:
-//
-//	Title  subject · count
-//
-//	▸ <hash>  <kind>  · who · when
-//	    indented content
-//
-// Everything below exists so those four cannot drift apart again: one
-// header builder, one group builder, one attribute renderer, one clock.
-// A fifth read command should reach for these rather than invent a
-// sixth format.
-
-// readHeader builds the first line: a title, its subject, and a dim
-// trailer of facts about the whole view. The trailer is where a count
-// or a qualifier goes, never a line of its own at the bottom -- status
-// used to end with "1 resource(s) (ledger-only, no live comparison)",
-// which reads as a warning about something having gone wrong rather than
-// as a description of what you asked for.
-func readHeader(st *styler, title, subject string, facts ...string) string {
-	line := title
-	if subject != "" {
-		line += "  " + subject
-	}
-	kept := facts[:0]
-	for _, f := range facts {
-		if f != "" {
-			kept = append(kept, f)
-		}
-	}
-	if len(kept) > 0 {
-		line += " " + st.Dim("· "+strings.Join(kept, " · "))
-	}
-	return line
-}
-
-// readGroup builds a "▸ " group line: a lead (the hash, or a count of
-// attributes), then dim-separated facts. The marker and the separators
-// are structure, so both stay dim; the lead carries its own color from
-// the caller.
-func readGroup(st *styler, lead string, facts ...string) string {
-	line := st.Dim("▸ ") + lead
-	kept := facts[:0]
-	for _, f := range facts {
-		if f != "" {
-			kept = append(kept, f)
-		}
-	}
-	if len(kept) > 0 {
-		line += " " + st.Dim("· ") + strings.Join(kept, st.Dim(" · "))
-	}
-	return line
-}
-
-// relativeTime renders an RFC3339 timestamp as how long ago it was.
-//
-// Absolute timestamps are for machines. A reader scanning a history
-// wants "3 minutes ago", not a UTC instant they have to subtract from
-// the current time in their head, and `ubx why` was printing the same
-// second five times over because a resource's pending/in_flight/shipped
-// transitions all land inside one second.
-//
-// --json keeps the absolute value, unchanged and byte-identical: that is
-// the surface where an exact instant is the point.
-//
-// An unparseable timestamp is returned verbatim rather than swallowed. A
-// ledger that somehow holds a malformed time should show it, not hide it
-// behind a plausible-looking "just now".
-func relativeTime(ts string, now time.Time) string {
-	t, err := time.Parse(time.RFC3339, ts)
-	if err != nil {
-		return ts
-	}
-	d := now.Sub(t)
-	if d < 0 {
-		// A future timestamp is a real anomaly (clock skew, a doctored
-		// ledger). Say so rather than rendering "-3 minutes ago".
-		return "in the future (" + ts + ")"
-	}
-	switch {
-	case d < 45*time.Second:
-		return "just now"
-	case d < 90*time.Second:
-		return "a minute ago"
-	case d < time.Hour:
-		return fmt.Sprintf("%d minutes ago", int(d.Minutes()))
-	case d < 2*time.Hour:
-		return "an hour ago"
-	case d < 24*time.Hour:
-		return fmt.Sprintf("%d hours ago", int(d.Hours()))
-	case d < 48*time.Hour:
-		return "yesterday"
-	case d < 30*24*time.Hour:
-		return fmt.Sprintf("%d days ago", int(d.Hours()/24))
-	case d < 365*24*time.Hour:
-		months := int(d.Hours() / 24 / 30)
-		if months == 1 {
-			return "a month ago"
-		}
-		return fmt.Sprintf("%d months ago", months)
-	default:
-		years := int(d.Hours() / 24 / 365)
-		if years == 1 {
-			return "a year ago"
-		}
-		return fmt.Sprintf("%d years ago", years)
-	}
-}
+// How the terminal prints the attributes of a change, and its counts.
 
 // deltaCounts renders the three counts in the receipt's own compact
 // form, "+1 ~0 -0".
-//
-// history rendered these as "+1 create(s) ~0 change(s) -0 terminate(s)",
-// a second phrasing for the identical three numbers the receipt already
-// prints one way. The long form stays where it belongs, on the receipt's
-// own "delta:" line, which is a sentence about one proposal; a history
-// listing is a column, and a column wants the compact form.
 func deltaCounts(st *styler, creates, modifies, destroys int64) string {
 	return fmt.Sprintf("%s %s %s",
 		st.Green(fmt.Sprintf("+%d", creates)),
@@ -145,13 +22,12 @@ func deltaCounts(st *styler, creates, modifies, destroys int64) string {
 		st.Red(fmt.Sprintf("-%d", destroys)))
 }
 
-// flattenAttrs turns a nested config map into blame's own dotted, one
-// line per leaf form: tags.env: "prod", never a nested JSON block.
+// flattenAttrs turns a nested config map into a dotted, one line per
+// leaf form: tags.env: "prod", never a nested JSON block.
 //
 // The receipt used to open a brace for any object-valued attribute, so a
 // resource with three tags cost six lines and a reader had to track
-// indentation to know which key they were under. blame already flattened
-// and was the easiest of the four to read because of it.
+// indentation to know which key they were under.
 //
 // Values are rendered as compact JSON so a string keeps its quotes and a
 // number does not gain any: the quoting is what tells a reader which is
@@ -216,73 +92,14 @@ func compactJSON(v any) string {
 
 // flattenRaw is flattenAttrs over raw JSON, the shape most callers
 // actually hold. Unparseable JSON is surfaced verbatim under its own
-// key rather than dropped.
+// key rather than dropped. A number keeps all its digits.
 func flattenRaw(prefix string, raw []byte, out map[string]string) {
-	var v any
-	if err := json.Unmarshal(raw, &v); err != nil {
+	v, err := core.DecodeEmbedded(string(raw))
+	if err != nil {
 		out[prefix] = strings.TrimSpace(string(raw))
 		return
 	}
 	flattenAttrs(prefix, v, out)
-}
-
-// collapseTransitions renders one resource's ship lifecycle.
-//
-// pending, in_flight and shipped all land inside the same second on an
-// ordinary ship, so `ubx why` printed three lines carrying the identical
-// timestamp, and a five-transition destroy printed five. The timestamps
-// were not telling the reader anything, and the states were the same
-// states every successful ship has.
-//
-// So the ordinary case collapses to a single line naming the terminal
-// state and how long ago it happened. The steps are only worth printing
-// individually when one of them carries a real Detail, which is where a
-// retry, a wait, or a provider message actually lives.
-func collapseTransitions(st *styler, transitions []transitionView, outcome string, now time.Time) []string {
-	if len(transitions) == 0 {
-		return nil
-	}
-	interesting := false
-	for _, t := range transitions {
-		if t.Detail != "" {
-			interesting = true
-			break
-		}
-	}
-	last := transitions[len(transitions)-1]
-	terminal := displayResourceState(last.State)
-	if !interesting {
-		line := st.Green(terminal)
-		if !last.OK {
-			line = st.Red(terminal)
-		}
-		if outcome != "" {
-			line += " " + st.Dim("("+outcome+")")
-		}
-		return []string{line + " " + st.Dim(relativeTime(last.At, now))}
-	}
-	lines := make([]string, 0, len(transitions))
-	for i, t := range transitions {
-		line := displayResourceState(t.State) + " " + st.Dim(relativeTime(t.At, now))
-		if t.Detail != "" {
-			line += " " + st.Dim("--") + " " + t.Detail
-		}
-		if i == len(transitions)-1 && outcome != "" {
-			line += " " + st.Dim("("+outcome+")")
-		}
-		lines = append(lines, line)
-	}
-	return lines
-}
-
-// transitionView is the minimal shape collapseTransitions needs, so this
-// file does not depend on core's own record types and stays testable
-// with a literal.
-type transitionView struct {
-	State  string
-	At     string
-	Detail string
-	OK     bool
 }
 
 // sortedRawKeys is the stable iteration order the attribute renderers
@@ -300,7 +117,7 @@ func sortedRawKeys(m map[string]json.RawMessage) []string {
 // renderConfigAttr prints one config attribute, choosing between the two
 // forms that matter.
 //
-// Nested objects and arrays flatten to blame's dotted form, one leaf per
+// Nested objects and arrays flatten to a dotted form, one leaf per
 // line, which is what makes three tags three lines instead of six.
 //
 // A STRING value does not, and that distinction is the whole reason this

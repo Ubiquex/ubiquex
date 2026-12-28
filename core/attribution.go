@@ -60,7 +60,7 @@ const (
 	// EKS cluster/log group, unlike AWS's region or GCP's project, isn't
 	// implied by anything already on hand) and that configuration is
 	// absent. Distinct from ReasonNotLogged (attempted and denied/failed)
-	// -- an operator reading `ubx why` should be able to tell "I haven't
+	// -- an operator reading the why tool's answer should be able to tell "I haven't
 	// set this up" apart from "I set it up and it's failing."
 	ReasonNotConfigured = "not_configured"
 )

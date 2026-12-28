@@ -137,7 +137,7 @@ func TestFoldState_UnshippedModify_DoesNotFoldIntoCurrent(t *testing.T) {
 // confirmed as the founder's own live sequence. FoldState must still
 // report the PRE-modify value; the ledger's own append-only acceptance
 // record can't be un-recorded, but "current truth" (what every reader --
-// `ubx why`, `ubx status --drift`, a future `ubx plan`/`resolve` -- sees)
+// the why tool, a scan, a future `ubx plan`/`resolve` -- sees)
 // must never claim a change that never actually reached the real
 // resource.
 func TestFoldState_FailedModify_DoesNotFoldIntoCurrent(t *testing.T) {

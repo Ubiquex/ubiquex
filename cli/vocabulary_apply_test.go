@@ -12,9 +12,9 @@ import (
 // future regressions automatically," not just fixing the specific strings
 // this session found. Drives two independent real end-to-end flows against
 // the real fakeprovider subprocess -- a create/modify/ship (adopt, drift,
-// propose+accept a revert, ship it, status, why, a fleet-scoped scan) and,
+// propose+accept a revert, ship it, a fleet-scoped scan) and,
 // on a SEPARATE resource, a destroy flow (adopt, destroy, ship with
-// --confirm-destroys, why over the fully-destroyed chain) -- and
+// --confirm-destroys, verify and stats over the whole ledger) -- and
 // asserts none of the banned apply-family words ever appear in any of it.
 // Two separate resources, not one chained through both flows: fakeprovider
 // is a fresh, stateless subprocess per CLI invocation (its own "live"
@@ -38,7 +38,10 @@ func TestNoApplyVocabulary_AcrossRenderedOutput(t *testing.T) {
 	var rendered strings.Builder
 	run := func(args ...string) string {
 		t.Helper()
-		out, _ := runUbx(t, env, args...)
+		out, err := runUbx(t, env, args...)
+		if exitCode(err) == 2 {
+			t.Fatalf("ubx %s: %v\n%s", strings.Join(args, " "), err, out)
+		}
 		rendered.WriteString(out)
 		rendered.WriteString("\n")
 		return out
@@ -46,7 +49,6 @@ func TestNoApplyVocabulary_AcrossRenderedOutput(t *testing.T) {
 
 	// --- Resource 1: adopt -> drift -> propose+accept a revert -> ship it
 	// (the create/modify progress-narration path, UBI-75).
-	addr1 := "payments.fake_widget.vocab-check-revert"
 	adoptPath := filepath.Join(ledgerDir, "adopt.json")
 	adoptOut, err := runUbx(t, env, "scan",
 		"--provider", fakeProviderBinary,
@@ -82,14 +84,6 @@ func TestNoApplyVocabulary_AcrossRenderedOutput(t *testing.T) {
 	revertID := mustExtractID(t, revertOut)
 	run("ship", revertID, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
 
-	// status, both ledger-only and --drift (UBI-76's closing summary).
-	run("status", "--ledger-dir", ledgerDir)
-	run("status", "--drift", "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
-
-	// why, both the single-proposal-id view and the resource chain view.
-	run("why", revertID, "--ledger-dir", ledgerDir)
-	run("why", addr1, "--ledger-dir", ledgerDir)
-
 	// Fleet-scoped scan (scanfleet.go's own closing summary, UBI-76).
 	run("scan", "--provider", fakeProviderBinary, "--stack", "payments", "--ledger-dir", ledgerDir, "--no-attribution")
 
@@ -122,8 +116,9 @@ func TestNoApplyVocabulary_AcrossRenderedOutput(t *testing.T) {
 		t.Fatalf("ubx ship (destroy): %v\noutput: %s", err, shipDestroyOut)
 	}
 
-	// why one more time, now over the fully-destroyed chain.
-	run("why", addr2, "--ledger-dir", ledgerDir)
+	// The commands that report on the ledger as a whole, over all of it.
+	run("verify", "--ledger-dir", ledgerDir)
+	run("stats", "--ledger-dir", ledgerDir)
 
 	out := strings.ToLower(rendered.String())
 	// "applied" is NOT a substring of "apply" (the past tense drops the

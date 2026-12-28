@@ -57,18 +57,6 @@ const (
 	attributeForm = "<stack>.<type>.<name>.<attribute>"
 )
 
-// CrossTo is CrossForm for the attribute at to, in the ledger ledgerDir.
-func CrossTo(ledgerDir, to string) string {
-	quote := func(s string) string {
-		var b strings.Builder
-		enc := json.NewEncoder(&b)
-		enc.SetEscapeHTML(false) // a store's address has & in it
-		_ = enc.Encode(s)        // a string always encodes
-		return strings.TrimSpace(b.String())
-	}
-	return strings.NewReplacer(`"<ledger>"`, quote(ledgerDir), `"`+attributeForm+`"`, quote(to)).Replace(CrossForm)
-}
-
 // KeyPlacer is an optional SchemaInspector capability: whether what typeName
 // has at path can be an object with key in it. It is true if the schema does
 // not say.
@@ -194,8 +182,8 @@ func (c *markerCheck) walk(v interface{}, p place) {
 
 // literal refuses a string like "$ref:payments.aws_vpc.main.id". In JSON it has
 // to have an address, because a document can have a text that starts like that.
-// `ubx addresses` used to list what a stack has as "@payments.aws_vpc.main.id",
-// for a document that ubx no longer reads.
+// An older ubx listed what a stack has as "@payments.aws_vpc.main.id", for a
+// document that ubx no longer reads.
 func (c *markerCheck) literal(s string, p place) {
 	if rest, is := strings.CutPrefix(s, "@"); is {
 		if parts := strings.Split(rest, "."); len(parts) > 3 && c.knows(parts[1]) {

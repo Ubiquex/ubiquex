@@ -18,8 +18,8 @@ import (
 // "signed-flow drift resolution %" can and can't measure from ledger data
 // alone. This command's own job is flag parsing (the --since/--until
 // RFC3339 window, --stack) and rendering; no exit-1 concept (a stats
-// report is never itself a "finding" the way `ubx verify`/`ubx status
-// --drift` produce one) -- 0 on any successful report, including an
+// report is never itself a "finding" the way `ubx verify`/`ubx scan`
+// produce one) -- 0 on any successful report, including an
 // empty ledger, 2 on a genuine error.
 func newStatsCmd() *cobra.Command {
 	var (

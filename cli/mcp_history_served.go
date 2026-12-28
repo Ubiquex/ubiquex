@@ -14,14 +14,13 @@ import (
 // ubiquex-knowledge/plans/cli-to-mcp-migration.md §5). What has happened
 // in one served stack, newest first, in pages.
 //
-// It differs from `ubx history --json` in four ways. It returns only the
-// named stack's proposals: one git-local ledger can hold several stacks',
-// and the others in it are not served
+// It returns only the named stack's proposals: one git-local ledger can hold
+// several stacks', and the others in it are not served
 // (ubiquex-knowledge/decisions/0010-the-served-set-is-the-only-scope.md,
-// 2026-12-20 amendment). It returns a page at a time. It marks an
-// acceptance whose method no longer exists. And it says what became of each
-// proposal, and of each resource in it, so that what has happened in a stack
-// can be told from one answer (UBI-349).
+// 2026-12-20 amendment). It marks an acceptance whose method no longer
+// exists. And it says what became of each proposal, and of each resource in
+// it, so that what has happened in a stack can be told from one answer
+// (UBI-349).
 
 type historyServedInput struct {
 	Stack  string `json:"stack" jsonschema:"a stack name, as the stacks tool lists it"`
@@ -80,7 +79,7 @@ func registerServedHistoryTool(server *mcp.Server, served *servedStacks) {
 }
 
 // servedHistory is one page of stack's history out of chain (oldest
-// first, every stack the ledger holds). The entries are `ubx history --json`'s;
+// first, every stack the ledger holds).
 // Total and Truncated are about this stack alone, and Truncated is about
 // what is older than this page, so on the last page it is false however
 // many newer proposals before skipped.
@@ -108,7 +107,7 @@ func servedHistory(ledger *core.Ledger, chain []*core.Proposal, stack, before st
 		}
 		page = own[:end]
 	}
-	out := historyToJSONLimited(page, limit)
+	out := historyToJSON(page, limit)
 	out.Total = stackProposalCount(chain, stack)
 	for i := range out.Entries {
 		out.Entries[i].RemovedMethod = core.RemovedAcceptanceMethod(out.Entries[i].AcceptedVia) != ""
@@ -186,4 +185,89 @@ func historyToolLimit(requested int) int {
 	default:
 		return requested
 	}
+}
+
+type historyEntryJSON struct {
+	ID      string `json:"id"`
+	Kind    string `json:"kind"`
+	Summary string `json:"summary"`
+	// Outcome, ApplyFinishedAt, Resources and ResourcesOmitted are what became of
+	// it.
+	Outcome          string                `json:"outcome,omitempty"`
+	ApplyFinishedAt  string                `json:"apply_finished_at,omitempty"`
+	Resources        []historyResourceJSON `json:"resources,omitempty"`
+	ResourcesOmitted int                   `json:"resources_omitted,omitempty"`
+	// Restored is the proposal that a restore takes the stack back to.
+	Restored    string   `json:"restored,omitempty"`
+	ResolvedAt  string   `json:"resolved_at"`
+	Creates     int64    `json:"creates"`
+	Changes     int64    `json:"changes"`
+	Terminates  int64    `json:"terminates"`
+	Accepted    bool     `json:"accepted"`
+	AcceptedAt  string   `json:"accepted_at,omitempty"`
+	AcceptedBy  []string `json:"accepted_by,omitempty"`
+	AcceptedVia string   `json:"accepted_via,omitempty"`
+	// RemovedMethod marks an AcceptedVia that names a method that no
+	// longer exists (pr_merge, pr_review; UBI-300), under the name
+	// `ubx verify --json` uses for it.
+	RemovedMethod bool `json:"removed_method,omitempty"`
+}
+
+// historyResourceJSON is one resource a proposal sets out to change, and
+// what became of that.
+type historyResourceJSON struct {
+	Address string `json:"address"`
+	Op      string `json:"op"`
+	Outcome string `json:"outcome"`
+	Error   string `json:"error,omitempty"`
+}
+
+type historyJSON struct {
+	Format int `json:"format"`
+	// Words explains the outcomes that are not plain on their own.
+	Words   words              `json:"words,omitempty"`
+	Entries []historyEntryJSON `json:"entries"`
+	// Total is how many proposals the stack has, whatever the page holds.
+	// Truncated says that there are older ones than the last entry: an
+	// unbounded chain dumped into a model's context is a real cost with no
+	// ceiling, and a silently short list would read as a complete history.
+	Total     int  `json:"total"`
+	Truncated bool `json:"truncated"`
+}
+
+// historyToJSON is chain, oldest first, as entries, newest first, and at
+// most limit of them if limit is not 0. Total counts the whole chain, never
+// the emitted subset, so a truncated payload still reports how much history
+// exists.
+func historyToJSON(chain []*core.Proposal, limit int) historyJSON {
+	emit := len(chain)
+	if limit > 0 && limit < emit {
+		emit = limit
+	}
+	payload := historyJSON{
+		Format:    jsonFormatVersion,
+		Entries:   make([]historyEntryJSON, 0, emit),
+		Total:     len(chain),
+		Truncated: emit < len(chain),
+	}
+	for i := len(chain) - 1; i >= 0 && len(payload.Entries) < emit; i-- {
+		p := chain[i]
+		entry := historyEntryJSON{
+			ID:         p.ID,
+			Kind:       string(p.Kind),
+			Summary:    p.Intent.Summary,
+			ResolvedAt: p.Resolution.ResolvedAt,
+			Creates:    p.BlastRadius.Creates,
+			Changes:    p.BlastRadius.Modifies,
+			Terminates: p.BlastRadius.Destroys,
+		}
+		if p.Acceptance != nil {
+			entry.Accepted = true
+			entry.AcceptedAt = p.Acceptance.AcceptedAt
+			entry.AcceptedBy = p.Acceptance.Approvers
+			entry.AcceptedVia = p.Acceptance.Method
+		}
+		payload.Entries = append(payload.Entries, entry)
+	}
+	return payload
 }

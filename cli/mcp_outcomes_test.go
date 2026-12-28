@@ -233,22 +233,15 @@ func TestMCPHistory_ResourcesAreLimited(t *testing.T) {
 	}
 }
 
-// TestMCP_LastChangeIsOneThatTookEffect: state and `ubx status` name the
+// TestMCP_LastChangeIsOneThatTookEffect: state names the
 // create, not the destroy that was refused after it, and stacks does not
 // list the resource as destroyed.
 func TestMCP_LastChangeIsOneThatTookEffect(t *testing.T) {
 	h, created, _ := refusedDestroy(t)
 	var state stateJSON
 	callToolJSON(t, h.session, "state", map[string]any{"stack": "payments"}, &state)
-	printed, err := runUbx(t, nil, "status", "--ledger-dir", h.root, "--json")
-	if err != nil {
-		t.Fatalf("ubx status: %v\n%s", err, printed)
-	}
-	var status statusJSON
-	if err := json.Unmarshal([]byte(printed), &status); err != nil {
-		t.Fatal(err)
-	}
-	for what, resources := range map[string][]statusResourceJSON{"state": state.Resources, "ubx status": status.Resources} {
+	{
+		what, resources := "state", state.Resources
 		found := false
 		for _, r := range resources {
 			if r.Address.Name == "b" {
@@ -269,8 +262,7 @@ func TestMCP_LastChangeIsOneThatTookEffect(t *testing.T) {
 }
 
 // TestMCPWhy_SaysWhyItFailed: a provider's error, in full, with the steps
-// of the attempt, by proposal id. Everything `ubx why` prints under its
-// attempts is in the tool's answer.
+// of the attempt, by proposal id.
 func TestMCPWhy_SaysWhyItFailed(t *testing.T) {
 	h := newChangeHarness(t)
 	id := h.planApproved(t, map[string]any{"intent": map[string]any{"summary": "b, then last"}, "resources": []any{
