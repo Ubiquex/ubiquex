@@ -292,8 +292,11 @@ consistency shows its own work instead of sitting silent.`,
 				// accept`/a prior `ubx ship` -- already fully committed
 				// it). Recognized here, before ever trying and failing
 				// against executor.Ship's own ErrUnsupportedKind.
-				if isRecordOnlyKind(p.Kind) {
+				if p.Kind.OnlyRecords() {
 					fmt.Fprintf(out, "%s (%s) -- record-only, nothing to execute -- %s resolved\n", st.Hash(p.ID), p.Kind, st.Green("✓"))
+					if p.Kind == core.KindSettings {
+						fmt.Fprintln(out, settingsNotUsed)
+					}
 					return nil
 				}
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: proposal %s is kind %q -- ship only executes drift_revert or change proposals", p.ID, p.Kind)}
@@ -580,6 +583,9 @@ func confirmAndAccept(cmd *cobra.Command, ledger *core.Ledger, cfg *Config, st *
 	// still the plan being approved -- stack, age, and the blast radius --
 	// not a second full copy of it.
 	renderShipConfirmSummary(out, st, draft, age)
+	if err := writeSettings(out, draft); err != nil {
+		return nil, err
+	}
 	warnIfRecentUnattributedAdopt(out, st, draft)
 	// The last moment before a destroy is approved, and the only one where
 	// the human is being asked a direct question. renderPlanReceipt shows
@@ -700,7 +706,7 @@ func parseResolvedAt(p *core.Proposal) (time.Time, bool) {
 // attribute it for real. Warns, never blocks: the human still decides,
 // same as every other consent moment in this codebase.
 func warnIfRecentUnattributedAdopt(out io.Writer, st *styler, p *core.Proposal) {
-	if !isRecordOnlyKind(p.Kind) {
+	if !p.Kind.OnlyRecords() {
 		return
 	}
 	reason, backend, ok := recordedUnattributedReason(p.Intent.Sources)
@@ -720,15 +726,6 @@ func warnIfRecentUnattributedAdopt(out io.Writer, st *styler, p *core.Proposal) 
 	}
 	fmt.Fprintf(out, "%s this drift is %s and has no recorded attribution (%s) -- accepting now records it as unattributed permanently; consider re-scanning in a few minutes first\n\n",
 		st.Yellow("warning:"), humanAge(resolvedAt), detail)
-}
-
-// isRecordOnlyKind reports whether k's own resolution IS its acceptance
-// -- nothing left for `ubx ship` to execute against a real provider
-// (UBI-49 residual #4). adoption/drift_adopt are both a record of
-// what is there already; drift_revert
-// and change are the only two kinds executor.Ship actually applies.
-func isRecordOnlyKind(k core.ProposalKind) bool {
-	return k == core.KindAdoption || k == core.KindDriftAdopt
 }
 
 // humanAge renders a duration-since-t the way a person reads it --

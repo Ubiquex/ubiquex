@@ -189,6 +189,7 @@ var planToolDescription = "Propose a change to a served stack. This is the one p
 	"restore takes the stack back to what its ledger had at restore.to: what was there then and is gone is created, what differs is modified, and what was added since is destroyed. " +
 	"restore.to is one of this stack's own proposals, by its id or a unique prefix of it. Aliases are not accepted, and another stack's id is refused in the same words as one that does not exist. " +
 	"What the stack had then counts only changes that took effect: one that failed or was never applied has no part in it. The ledger's order counts, which is the order of approval: a change approved before restore.to is part of it even if it was applied later. " +
+	"The settings of the stack are not restored: it works with the providers that the stack has now, and if the settings have changed since restore.to, render says so. " +
 	"A restore needs a declared secret for every sensitive attribute it has to set, because the ledger keeps the name it was set from and never the value. " +
 	"If the ledger has no name for all of one, or the stack no longer declares it, the restore is refused and lists every such attribute. The value sent is the one the name has now, which may not be the one it had then. " +
 	"A restore is also refused if the ledger does not say what an attribute of a resource it touches was then, or is now ($unsettled). " +
@@ -557,11 +558,14 @@ func registerApplyTool(server *mcp.Server, served *servedStacks, channel approva
 		}
 
 		out := applyJSON{Format: jsonFormatVersion, Stack: st.Name, ProposalHash: p.ID, Acceptance: p.Acceptance}
-		if isRecordOnlyKind(p.Kind) {
+		if p.Kind.OnlyRecords() {
 			out.Outcome = outcomeRecorded
 			out.Words = words{}
 			out.Words.add(out.Outcome)
 			out.Note = fmt.Sprintf("apply isn't needed, and did nothing: a %s proposal only records what is there, and the approval did that. The resource was not touched", p.Kind)
+			if p.Kind == core.KindSettings {
+				out.Note = "apply isn't needed, and did nothing: this proposal only records the settings of the stack, and the approval did that. No resource was touched. " + settingsNotUsed
+			}
 			return nil, out, nil
 		}
 		if p.Kind != core.KindChange && p.Kind != core.KindDriftRevert {

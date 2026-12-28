@@ -438,6 +438,9 @@ func renderPlanReceipt(out io.Writer, st *styler, p *core.Proposal, header strin
 	}
 	fmt.Fprintln(out)
 
+	if err := writeSettings(out, p); err != nil {
+		fmt.Fprintf(out, "The settings can't be shown: %v\n\n", err)
+	}
 	renderCreates(out, st, p.Delta.Creates, "  ")
 	renderModifies(out, st, p.Delta.Modifies, "  ")
 	renderDestroys(out, st, p.Delta.Destroys, "  ")

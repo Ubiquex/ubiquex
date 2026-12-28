@@ -126,11 +126,13 @@ type whyServedRecord struct {
 	Changes     []whyServedChange    `json:"changes"`
 	// OtherResources is set when Changes holds one resource only: how many
 	// more the proposal names.
-	OtherResources *int               `json:"other_resources,omitempty"`
-	WrongPlace     []wrongPlaceJSON   `json:"wrong_place,omitempty"`
-	Pins           []whyServedPin     `json:"cross_stack_pins,omitempty"`
-	PinsUnread     string             `json:"cross_stack_pins_unread,omitempty"` // why Pins is missing
-	Dialogue       *whyServedDialogue `json:"dialogue,omitempty"`
+	OtherResources *int `json:"other_resources,omitempty"`
+	// Settings is what a settings proposal changes.
+	Settings   []core.SettingDiff `json:"settings,omitempty"`
+	WrongPlace []wrongPlaceJSON   `json:"wrong_place,omitempty"`
+	Pins       []whyServedPin     `json:"cross_stack_pins,omitempty"`
+	PinsUnread string             `json:"cross_stack_pins_unread,omitempty"` // why Pins is missing
+	Dialogue   *whyServedDialogue `json:"dialogue,omitempty"`
 }
 
 type whyServedAcceptance struct {
@@ -247,7 +249,8 @@ const whyServedToolDescription = "Answer \"is this what someone approved, and wh
 	"An approved change may never have happened: before saying one did, read the change's own outcome. " +
 	"outcome is applied if the last apply of that resource succeeded, not_applied if no apply has recorded it, refused if ubx stopped before asking the provider for it, " +
 	"failed if the provider was asked and it was not done, and unknown if ubx cannot tell whether it was done. For one that did not take effect, error is the last error recorded for it. " +
-	"recorded is for an adoption or adopted drift: the infrastructure was already so, and a create there made nothing. " +
+	"recorded is for an adoption or adopted drift: the infrastructure was already so, and a create there made nothing. It is for settings too, a change of the stack's own settings, which touches no resource: " +
+	"settings on such a record has each one that it changes, before and after, where one that is missing was not set. " +
 	"wrong_place on a record is a change that an older ubx recorded as applied and made to another attribute, because a key has a dot in it: went_to is what it changed and meant_for what it was meant for, or each attribute it can have been meant for if the ledger does not say. Tell the person: scan shows what is there now. " +
 	"{\"$unsettled\": ...} in the place of a current value means that the ledger does not say what is there, because of such a change, which it names. " +
 	"applied is about the whole proposal: its outcome, the outcome of each attempt (runs), and steps, what each attempt recorded for each resource: the states it went through, what ubx read back, and every error in full. " +
@@ -739,6 +742,13 @@ func buildServedRecord(ledger *core.Ledger, st *servedStack, p *core.Proposal, a
 		return rec, fmt.Errorf("why: %w", err)
 	}
 	rec.Changes = changes
+	if p.Settings != nil {
+		diffs, err := p.Settings.Diffs()
+		if err != nil {
+			return rec, fmt.Errorf("why: %w", err)
+		}
+		rec.Settings = slices.DeleteFunc(diffs, core.SettingDiff.Unchanged)
+	}
 	if addr != nil {
 		rec.OtherResources = &others
 	}

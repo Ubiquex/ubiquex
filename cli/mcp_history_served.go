@@ -34,7 +34,7 @@ const historyServedToolDescription = "List what has happened in a served stack: 
 	"and who accepted it, when and by what method. " +
 	"An entry is a change somebody approved, not one that happened: outcome says whether it did. applied: all of it took effect. partially_applied: some of it did. " +
 	"failed: it was tried and nothing in it is known to have taken effect. refused: ubx stopped before changing anything. not_applied: it was approved and no apply has been run. " +
-	"unfinished: an apply began and recorded no end. recorded: an adoption or adopted drift, which only writes down what was already there. " +
+	"unfinished: an apply began and recorded no end. recorded: an adoption or adopted drift, which only writes down what was already there, or settings, a change of the stack's own settings, which touches no resource. " +
 	"restored on an entry is the proposal that a restore takes the stack back to; it has none if the entry is no restore. outcome says of a restore, too, whether it took effect. " +
 	"creates, changes and terminates count what it set out to do. resources is what became of each one: its address, op, outcome, and the error, cut short, if it did not take effect; " +
 	"there, unknown means the provider was asked and ubx cannot tell whether it was done. The last such outcome in the ledger counts, whatever an earlier attempt gave. " +
