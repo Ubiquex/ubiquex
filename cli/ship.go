@@ -103,6 +103,13 @@ cannot be looked up, so ubx asks you whether to create it again, or refuses with
 redacted ($redacted) value is declined every time -- ubx never ships from a salted
 hash, use "ubx revert-plan" for that resource's manual reconciliation steps instead.
 
+What has been sent to the provider may take as long as the provider needs: a database or a cluster can
+take most of an hour. As a last resort ubx gives up on one resource after 3 hours, and its result is then
+unknown. Before a change is sent, each resource has 5 minutes for starting the provider, reading and
+planning. One that needs longer is recorded as not started, and the others go on. The whole has no
+limit, unless you set --timeout: then no resource is started after that time, and what has begun is
+finished. Run the same command again to go on with the rest.
+
 One apply of a stack runs at a time, "ubx ship" and the MCP apply tool alike: a second one is refused
 at once and changes nothing. Reading is never blocked. A process that dies leaves no lock behind. This
 holds for every process that uses the same directory on one machine. It does not hold for a remote
@@ -136,6 +143,9 @@ consistency shows its own work instead of sitting silent.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if timeout < 0 {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: --timeout must not be negative, got %s", timeout)}
+			}
 			cfg, err := LoadConfig(cmd.ErrOrStderr())
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: %w", err)}
@@ -308,8 +318,12 @@ consistency shows its own work instead of sitting silent.`,
 				return &ExitCodeError{Code: 1, Err: fmt.Errorf("ship: nothing was applied: %w", err)}
 			}
 
-			ctx, cancel := context.WithTimeout(cmd.Context(), timeout)
-			defer cancel()
+			ctx := cmd.Context()
+			if timeout > 0 {
+				limited, cancel := executor.WithLimit(ctx, timeout, context.DeadlineExceeded)
+				defer cancel()
+				ctx = limited
+			}
 
 			salt, err := ledger.Salt()
 			if err != nil {
@@ -394,7 +408,7 @@ consistency shows its own work instead of sitting silent.`,
 	cmd.Flags().StringVar(&source, "source", "", "provider source address, e.g. hashicorp/aws (mutually exclusive with --provider; requires --provider-version)")
 	cmd.Flags().StringVar(&providerVersion, "provider-version", "", "explicit provider version to acquire (required with --source)")
 	cmd.Flags().StringVar(&providerConfig, "provider-config", "{}", "JSON object configuring the provider, e.g. {\"region\":\"us-east-1\"}")
-	cmd.Flags().DurationVar(&timeout, "timeout", 5*time.Minute, "overall timeout for the ship run")
+	cmd.Flags().DurationVar(&timeout, "timeout", 0, "start no resource after this time, and finish those that have begun (default: no limit for the whole)")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit one JSON document instead of human text")
 	cmd.Flags().BoolVar(&confirmDestroys, "confirm-destroys", false, "required for inline local-tier acceptance of any plan with blast_radius.destroys > 0 (ubiquex-knowledge/docs/engine/schema.md); unused when <hash> is already an accepted proposal, since that confirmation already happened at its own accept time -- --confirm-terminate is the identical flag under \"ubx terminate\"'s own human-facing name, either spelling satisfies the other")
 	cmd.Flags().BoolVar(&confirmTerminate, "confirm-terminate", false, "alias for --confirm-destroys -- the name \"ubx terminate\"'s own \"next:\" hint shows, since that's the verb a human actually typed; sets the identical requirement, either flag satisfies both")
@@ -424,13 +438,21 @@ func newShipPool(ctx context.Context, cfg *Config, secrets *applySecrets, salt [
 		pp.secrets = secrets
 		return pp, func() { pp.Close() }, nil
 	}
-	path, _, err := resolveProviderBinary(ctx, providerPath, source, providerVersion)
-	if err != nil {
-		return nil, nil, err
+	ready, done := executor.GettingReady(ctx)
+	defer done()
+	tooSlow := func(err error) error {
+		if ready.Err() != nil {
+			return fmt.Errorf("nothing was applied: %w: %w", context.Cause(ready), err)
+		}
+		return err
 	}
-	client, err := provider.Launch(ctx, path)
+	path, _, err := resolveProviderBinary(ready, providerPath, source, providerVersion)
 	if err != nil {
-		return nil, nil, secrets.clean(err)
+		return nil, nil, tooSlow(err)
+	}
+	client, err := provider.Launch(ready, path)
+	if err != nil {
+		return nil, nil, tooSlow(secrets.clean(err))
 	}
 	applier := withSecrets(newApplier(client.Provider, salt, source), secrets.known)
 	return executor.SingleApplierPool(applier, json.RawMessage(providerConfig)), func() { client.Close() }, nil
@@ -1113,9 +1135,8 @@ func newProgressPrinter(out io.Writer, st *styler, tty bool, termWidth int, kind
 		overhead := 2 + 1 + 1 + (maxAddrLen + 1) + 1 + 1
 		if hasElapsed {
 			// " " + a generous elapsed column (e.g. "12:34") -- this
-			// printer's own renderElapsed never exceeds this in practice
-			// (a real `ubx ship` finishing in 100+ minutes is not a
-			// realistic case to budget column space for).
+			// printer's own renderElapsed exceeds this only from 1000
+			// minutes on, and a change is given up after 180.
 			//
 			// A SECOND time field here (a per-row start offset) is the
 			// change this reservation makes look easy and which was

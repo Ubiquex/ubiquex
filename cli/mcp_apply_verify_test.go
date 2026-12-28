@@ -324,13 +324,16 @@ func TestMCPApply_DescriptionClaimsAreTested(t *testing.T) {
 		{"a change already applied is reported, not applied twice", "TestMCPChange_PlanRefuseApproveApply"},
 		{"a change with a create whose result is unknown is refused before the provider is started", "TestMCPApply_UnknownCreateIsNotToBeRepeated"},
 		{"The refusal names the resource and says what the human has to find out and what to do then. note names it too", "TestMCPApply_UnknownCreateIsNotToBeRepeated"},
-		{"One apply of a stack runs at a time, `ubx ship` included: a second one is refused at once, and changes nothing", "TestApply_OneAtATime"},
-		{"If this call is cancelled, or the client goes away, it still finishes and records each resource whose change it has sent to the provider, for up to 5 minutes from the start of the apply. It starts no other", "TestApplyCancelled"},
+		{"One apply of a stack runs at a time, `ubx ship` included, and a second one changes nothing", "TestApply_OneAtATime"},
+		{"If this call is cancelled, or the client goes away, it still finishes and records each resource whose change it has sent to the provider, however long the provider needs. It starts no other", "TestApplyCancelled"},
 		{"or the client goes away", "TestApplyCancelled_WithTheServer"},
-		{"for up to 5 minutes from the start of the apply", "TestApplyCancelled_TimeLimit"},
+		{"This call takes as long as the provider needs", "TestSlowApply"},
+		{"ubx gives up on a change it has sent only after 3 hours, and its result is then unknown", "TestSlowApply_NeverEnds"},
+		{"each resource has 5 minutes for starting the provider, reading and planning. One that needs longer is recorded as not started", "TestSlowApply_AReadThatHangs"},
+		{"this one waits for that to end, and then goes on with what is left", "TestSlowApply_CalledAgain"},
+		{"The refusal names each resource in progress, what is being done to it and for how long already, and says when to call again", "TestSlowApply_WhatIsInProgress"},
 		{"The apply record says which were not started and why, and the next apply goes on with them", "TestApplyCancelled"},
 		{"A call that is cancelled before it has sent anything changes no resource", "TestApplyCancelled_BeforeTheFirst"},
-		{"While a cancelled call finishes, the next one is refused as a second apply: call again shortly", "TestApplyCancelled"},
 	}
 
 	session := connectMCPTestClient(t)
@@ -348,7 +351,7 @@ func TestMCPApply_DescriptionClaimsAreTested(t *testing.T) {
 		t.Fatal("apply is not listed")
 	}
 	var sources strings.Builder
-	for _, f := range []string{"mcp_apply_verify_test.go", "mcp_change_test.go", "mcp_one_stack_test.go", "datasource_lookup_test.go", "plan_agrees_test.go", "interrupted_apply_test.go", "apply_in_order_test.go", "mcp_cancel_test.go"} {
+	for _, f := range []string{"mcp_apply_verify_test.go", "mcp_change_test.go", "mcp_one_stack_test.go", "datasource_lookup_test.go", "plan_agrees_test.go", "interrupted_apply_test.go", "apply_in_order_test.go", "mcp_cancel_test.go", "slow_apply_test.go"} {
 		b, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)

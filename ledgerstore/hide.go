@@ -2,10 +2,12 @@ package ledgerstore
 
 import (
 	"context"
+	"fmt"
 	"net/url"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"gocloud.dev/blob"
 
@@ -78,25 +80,43 @@ func hideCredentials(storeURI string) (hide func(error) error, err error) {
 	}, nil
 }
 
+// requestLimit is for one request to the store, with the retries of its SDK.
+// The objects are small. A store that takes the connection and never answers
+// would otherwise hang the command, and an apply with its lock (UBI-368).
+var requestLimit = 2 * time.Minute
+
+func limited[T any](ctx context.Context, hide func(error) error, request func(context.Context) (T, error)) (T, error) {
+	ctx, cancel := context.WithTimeoutCause(ctx, requestLimit, fmt.Errorf("the ledger store did not answer within %s", requestLimit))
+	defer cancel()
+	out, err := request(ctx)
+	if err != nil && ctx.Err() != nil {
+		err = fmt.Errorf("%w: %w", context.Cause(ctx), err)
+	}
+	return out, hide(err)
+}
+
 // safeBucket is the part of a *blob.Bucket a Store uses, with every error
-// hidden. The bucket is not embedded, so that a method which is not here
-// cannot be called past it.
+// hidden and every request limited. The bucket is not embedded, so that a
+// method which is not here cannot be called past it.
 type safeBucket struct {
 	bucket *blob.Bucket
 	hide   func(error) error
 }
 
 func (b *safeBucket) ReadAll(ctx context.Context, key string) ([]byte, error) {
-	data, err := b.bucket.ReadAll(ctx, key)
-	return data, b.hide(err)
+	return limited(ctx, b.hide, func(ctx context.Context) ([]byte, error) { return b.bucket.ReadAll(ctx, key) })
 }
 
 func (b *safeBucket) WriteAll(ctx context.Context, key string, data []byte, opts *blob.WriterOptions) error {
-	return b.hide(b.bucket.WriteAll(ctx, key, data, opts))
+	_, err := limited(ctx, b.hide, func(ctx context.Context) (struct{}, error) {
+		return struct{}{}, b.bucket.WriteAll(ctx, key, data, opts)
+	})
+	return err
 }
 
 func (b *safeBucket) Delete(ctx context.Context, key string) error {
-	return b.hide(b.bucket.Delete(ctx, key))
+	_, err := limited(ctx, b.hide, func(ctx context.Context) (struct{}, error) { return struct{}{}, b.bucket.Delete(ctx, key) })
+	return err
 }
 
 func (b *safeBucket) List(opts *blob.ListOptions) *safeIterator {
@@ -109,6 +129,5 @@ type safeIterator struct {
 }
 
 func (i *safeIterator) Next(ctx context.Context) (*blob.ListObject, error) {
-	obj, err := i.iter.Next(ctx)
-	return obj, i.hide(err)
+	return limited(ctx, i.hide, i.iter.Next)
 }

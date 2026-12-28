@@ -16,9 +16,10 @@ import (
 	"github.com/ubiquex/ubiquex/core"
 )
 
-// answerWait is how long apply waits for a human to approve or decline a plan
-// that nobody has answered yet (UBI-366). Many clients give up on a tool call
-// after 60 seconds.
+// answerWait is how long one call of apply waits: for a human to approve or
+// decline a plan that nobody has answered yet (UBI-366), and for an earlier
+// apply of the same proposal to end (UBI-368). Many clients give up on a tool
+// call after 60 seconds.
 const answerWait = 45 * time.Second
 
 func startTimer(d time.Duration) (<-chan time.Time, func() bool) {
@@ -40,7 +41,7 @@ func startTimer(d time.Duration) (<-chan time.Time, func() bool) {
 // with `ubx accept` or `ubx ship`, is found when the wait is over, because the
 // ledger is read then in any case. That can be up to answerWait later. It is
 // not worth reading the ledger again and again for, which can be a remote one.
-func awaitAnswer(ctx context.Context, st *servedStack, hash string) error {
+func awaitAnswer(ctx context.Context, st *servedStack, hash string, wait *callWait) error {
 	over, done, ok := st.plans.await(hash)
 	if !ok {
 		return nil
@@ -49,11 +50,10 @@ func awaitAnswer(ctx context.Context, st *servedStack, hash string) error {
 		done()
 		return err
 	}
-	expired, stop := st.set.startTimer(answerWait)
-	defer stop()
 	select {
 	case <-over:
-	case <-expired:
+	case <-wait.over():
+		wait.expired = true
 	case <-ctx.Done():
 	case <-st.set.stopping:
 	}
@@ -65,7 +65,7 @@ func awaitAnswer(ctx context.Context, st *servedStack, hash string) error {
 	}
 	select {
 	case <-st.set.stopping:
-		return errors.New("not applied: this server is stopping, and this call changed nothing")
+		return errServerStopping
 	default:
 	}
 	if declined != nil {

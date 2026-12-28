@@ -447,10 +447,6 @@ func (out *applyJSON) describeApply(p *core.Proposal, attempts []*core.ApplyReco
 	}
 }
 
-// applyTimeout is how long one call of apply may take after the approval, what a
-// cancelled one still finishes included.
-const applyTimeout = 5 * time.Minute
-
 // applyToolDescription is everything the model knows about what apply
 // checks. Each safety claim in it is under test: see
 // TestMCPApply_DescriptionClaimsAreTested, which names the test behind
@@ -492,10 +488,14 @@ const applyToolDescription = "Apply a planned change once a human has approved i
 	"If the provider returns no value for a sensitive attribute that a modify leaves as it is, the declared secret it was set from is read then and sent again, if the approved plan names it and it still has the value that was sent before. The apply record lists it under sent_again_unchanged, not as a change. " +
 	"If that is not possible, that resource is not modified, and the refusal says why and what to plan. A value that the provider made itself is nobody's to send: the resource is modified, and not_known and note name it. " +
 	"A value goes to the provider and nowhere else: this answer, the ledger and the apply record have its name and a fingerprint, also where the provider's own error or result repeats it, as it is or quoted, URL-encoded or in base64. " +
-	"One apply of a stack runs at a time, `ubx ship` included: a second one is refused at once, and changes nothing. For a stack whose ledger is in a remote store that holds only within this server, and it does not hold between two copies of the repository. " +
-	"If this call is cancelled, or the client goes away, it still finishes and records each resource whose change it has sent to the provider, for up to 5 minutes from the start of the apply. It starts no other. " +
+	"This call takes as long as the provider needs, and creating a database or a cluster can take most of an hour. ubx gives up on a change it has sent only after 3 hours, and its result is then unknown. " +
+	"Before a change is sent, each resource has 5 minutes for starting the provider, reading and planning. One that needs longer is recorded as not started, and those that do not depend on it go on. The whole has no limit. " +
+	"One apply of a stack runs at a time, `ubx ship` included, and a second one changes nothing. For a stack whose ledger is in a remote store that holds only within this server, and it does not hold between two copies of the repository. " +
+	"If this server is still applying the same proposal_hash for an earlier call, this one waits for that to end, and then goes on with what is left. It waits up to 45 seconds, a wait for the human's answer included. " +
+	"If that is not enough, or if this server is applying another proposal, the call is refused. The refusal names each resource in progress, what is being done to it and for how long already, and says when to call again. Nothing is wrong then: call again when it says. " +
+	"Of an apply outside this server the refusal can only say that it is running. " +
+	"If this call is cancelled, or the client goes away, it still finishes and records each resource whose change it has sent to the provider, however long the provider needs. It starts no other. " +
 	"The apply record says which were not started and why, and the next apply goes on with them. A call that is cancelled before it has sent anything changes no resource. " +
-	"While a cancelled call finishes, the next one is refused as a second apply: call again shortly. " +
 	"Safe to call again: a change already applied is reported, not applied twice, and a change with a create whose result is unknown is refused before the provider is started, because the resource may exist and nothing can look it up. " +
 	"The refusal names the resource and says what the human has to find out and what to do then. note names it too, when a call leaves one behind. " +
 	"Returns the acceptance (who approved, how, and the hash of what they were shown), the outcome, and the apply record. " +
@@ -517,8 +517,11 @@ func registerApplyTool(server *mcp.Server, served *servedStacks, channel approva
 		if !core.IsHash(in.ProposalHash) {
 			return nil, nil, fmt.Errorf("proposal_hash must be the full 64-character hash plan returned, got %q", in.ProposalHash)
 		}
+		ctx = executor.WithClock(ctx, st.set.clock)
+		call, wait := st.applies.arrive(), &callWait{set: st.set}
+		defer wait.done()
 		// Whatever this reads from the ledger, it reads after the wait.
-		if err := awaitAnswer(ctx, st, in.ProposalHash); err != nil {
+		if err := awaitAnswer(ctx, st, in.ProposalHash, wait); err != nil {
 			return nil, nil, err
 		}
 		// Not with ctx: some remote stores go on using the context they were
@@ -562,113 +565,125 @@ func registerApplyTool(server *mcp.Server, served *servedStacks, channel approva
 		if err := p.CheckOwnStack(); err != nil {
 			return nil, nil, fmt.Errorf("not applied: proposal %s cannot be applied: %w", p.ID, err)
 		}
-		// One apply of a stack at a time (UBI-353), and what follows is read
-		// with the lock held.
-		ledger, release, err := ledger.LockApply()
-		if err == nil && !st.applying.TryLock() {
-			release()
-			err = core.ErrApplyRunning
-		}
-		if errors.Is(err, core.ErrApplyRunning) {
-			return nil, nil, fmt.Errorf("not applied: %w. This call changed nothing. It may be an earlier call of yours: one that was cancelled, or that your client gave up on, still finishes the resource it was changing. Call apply again shortly, with the same proposal_hash", err)
-		}
-		if err != nil {
-			return nil, nil, fmt.Errorf("not applied: %w", err)
-		}
-		defer release()
-		defer st.applying.Unlock()
-		// ADR 0009, before a provider is started: the chain this change
-		// builds on hashes to its ids, and the acceptance is one that
-		// executes. executor.Ship runs the same gate again, so this is
-		// the early refusal, not the only one.
-		if _, _, err := ledger.ReadForExecution(p.ID); err != nil {
-			return nil, nil, fmt.Errorf("not applied: %w", err)
-		}
-		// Ship checks this again too. Here it is before a provider starts.
-		if err := ledger.VerifyPlan(p, st.declares()); err != nil {
-			return nil, nil, fmt.Errorf("not applied: proposal %s: %w", p.ID, err)
-		}
-		before, err := ledger.ApplyAttempts(p.ID)
-		if err != nil {
-			return nil, nil, fmt.Errorf("not applied: %w", err)
-		}
-		if unknown := core.UnknownCreates(p, before); len(unknown) > 0 {
-			return nil, nil, fmt.Errorf("not applied: proposal %s cannot be applied again, and this call changed nothing. %s", p.ID, unknownCreateAdvice(p, before, unknown))
-		}
-
-		// If the client cancels the call, or goes away, executor.Ship finishes
-		// what it has begun and starts nothing else (UBI-367). Everything here
-		// that is closed or released when this returns lasts until then.
-		ctx, done := st.set.untilStopping(ctx)
-		defer done()
-		ctx, cancel := context.WithTimeout(provider.InOwnProcessGroup(ctx), applyTimeout)
-		defer cancel()
-		salt, err := ledger.Salt()
+		mine, other, err := st.turn(ctx, p, call, wait)
 		if err != nil {
 			return nil, nil, err
 		}
-		providerConfig := "{}"
-		if len(st.Cfg.ProviderConfig) > 0 {
-			if providerConfig, err = providerConfigJSON(st.Cfg.ProviderConfig); err != nil {
-				return nil, nil, err
-			}
+		if other != nil {
+			return nil, other.out, other.err
 		}
-		path, source, version := st.providerSelection()
-		secrets := newApplySecrets(st.Cfg)
-		pool, closePool, err := newShipPool(ctx, st.Cfg, secrets, salt, path, source, version, providerConfig)
-		if err != nil {
-			return nil, nil, fmt.Errorf("apply: %w", err)
-		}
-		defer closePool()
-
-		sealed, err := executor.Ship(ctx, ledger, pool, source, p, secrets.option())
-		if errors.Is(err, executor.ErrAlreadyApplied) {
-			attempts, aerr := ledger.ApplyAttempts(p.ID)
-			if aerr != nil {
-				return nil, nil, aerr
-			}
-			out.Outcome = "already_applied"
-			out.Applies = attempts
-			out.describeApply(p, attempts)
-			out.Note = "this change was applied before; nothing was done this time"
-			return nil, out, nil
-		}
-		if err != nil {
-			return nil, nil, fmt.Errorf("apply: %w", err)
-		}
-		out.ApplyRecord = sealed
-		attempts, err := ledger.ApplyAttempts(p.ID)
-		if err != nil {
-			return nil, nil, fmt.Errorf("apply: the change ran, and its record could not be read back: %w", err)
-		}
-		out.describeApply(p, attempts)
-		if out.Outcome != "applied" {
-			out.Note = "the change did not fully apply; the apply record says which resources failed and why"
-			unknown := core.UnknownCreates(p, attempts)
-			if len(unknown) == 0 {
-				out.Note += ". Calling apply again retries what did not apply"
-			}
-			if drifted := driftedDestroys(sealed); len(drifted) > 0 {
-				out.Note = fmt.Sprintf("the change did not fully apply: %s changed after the destroy was planned, so ubx did not destroy it. "+
-					"Calling apply again does not help while it differs, and neither does planning the destroy again until the ledger has recorded what is there now. To do that, call plan with reconcile and action keep for it, and have the human approve that. Then plan the destroy again, if it should still go. "+
-					"The apply record says what differs and what was applied", strings.Join(drifted, ", "))
-			}
-			if neither := neitherModifies(sealed); len(neither) > 0 {
-				out.Note += fmt.Sprintf(". Calling apply again does not help %s: it is neither as it was nor as this change asked for. "+
-					"A human has to look at it. To have the ledger record what is there now, call plan with reconcile and action keep for it. Once that is approved, plan the change again if it is still wanted", strings.Join(neither, ", "))
-			}
-			if len(unknown) > 0 {
-				out.Note += ". Do not call apply again, it is refused. " + unknownCreateAdvice(p, attempts, unknown)
-			}
-		}
-		if left := notKnownIn(sealed); len(left) > 0 {
-			if out.Note != "" {
-				out.Note += ". "
-			}
-			out.Note += notKnownNote(left)
-		}
-		return nil, out, nil
+		var applied any
+		defer func() { st.applies.end(mine, applied, err, ctx.Err() != nil) }()
+		applied, err = applyProposal(ctx, st, ledger, p, out, mine)
+		return nil, applied, err
 	})
+}
+
+// applyProposal applies p, whose turn it is, and returns what the call does.
+func applyProposal(ctx context.Context, st *servedStack, ledger *core.Ledger, p *core.Proposal, out applyJSON, running *runningApply) (any, error) {
+	// One apply of a stack at a time (UBI-353), and what follows is read
+	// with the lock held.
+	ledger, release, err := ledger.LockApply()
+	if errors.Is(err, core.ErrApplyRunning) {
+		return nil, fmt.Errorf("not applied: %w. This call changed nothing. It is not one of this server's, so what it is doing is not known here. "+
+			"It can take long, if it is creating something that does. It may be an earlier call of yours, if this server was restarted since. Call apply again in a few minutes, with the same proposal_hash", err)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("not applied: %w", err)
+	}
+	defer release()
+	// ADR 0009, before a provider is started: the chain this change
+	// builds on hashes to its ids, and the acceptance is one that
+	// executes. executor.Ship runs the same gate again, so this is
+	// the early refusal, not the only one.
+	if _, _, err := ledger.ReadForExecution(p.ID); err != nil {
+		return nil, fmt.Errorf("not applied: %w", err)
+	}
+	// Ship checks this again too. Here it is before a provider starts.
+	if err := ledger.VerifyPlan(p, st.declares()); err != nil {
+		return nil, fmt.Errorf("not applied: proposal %s: %w", p.ID, err)
+	}
+	before, err := ledger.ApplyAttempts(p.ID)
+	if err != nil {
+		return nil, fmt.Errorf("not applied: %w", err)
+	}
+	if unknown := core.UnknownCreates(p, before); len(unknown) > 0 {
+		return nil, fmt.Errorf("not applied: proposal %s cannot be applied again, and this call changed nothing. %s", p.ID, unknownCreateAdvice(p, before, unknown))
+	}
+
+	// If the client cancels the call, or goes away, executor.Ship finishes
+	// what it has begun and starts nothing else (UBI-367). Everything here
+	// that is closed or released when this returns lasts until then.
+	ctx, done := st.set.untilStopping(ctx)
+	defer done()
+	// How long that may take is executor.Ship's to say: there is no limit for
+	// the whole.
+	ctx = executor.WithProgress(provider.InOwnProcessGroup(ctx), running.watch)
+	salt, err := ledger.Salt()
+	if err != nil {
+		return nil, err
+	}
+	providerConfig := "{}"
+	if len(st.Cfg.ProviderConfig) > 0 {
+		if providerConfig, err = providerConfigJSON(st.Cfg.ProviderConfig); err != nil {
+			return nil, err
+		}
+	}
+	path, source, version := st.providerSelection()
+	secrets := newApplySecrets(st.Cfg)
+	pool, closePool, err := newShipPool(ctx, st.Cfg, secrets, salt, path, source, version, providerConfig)
+	if err != nil {
+		return nil, fmt.Errorf("apply: %w", err)
+	}
+	defer closePool()
+
+	sealed, err := executor.Ship(ctx, ledger, pool, source, p, secrets.option())
+	if errors.Is(err, executor.ErrAlreadyApplied) {
+		attempts, aerr := ledger.ApplyAttempts(p.ID)
+		if aerr != nil {
+			return nil, aerr
+		}
+		out.Outcome = "already_applied"
+		out.Applies = attempts
+		out.describeApply(p, attempts)
+		out.Note = "this change was applied before; nothing was done this time"
+		return out, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("apply: %w", err)
+	}
+	out.ApplyRecord = sealed
+	attempts, err := ledger.ApplyAttempts(p.ID)
+	if err != nil {
+		return nil, fmt.Errorf("apply: the change ran, and its record could not be read back: %w", err)
+	}
+	out.describeApply(p, attempts)
+	if out.Outcome != "applied" {
+		out.Note = "the change did not fully apply; the apply record says which resources failed and why"
+		unknown := core.UnknownCreates(p, attempts)
+		if len(unknown) == 0 {
+			out.Note += ". Calling apply again retries what did not apply"
+		}
+		if drifted := driftedDestroys(sealed); len(drifted) > 0 {
+			out.Note = fmt.Sprintf("the change did not fully apply: %s changed after the destroy was planned, so ubx did not destroy it. "+
+				"Calling apply again does not help while it differs, and neither does planning the destroy again until the ledger has recorded what is there now. To do that, call plan with reconcile and action keep for it, and have the human approve that. Then plan the destroy again, if it should still go. "+
+				"The apply record says what differs and what was applied", strings.Join(drifted, ", "))
+		}
+		if neither := neitherModifies(sealed); len(neither) > 0 {
+			out.Note += fmt.Sprintf(". Calling apply again does not help %s: it is neither as it was nor as this change asked for. "+
+				"A human has to look at it. To have the ledger record what is there now, call plan with reconcile and action keep for it. Once that is approved, plan the change again if it is still wanted", strings.Join(neither, ", "))
+		}
+		if len(unknown) > 0 {
+			out.Note += ". Do not call apply again, it is refused. " + unknownCreateAdvice(p, attempts, unknown)
+		}
+	}
+	if left := notKnownIn(sealed); len(left) > 0 {
+		if out.Note != "" {
+			out.Note += ". "
+		}
+		out.Note += notKnownNote(left)
+	}
+	return out, nil
 }
 
 // unknownCreateAdvice is what has to happen before anything more is done
