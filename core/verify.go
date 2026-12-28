@@ -29,6 +29,7 @@ const (
 	FindingCorruptApply      = "corrupt_apply"
 	FindingApplyHashMismatch = "apply_hash_mismatch"
 	FindingApplyChainBreak   = "apply_chain_break"
+	FindingSettingsMismatch  = "settings_mismatch"
 )
 
 // VerifyResult is VerifyChain's own report.
@@ -129,6 +130,8 @@ func VerifyChain(l *Ledger) (*VerifyResult, error) {
 	}
 
 	tainted := false
+	var sound []*Proposal // from the first entry on, as long as each one holds
+	whole := len(steps) > 0 && steps[0].p.Parent == ""
 	for _, s := range steps {
 		result.ProposalsChecked++
 		shown, err := l.mask(s.p)
@@ -159,6 +162,20 @@ func VerifyChain(l *Ledger) (*VerifyResult, error) {
 			})
 			result.ChainIntact = false
 		}
+
+		// The approver was shown what the settings were before. The ledger has
+		// to say the same.
+		if s.p.Kind == KindSettings && whole && hashOK && !tainted {
+			says, err := settingsMismatch(sound, s.p)
+			if err != nil {
+				return nil, fmt.Errorf("verify: %w", err)
+			}
+			if says != "" {
+				result.Findings = append(result.Findings, ChainFinding{ProposalID: s.id, Kind: FindingSettingsMismatch, Detail: says})
+				result.ChainIntact = false
+			}
+		}
+		sound = append(sound, s.p)
 
 		for _, path := range malformedRedactedPaths(s.p) {
 			result.Findings = append(result.Findings, ChainFinding{

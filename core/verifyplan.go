@@ -69,6 +69,10 @@ var ErrDisagreesWithLedger = errors.New("this proposal disagrees with the ledger
 // A reconcile has to do what it says it does (checkReconcile). A restore has to name a proposal that its stack had then, and a draft of one
 // what has become of it (checkRestore).
 //
+// A ledger that has settings is one stack's. New settings have to say what the
+// ledger does about the ones before, and may not leave out a provider that a live
+// resource needs (checkSettings, UBI-382).
+//
 // CheckOwnStack and CheckEntries are part of it, because a proposal may have
 // been accepted before Validate made those two checks.
 //
@@ -97,6 +101,9 @@ func (l *Ledger) VerifyPlan(p *Proposal, declared func(source string) bool) erro
 		return err
 	}
 	if err := p.CheckEntries(); err != nil {
+		return err
+	}
+	if err := l.checkSettings(p); err != nil {
 		return err
 	}
 	if err := l.checkRestore(p); err != nil {

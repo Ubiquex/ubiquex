@@ -51,6 +51,9 @@ type ComputedPlacer interface {
 // but the provider had made that same value for such a resource, the value is
 // sent as it was, and left says so (core.OldValue).
 //
+// The stack's settings are not restored: providers are the ones that it has now.
+// If they have changed since target, the proposal says so (core.SettingsKept).
+//
 // opts are what Resolve takes, WithSecrets among them. If nothing has to
 // change, the proposal has an empty delta.
 func Restore(l *core.Ledger, providers []DeclaredProvider, target *core.Proposal, summary string, knownDependents []string, opts ...ResolveOption) (p *core.Proposal, left []core.ResolutionInput, err error) {
@@ -117,6 +120,11 @@ func Restore(l *core.Ledger, providers []DeclaredProvider, target *core.Proposal
 		return nil, nil, err
 	}
 	p.Intent.Sources = append(p.Intent.Sources, core.IntentSource{Kind: core.IntentSourceRestore, Ref: target.ID})
+	if kept, changed, err := l.SettingsKept(target); err != nil {
+		return nil, nil, err
+	} else if changed {
+		r.left = append(r.left, kept)
+	}
 	p.Resolution.Inputs = append(append(p.Resolution.Inputs, about), r.left...)
 	return p, r.left, nil
 }

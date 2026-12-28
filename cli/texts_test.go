@@ -149,8 +149,8 @@ var alsoNamed = map[string][]string{
 }
 
 // reallySigned is the code whose texts are about a signature that there is: the
-// one of a provider that ubx downloads.
-var reallySigned = []string{"../provider/acquire.go", "../provider/verify.go"}
+// one of a provider that ubx downloads. The last has the name of a key.
+var reallySigned = []string{"../provider/acquire.go", "../provider/verify.go", "../core/secretnames.go"}
 
 type textInCode struct{ where, text string }
 

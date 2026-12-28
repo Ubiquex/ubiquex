@@ -230,6 +230,13 @@ func (p *Proposal) CheckNoCredentials() error {
 			}
 		}
 	}
+	if p.Settings != nil {
+		for _, dir := range p.Settings.After.KnownDependents {
+			if err := check("known_dependents", dir); err != nil {
+				return err
+			}
+		}
+	}
 	for _, s := range p.Intent.Sources {
 		if err := check("intent source "+s.Kind, s.Base); err != nil {
 			return err

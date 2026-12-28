@@ -28,7 +28,7 @@ import (
 // hold bytes they made: VerifyLoopbackAcceptance re-renders a recorded
 // approval by the rules its own bytes name, so an approval does not stop
 // checking out because the page was improved after it.
-const RendererVersion = rendererV12
+const RendererVersion = rendererV13
 
 const (
 	rendererV1 = "ubx-render proposal/v1"
@@ -69,11 +69,14 @@ const (
 	// rendererV12 says of a resource that it depends on one that is there
 	// already (UBI-362).
 	rendererV12 = "ubx-render proposal/v12"
+	// rendererV13 shows a change of the stack's settings, and says of a restore
+	// that it doesn't put them back (UBI-382).
+	rendererV13 = "ubx-render proposal/v13"
 )
 
 func knownRenderer(version string) bool {
 	switch version {
-	case rendererV1, rendererV2, rendererV3, rendererV4, rendererV5, rendererV6, rendererV7, rendererV8, rendererV9, rendererV10, rendererV11, rendererV12:
+	case rendererV1, rendererV2, rendererV3, rendererV4, rendererV5, rendererV6, rendererV7, rendererV8, rendererV9, rendererV10, rendererV11, rendererV12, rendererV13:
 		return true
 	}
 	return false
@@ -182,7 +185,13 @@ func renderProposalOnce(p *Proposal, hash, version string) ([]byte, error) {
 	if saysReconciles(version) {
 		gone = goneTargets(doc)
 	}
+	settings, err := takeSettings(p, doc, version)
+	if err != nil {
+		return nil, err
+	}
 	switch {
+	case settings != nil && len(creates)+len(modifies)+len(destroys) == 0:
+		settings.renderHead(&r, p.Stack)
 	case keeps && len(creates)+len(destroys) == 0:
 		r.line(fmt.Sprintf("This changes no infrastructure. It records what is there now for %d resource(s) that somebody changed outside ubx.", len(modifies)))
 	case len(gone) > 0 && len(gone) == len(destroys) && len(creates)+len(modifies) == 0:
@@ -258,6 +267,9 @@ func renderProposalOnce(p *Proposal, hash, version string) ([]byte, error) {
 				renderDestroy(&r, el, version != rendererV1 && !checked[at])
 			}
 		}
+	}
+	if settings != nil {
+		settings.render(&r)
 	}
 	if keeps {
 		renderWhoChangedIt(&r, doc)
@@ -338,7 +350,7 @@ const valueOfNow = "The value sent is the one that the name has now, which may n
 func renderRestore(r *renderBuf, doc map[string]interface{}, version string, creates, destroys []interface{}) bool {
 	resolution, _ := doc["resolution"].(map[string]interface{})
 	inputs, _ := resolution["inputs"].([]interface{})
-	restores := false
+	restores, kept := false, ""
 	var left, old []string
 	for _, el := range inputs {
 		in, _ := el.(map[string]interface{})
@@ -353,10 +365,16 @@ func renderRestore(r *renderBuf, doc map[string]interface{}, version string, cre
 		case inputKindNotRestored:
 			path, _ := in["from"].(string)
 			left = append(left, "    "+renderHeaderValue(in["resource"])+": "+renderKeys(path)+": "+renderText(WhyNotRestored(status)))
+		case inputKindSettingsKept:
+			kept = fmt.Sprintf(settingsKeptText, renderHeaderValue(in["from"]))
 		case inputKindOldValue:
 			path, _ := in["from"].(string)
 			old = append(old, "    "+renderHeaderValue(in["resource"])+": "+renderKeys(path)+": "+renderText(oldValueSays(status)))
 		}
+	}
+	if kept != "" && saysSettings(version) {
+		r.blank()
+		r.line(kept)
 	}
 	if len(old) > 0 && saysOldValues(version) {
 		r.blank()
