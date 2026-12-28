@@ -103,7 +103,7 @@ func colorEnabled(cmd *cobra.Command) bool {
 // an identity, so the meaning narrows rather than collides: blue now
 // means the person, yellow means the thing being referred to. The
 // approver had no color at all before, and it is the single most scanned
-// field in `ubx why` and `ubx history`.
+// field on a receipt.
 type styler struct {
 	enabled    bool
 	fullHashes bool

@@ -221,37 +221,6 @@ func TestMCPHistory_BeforeHasToBeAnID(t *testing.T) {
 	}
 }
 
-// TestMCPHistory_EntriesAreTheCLIs: on a ledger with one stack the answer
-// is that of `ubx history --json`, field for field.
-func TestMCPHistory_EntriesAreTheCLIs(t *testing.T) {
-	ledgerDir, _ := createThenDestroy(t)
-	h := serveLedger(t, ledgerDir, "payments")
-	out, err := runUbx(t, nil, "history", "--ledger-dir", ledgerDir, "--json")
-	if err != nil {
-		t.Fatalf("ubx history --json: %v\n%s", err, out)
-	}
-	var cli any
-	if err := json.Unmarshal([]byte(out), &cli); err != nil {
-		t.Fatalf("ubx history --json: %v\n%s", err, out)
-	}
-	served := callTool(t, h.session, "history", map[string]any{"stack": "payments"})
-	// What became of each entry is the tool's addition (UBI-349).
-	if m, ok := served.StructuredContent.(map[string]any); ok {
-		delete(m, "words")
-		for _, e := range m["entries"].([]any) {
-			for _, field := range []string{"outcome", "apply_finished_at", "resources"} {
-				if _, ok := e.(map[string]any)[field]; !ok {
-					t.Errorf("an entry has no %s: %v", field, e)
-				}
-				delete(e.(map[string]any), field)
-			}
-		}
-	}
-	if served.IsError || !reflect.DeepEqual(served.StructuredContent, cli) {
-		t.Fatalf("history            %s\nubx history --json %s", toolTextContent(t, served), out)
-	}
-}
-
 // TestMCPHistory_RemovedMethodsFixture is UBI-300's fixture as a history
 // test: pr_merge and pr_review records are listed as recorded, approvers
 // kept, and marked as from a removed method. A method that still exists
@@ -272,10 +241,6 @@ func TestMCPHistory_RemovedMethodsFixture(t *testing.T) {
 			e.AcceptedAt != want.at || e.Summary != want.summary {
 			t.Errorf("entry %d = %+v, want %+v marked removed_method", i, e, want)
 		}
-	}
-	// The CLI's payload is not changed.
-	if cliOut, err := runUbx(t, nil, "history", "--ledger-dir", dir, "--json"); err != nil || strings.Contains(cliOut, "removed_method") {
-		t.Errorf("ubx history --json's payload changed: %v\n%s", err, cliOut)
 	}
 }
 

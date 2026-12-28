@@ -654,8 +654,7 @@ func confirmCreateAgain(cmd *cobra.Command, ledger *core.Ledger, st *styler, p *
 // ledger head"), prints an empty string for a plan built against an
 // empty ledger, prints a full 64-character head nobody can act on, and
 // never mentions `ubx plan`. Every other refusal on this path teaches:
-// shipping without a TTY names --yes, `ubx why` on an unknown address
-// names `ubx history`. This one did not.
+// shipping without a TTY names --yes. This one did not.
 //
 // The realistic trigger is not a contrived sequence. It is a shared
 // stack: you plan, a teammate accepts something, you ship.

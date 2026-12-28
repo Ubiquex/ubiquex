@@ -132,7 +132,7 @@ func newWhyCmd() *cobra.Command {
 
 			addr, ok := core.ParseAddress(whyArg)
 			if !ok {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("%q is not a proposal hash or a prefix of one, or a resource address (<stack>.<type>.<name>) -- `ubx history` lists real candidates", args[0])}
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("%q is not a proposal hash or a prefix of one, or a resource address (<stack>.<type>.<name>)", args[0])}
 			}
 			// The address itself already names its own stack -- used
 			// directly, regardless of --stack/config's own default, since
