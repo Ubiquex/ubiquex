@@ -27,11 +27,22 @@ import (
 //
 // It also remembers the last maxDeclinedPlans that a human declined, and why
 // (UBI-364). That is nowhere else, and is lost when the server stops.
+//
+// A call of apply can wait until a plan is answered (UBI-366). Whatever takes
+// a plan out of byHash wakes it, which is why only leave does that.
 type madePlans struct {
 	mu       sync.Mutex
 	byHash   map[string]madePlan
 	made     int // how many keep and decline have added, which orders them
 	declines map[string]declinedPlan
+	pickedUp []string // see drop
+}
+
+// planWait is what the calls that wait for the answer to one plan share.
+type planWait struct {
+	over     chan struct{} // closed when the plan has left madePlans.byHash
+	calls    int
+	declined *approval.Declined // set before over is closed, if that is why
 }
 
 type declinedPlan struct {
@@ -39,6 +50,7 @@ type declinedPlan struct {
 	change string // see changeKey
 	order  int
 	again  bool // the plan with this very hash waits again, or did
+	heard  bool // a call of apply was waiting for the answer, and got it
 }
 
 type madePlan struct {
@@ -46,6 +58,7 @@ type madePlan struct {
 	data   []byte
 	change string // see changeKey
 	order  int
+	wait   *planWait
 }
 
 // changeKey is the same for two plans that differ only in when they were made
@@ -81,7 +94,11 @@ func (m *madePlans) keep(hash string, p *core.Proposal, data []byte) (before *ap
 		m.byHash = map[string]madePlan{}
 	}
 	m.made++
-	m.byHash[hash] = madePlan{parent: p.Parent, data: append([]byte(nil), data...), change: changeKey(p), order: m.made}
+	wait := &planWait{over: make(chan struct{})}
+	if there, ok := m.byHash[hash]; ok {
+		wait = there.wait
+	}
+	m.byHash[hash] = madePlan{parent: p.Parent, data: append([]byte(nil), data...), change: changeKey(p), order: m.made, wait: wait}
 	if d, ok := m.declines[hash]; ok {
 		d.again = true
 		m.declines[hash] = d
@@ -95,6 +112,54 @@ func (m *madePlans) keep(hash string, p *core.Proposal, data []byte) (before *ap
 	return before
 }
 
+// leave takes the plan with that hash out of those that wait for a human, and
+// wakes the calls that wait for the answer. m.mu is held.
+func (m *madePlans) leave(hash string, declined *approval.Declined) {
+	plan, ok := m.byHash[hash]
+	if !ok {
+		return
+	}
+	delete(m.byHash, hash)
+	plan.wait.declined = declined
+	close(plan.wait.over)
+}
+
+// await joins the calls that wait for the answer to the plan with that hash.
+// over is closed once the plan does not wait for a human any more. The caller
+// calls done when it stops waiting, whatever the reason, and before it looks at
+// the ledger. done is the answer if a human declined, also if the same plan
+// waits again by then. ok is false if no such plan waits.
+func (m *madePlans) await(hash string) (over <-chan struct{}, done func() *approval.Declined, ok bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	plan, ok := m.byHash[hash]
+	if !ok {
+		return nil, nil, false
+	}
+	wait := plan.wait
+	wait.calls++
+	return wait.over, func() *approval.Declined {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		wait.calls--
+		return wait.declined
+	}, true
+}
+
+// awaited reports whether a call of apply waits for the answer to the plan with
+// that hash, or was waiting when the answer came.
+func (m *madePlans) awaited(hash string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if plan, ok := m.byHash[hash]; ok {
+		return plan.wait.calls > 0
+	}
+	if d, ok := m.declines[hash]; ok && !d.again {
+		return d.heard
+	}
+	return slices.Contains(m.pickedUp, hash)
+}
+
 // decline takes the plan with that hash out of those that wait, and remembers
 // d. It does nothing and returns false if no such plan waits.
 func (m *madePlans) decline(hash string, d approval.Declined) bool {
@@ -104,12 +169,12 @@ func (m *madePlans) decline(hash string, d approval.Declined) bool {
 	if !ok {
 		return false
 	}
-	delete(m.byHash, hash)
+	m.leave(hash, &d)
 	if m.declines == nil {
 		m.declines = map[string]declinedPlan{}
 	}
 	m.made++
-	m.declines[hash] = declinedPlan{Declined: d, change: plan.change, order: m.made}
+	m.declines[hash] = declinedPlan{Declined: d, change: plan.change, order: m.made, heard: plan.wait.calls > 0}
 	for len(m.declines) > maxDeclinedPlans {
 		delete(m.declines, slices.MinFunc(slices.Collect(maps.Keys(m.declines)), func(a, b string) int { return m.declines[a].order - m.declines[b].order }))
 	}
@@ -135,7 +200,7 @@ func (m *madePlans) dropOldest(max int) []string {
 	hashes := slices.SortedFunc(maps.Keys(m.byHash), func(a, b string) int { return m.byHash[a].order - m.byHash[b].order })
 	dropped := hashes[:len(hashes)-min(max, len(hashes))]
 	for _, h := range dropped {
-		delete(m.byHash, h)
+		m.leave(h, nil)
 	}
 	return dropped
 }
@@ -176,10 +241,17 @@ func (m *madePlans) declinedHashes() []string {
 	return out
 }
 
+// drop takes out a plan that was approved. The approval is in the ledger by
+// then, so a call that this wakes finds it there. The page can say for the last
+// maxWaitingPlans of them whether there was such a call.
 func (m *madePlans) drop(hash string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	delete(m.byHash, hash)
+	if plan, ok := m.byHash[hash]; ok && plan.wait.calls > 0 {
+		m.pickedUp = append(m.pickedUp, hash)
+		m.pickedUp = m.pickedUp[max(0, len(m.pickedUp)-maxWaitingPlans):]
+	}
+	m.leave(hash, nil)
 }
 
 // prune drops every plan not made on head, which can never be approved, as
@@ -190,7 +262,7 @@ func (m *madePlans) prune(head, keepHash string) {
 	defer m.mu.Unlock()
 	for h, made := range m.byHash {
 		if h != keepHash && made.parent != head {
-			delete(m.byHash, h)
+			m.leave(h, nil)
 		}
 	}
 }

@@ -55,6 +55,14 @@ type servedStack struct {
 // servedStacks is the server's fixed set, by name.
 type servedStacks struct {
 	byName map[string]*servedStack
+
+	// stopping is closed when the client has gone (serveMCP). It is nil, and
+	// so never closed, where nobody would close it.
+	stopping chan struct{}
+
+	// startTimer is time.NewTimer for how long apply waits for an answer.
+	// Tests set it, so that none has to wait that long.
+	startTimer func(time.Duration) (expired <-chan time.Time, stop func() bool)
 }
 
 // servedRoots is where the served set comes from (UBI-302, decided
@@ -101,7 +109,7 @@ func loadServedSet(serve []string, warnOut io.Writer) (*servedStacks, error) {
 // rather than one silently shadowing the other, and so is any ledger that
 // holds more than its one stack (checkServedLedgers).
 func loadServedStacks(roots []string, warnOut io.Writer) (*servedStacks, error) {
-	out := &servedStacks{byName: map[string]*servedStack{}}
+	out := &servedStacks{byName: map[string]*servedStack{}, startTimer: startTimer}
 	for _, r := range roots {
 		root, err := resolveStackRoot(r)
 		if err != nil {

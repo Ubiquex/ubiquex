@@ -236,7 +236,7 @@ func (l *Loopback) show(w http.ResponseWriter, r *http.Request, status int, stac
 	defer pend.Close()
 
 	if a := pend.Accepted; a != nil {
-		data := pageData{Stack: stack, Hash: hash, Notice: notice, Approved: true, Records: !a.Kind.NeedsApply()}
+		data := pageData{Stack: stack, Hash: hash, Notice: notice, Approved: true, Awaited: pend.Awaited, Records: !a.Kind.NeedsApply()}
 		if acc := a.Acceptance; acc != nil {
 			data.Method = acc.Method
 			data.Approvers = strings.Join(acc.Approvers, ", ")
@@ -256,7 +256,7 @@ func (l *Loopback) show(w http.ResponseWriter, r *http.Request, status int, stac
 	}
 
 	if d := pend.Declined; d != nil {
-		l.page(w, status, pageData{Stack: stack, Hash: hash, Notice: notice, Declined: true, Reason: d.Reason})
+		l.page(w, status, pageData{Stack: stack, Hash: hash, Notice: notice, Declined: true, Awaited: pend.Awaited, Reason: d.Reason})
 		return
 	}
 
@@ -279,6 +279,7 @@ func (l *Loopback) show(w http.ResponseWriter, r *http.Request, status int, stac
 		Destroys:     len(pend.Draft.Delta.Destroys),
 		Gone:         recordsGone(pend.Draft),
 		Records:      !pend.Draft.Kind.NeedsApply(),
+		Awaited:      pend.Awaited,
 	})
 }
 
@@ -322,7 +323,7 @@ func (l *Loopback) declinePlan(w http.ResponseWriter, r *http.Request, stack, ha
 	case err == nil:
 		l.toPage(w, r, stack, hash)
 	case errors.Is(err, ErrAlreadyApproved):
-		l.show(w, r, http.StatusConflict, stack, hash, "This plan was approved before you declined it, so it was not declined. An approved plan can't be declined. If you don't want it, tell the agent not to apply it.", "")
+		l.show(w, r, http.StatusConflict, stack, hash, "This plan was approved before you declined it, so it was not declined. An approved plan can't be declined. If you don't want it and it has not been applied yet, tell the agent not to apply it.", "")
 	case errors.Is(err, ErrAlreadyDeclined):
 		l.show(w, r, http.StatusConflict, stack, hash, "This plan had been declined already. That answer stands, and the reason you sent now was not kept.", "")
 	case errors.Is(err, ErrNotPending):
@@ -406,6 +407,7 @@ type pageData struct {
 	Destroys     int
 	Gone         bool // the one destroy only records that the resource is gone
 	Records      bool // approving it is all there is to it
+	Awaited      bool // see Pending
 
 	Approved   bool
 	Hidden     bool // Render has a fingerprint where the approved page had a value
@@ -474,7 +476,7 @@ var pageTemplate = template.Must(template.New("approve").Parse(`<!doctype html>
 {{else if .Approved}}
   <h1>Approved: a change to {{.Stack}}</h1>
   {{if .Notice}}<div class="notice"><p>{{.Notice}}</p></div>{{end}}
-  <div class="ok"><p>This proposal is in the ledger as approved. {{if .Records}}That was all there is to do: the ledger now records what is there. No resource was touched, and nothing has to be applied.{{else}}The agent can now apply it: tell it to call <code>apply</code> with this proposal hash.{{end}}</p></div>
+  <div class="ok"><p>This proposal is in the ledger as approved. {{if .Records}}That was all there is to do: the ledger now records what is there. No resource was touched, and nothing has to be applied.{{else if .Awaited}}The agent was waiting for this and went on to apply it by itself, so you don't have to tell it. It knows how that went.{{else}}The agent can now apply it: tell it to call <code>apply</code> with this proposal hash.{{end}}</p></div>
   <p class="muted">Proposal <code>{{.Hash}}</code><br>
   Approved via {{.Method}} by {{.Approvers}} at {{.AcceptedAt}}</p>
   {{if .Hidden}}<div class="notice"><p>The page that was approved had the value of a sensitive attribute on it. A fingerprint is shown here in its place. The value is still in the ledger's files, so it has to be rotated.</p></div>
@@ -487,12 +489,12 @@ var pageTemplate = template.Must(template.New("approve").Parse(`<!doctype html>
   <p>This plan was declined on this page. Nothing was changed, the ledger has no record of it, and it can no longer be approved.</p>
   {{if .Reason}}<p>The reason, which the agent gets as it is here:</p>
   <blockquote>{{.Reason}}</blockquote>{{else}}<p>No reason was given.</p>{{end}}
-  <p>The agent hears about it when it next asks about this plan, so tell it that you declined. If you want the change after all, ask the agent to plan it again.</p>
+  <p>{{if .Awaited}}The agent was waiting for your answer and has it, so you don't have to tell it.{{else}}The agent hears about it when it next asks about this plan, so tell it that you declined.{{end}} If you want the change after all, ask the agent to plan it again.</p>
   <p class="muted">This is remembered only while the server that made the plan is running.</p>
   <p class="muted">Proposal <code>{{.Hash}}</code></p>
 {{else}}
   <h1>Approve a change to {{.Stack}}</h1>
-  <p>An agent proposed the change below. Nothing has been changed yet. If you approve, the ledger records that someone at this machine approved it, and what this page showed. It does not record who. If you decline, the ledger records nothing.{{if .Records}} That approval is all there is to it: the ledger then records what is there, no resource is touched, and nothing has to be applied.{{end}}</p>
+  <p>An agent proposed the change below. Nothing has been changed yet. If you approve, the ledger records that someone at this machine approved it, and what this page showed. It does not record who.{{if .Records}} That approval is all there is to it: the ledger then records what is there, no resource is touched, and nothing has to be applied.{{else if .Awaited}} The agent is waiting and will apply this as soon as you approve.{{end}} If you decline, the ledger records nothing.</p>
   <p class="muted">Everything under "THE AUTHOR'S ACCOUNT, NOT CHECKED" was written by the agent. The sections above it are the change itself.</p>
   {{if .Notice}}<div class="notice"><p>{{.Notice}}</p></div>{{end}}
   <pre>{{.Render}}</pre>
