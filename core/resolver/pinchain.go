@@ -48,7 +48,7 @@ type PinHop struct {
 // acknowledged, not-yet-covered question, never a settled "it
 // cascades" claim. Founder confirmed, in-conversation, this should stay
 // visibility-only: WalkPinChain exists purely to render the full picture
-// to a human (ubx why/ubx addresses) -- an indirect ancestor having
+// to a human (the why tool) -- an indirect ancestor having
 // moved is real, useful information, never itself a reason to refuse a
 // ship.
 //

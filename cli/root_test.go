@@ -17,7 +17,7 @@ func TestNewRootCmd_HasVersionSubcommand(t *testing.T) {
 }
 
 // removedCommands are what ADR 0005 took out.
-var removedCommands = []string{"destroy", "propose", "restore", "alias", "terminate", "blame", "history"}
+var removedCommands = []string{"destroy", "propose", "restore", "alias", "terminate", "blame", "history", "addresses"}
 
 // TestRemovedCommands: nothing is left in their place, so cobra answers for
 // them like any other unknown word. TestTexts_NameOnlyWhatExists sees to it

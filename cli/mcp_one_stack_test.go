@@ -615,7 +615,7 @@ func TestMCP_LedgersAreOpenedInOnePlace(t *testing.T) {
 		"core.Open": true, "core.OpenRef": true, "core.OpenStore": true, "core.OpenStoreForStack": true,
 		"ledgerstore.Open": true, "ledgerstore.New": true,
 		// The CLI's scope, which allows an agent any ledger (UBI-331).
-		"allowAllLedgers": true, "verifyPins": true, "renderPinChain": true, "pinChainForEntry": true,
+		"allowAllLedgers": true, "verifyPins": true, "renderPinChain": true,
 	}
 	files, err := filepath.Glob("mcp*.go")
 	if err != nil {

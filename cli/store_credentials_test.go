@@ -500,20 +500,3 @@ func TestPromotion_NoCredentialsInBase(t *testing.T) {
 		t.Errorf("why does not name the source stack's store: %s", text)
 	}
 }
-
-// TestAddresses_CrossStack_StoreWithAQuery: --stack finds the neighbour's
-// ledger where a $cross with "stack" does.
-func TestAddresses_CrossStack_StoreWithAQuery(t *testing.T) {
-	_, opened := remoteStacks(t, "billing")
-	local := t.TempDir()
-	withConfigSearchDir(t, local)
-	writeConfig(t, local, "stack = \"payments\"\n\n[ledger.external]\nbilling = \"mem://usr1name:pw2word@acme-ledger/prod?region=eu-west-1&session_token=sek3ret\"\n")
-	_, env := addressesMirrorEnv(t)
-	out, err := runUbx(t, env, "addresses", "--ledger-dir", local, "--stack", "billing")
-	if err != nil || !strings.Contains(out, "billing.fake_widget.main") {
-		t.Fatalf("ubx addresses --stack billing: %v\n%s", err, out)
-	}
-	if len(*opened) != 1 || (*opened)[0] != billingOpened {
-		t.Errorf("opened %v", *opened)
-	}
-}

@@ -238,9 +238,9 @@ func isPricedCostDelta(c core.CostDelta) bool {
 //
 // So the receipt states it directly rather than hoping prose does. A
 // proposal recording which neighbour head it resolved against is the
-// ledger argument in one line, and it was previously visible only in
-// `ubx why`'s pin chain, after the fact, or as JSON from
-// `ubx addresses`. It belongs on the receipt a reader is signing.
+// ledger argument in one line, and it was previously visible only
+// after the fact, once it was recorded. It belongs on the receipt a reader
+// is signing.
 //
 // Deduplicated by (ledger, head): several references into one neighbour
 // stack all pin the same head, and repeating the line once per reference

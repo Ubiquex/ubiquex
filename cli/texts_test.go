@@ -56,7 +56,7 @@ func TestTexts_NameOnlyWhatExists(t *testing.T) {
 		}
 	}
 	walk(NewRootCmd())
-	if len(all) < 25 {
+	if len(all) < 20 {
 		t.Fatalf("only %d commands", len(all))
 	}
 

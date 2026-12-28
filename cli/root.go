@@ -40,7 +40,6 @@ func NewRootCmd() *cobra.Command {
 	root.AddCommand(newRenderCmd())
 	root.AddCommand(newVerifyCmd())
 	root.AddCommand(newStatsCmd())
-	root.AddCommand(newAddressesCmd())
 	root.AddCommand(newPromoteCmd())
 	root.AddCommand(newProvidersCmd())
 	root.AddCommand(newStoreCmd())
