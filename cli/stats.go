@@ -15,7 +15,7 @@ import (
 // the thesis metrics, self-measured from any ledger -- the product
 // proving itself with the user's own data. Mechanically core.Stats -- see
 // that function's own doc comment for the full, honest account of what
-// "signed-flow drift resolution %" can and can't measure from ledger data
+// "drift resolution %" can and can't measure from ledger data
 // alone. This command's own job is flag parsing (the --since/--until
 // RFC3339 window, --stack) and rendering; no exit-1 concept (a stats
 // report is never itself a "finding" the way `ubx verify`/`ubx scan`
@@ -32,7 +32,7 @@ func newStatsCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:           "stats",
-		Short:         "Decision-flow metrics folded from the ledger -- signed-flow drift resolution, time-to-decision, attribution coverage",
+		Short:         "Decision-flow metrics folded from the ledger -- drift resolution, time-to-decision, attribution coverage",
 		Args:          cobra.NoArgs,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -118,10 +118,10 @@ func renderStatsHuman(out io.Writer, r *core.StatsResult) {
 	fmt.Fprintln(out)
 
 	if pct, ok := r.DriftResolutionPct(); ok {
-		fmt.Fprintf(out, "Signed-flow drift resolution: %.0f%% (%d of %d surfaced drift(s) resolved -- %d adopted/superseded, %d reverted, %d still open)\n",
+		fmt.Fprintf(out, "Drift resolution: %.0f%% (%d of %d surfaced drift(s) resolved -- %d adopted/superseded, %d reverted, %d still open)\n",
 			pct, r.DriftResolvedAdopted+r.DriftResolvedReverted, r.DriftEvents, r.DriftResolvedAdopted, r.DriftResolvedReverted, r.DriftOpen)
 	} else {
-		fmt.Fprintln(out, "Signed-flow drift resolution: no drift proposals in this window")
+		fmt.Fprintln(out, "Drift resolution: no drift proposals in this window")
 	}
 	fmt.Fprintln(out, "  (measures drift THIS LEDGER has a record of -- a drift never scanned,")
 	fmt.Fprintln(out, "  or scanned and never accepted, leaves no trace for an offline fold to find)")

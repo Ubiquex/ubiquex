@@ -106,7 +106,7 @@ func containsMarker(v interface{}) bool {
 // (create the queue, ship it, THEN author the policy against its real
 // ARN) that was never an acceptable final answer for something this
 // common. A JSON-embedded $computed marker is instead allowed to persist
-// into the signed proposal as a template, substituted for a real value
+// into the approved proposal as a template, substituted for a real value
 // at ship time by core/executor's substituteComputed (extended to walk
 // into a JSON-embedded string exactly like this package's own
 // containsMarker already does for resolve-time detection) -- the same
@@ -461,7 +461,7 @@ func resolveValue(v interface{}, path, typeName, from string, l *core.Ledger, sc
 //
 // A resolved $computed marker is allowed to persist into the
 // re-serialized string as-is (UBI-63 session 2's own "deferred
-// materialization" amendment) -- the signed proposal then carries a
+// materialization" amendment) -- the approved proposal then carries a
 // template, filled in for real at ship time by core/executor. Only
 // unsafeToEmbedSecret gates this re-encode now; see its own doc comment
 // for why $computed was removed from that check and $secret wasn't.

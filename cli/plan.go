@@ -336,7 +336,7 @@ record the approval on its own and "ubx ship <hash>" later.`,
 	_ = cmd.Flags().MarkHidden("from-code")
 	cmd.Flags().BoolVar(&fullHashes, "full-hashes", false, "render every hash in full instead of the default 12-char short form")
 	cmd.Flags().BoolVar(&showDefaultsFlag, "show-defaults", false, "render the full \"AI defaults\" block regardless of [intent] show_defaults (mutually exclusive with --hide-defaults)")
-	cmd.Flags().BoolVar(&hideDefaultsFlag, "hide-defaults", false, "collapse the \"AI defaults\" block to a one-line count regardless of [intent] show_defaults (mutually exclusive with --show-defaults) -- full detail is always in the saved plan file and the signed proposal either way")
+	cmd.Flags().BoolVar(&hideDefaultsFlag, "hide-defaults", false, "collapse the \"AI defaults\" block to a one-line count regardless of [intent] show_defaults (mutually exclusive with --show-defaults) -- full detail is always in the saved plan file and the recorded proposal either way")
 	return cmd
 }
 
@@ -396,7 +396,7 @@ func autodetectMedium(dir string) ([]detectedMedium, error) {
 // reused, unchanged, by `ubx promote` and `ubx ship`'s own interactive
 // confirmation) -- the same "make the content visible, not just the
 // decision" posture as for an accepted proposal, here for one that's ONLY been
-// resolved -- nothing about it is accepted or signed yet, this is the
+// resolved -- nothing about it is accepted yet, this is the
 // review surface a human reads before ever running `ubx ship`.
 //
 // header is the caller-built "Plan  <stack> · from <source>"-shaped

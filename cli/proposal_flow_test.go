@@ -12,7 +12,7 @@ import (
 )
 
 // TestAcceptThenWhy exercises the whole Slice 2 loop through the CLI
-// surface: a hand-written proposal JSON file, `ubx accept` (local signing +
+// surface: a hand-written proposal JSON file, `ubx accept` (local approval +
 // ledger append), then the why tool reading it back.
 func TestAcceptThenWhy(t *testing.T) {
 	ledgerDir := t.TempDir()

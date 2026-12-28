@@ -69,7 +69,7 @@ func TestPlan_ShowDefaults_DefaultTrue_FullBlockShown(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ubx plan: %v\noutput: %s", err, out)
 	}
-	if !strings.Contains(out, "AI defaults — you are signing these:") {
+	if !strings.Contains(out, "AI defaults, which you approve with the plan:") {
 		t.Fatalf("expected the full AI-defaults header by default, got: %s", out)
 	}
 	if !strings.Contains(out, "used the default tag set") || !strings.Contains(out, "left retention_days at the provider's own default") {
@@ -93,7 +93,7 @@ func TestPlan_ShowDefaults_ConfigFalse_CollapsesToOneLine(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ubx plan: %v\noutput: %s", err, out)
 	}
-	if strings.Contains(out, "AI defaults — you are signing these:") {
+	if strings.Contains(out, "AI defaults, which you approve with the plan:") {
 		t.Fatalf("expected the full header collapsed away, got: %s", out)
 	}
 	if strings.Contains(out, "used the default tag set") || strings.Contains(out, "left retention_days at the provider's own default") {
@@ -155,7 +155,7 @@ func TestPlan_ShowDefaultsFlag_OverridesConfigFalse(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ubx plan --show-defaults: %v\noutput: %s", err, out)
 	}
-	if !strings.Contains(out, "AI defaults — you are signing these:") {
+	if !strings.Contains(out, "AI defaults, which you approve with the plan:") {
 		t.Fatalf("expected --show-defaults to override config's show_defaults=false, got: %s", out)
 	}
 	if strings.Contains(out, "AI default(s) in effect") {
@@ -174,7 +174,7 @@ func TestPlan_HideDefaultsFlag_OverridesConfigDefaultTrue(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ubx plan --hide-defaults: %v\noutput: %s", err, out)
 	}
-	if strings.Contains(out, "AI defaults — you are signing these:") {
+	if strings.Contains(out, "AI defaults, which you approve with the plan:") {
 		t.Fatalf("expected --hide-defaults to collapse the block despite no config override, got: %s", out)
 	}
 	if !strings.Contains(out, "AI default(s) in effect") {

@@ -68,9 +68,9 @@ func TestStats_DriftOpen_CountedUnresolved(t *testing.T) {
 	}
 }
 
-// row: drift adopted (resolved-signed) -- superseded by a later re-drift,
+// row: drift adopted (resolved) -- superseded by a later re-drift,
 // never explicitly reverted.
-func TestStats_DriftAdopted_SupersededByLaterDrift_ResolvedSigned(t *testing.T) {
+func TestStats_DriftAdopted_SupersededByLaterDrift_Resolved(t *testing.T) {
 	l, fp, res := driftToStaging(t)
 	addr := testAddr()
 	first, err := GenerateProposal(l, "payments", res)
@@ -110,9 +110,9 @@ func TestStats_DriftAdopted_SupersededByLaterDrift_ResolvedSigned(t *testing.T) 
 	}
 }
 
-// row: reverted (resolved-signed) -- a drift_adopt immediately followed
+// row: reverted (resolved) -- a drift_adopt immediately followed
 // by a drift_revert for the same address.
-func TestStats_DriftAdoptThenRevert_ResolvedSigned(t *testing.T) {
+func TestStats_DriftAdoptThenRevert_Resolved(t *testing.T) {
 	l, fp, res := driftToStaging(t)
 	addr := testAddr()
 	adopt, err := GenerateProposal(l, "payments", res)

@@ -1437,7 +1437,7 @@ func containsComputedMarker(v interface{}) bool {
 // UBI-63 session 2's own "deferred materialization" amendment: a config
 // attribute the provider schema types as a plain string but treats as
 // nested JSON (an IAM policy document) can carry a $computed marker one
-// level down, inside that string's own decoded structure -- the signed
+// level down, inside that string's own decoded structure -- the approved
 // proposal carries this as a TEMPLATE (core/resolver's own
 // unsafeToEmbedSecret no longer refuses a JSON-embedded $computed, only
 // $secret, ubiquex-knowledge/docs/engine/resolver.md). The string case below decodes, recurses
@@ -3030,7 +3030,7 @@ func validateChangeEdges(byAddr map[string]*changeNode) error {
 // dependency graph, without launching anything or touching a ledger.
 //
 // Exported for one caller: `ubx ship`'s own preflight, which runs it
-// BEFORE the signing moment. A graph this cannot build is a proposal
+// BEFORE the approval. A graph this cannot build is a proposal
 // that cannot ship, and discovering that after acceptance leaves an
 // accepted-but-unshippable record in an append-only ledger that nothing
 // can retract. That is the same ordering already fixed once for the

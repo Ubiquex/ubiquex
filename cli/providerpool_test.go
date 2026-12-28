@@ -231,7 +231,7 @@ func TestProviderPool_UndeclaredSource_Refused(t *testing.T) {
 // own "explicit pins only" rule holds at ship time, not just at resolve
 // time: a proposal recorded against a version this stack's config no
 // longer pins is refused, never silently launched against whatever IS
-// currently pinned -- the proposal was signed against a specific version,
+// currently pinned -- the proposal was approved against a specific version,
 // and executing a different one than what was reviewed is exactly the
 // kind of silent drift this project exists to catch.
 func TestProviderPool_VersionMismatch_Refused(t *testing.T) {

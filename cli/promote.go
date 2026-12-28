@@ -69,7 +69,7 @@ entry.
 
 Promotion is evidence, not a pin: target values may legitimately differ from the source's
 (prod is bigger), and nothing here is validated for equality -- a reviewer sees both
-proposals and signs the difference knowingly. The source chain advancing later never
+proposals and approves the difference knowingly. The source chain advancing later never
 stales the promoted proposal.
 
 The source proposal must be an already-accepted, ledger-recorded proposal, not an

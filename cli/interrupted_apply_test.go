@@ -114,7 +114,7 @@ func TestMCPApply_UnknownCreateIsNotToBeRepeated(t *testing.T) {
 
 // TestShip_UnknownCreateAsksAPerson: `ubx ship` is run by a person, so it
 // asks about the create, naming it. Without a terminal it refuses and names
-// the flag that answers. --yes, which is about signing a plan, is no answer.
+// the flag that answers. --yes, which is about approving a plan, is no answer.
 func TestShip_UnknownCreateAsksAPerson(t *testing.T) {
 	for name, tt := range map[string]struct {
 		terminal bool

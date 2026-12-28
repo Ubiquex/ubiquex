@@ -82,13 +82,13 @@ func hasProviderTable(cfg *Config) bool {
 // all" from config and flags alone: no acquire, no launch, no network.
 //
 // It exists for ordering rather than for a new rule. `ubx ship`'s
-// signing moment (core.Accept, via confirmAndAccept) appends to an
+// approval (core.Accept, via confirmAndAccept) appends to an
 // append-only ledger, and a ledger cannot un-append. Provider resolution
 // used to happen seventy lines later, so a stack with no reachable
 // provider got its proposal durably accepted and only then refused, which
 // leaves an accepted-but-unshippable record that nothing can retract.
 //
-// The check costs nothing, so it runs before the signature. Anything
+// The check costs nothing, so it runs before the approval. Anything
 // that genuinely needs the network (Acquire's download, a dynamic
 // provider launch) stays where it is: this only rules out the cases that
 // were always going to fail.

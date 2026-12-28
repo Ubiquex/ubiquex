@@ -69,7 +69,7 @@ type StatsResult struct {
 	TotalDriftAdoptsForAttribution int
 }
 
-// DriftResolutionPct returns the signed-flow resolution percentage (0-100)
+// DriftResolutionPct returns the drift resolution percentage (0-100)
 // -- reverted + superseded, over every drift_adopt event -- or (0, false)
 // if there were none to compute it from.
 func (r *StatsResult) DriftResolutionPct() (float64, bool) {
@@ -94,8 +94,8 @@ func (r *StatsResult) AttributionCoveragePct() (float64, bool) {
 // no provider, entirely from data the ledger already has (every resolved
 // drift appends to the ledger).
 //
-// The thesis metric ("% of surfaced drifts resolved through the signed
-// flow") deserves its own honest account, not a hand-wave: the ledger, by
+// The thesis metric ("% of surfaced drifts resolved through a
+// proposal") deserves its own honest account, not a hand-wave: the ledger, by
 // construction (core.Ledger.Append requires an id, which only the accept
 // path ever assigns), contains ONLY accepted proposals -- there is no
 // durable record anywhere in this system of a drift that was detected

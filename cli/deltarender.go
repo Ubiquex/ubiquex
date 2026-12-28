@@ -131,7 +131,7 @@ func renderModifies(out io.Writer, st *styler, modifies []core.Modification, ind
 // role renderModifies already plays for delta.modifies. Before this,
 // nothing rendered delta.destroys at all: a destroy proposal's own
 // address, and the full state it carries inline specifically so a human
-// signing it away can see what's being lost (ubiquex-knowledge/docs/engine/resolver.md's own
+// approving it can see what's being lost (ubiquex-knowledge/docs/engine/resolver.md's own
 // reasoning for why it's the whole state, not just changed attributes),
 // were both invisible. The whole
 // "- <address> destroy" header renders red AND bold (st.RedBold, UBI-61
@@ -240,9 +240,8 @@ func renderIntentSource(out io.Writer, st *styler, s core.IntentSource, indent s
 		// every other hash here.
 		//
 		// The closing line says what such a record is and is not. The
-		// resource was signed by the acceptance of the proposal that
-		// carried it. The
-		// blueprint itself was never a ledger entry and never signed, and
+		// resource was approved with the proposal that carried it. The
+		// blueprint itself was never a ledger entry and never approved, and
 		// ubx can no longer fetch or expand it, so the hash is a record
 		// of what was used rather than something ubx can check again.
 		name, hash, ok := strings.Cut(s.Ref, ":")
@@ -254,8 +253,8 @@ func renderIntentSource(out io.Writer, st *styler, s core.IntentSource, indent s
 		}
 		writeBlueprintDeclaration(out, indent, s)
 		writeBlueprintArgs(out, indent, s)
-		fmt.Fprintf(out, "%s  (recorded by a blueprint call before blueprints were removed in ADR 0008: the change was signed by "+
-			"its proposal's acceptance; the blueprint itself was never signed, and ubx can no longer fetch it to check this hash)\n", indent)
+		fmt.Fprintf(out, "%s  (recorded by a blueprint call before blueprints were removed in ADR 0008: the change was approved with "+
+			"its proposal; the blueprint itself was never approved, and ubx can no longer fetch it to check this hash)\n", indent)
 	default:
 		fmt.Fprintf(out, "%s%s %s %s (content_hash=%s)\n", indent, label, s.Kind, s.Ref, s.ContentHash)
 	}

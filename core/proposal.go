@@ -83,10 +83,10 @@ const (
 // Assumptions, Defaults, and Questions were added 2026-07-27 (UBI-41,
 // ubiquex-knowledge/docs/engine/schema.md's own "Amendment: intent-provider drafts" amendment): an
 // intent-provider draft's ambiguity content, ridden unchanged through
-// resolve/accept into the final hashed, signed proposal -- the same
+// resolve/accept into the final hashed, approved proposal -- the same
 // struct a hand-written intent file's own Intent already occupies, so
-// this content is reviewable and signed by construction, never a
-// separate unsigned side-channel: ambiguity is visible content. Purely additive/
+// this content is reviewable and approved by construction, never a
+// separate side-channel that nobody approved: ambiguity is visible content. Purely additive/
 // optional; a proposal recorded before this amendment simply has all
 // three empty/absent, same reasoning as every other additive amendment
 // to this struct.
@@ -119,7 +119,7 @@ type AmbiguityNote struct {
 // and core/resolver never inspect it, never refuse a proposal because of
 // it. The considered-and-rejected alternative (auto-refusing resolve on
 // a blocking question) would hand an LLM veto power over
-// what a human is allowed to review and sign, inverting the trust chain
+// what a human is allowed to review and approve, inverting the trust chain
 // this whole field exists to preserve.
 type Question struct {
 	Text     string   `json:"text"`
@@ -202,7 +202,7 @@ type IntentSource struct {
 	// unanswerable at all for a ledger read without its repository.
 	//
 	// So this is recorded in the ledger rather than derived: permanent,
-	// hashed, and signed with the proposal that used it.
+	// hashed, and approved with the proposal that used it.
 	//
 	// Declaration is the declared source verbatim, exactly as written.
 	// The rest are what blueprint.Pull derives from it. Both, rather
@@ -234,7 +234,7 @@ type IntentSource struct {
 	// different argument.
 	//
 	// WithheldArgs names the rest. A parameter declared sensitive
-	// (UBI-289) has its value recorded nowhere: this is hashed, signed,
+	// (UBI-289) has its value recorded nowhere: this is hashed, approved,
 	// permanent content, and a ledger entry cannot be edited, so a
 	// credential written here is written forever.
 	//
@@ -444,7 +444,7 @@ type ProviderRef struct {
 // State is the resource's complete FoldState-folded config at resolve
 // time — deliberately the WHOLE state, not a changed-attributes-only diff
 // the way Modification.Before/After are: everything about the resource is
-// being lost, not a subset of its attributes, so a human signing away a
+// being lost, not a subset of its attributes, so a human approving a
 // destroy needs to see it inline, not a hash to separately dereference
 // (ubiquex-knowledge/docs/engine/resolver.md's own reasoning).
 //
@@ -672,7 +672,7 @@ type InvariantCheck struct {
 // merges, or independently of whether it merges at all. ReviewComment
 // carries the reviewer's own optional review body verbatim, captured
 // alongside the acceptance rather than folded into Intent.Sources: it's
-// provenance for *how this was signed*, the same category Approvers/
+// provenance for *how this was approved*, the same category Approvers/
 // AcceptedAt already occupy, not provenance for the proposal's own
 // content the way every existing IntentSource kind is (dialogue, PR,
 // document, attribution match, promotion lineage). Additive/optional,

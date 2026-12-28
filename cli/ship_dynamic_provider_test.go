@@ -88,7 +88,7 @@ func TestShip_DynamicProvidersTable_ReachesThePool(t *testing.T) {
 // accepted-but-unshippable record that nothing in the system can retract.
 //
 // The check needs no network and no provider, so it now runs before the
-// signing moment. This test pins the ledger being untouched, not just the
+// approval. This test pins the ledger being untouched, not just the
 // error text: the error was always correct, it was the write before it
 // that was the bug.
 func TestShip_NoProviderRoute_RefusesBeforeAccepting(t *testing.T) {
@@ -124,7 +124,7 @@ func TestShip_NoProviderRoute_RefusesBeforeAccepting(t *testing.T) {
 		t.Fatalf("expected the missing-provider refusal, got: %s", shipAll)
 	}
 
-	// The point of the whole change: nothing was signed on the way to that
+	// The point of the whole change: nothing was approved on the way to that
 	// refusal.
 	if strings.Contains(shipAll, "via local plan") {
 		t.Fatalf("ship accepted the plan before discovering it had no provider: %s", shipAll)

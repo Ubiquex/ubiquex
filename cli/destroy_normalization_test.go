@@ -14,8 +14,8 @@ import (
 // commands (not just Go-level executor calls), of a live divergence that
 // blocked the founder's actual cleanup: `ubx scan` on a resource reported
 // clean seconds before planning its destroy + `ubx ship` on the EXACT SAME,
-// untouched resource refused with "destroy target drifted since it was
-// signed away" -- same resource, same real state, back to back, nothing
+// untouched resource refused because the resource was "not what was
+// approved for destruction any more" -- same resource, same real state, back to back, nothing
 // touched in between.
 //
 // The ledger's own recorded baseline is hand-seeded (bypassing `ubx
@@ -95,7 +95,7 @@ func TestDestroy_ScanCleanButShipRefused_NormalizationNoise(t *testing.T) {
 		t.Fatalf("ubx ship: expected success, got err=%v\noutput: %s\n\n"+
 			"this is the exact divergence: scan said clean, ship refused the same untouched resource", err, shipOut)
 	}
-	if strings.Contains(shipOut, "drifted since it was signed away") {
+	if strings.Contains(shipOut, "not what was approved for destruction any more") {
 		t.Fatalf("ship output still shows the false-positive refusal: %s", shipOut)
 	}
 }

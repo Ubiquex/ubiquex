@@ -2,9 +2,11 @@
 
 `ubx`: infrastructure change management via a proposal ledger.
 
-Every infrastructure change is a typed, hashed, signed proposal in an append-only
-ledger. Current infrastructure = fold(applied proposals). Talks to Terraform
-providers directly (tfplugin v5/v6), no Terraform, no state files.
+Every infrastructure change is a typed, hashed proposal in an append-only
+ledger, with a record of its approval. If it was approved on the page that
+`ubx mcp` serves, the ledger also keeps what the approver was shown. Current
+infrastructure = fold(applied proposals). Talks to Terraform providers directly
+(tfplugin v5/v6), no Terraform, no state files.
 
 **Status:** pre-alpha. Released binaries are on
 [GitHub Releases](https://github.com/Ubiquex/ubiquex/releases).

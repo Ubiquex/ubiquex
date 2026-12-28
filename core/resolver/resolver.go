@@ -609,7 +609,7 @@ var (
 	// section) somewhere inside a JSON-encoded string attribute (UBI-63
 	// session 2's own "deferred materialization" amendment,
 	// ubiquex-knowledge/docs/engine/resolver.md). Unlike $computed (which is now allowed to persist
-	// into the signed proposal as a template, substituted for real at
+	// into the approved proposal as a template, substituted for real at
 	// ship time), $secret has no defined redaction path once buried
 	// inside an opaque string attribute the provider schema doesn't
 	// itself flag Sensitive -- core.Redact's own walk only ever inspects

@@ -56,7 +56,7 @@ func TestApprovedChange_StoppedByADriftRecord(t *testing.T) {
 }
 
 // TestApply_OneAtATime: while an apply of the stack runs, apply and
-// `ubx ship` refuse at once, and nobody is asked to sign a plan. Reading
+// `ubx ship` refuse at once, and nobody is asked to approve a plan. Reading
 // and planning go on.
 func TestApply_OneAtATime(t *testing.T) {
 	g := twoWidgets(t)

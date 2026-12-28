@@ -25,8 +25,8 @@ import (
 
 // errShipDeclined is confirmAndAccept's own sentinel for "the human typed
 // something other than yes" -- a deliberate abort, not a finding or an
-// error (UBI-62's own design note: this is the local-tier signing
-// moment itself, declining it is exactly as legitimate an outcome as
+// error (UBI-62's own design note: this is the local tier's
+// approval itself, declining it is exactly as legitimate an outcome as
 // chat.go's own /quit), so ship.go's RunE maps it to a clean exit 0
 // rather than routing it through acceptErrorCode.
 var errShipDeclined = errors.New("ship: declined")
@@ -85,7 +85,7 @@ id in this stack's ledger (the four-verb ceremony's own path -- "ubx accept" ran
 or somebody approved it on the page that "ubx mcp" serves) -- shipped immediately, no further confirmation, since that
 acceptance already was the consent moment; if not found there, as a plan "ubx plan" saved at
 .ubx/plans/<hash>.json. For THAT path only, the full receipt renders again and a typed "yes" is
-required before anything is accepted or shipped -- the prompt IS the local-tier signing moment.
+required before anything is accepted or shipped -- the prompt IS the approval.
 --yes skips the prompt (for CI/scripts, with a hash) but never the receipt render; a non-TTY without --yes
 refuses outright rather than hang or silently proceed. --confirm-destroys is still
 required, additively, for any plan with blast_radius.destroys > 0 -- two distinct consents for the
@@ -202,15 +202,15 @@ consistency shows its own work instead of sitting silent.`,
 				// UBI-49: not yet an accepted proposal in this stack's ledger
 				// -- fall back to a plan "ubx plan" saved locally. UBI-62:
 				// unlike before, this is no longer silent -- the receipt
-				// renders again and a typed "yes" is the real signing
-				// moment (or --yes, for automation).
+				// renders again and a typed "yes" is the real
+				// approval (or --yes, for automation).
 				draft, fullHash, verr := resolveAndValidatePlan(ledger, ledgerDir, hashArg, confirmDestroys)
 				if verr != nil {
 					return &ExitCodeError{Code: acceptErrorCode(verr), Err: fmt.Errorf("ship: %w", verr)}
 				}
 				// The one window where this check is worth anything.
 				//
-				// confirmAndAccept, on the next line, is the signing moment:
+				// confirmAndAccept, on the next line, is the approval:
 				// it appends to an append-only ledger, and a ledger cannot
 				// un-append. Provider resolution used to happen about seventy
 				// lines further down, so a stack with no reachable provider
@@ -234,8 +234,8 @@ consistency shows its own work instead of sitting silent.`,
 				}
 				// The same window, for the same reason. A proposal whose
 				// delta cannot form a dependency graph cannot ship, and
-				// executor.Ship discovers that only after the signing
-				// moment below has already appended it to an append-only
+				// executor.Ship discovers that only after the approval
+				// below has already appended it to an append-only
 				// ledger. Found when a dangling dependency panicked
 				// there, leaving an accepted proposal that could never be
 				// shipped and could never be retracted (UBI-267).
@@ -251,7 +251,7 @@ consistency shows its own work instead of sitting silent.`,
 				if serr := checkSecretsReady(cmd.Context(), cfg, draft); serr != nil {
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: nothing was accepted or applied: %w", serr)}
 				}
-				// Nor is anyone asked to sign while another apply runs. It
+				// Nor is anyone asked to approve while another apply runs. It
 				// can still begin during the question, and then the change
 				// is accepted and this command says so below.
 				_, release, lerr := ledger.LockApply()
@@ -513,7 +513,7 @@ func resolveAndValidatePlan(ledger *core.Ledger, ledgerDir, hash string, confirm
 	return draft, fullHash, nil
 }
 
-// confirmAndAccept is UBI-62's own signing moment: render the receipt
+// confirmAndAccept is UBI-62's own approval: render the receipt
 // again, then require a typed "yes" (terraform's exact consent pattern,
 // not y/n) before core.Accept ever runs -- the prompt IS the local-tier
 // acceptance act. --yes skips the read (still renders the receipt); a
@@ -523,7 +523,7 @@ func resolveAndValidatePlan(ledger *core.Ledger, ledgerDir, hash string, confirm
 // the caller maps that to a clean exit 0, matching chat.go's own
 // abandoned-session precedent.
 // renderShipConfirmSummary is confirmAndAccept's own "just enough to
-// confirm this is still the plan being signed" line (UBI-63 bug 3) --
+// confirm this is still the plan being approved" line (UBI-63 bug 3) --
 // stack, plan age, and the blast radius, colored exactly like every
 // other blast-radius line in this codebase. Deliberately NOT the full
 // renderPlanReceipt: that already ran once, at `ubx plan`/`ubx scan
@@ -561,7 +561,7 @@ func confirmAndAccept(cmd *cobra.Command, ledger *core.Ledger, cfg *Config, st *
 	if head, err := ledger.Head(); err == nil && head != draft.Parent {
 		return nil, staleplanError(ledger, draft)
 	}
-	// Nobody is asked to sign what Ship would then refuse (UBI-339).
+	// Nobody is asked to approve what Ship would then refuse (UBI-339).
 	if err := ledger.VerifyPlan(draft, declares); err != nil {
 		return nil, err
 	}
@@ -576,12 +576,12 @@ func confirmAndAccept(cmd *cobra.Command, ledger *core.Ledger, cfg *Config, st *
 	// assumption) is pure noise for a plan a human has already read,
 	// especially now that a real multi-resource receipt can run to
 	// pages of formatted JSON (ubiquex-knowledge/records/retired/cli-output-spec.md's own v2 receipt
-	// format). The signing moment needs just enough to confirm THIS is
-	// still the plan being signed -- stack, age, and the blast radius --
+	// format). The prompt needs just enough to confirm THIS is
+	// still the plan being approved -- stack, age, and the blast radius --
 	// not a second full copy of it.
 	renderShipConfirmSummary(out, st, draft, age)
 	warnIfRecentUnattributedAdopt(out, st, draft)
-	// The last moment before a destroy is signed, and the only one where
+	// The last moment before a destroy is approved, and the only one where
 	// the human is being asked a direct question. renderPlanReceipt shows
 	// the same evidence at plan time; a plan can be minutes or days old
 	// by the time it is shipped, and the person shipping is not always
@@ -724,8 +724,8 @@ func warnIfRecentUnattributedAdopt(out io.Writer, st *styler, p *core.Proposal) 
 
 // isRecordOnlyKind reports whether k's own resolution IS its acceptance
 // -- nothing left for `ubx ship` to execute against a real provider
-// (UBI-49 residual #4). adoption/drift_adopt are both "record reality as
-// signed" (ubiquex-knowledge/records/retired/cli-output-spec.md's own scan-card wording); drift_revert
+// (UBI-49 residual #4). adoption/drift_adopt are both a record of
+// what is there already; drift_revert
 // and change are the only two kinds executor.Ship actually applies.
 func isRecordOnlyKind(k core.ProposalKind) bool {
 	return k == core.KindAdoption || k == core.KindDriftAdopt

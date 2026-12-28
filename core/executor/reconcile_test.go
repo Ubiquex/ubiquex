@@ -95,7 +95,7 @@ func TestShip_ReconcileSameBatchEffects_AttachmentMutatesRole(t *testing.T) {
 // protection reverse edge set) -- and its real destroy-time effect
 // (reverting attachment_count back to 0 on both) is exactly the kind of
 // real, factual drift shipDestroyNode's own freshness precheck would
-// otherwise refuse as "signed away" state, since the accepted destroy
+// otherwise refuse as not what was approved, since the accepted destroy
 // proposal's own entry.State still carries attachment_count: 1 for
 // role/policy (recorded before the attachment's own destroy in this
 // SAME batch). A difference that appears after the first check, once a
