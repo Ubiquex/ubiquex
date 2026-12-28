@@ -502,7 +502,7 @@ func TestSlowApply_AProviderThatDoesNotStart(t *testing.T) {
 	fetching, stop := context.WithCancel(context.Background())
 	defer stop()
 	ctx := executor.WithClock(fetching, &movesAtOnce{clock})
-	_, _, err := newShipPool(ctx, &Config{}, newApplySecrets(&Config{}), nil, fakeProviderBinary, "", "", "{}")
+	_, _, err := newShipPool(ctx, &Config{}, newApplySecrets(&Config{}, envSecrets{}), nil, fakeProviderBinary, "", "", "{}")
 	if err == nil || !strings.HasPrefix(err.Error(), "nothing was applied: starting the provider, reading and planning took longer than 5 minutes") {
 		t.Errorf("%v", err)
 	}

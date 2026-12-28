@@ -356,7 +356,7 @@ func (st *servedStack) providerSchemas(ctx context.Context) ([]stackSchema, erro
 		return st.schemas, nil
 	}
 	path, source, version := st.providerSelection()
-	loaded, err := loadStackSchemas(ctx, st.Cfg, path, source, version)
+	loaded, err := loadStackSchemas(ctx, st.Cfg, envSecrets{}, path, source, version)
 	if err != nil {
 		return nil, fmt.Errorf("stack %s: load provider schema: %w", st.Name, err)
 	}

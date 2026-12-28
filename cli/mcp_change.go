@@ -306,6 +306,19 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 		if err != nil {
 			return nil, nil, fmt.Errorf("plan: marshal proposal: %w", err)
 		}
+		names, err := secretsIn(p)
+		if err != nil {
+			return nil, nil, fmt.Errorf("plan: %w", err)
+		}
+		// Before the plan waits, so that none does whose secrets can't be read.
+		notSet, err := secretsWithoutValue(ctx, st.Cfg, envSecrets{}, names)
+		if err != nil {
+			return nil, nil, fmt.Errorf("plan: nothing was planned: %w", err)
+		}
+		maybe, err := secretsWithoutValue(ctx, st.Cfg, envSecrets{}, secretsMaybeIn(p, names))
+		if err != nil {
+			return nil, nil, fmt.Errorf("plan: nothing was planned: %w", err)
+		}
 		if _, err := writePlanFile(st.Root, hash, data); err != nil {
 			return nil, nil, fmt.Errorf("plan: %w", err)
 		}
@@ -323,12 +336,6 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 		if err != nil {
 			return nil, nil, fmt.Errorf("plan: %w", err)
 		}
-		names, err := secretsIn(p)
-		if err != nil {
-			return nil, nil, fmt.Errorf("plan: %w", err)
-		}
-		notSet := secretsWithoutValue(st.Cfg, names)
-		maybe := secretsWithoutValue(st.Cfg, secretsMaybeIn(p, names))
 		render, err := core.RenderProposal(p)
 		if err != nil {
 			return nil, nil, fmt.Errorf("plan: %w", err)
@@ -636,14 +643,14 @@ func applyProposal(ctx context.Context, st *servedStack, ledger *core.Ledger, p 
 		}
 	}
 	path, source, version := st.providerSelection()
-	secrets := newApplySecrets(st.Cfg)
+	secrets := newApplySecrets(st.Cfg, envSecrets{})
 	pool, closePool, err := newShipPool(ctx, st.Cfg, secrets, salt, path, source, version, providerConfig)
 	if err != nil {
 		return nil, fmt.Errorf("apply: %w", err)
 	}
 	defer closePool()
 
-	sealed, err := executor.Ship(ctx, ledger, pool, source, p, secrets.option())
+	sealed, err := executor.Ship(ctx, ledger, pool, source, p, secrets.option(ctx))
 	if errors.Is(err, executor.ErrAlreadyApplied) {
 		attempts, aerr := ledger.ApplyAttempts(p.ID)
 		if aerr != nil {

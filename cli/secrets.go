@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/core/executor"
@@ -87,11 +89,45 @@ func withoutFileContents(path string, err error) error {
 	return fmt.Errorf("it can't be read%s. The file has secrets, so what is wrong there is not repeated here", where)
 }
 
-// valueOf is the value source has now. White space alone counts as none, as
-// no value at all does: it could not be found in an error either.
-func valueOf(source SecretSource) (string, bool) {
-	v := os.Getenv(source.Env)
-	return v, strings.TrimSpace(v) != ""
+// SecretValues has the values of declared secrets. All of ubx takes them from
+// its environment (envSecrets). A program that runs the MCP server can have them
+// come from somewhere else (ADR 0015).
+type SecretValues interface {
+	// Value is the value now of the secret that stack's .ubx/config declares
+	// as name, with source. ok is false if it has none. An error says that
+	// this is not known. Its text is shown to nobody, because it could hold
+	// the value, so log what has to be known.
+	Value(ctx context.Context, stack, name string, source SecretSource) (value string, ok bool, err error)
+}
+
+type envSecrets struct{}
+
+func (envSecrets) Value(_ context.Context, _, _ string, source SecretSource) (string, bool, error) {
+	v, ok := os.LookupEnv(source.Env)
+	return v, ok, nil
+}
+
+// unreadSecret is that SecretValues failed for the secret name. err is for
+// errors.Is, and never printed.
+type unreadSecret struct {
+	name string
+	err  error
+}
+
+func (e *unreadSecret) Error() string {
+	return "the value of the secret " + e.name + " could not be read. The reason is not repeated here, because it could hold the value"
+}
+func (e *unreadSecret) Unwrap() error { return e.err }
+
+// valueOf is the value that the declared secret name has now. White space alone
+// counts as none, as no value at all does: it could not be found in an error
+// either.
+func valueOf(ctx context.Context, values SecretValues, stack, name string, source SecretSource) (string, bool, error) {
+	v, ok, err := values.Value(ctx, stack, name, source)
+	if err != nil {
+		return "", false, &unreadSecret{name, err}
+	}
+	return v, ok && strings.TrimSpace(v) != "", nil
 }
 
 // secretNames are the names that cfg declares, sorted.
@@ -112,14 +148,21 @@ func resolveSecrets(cfg *Config) resolver.ResolveOption {
 // secretsWithoutValue returns which of names have no value now: they are
 // not declared, or their variable is not set, or empty. It is what `plan`
 // says about them, and it keeps nothing.
-func secretsWithoutValue(cfg *Config, names []string) []string {
+func secretsWithoutValue(ctx context.Context, cfg *Config, values SecretValues, names []string) ([]string, error) {
 	var out []string
 	for _, name := range names {
-		if _, ok := valueOf(cfg.Secrets[name]); !ok {
+		source, ok := cfg.Secrets[name]
+		if ok {
+			var err error
+			if _, ok, err = valueOf(ctx, values, cfg.Stack, name, source); err != nil {
+				return nil, err
+			}
+		}
+		if !ok {
 			out = append(out, name)
 		}
 	}
-	return out
+	return out, nil
 }
 
 // secretsIn are the names of the declared secrets that applying p needs.
@@ -163,12 +206,15 @@ func secretsMaybeIn(p *core.Proposal, certain []string) []string {
 
 // maybeSecretsNote is a line of `ubx plan` about the secrets that p may need
 // and that have no value here, or "".
-func maybeSecretsNote(cfg *Config, p *core.Proposal) string {
+func maybeSecretsNote(ctx context.Context, cfg *Config, p *core.Proposal) string {
 	certain, err := secretsIn(p)
 	if err != nil {
 		return ""
 	}
-	notSet := secretsWithoutValue(cfg, secretsMaybeIn(p, certain))
+	notSet, err := secretsWithoutValue(ctx, cfg, envSecrets{}, secretsMaybeIn(p, certain))
+	if err != nil {
+		return err.Error()
+	}
 	if len(notSet) == 0 {
 		return ""
 	}
@@ -200,7 +246,7 @@ func checkSecretsDeclared(cfg *Config, p *core.Proposal) error {
 
 // checkSecretsReady is checkSecretsDeclared that also refuses a change whose
 // secrets have no value here.
-func checkSecretsReady(cfg *Config, p *core.Proposal) error {
+func checkSecretsReady(ctx context.Context, cfg *Config, p *core.Proposal) error {
 	if err := checkSecretsDeclared(cfg, p); err != nil {
 		return err
 	}
@@ -208,7 +254,11 @@ func checkSecretsReady(cfg *Config, p *core.Proposal) error {
 	if err != nil {
 		return err
 	}
-	if unset := secretsWithoutValue(cfg, names); len(unset) > 0 {
+	unset, err := secretsWithoutValue(ctx, cfg, envSecrets{}, names)
+	if err != nil {
+		return err
+	}
+	if len(unset) > 0 {
 		return fmt.Errorf("the change needs %s, %s", nameSecrets(unset), notSetHere)
 	}
 	return nil
@@ -229,17 +279,21 @@ func nameSecrets(names []string) string {
 // source. The adapters of the apply share known, put
 // the values into what they send, and take them out of what comes back.
 type applySecrets struct {
+	stack   string
 	sources map[string]SecretSource
+	values  SecretValues
 	known   *provider.Secrets
 }
 
-func newApplySecrets(cfg *Config) *applySecrets {
-	return &applySecrets{sources: cfg.Secrets, known: &provider.Secrets{}}
+func newApplySecrets(cfg *Config, values SecretValues) *applySecrets {
+	return &applySecrets{stack: cfg.Stack, sources: cfg.Secrets, values: values, known: &provider.Secrets{}}
 }
 
-func (s *applySecrets) option() executor.ShipOption { return executor.ReadSecrets(s.read) }
+func (s *applySecrets) option(ctx context.Context) executor.ShipOption {
+	return executor.ReadSecrets(func(names []string) error { return s.read(ctx, names) })
+}
 
-func (s *applySecrets) read(names []string) error {
+func (s *applySecrets) read(ctx context.Context, names []string) error {
 	values := make(map[string]string, len(names))
 	var undeclared, unset []string
 	for _, name := range names {
@@ -248,7 +302,10 @@ func (s *applySecrets) read(names []string) error {
 			undeclared = append(undeclared, name)
 			continue
 		}
-		value, ok := valueOf(source)
+		value, ok, err := valueOf(ctx, s.values, s.stack, name, source)
+		if err != nil {
+			return err
+		}
 		if !ok {
 			unset = append(unset, name)
 			continue
@@ -273,16 +330,36 @@ func (s *applySecrets) read(names []string) error {
 
 // clean is an error from starting a provider, without the secrets. A
 // provider inherits ubx's environment, and what it printed before it gave up
-// is in the error. This one comes before read, or instead of it.
-func (s *applySecrets) clean(err error) error {
+// is in the error. This one comes before read, or instead of it. If the values
+// can't be read, nothing of what the provider printed is repeated.
+func (s *applySecrets) clean(ctx context.Context, err error) error {
 	if s == nil || err == nil {
 		return err
 	}
+	// ctx can be over already, which may be what err says.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanTimeout)
+	defer cancel()
 	var all provider.Secrets
 	for name, source := range s.sources {
-		if v, ok := valueOf(source); ok {
+		v, ok, unread := valueOf(ctx, s.values, s.stack, name, source)
+		if unread != nil {
+			return &notCleaned{unread, err}
+		}
+		if ok {
 			all.Declare(name, v)
 		}
 	}
 	return all.Clean(err)
 }
+
+// cleanTimeout is how long clean may take to read the values.
+const cleanTimeout = 10 * time.Second
+
+// notCleaned is err, which can hold the values of secrets, when unread kept
+// them from being taken out. err is for errors.Is, and never printed.
+type notCleaned struct{ unread, err error }
+
+func (e *notCleaned) Error() string {
+	return "a provider could not be started or asked for its schema. What it said is not repeated here, because it could hold the value of a secret, and those could not be taken out: " + e.unread.Error()
+}
+func (e *notCleaned) Unwrap() error { return e.err }

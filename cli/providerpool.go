@@ -42,12 +42,12 @@ type providerPool struct {
 }
 
 // finish ends one launch: the adapter gets the apply's secrets.
-func (p *providerPool) finish(app executor.Applier, err error) (executor.Applier, error) {
+func (p *providerPool) finish(ctx context.Context, app executor.Applier, err error) (executor.Applier, error) {
 	if p.secrets == nil {
 		return app, err
 	}
 	if err != nil {
-		return nil, p.secrets.clean(err)
+		return nil, p.secrets.clean(ctx, err)
 	}
 	return withSecrets(app, p.secrets.known), nil
 }
@@ -159,7 +159,7 @@ func (p *providerPool) Get(ctx context.Context, source, version string) (executo
 	}
 
 	app, closer, err := p.launch(ctx, source, pinned)
-	if app, err = p.finish(app, err); err != nil {
+	if app, err = p.finish(ctx, app, err); err != nil {
 		return nil, nil, err
 	}
 	p.launched[key] = app
@@ -187,7 +187,7 @@ func (p *providerPool) getDynamic(ctx context.Context, key string) (executor.App
 	}
 
 	app, closer, err := p.dynamicLaunch(ctx, key, "")
-	if app, err = p.finish(app, err); err != nil {
+	if app, err = p.finish(ctx, app, err); err != nil {
 		return nil, nil, err
 	}
 	p.launched[cacheKey] = app
