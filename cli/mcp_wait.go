@@ -41,7 +41,14 @@ func startTimer(d time.Duration) (<-chan time.Time, func() bool) {
 // with `ubx accept` or `ubx ship`, is found when the wait is over, because the
 // ledger is read then in any case. That can be up to answerWait later. It is
 // not worth reading the ledger again and again for, which can be a remote one.
-func awaitAnswer(ctx context.Context, st *servedStack, hash string, wait *callWait) error {
+//
+// If nobody has opened the page, it has the client ask the human to, or ends so
+// that the agent gives them the link (mcp_open.go).
+func awaitAnswer(ctx context.Context, st *servedStack, hash string, wait *callWait, by asker) error {
+	p, ok, err := st.plans.get(hash)
+	if !ok || err != nil {
+		return err
+	}
 	over, done, ok := st.plans.await(hash)
 	if !ok {
 		return nil
@@ -50,12 +57,39 @@ func awaitAnswer(ctx context.Context, st *servedStack, hash string, wait *callWa
 		done()
 		return err
 	}
-	select {
-	case <-over:
-	case <-wait.over():
-		wait.expired = true
-	case <-ctx.Done():
-	case <-st.set.stopping:
+	step, asked := st.plans.toOpen(hash, by.canOpen())
+	var answer <-chan openAnswer
+	switch step {
+	case openTell:
+		done()
+		return firstCallError(st, by.channel, hash)
+	case openAsk:
+		defer asked(false)
+		handle, err := by.channel.Request(st.Name, hash)
+		if err != nil {
+			done()
+			return err
+		}
+		asking, withdraw := context.WithCancel(ctx)
+		defer withdraw()
+		answer = by.ask(asking, st.Name, p.Intent.Summary, handle.URL)
+	}
+	notOpened := openAgreed
+	for waiting := true; waiting; {
+		select {
+		case <-over:
+			waiting = false
+		case <-wait.over():
+			wait.expired, waiting = true, false
+		case <-ctx.Done():
+			waiting = false
+		case <-st.set.stopping:
+			waiting = false
+		case a := <-answer: // one at most
+			if a != openAgreed && asked(true) {
+				notOpened, waiting = a, false
+			}
+		}
 	}
 	declined := done()
 	// Nobody is there to hear what an apply did, so none starts, even if the
@@ -71,7 +105,21 @@ func awaitAnswer(ctx context.Context, st *servedStack, hash string, wait *callWa
 	if declined != nil {
 		return errors.New("not applied: " + declinedAnswer(declined))
 	}
-	return nil
+	if notOpened == openAgreed {
+		return nil
+	}
+	select {
+	case <-over: // answered on the page at the same moment, which counts
+		return nil
+	default:
+	}
+	if inLedger, err := st.holds(ctx, hash); inLedger || err != nil {
+		return err
+	}
+	if notOpened == openFailed {
+		return firstCallError(st, by.channel, hash)
+	}
+	return turnedDownError(st, by.channel, hash)
 }
 
 // holds reports whether the stack's ledger has a proposal with that hash.

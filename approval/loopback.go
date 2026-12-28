@@ -281,6 +281,9 @@ func (l *Loopback) show(w http.ResponseWriter, r *http.Request, status int, stac
 		Records:      !pend.Draft.Kind.NeedsApply(),
 		Awaited:      pend.Awaited,
 	})
+	if pend.Shown != nil && r.Method != http.MethodHead {
+		pend.Shown()
+	}
 }
 
 func recordsGone(p *core.Proposal) bool {

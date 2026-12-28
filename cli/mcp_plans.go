@@ -43,6 +43,10 @@ type planWait struct {
 	over     chan struct{} // closed when the plan has left madePlans.byHash
 	calls    int
 	declined *approval.Declined // set before over is closed, if that is why
+
+	opened bool // the page has shown the plan
+	asking bool // a call has the client ask the human to open the page
+	told   bool // the agent was told to write the link itself
 }
 
 type declinedPlan struct {
@@ -144,6 +148,57 @@ func (m *madePlans) await(hash string) (over <-chan struct{}, done func() *appro
 		wait.calls--
 		return wait.declined
 	}, true
+}
+
+// opened notes that the page has shown the plan with that hash. An agent can
+// fetch the page too, so this is only about whether to ask somebody to open it.
+func (m *madePlans) opened(hash string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if plan, ok := m.byHash[hash]; ok {
+		plan.wait.opened = true
+	}
+}
+
+// openStep is what a call of apply does about a page that nobody has opened.
+type openStep int
+
+const (
+	openNothing openStep = iota // wait
+	openAsk                     // have the client ask, and wait
+	openTell                    // end, and have the agent write the link
+)
+
+// toOpen is what a call that waits for the plan with that hash does. can says
+// whether its client can ask. Of several calls one has it ask at a time, and
+// once the agent was told to write the link, none does any more.
+//
+// After openAsk the caller calls asked when that is over. failed says that the
+// client did not open the page: asked then reports whether the agent has to
+// write the link, which it has not if somebody opened the page in another way.
+func (m *madePlans) toOpen(hash string, can bool) (step openStep, asked func(failed bool) (tell bool)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	plan, ok := m.byHash[hash]
+	if !ok || plan.wait.opened || plan.wait.asking || plan.wait.told {
+		return openNothing, nil
+	}
+	wait := plan.wait
+	if !can {
+		wait.told = true
+		return openTell, nil
+	}
+	wait.asking = true
+	return openAsk, func(failed bool) bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		wait.asking = false
+		if !failed || wait.opened {
+			return false
+		}
+		wait.told = true
+		return true
+	}
 }
 
 // awaited reports whether a call of apply waits for the answer to the plan with

@@ -64,6 +64,9 @@ type Pending struct {
 	// and has gone on if it was an approval.
 	Awaited bool
 
+	// Shown, if set, is called when the page has shown Draft to somebody.
+	Shown func()
+
 	// Recheck, if set, is called before Draft is accepted, with no apply of
 	// the stack running if Draft is one that waits for those. It refuses if
 	// what Draft was made from is not so any more. It is not called to show
