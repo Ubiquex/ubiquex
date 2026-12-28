@@ -6,7 +6,8 @@ Every infrastructure change is a typed, hashed, signed proposal in an append-onl
 ledger. Current infrastructure = fold(applied proposals). Talks to Terraform
 providers directly (tfplugin v5/v6), no Terraform, no state files.
 
-**Status:** pre-alpha. Releases (`v0.1.0` on) publish via GitHub Releases.
+**Status:** pre-alpha. Released binaries are on
+[GitHub Releases](https://github.com/Ubiquex/ubiquex/releases).
 
 ## Where this sits
 
@@ -48,14 +49,18 @@ and the project's current state live in
 
 ## How to use it
 
+Download the archive for your system from
+[GitHub Releases](https://github.com/Ubiquex/ubiquex/releases): macOS or
+Linux, amd64 or arm64. It has the `ubx` binary in it, and `checksums.txt`
+has its SHA-256. Or build from source:
+
 ```
 make build    # ./ubx, prints `ubx version` immediately after
 make install  # go install, then verifies PATH actually resolves it
 ```
 
-No published release binary yet (pre-alpha), build from source. `ubx
-version` after either target confirms the binary you just built is the
-one on your `PATH`, not a stale prior build (UBI-63's own real
+`ubx version` after either target confirms the binary you just built is
+the one on your `PATH`, not a stale prior build (UBI-63's own real
 incident: a stale binary gave a founder an identical, pre-fix-looking
 result during a real AWS re-test).
 

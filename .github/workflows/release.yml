@@ -23,7 +23,7 @@ jobs:
           # never got the same fix, so every tagged release since the
           # submodules landed has failed at "no matching versions for
           # query latest" on pyeval/tseval's own imports. Confirmed live
-          # on the v0.3.0 tag, which produced no release at all.
+          # in September 2026 on a tag that produced no release at all.
           submodules: true
 
       - name: Set up Go

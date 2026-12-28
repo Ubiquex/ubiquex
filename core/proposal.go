@@ -511,8 +511,8 @@ type DestroyEntry struct {
 	// never destroys it: the proposal is a reconcile of the Reconcile word
 	// "gone" (UBI-359). This ubx knows that from the resolution input. The
 	// field is for one that doesn't, and would destroy the resource if it is
-	// back. It refuses an entry with a field it doesn't know. One up to
-	// v0.6.0 does not, and olderUbxNote is for that.
+	// back. It refuses an entry with a field it doesn't know. One built before
+	// 20 December 2026 (commit f6e04454) does not, and olderUbxNote is for that.
 	OnlyIfGone bool `json:"only_if_gone,omitempty"`
 }
 
