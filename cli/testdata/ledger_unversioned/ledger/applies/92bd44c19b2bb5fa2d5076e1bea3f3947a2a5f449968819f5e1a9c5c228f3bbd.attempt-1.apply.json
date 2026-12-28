@@ -1,0 +1,108 @@
+{
+  "schema_version": 2,
+  "id": "8da479b2db2f2b1e1f0a97660959a0681184ddcdb7c2ef3afe344959ee018cdb",
+  "proposal": "92bd44c19b2bb5fa2d5076e1bea3f3947a2a5f449968819f5e1a9c5c228f3bbd",
+  "parent": "",
+  "attempt": 1,
+  "acceptance_tier": "convenience",
+  "resources": [
+    {
+      "address": {
+        "stack": "payments",
+        "type": "fake_vault",
+        "name": "a"
+      },
+      "transitions": [
+        {
+          "state": "pending",
+          "at": "2026-12-28T23:07:33Z"
+        },
+        {
+          "state": "in_flight",
+          "at": "2026-12-28T23:07:33Z"
+        },
+        {
+          "state": "applied",
+          "at": "2026-12-28T23:07:33Z"
+        }
+      ],
+      "provider_result": {
+        "api_key": null,
+        "deep": null,
+        "groups": null,
+        "hosts": null,
+        "id": "vault-vault-a",
+        "keyed": null,
+        "login": [],
+        "many": null,
+        "name": "vault-a",
+        "note": "one",
+        "one": null,
+        "password": null,
+        "report": null,
+        "settings": null,
+        "skip_snapshot": null,
+        "some": null,
+        "tags": null,
+        "zone": null
+      },
+      "lookup": {
+        "id": "vault-vault-a",
+        "name": "vault-a"
+      }
+    },
+    {
+      "address": {
+        "stack": "payments",
+        "type": "fake_vault",
+        "name": "b"
+      },
+      "transitions": [
+        {
+          "state": "pending",
+          "at": "2026-12-28T23:07:33Z"
+        },
+        {
+          "state": "in_flight",
+          "at": "2026-12-28T23:07:33Z"
+        },
+        {
+          "state": "applied",
+          "at": "2026-12-28T23:07:33Z"
+        }
+      ],
+      "provider_result": {
+        "api_key": null,
+        "deep": null,
+        "groups": null,
+        "hosts": null,
+        "id": "vault-vault-b",
+        "keyed": null,
+        "login": [],
+        "many": null,
+        "name": "vault-b",
+        "note": "one",
+        "one": null,
+        "password": null,
+        "report": null,
+        "settings": null,
+        "skip_snapshot": null,
+        "some": null,
+        "tags": null,
+        "zone": null
+      },
+      "lookup": {
+        "id": "vault-vault-b",
+        "name": "vault-b"
+      }
+    }
+  ],
+  "summary": {
+    "outcome": "applied",
+    "started_at": "2026-12-28T23:07:33Z",
+    "finished_at": "2026-12-28T23:07:33Z",
+    "resources_applied": 2,
+    "resources_failed": 0,
+    "resources_still_unknown": 0
+  }
+}

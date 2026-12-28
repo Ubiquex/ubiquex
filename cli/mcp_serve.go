@@ -352,10 +352,10 @@ func (st *servedStack) providerSelection() (path, source, version string) {
 	return "", "", ""
 }
 
-// declares is st's part of core.Ledger.VerifyPlan.
-func (st *servedStack) declares() func(source string) bool {
-	path, source, _ := st.providerSelection()
-	return declaresProvider(st.Cfg, path, source)
+// providers is st's part of core.Ledger.VerifyPlan.
+func (st *servedStack) providers() core.StackProviders {
+	path, source, version := st.providerSelection()
+	return stackProviders(st.Cfg, path, source, version)
 }
 
 // providerSchemas fetches every declared provider's schema once per
@@ -501,6 +501,7 @@ func registerStateTool(server *mcp.Server, served *servedStacks) {
 			"One that was approved and not applied, or whose apply failed or was refused, changed nothing, so it is not the one named here; history lists it. " +
 			"Pass address to also get that one resource's full recorded state (every attribute's current value), which is what a modify " +
 			"in plan has to be written against, and provider, the source and version of the provider that the ledger recorded with the last change approved for that resource. " +
+			"One under [providers] has the name that the stack gives it as its source, and schema says where its schema is from. An empty version means that an older ubx did not record it. " +
 			"It can be another version than the one in the stack's config, which is what schema answers from. An adopted resource has none until a change to it is approved, and one made with a provider that the config names by path has none at all. summary.proposals_total counts every proposal the stack has recorded, so a stack with no live " +
 			"resources can still have a history: if it has proposals and no resources, call history to see what happened. Reads the ledger only; it never contacts a provider, so it cannot say whether live " +
 			"infrastructure still matches. For that, call scan. The state is what ubx last recorded. An attribute that the provider does not return is there as ubx sent it, and nothing has checked it since. " +

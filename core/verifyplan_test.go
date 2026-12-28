@@ -3,7 +3,6 @@ package core
 import (
 	"encoding/json"
 	"errors"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -156,14 +155,18 @@ func TestVerifyPlan_ProviderSource(t *testing.T) {
 		t.Fatalf("ProviderSource %q, %v; want one", got, err)
 	}
 
-	only := func(sources ...string) func(string) bool {
-		return func(s string) bool { return slices.Contains(sources, s) }
+	only := func(sources ...string) StackProviders {
+		stack := StackProviders{}
+		for _, s := range sources {
+			stack[s] = ProviderRef{Source: s}
+		}
+		return stack
 	}
 	for _, c := range []struct {
 		name     string
 		addr     Address
 		provider *ProviderRef
-		declared func(string) bool
+		declared StackProviders
 		says     string
 	}{
 		{"the recorded one", created, &ProviderRef{Source: "one", Version: "1"}, nil, ""},

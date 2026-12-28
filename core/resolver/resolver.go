@@ -119,6 +119,9 @@ type DeclaredProvider struct {
 	Version string
 	Schema  SchemaInspector
 
+	// SchemaSource is core.ProviderRef.Schema.
+	SchemaSource string
+
 	// Reader and ProviderConfig were added 2026-08-25 (ubiquex-knowledge/docs/engine/schema.md's
 	// own "Amendment: data sources", UBI-178) -- both nil for every
 	// DeclaredProvider before this and for the overwhelming majority
@@ -246,6 +249,11 @@ func InferProvider(providers []DeclaredProvider, typeName string, hint *Provider
 		}
 		return DeclaredProvider{}, fmt.Errorf("%w: %q does not own type %q", ErrProviderHintDoesNotOwnType, hint.Source, typeName)
 	}
+}
+
+// Ref is what a proposal records for p.
+func (p DeclaredProvider) Ref() *core.ProviderRef {
+	return &core.ProviderRef{Source: p.Source, Version: p.Version, Schema: p.SchemaSource}
 }
 
 // IntentFile is the ubx:intent/v1 wire format (ubiquex-knowledge/docs/engine/schema.md's
@@ -1313,7 +1321,7 @@ func resolveOnce(l *core.Ledger, providers []DeclaredProvider, intent *IntentFil
 				"stack":    e.addr.Stack,
 				"type":     e.addr.Type,
 				"name":     e.addr.Name,
-				"provider": core.ProviderRef{Source: e.provider.Source, Version: e.provider.Version},
+				"provider": e.provider.Ref(),
 				"config":   e.resolvedConfig,
 			}
 			if len(dependsOn) > 0 {
@@ -1362,7 +1370,7 @@ func resolveOnce(l *core.Ledger, providers []DeclaredProvider, intent *IntentFil
 				Before:    d.before,
 				After:     d.after,
 				DependsOn: dependsOn,
-				Provider:  &core.ProviderRef{Source: e.provider.Source, Version: e.provider.Version},
+				Provider:  e.provider.Ref(),
 				Sources:   e.ri.Sources,
 
 				BeforeSecrets:    d.beforeSecrets,

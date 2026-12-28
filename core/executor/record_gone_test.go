@@ -101,34 +101,58 @@ func (p namedPool) Get(_ context.Context, source, _ string) (Applier, json.RawMe
 	return nil, nil, errors.New("no provider " + source)
 }
 
-func (p namedPool) Declares(source string) bool { _, ok := p[source]; return ok }
+func (p namedPool) Providers() core.StackProviders {
+	stack := core.StackProviders{}
+	for source := range p {
+		stack[source] = core.ProviderRef{Source: source}
+	}
+	return stack
+}
 
-// TestShipRevert_ThroughTheRecordedProvider: a stack can declare several, and
-// a drift_revert itself names none.
+// askedPool is a namedPool that keeps which providers it was asked for.
+type askedPool struct {
+	namedPool
+	asked map[string]bool
+}
+
+func (p askedPool) Get(ctx context.Context, source, version string) (Applier, json.RawMessage, error) {
+	p.asked[source+"@"+version] = true
+	return p.namedPool.Get(ctx, source, version)
+}
+
+// TestShipRevert_ThroughTheRecordedProvider: a stack can declare several. A
+// drift_revert says which one it was read with, and its version. One from
+// before UBI-381 does not, and what the ledger recorded is used.
 func TestShipRevert_ThroughTheRecordedProvider(t *testing.T) {
-	w := newRoleStack(t) // made through acme/fake
-	queue := core.Address{Stack: "payments", Type: "fake_widget", Name: "queue"}
-	id := w.id(queue)
-	w.byHand(id)
-	lookup, _, err := w.l.LastLookup(queue)
-	if err != nil {
-		t.Fatal(err)
-	}
-	res, err := core.RunScan(context.Background(), w.fake, w.l, core.ScanRequest{Address: queue, CurrentState: lookup, ProviderSource: "acme/fake"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	p, err := core.GenerateRevertProposal(w.l, "payments", res)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p = w.accept(p)
-	other := newFakeApplier()
-	rec, err := Ship(context.Background(), w.l, namedPool{"acme/other": other, "acme/fake": w.fake}, "", p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rec.Summary.Outcome != "applied" || w.live(id) != "queue" || len(other.resources) != 0 {
-		t.Errorf("%s: it is %q", rec.Summary.Outcome, w.live(id))
+	for want, through := range map[string]*core.ProviderRef{"acme/fake@": nil, "acme/fake@1.4.0": {Source: "acme/fake", Version: "1.4.0"}} {
+		w := newRoleStack(t) // made through acme/fake
+		queue := core.Address{Stack: "payments", Type: "fake_widget", Name: "queue"}
+		id := w.id(queue)
+		w.byHand(id)
+		lookup, _, err := w.l.LastLookup(queue)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := core.RunScan(context.Background(), w.fake, w.l, core.ScanRequest{Address: queue, CurrentState: lookup, ProviderSource: "acme/fake", Through: through})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := core.GenerateRevertProposal(w.l, "payments", res)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p = w.accept(p)
+		other := newFakeApplier()
+		pool := askedPool{namedPool{"acme/other": other, "acme/fake": w.fake}, map[string]bool{}}
+		rec, err := Ship(context.Background(), w.l, pool, "", p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rec.Summary.Outcome != "applied" || w.live(id) != "queue" || len(other.resources) != 0 {
+			t.Errorf("%s: it is %q", rec.Summary.Outcome, w.live(id))
+		}
+		if !pool.asked[want] || len(pool.asked) != 1 {
+			t.Errorf("asked for %v, want %s", pool.asked, want)
+		}
 	}
 }

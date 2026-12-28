@@ -487,9 +487,9 @@ func generateOneProvider(ctx context.Context, secrets *stackSecrets, timeout tim
 // independent registry-acquired binary exists), sharing writeGeneratedSDK's
 // own identical codegen/output logic once a real schema dump is in hand,
 // so the two paths can never silently diverge in how they turn a
-// provider.Schemas into generated files. version is the real, honest
-// placeholder "dynamic" -- see resolveDynamicProviderBinary's own doc
-// comment for why no real per-target version pin exists yet.
+// provider.Schemas into generated files. version is the placeholder
+// "dynamic": such an entry normally reads its schema live. The version of a
+// pinned one is in the provenance (schemaProvenanceFields).
 func generateOneDynamicProvider(ctx context.Context, secrets *stackSecrets, timeout time.Duration, name string, params map[string]any, out, lang, dynamicProviderBin string, requireCleanProvenance bool, describeGen *describe.Generator, descriptionsDir, gapsDir, dumpIRDir string, stderr io.Writer) (path string, resourceCount int, coverage descriptionCoverage, err error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()

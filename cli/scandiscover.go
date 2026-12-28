@@ -149,7 +149,7 @@ func runScanDiscover(ctx context.Context, out io.Writer, opts scanDiscoverOption
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --discover: %w", err)}
 			}
 			defer pool.Close()
-			declared, err = declaredProvidersForInference(ctx, pool, resolvedProviderVersions(opts.Config))
+			declared, err = declaredProvidersForInference(ctx, pool, declaredProviders(opts.Config))
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --discover: %w", err)}
 			}
@@ -188,6 +188,7 @@ func runScanDiscover(ctx context.Context, out io.Writer, opts scanDiscoverOption
 		app := stateReader
 		providerConfig := json.RawMessage(opts.ProviderConfig)
 		providerSource := opts.Source
+		through := namedProvider(opts.Source, opts.ProviderVersion)
 		if pool != nil {
 			winner, ierr := resolver.InferProvider(declared, d.TerraformType, nil)
 			if ierr != nil {
@@ -202,7 +203,7 @@ func runScanDiscover(ctx context.Context, out io.Writer, opts scanDiscoverOption
 				fmt.Fprintf(out, "skipped: %s -- provider unavailable: %v\n", addr, cerr)
 				continue
 			}
-			providerSource = winner.Source
+			providerSource, through = winner.Source, winner.Ref()
 		}
 
 		res, err := core.RunScan(ctx, app, ledger, core.ScanRequest{
@@ -211,6 +212,7 @@ func runScanDiscover(ctx context.Context, out io.Writer, opts scanDiscoverOption
 			CurrentState:     d.Lookup,
 			ProviderChecksum: checksum,
 			ProviderSource:   providerSource,
+			Through:          through,
 		})
 		if err != nil {
 			// Covers both adversarial row 3 (a specific resource's own

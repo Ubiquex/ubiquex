@@ -383,9 +383,26 @@ type ApplyRecord struct {
 	// AcceptanceTierLoopback or AcceptanceTierConvenience. Empty only on
 	// records written before the check existed. Hashed, like every other
 	// field but id.
-	AcceptanceTier string           `json:"acceptance_tier,omitempty"`
-	Resources      []*ResourceApply `json:"resources,omitempty"`
-	Summary        *ApplySummary    `json:"summary,omitempty"`
+	AcceptanceTier string `json:"acceptance_tier,omitempty"`
+
+	// ProviderPrograms is the program that ran as each of ubx's own providers
+	// in this attempt, by the name that the ledger has for the provider. No
+	// plan fixes its version and an apply is not refused over it, so this is
+	// where it is recorded (UBI-381). A Terraform provider is not here: its
+	// program is what the version in the proposal names.
+	ProviderPrograms map[string]ProviderProgram `json:"provider_programs,omitempty"`
+
+	Resources []*ResourceApply `json:"resources,omitempty"`
+	Summary   *ApplySummary    `json:"summary,omitempty"`
+}
+
+// ProviderProgram is a program that ran as a provider.
+type ProviderProgram struct {
+	Program string `json:"program"`
+	// Version is its release, or "" for one that is no release.
+	Version string `json:"version,omitempty"`
+	// Note says so if it did not come from where a release does.
+	Note string `json:"note,omitempty"`
 }
 
 // Sealed reports whether r has been finalized -- an ID and summary are

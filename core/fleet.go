@@ -86,7 +86,7 @@ type ledgerResource struct {
 	addr        Address
 	live        bool
 	latest      *Proposal    // the last one that took effect on it
-	named       *Proposal    // the last change to it while it was live, applied or not. A drift record names no provider
+	named       *Proposal    // the last change to it while it was live, applied or not. A drift record names none for what it changes
 	createdWith *ProviderRef // the provider of its last applied create
 	destroyedBy string       // the applied destroy that removed it, "" while it is live
 	trail       lookupTrail

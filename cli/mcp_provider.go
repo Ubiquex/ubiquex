@@ -48,6 +48,23 @@ type stackProvider struct {
 	Reader core.StateReader
 	Config json.RawMessage
 	Source string
+
+	// Through is what a proposal made from the read records, or nil for a
+	// provider that has no name because the config has a path.
+	Through *core.ProviderRef
+
+	// RecordedVersion is the version that the ledger recorded, if it is
+	// another one than Through has. What differs can come from that.
+	RecordedVersion string
+}
+
+// namedProvider is the provider of a stack that has no table of them, or nil
+// if the config has a path, which is no name.
+func namedProvider(source, version string) *core.ProviderRef {
+	if source == "" {
+		return nil
+	}
+	return &core.ProviderRef{Source: source, Version: version}
 }
 
 // errStackHasNoProvider is the refusal for a stack whose config names no
@@ -90,6 +107,49 @@ func newStackReaders(cfg *Config, salt []byte, secrets *stackSecrets) (*stackRea
 	return r, nil
 }
 
+// commandReaders is newStackReaders for a command, which can name the provider
+// of a stack without a table with its flags. That one is started here.
+func commandReaders(ctx context.Context, cfg *Config, salt []byte, secrets *stackSecrets, providerConfig string) (*stackReaders, error) {
+	if !hasProviderTable(cfg) {
+		if err := validateProviderSelection(cfg.Provider.Path, cfg.Provider.Source, cfg.Provider.Version); err != nil {
+			return nil, err
+		}
+	}
+	r, err := newStackReaders(cfg, salt, secrets)
+	if err != nil {
+		return nil, err
+	}
+	if r.pool == nil {
+		r.singleConfig = json.RawMessage(providerConfig)
+		if err := r.launchSingle(ctx); err != nil {
+			return nil, err
+		}
+	}
+	return r, nil
+}
+
+// forRecorded returns the provider that addr is read through, given the one the
+// ledger recorded for it, at the version the stack has now (atPinnedVersion).
+func (r *stackReaders) forRecorded(ctx context.Context, addr core.Address, recorded *core.ProviderRef) (*stackProvider, error) {
+	if recorded != nil && recorded.Source == "" {
+		// Created through a provider configured by path, which has no name
+		// to record: the same as nothing recorded.
+		recorded = nil
+	}
+	through, err := r.atPinnedVersion(recorded)
+	if err != nil {
+		return nil, err
+	}
+	prov, err := r.forResource(ctx, addr, through)
+	if err != nil {
+		return nil, err
+	}
+	if through != nil && through.Version != recorded.Version {
+		prov.RecordedVersion = recorded.Version
+	}
+	return prov, nil
+}
+
 // forResource returns the provider addr is read through. recorded is the
 // provider the ledger recorded for it, if any; otherwise the owner of
 // addr's type is inferred among the declared providers, as `ubx scan`
@@ -99,7 +159,7 @@ func (r *stackReaders) forResource(ctx context.Context, addr core.Address, recor
 		if err := r.launchSingle(ctx); err != nil {
 			return nil, err
 		}
-		return &stackProvider{Reader: r.single, Config: r.singleConfig, Source: r.singleSource}, nil
+		return &stackProvider{Reader: r.single, Config: r.singleConfig, Source: r.singleSource, Through: namedProvider(r.singleSource, r.cfg.Provider.Version)}, nil
 	}
 
 	source, version := "", ""
@@ -107,7 +167,7 @@ func (r *stackReaders) forResource(ctx context.Context, addr core.Address, recor
 		source, version = recorded.Source, recorded.Version
 	} else {
 		if r.declared == nil {
-			declared, err := declaredProvidersForInference(ctx, r.pool, resolvedProviderVersions(r.cfg))
+			declared, err := declaredProvidersForInference(ctx, r.pool, declaredProviders(r.cfg))
 			if err != nil {
 				return nil, err
 			}
@@ -130,7 +190,8 @@ func (r *stackReaders) forResource(ctx context.Context, addr core.Address, recor
 	if len(config) == 0 {
 		config = json.RawMessage("{}")
 	}
-	return &stackProvider{Reader: reader, Config: config, Source: source}, nil
+	now, _ := declaredNow(r.cfg, source)
+	return &stackProvider{Reader: reader, Config: config, Source: source, Through: &now}, nil
 }
 
 // launchSingle starts the one provider of a stack that has no table of them,

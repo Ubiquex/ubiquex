@@ -29,6 +29,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/core/executor"
 	"github.com/ubiquex/ubiquex/provider"
 )
@@ -90,15 +91,10 @@ var (
 // separate Go module, so this cannot be a plain relative-package build
 // the way provider/internal/fakeprovider's own single-module fixture is).
 //
-// Real, honest, deliberate scope gap, named not hidden: there is no real,
-// pinned-version resolution here yet (no equivalent of provider.Acquire's
-// own real version pin against a registry) -- ubx-provider-dynamic has no
-// real release/tag process of its own today. Building from whatever the
-// local checkout's own current HEAD is is the honest, current state of
-// the world, not a placeholder pretending otherwise; real version pinning
-// is real, separate, future work once ubx-provider-dynamic itself adopts
-// one (the central provider-config checkpoint this session's own STATE.md
-// entry names as still ahead).
+// This is the program for a [dynamic_providers.<name>] entry, and for a
+// developer who sets UBX_PROVIDER_DYNAMIC_REPO: whatever the checkout has at
+// its HEAD. A [providers.<name>] entry of a stack gets a release instead
+// (acquirePinnedSchemaAndBinary).
 func resolveDynamicProviderBinary(explicitPath, repoPath string) (string, error) {
 	if explicitPath != "" {
 		if _, err := os.Stat(explicitPath); err != nil {
@@ -464,33 +460,36 @@ func acquireSchemaResult(ctx context.Context, name, src, version string) (*provi
 // providerPool.Get path, and loadDynamicProviderSchema's own ubx
 // resolve/ubx plan path) share this one function so binary resolution
 // can never drift between them.
-func acquirePinnedSchemaAndBinary(ctx context.Context, name string, params map[string]any) (binPath string, env []string, snapshotDir string, err error) {
+func acquirePinnedSchemaAndBinary(ctx context.Context, name string, params map[string]any) (*pinnedProvider, error) {
 	src, version, pinned, err := pinnedSchemaFields(params)
 	if err != nil {
-		return "", nil, "", fmt.Errorf("[providers.%s]: %w", name, err)
+		return nil, fmt.Errorf("[providers.%s]: %w", name, err)
 	}
 	if !pinned {
-		return "", nil, "", fmt.Errorf("[providers.%s] must be pinned (\"source\" and \"version\" both required) -- live-fetch config (schema_source/schema_url/...) belongs under [dynamic_providers.%s] instead, never [providers.%s]", name, name, name)
+		return nil, fmt.Errorf("[providers.%s] must be pinned (\"source\" and \"version\" both required) -- live-fetch config (schema_source/schema_url/...) belongs under [dynamic_providers.%s] instead, never [providers.%s]", name, name, name)
 	}
 
 	schemaResult, err := acquireSchemaResult(ctx, name, src, version)
 	if err != nil {
-		return "", nil, "", err
+		return nil, err
 	}
-	env = []string{"UBX_DYNAMIC_PROVIDER_NAME=" + name, "UBX_SNAPSHOT_PATH=" + schemaResult.Path}
-	snapshotDir = schemaResult.Path
+	p := &pinnedProvider{
+		env:         []string{"UBX_DYNAMIC_PROVIDER_NAME=" + name, "UBX_SNAPSHOT_PATH=" + schemaResult.Path},
+		snapshotDir: schemaResult.Path,
+		program:     core.ProviderProgram{Program: "ubx-provider-dynamic"},
+	}
 
-	if os.Getenv("UBX_PROVIDER_DYNAMIC_REPO") != "" {
-		binPath, err = resolveAmbientDynamicProviderBinary()
-		if err != nil {
-			return "", nil, "", err
+	if repo := os.Getenv("UBX_PROVIDER_DYNAMIC_REPO"); repo != "" {
+		if p.binPath, err = resolveAmbientDynamicProviderBinary(); err != nil {
+			return nil, err
 		}
-		return binPath, env, snapshotDir, nil
+		p.program.Note = checkoutNote(resolveDynamicProviderProvenance("", repo))
+		return p, nil
 	}
 
 	binFloor, err := provider.ResolveDynamicProviderBinaryVersion(schemaResult.Path)
 	if err != nil {
-		return "", nil, "", fmt.Errorf("resolve ubx-provider-dynamic version for %q: %w", name, err)
+		return nil, fmt.Errorf("resolve ubx-provider-dynamic version for %q: %w", name, err)
 	}
 	// The snapshot's stamp is a floor, not a pin: the newest release
 	// sharing its major serves it, and that is what carries a provider
@@ -501,9 +500,35 @@ func acquirePinnedSchemaAndBinary(ctx context.Context, name string, params map[s
 	binVersion := provider.ResolveNewestCompatibleDynamicProviderBinary(ctx, binFloor)
 	binResult, err := provider.AcquireDynamicProviderBinary(ctx, binVersion)
 	if err != nil {
-		return "", nil, "", fmt.Errorf("acquire ubx-provider-dynamic@%s for %q: %w", binVersion, name, err)
+		return nil, fmt.Errorf("acquire ubx-provider-dynamic@%s for %q: %w", binVersion, name, err)
 	}
-	return binResult.Path, env, snapshotDir, nil
+	p.binPath, p.program.Version = binResult.Path, binVersion
+	if binResult.FromMirror {
+		p.program.Note = "from UBX_DYNAMIC_PROVIDER_MIRROR, where nothing checks that it is that release"
+	}
+	return p, nil
+}
+
+// pinnedProvider is what one of ubx's own providers is started with.
+type pinnedProvider struct {
+	binPath     string
+	env         []string
+	snapshotDir string
+	program     core.ProviderProgram // what an apply record says ran
+}
+
+// checkoutNote is what an apply record says of a program that was built from a
+// checkout. It is no release, so the commit is all there is. Where on this
+// machine the checkout is says nothing to anybody else, and is left out.
+func checkoutNote(prov dynamicProviderProvenance, err error) string {
+	const built = "built from a local checkout, UBX_PROVIDER_DYNAMIC_REPO"
+	switch {
+	case err != nil:
+		return built + ", of a commit that git could not tell"
+	case prov.Dirty:
+		return built + ", at commit " + prov.Commit + " with changes that are not committed"
+	}
+	return built + ", at commit " + prov.Commit
 }
 
 // dynamicProviderEnv resolves the real env vars a launched
@@ -647,11 +672,11 @@ func resolveAmbientDynamicProviderBinary() (string, error) {
 // shape resolve's own thirdparty branch already has for a real
 // Terraform-registry provider).
 func loadDynamicProviderSchema(ctx context.Context, name string, params map[string]any, secrets *stackSecrets) (*provider.Schemas, error) {
-	binPath, env, _, err := acquirePinnedSchemaAndBinary(ctx, name, params)
+	pinned, err := acquirePinnedSchemaAndBinary(ctx, name, params)
 	if err != nil {
 		return nil, err
 	}
-	return launchAndFetchSchema(ctx, binPath, name, "", env, secrets)
+	return launchAndFetchSchema(ctx, pinned.binPath, name, "", pinned.env, secrets)
 }
 
 // dynamicProviderSignals runs the SAME ubx-provider-dynamic binary a
@@ -762,7 +787,7 @@ func newDynamicProviderLaunchFunc(salt []byte, secrets *stackSecrets, dynamic ma
 		// checkout dependency, and no workDir at all (a pinned launch
 		// is fully self-sufficient via UBX_SNAPSHOT_PATH, per
 		// acquirePinnedSchemaAndBinary's own doc comment).
-		binPath, env, snapshotDir, err := acquirePinnedSchemaAndBinary(ctx, key, params)
+		pinned, err := acquirePinnedSchemaAndBinary(ctx, key, params)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -778,19 +803,19 @@ func newDynamicProviderLaunchFunc(salt []byte, secrets *stackSecrets, dynamic ma
 		// snapshot published before identity.json existed, so swallowing
 		// a genuine parse error here would be indistinguishable from that
 		// and would silently restore the derivation this replaces.
-		identity, err := provider.ReadSnapshotIdentity(snapshotDir)
+		identity, err := provider.ReadSnapshotIdentity(pinned.snapshotDir)
 		if err != nil {
 			return nil, nil, fmt.Errorf("provider %q: %w", key, err)
 		}
 
-		client, err := provider.Launch(ctx, binPath, secrets,
-			provider.WithEnv(env...),
+		client, err := provider.Launch(ctx, pinned.binPath, secrets,
+			provider.WithEnv(pinned.env...),
 			provider.WithHandshakeTimeout(dynamicProviderHandshakeTimeout),
 		)
 		if err != nil {
 			return nil, nil, fmt.Errorf("launch ubx-provider-dynamic for %q: %w", key, err)
 		}
-		return newApplierWithIdentity(client.Provider, salt, "ubiquex/dynamic/"+key, secrets, identity), client, nil
+		return newApplierWithIdentity(client.Provider, salt, "ubiquex/dynamic/"+key, secrets, identity, &pinned.program), client, nil
 	}
 }
 

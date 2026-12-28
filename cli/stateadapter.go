@@ -45,6 +45,8 @@ type stateReaderAdapter struct {
 	// returns has not.
 	stack *stackSecrets
 
+	program *core.ProviderProgram // see Program
+
 	// identity is resource type -> the attribute names that identify one
 	// instance, when the provider was able to say. Populated from the
 	// snapshot's own identity.json for a dynamic provider; nil for a
@@ -331,11 +333,15 @@ func newAdapter(p provider.Provider, salt []byte, source string, secrets *stackS
 // newApplierWithIdentity is newApplier for a provider that publishes its
 // own identity map. Only the dynamic launch path has one; see
 // stateReaderAdapter.identity and ApplyResourceChange.
-func newApplierWithIdentity(p provider.Provider, salt []byte, source string, secrets *stackSecrets, identity map[string][]string) executor.Applier {
+func newApplierWithIdentity(p provider.Provider, salt []byte, source string, secrets *stackSecrets, identity map[string][]string, program *core.ProviderProgram) executor.Applier {
 	a := newAdapter(p, salt, source, secrets)
-	a.identity = identity
+	a.identity, a.program = identity, program
 	return a
 }
+
+// Program is what an apply record says ran as this provider, or nil if the
+// version in the proposal says it already.
+func (a stateReaderAdapter) Program() *core.ProviderProgram { return a.program }
 
 // IdentityAttributes implements core.ResourceIdentityPublisher (UBI-270).
 //

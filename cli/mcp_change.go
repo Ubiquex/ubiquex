@@ -112,7 +112,7 @@ func checkPendingPlan(ledger *core.Ledger, draft *core.Proposal, st *servedStack
 	if err := resolver.VerifyPinsWithin(draft, st.set.ledgerScope()); err != nil {
 		return err
 	}
-	if err := ledger.VerifyPlan(draft, st.declares()); err != nil {
+	if err := ledger.VerifyPlan(draft, st.providers()); err != nil {
 		return fmt.Errorf("plan %s cannot be approved: %w", hash, err)
 	}
 	return executor.ValidateChangeGraph(draft)
@@ -279,7 +279,7 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 		}
 		providers := make([]resolver.DeclaredProvider, 0, len(loaded))
 		for _, l := range loaded {
-			providers = append(providers, resolver.DeclaredProvider{Source: l.Source, Version: l.Version, Schema: newSchemaInspector(l.Source, l.Schemas)})
+			providers = append(providers, resolver.DeclaredProvider{Source: l.Source, Version: l.Version, SchemaSource: l.SchemaSource, Schema: newSchemaInspector(l.Source, l.Schemas)})
 		}
 
 		p, note, err := workOut(ctx, ledger, providers, in.Summary, resolver.WithLedgerScope(st.set.ledgerScope()), resolveSecrets(st.Cfg))
@@ -327,7 +327,7 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 		// past can never be approved, so it goes. Never fatal.
 		pruned, _ := pruneUnshippablePlans(st.Root, ledger, st.Name, hash)
 
-		unapplied, err := ledger.UnappliedChanges(p, st.declares())
+		unapplied, err := ledger.UnappliedChanges(p, st.providers())
 		if err != nil {
 			return nil, nil, fmt.Errorf("plan: %w", err)
 		}
@@ -481,6 +481,8 @@ const applyToolDescription = "Apply a planned change once a human has approved i
 	"The ledger has to hold the resource as live. If any of it disagrees, the refusal names the resource and what differs, but no values: call plan again. " +
 	"A resource that a value was taken from with $ref still has to have that value in the ledger, and one that a depends_on names still has to be there. If another proposal has changed that since, the refusal names both resources and that proposal. " +
 	"That goes only for what this change has not applied yet, and a change to another attribute does not matter. " +
+	"The stack's .ubx/config, as this server read it when it started, still has to pin the version of each provider that the change was planned with, and for one under [providers] the same source. If not, the refusal names both, and says to plan again or to pin the old one again. " +
+	"A change that an older ubx planned without a version is not refused for that. " +
 	"For a drift_revert, a change that puts back what the ledger recorded, it is the lookup and the values it puts back; its before values are what a scan read, and are not checked against the ledger. " +
 	"That one is refused if the resource has changed again since it was planned, and the refusal says to plan again. " +
 	"A drift_adopt, which reconcile makes for keep, took effect when it was approved: apply does nothing for it and says so. One that records a resource as gone is refused if the resource is there. " +
@@ -490,6 +492,7 @@ const applyToolDescription = "Apply a planned change once a human has approved i
 	"the difference is put down to that, the resource is destroyed, and its record says present_differs_excused. " +
 	"A resource whose destroy an earlier call began without learning the result is only looked up, to find out whether it is gone. " +
 	"Someone else's change to it in that time cannot be told apart, so if you see present_differs_excused, tell the human which attributes it names. " +
+	"The program that runs as a provider under [providers] has a version of its own, which no plan has and nothing is refused for: provider_programs in the apply record says which one ran, with a note if it came from a local checkout or a mirror. " +
 	"A local acceptance carries no record of what was shown, so the apply record's acceptance_tier says \"convenience\" for it, and \"loopback_render_checked\" otherwise. " +
 	"The value of each declared secret that the change still sets something from is read once, before anything is applied or recorded. If one is not declared, not set or empty, nothing is applied and the refusal names the secret. " +
 	"If the provider returns no value for a sensitive attribute that a modify leaves as it is, the declared secret it was set from is read then and sent again, if the approved plan names it and it still has the value that was sent before. The apply record lists it under sent_again_unchanged, not as a change. " +
@@ -611,7 +614,7 @@ func applyProposal(ctx context.Context, st *servedStack, ledger *core.Ledger, p 
 		return nil, fmt.Errorf("not applied: %w", err)
 	}
 	// Ship checks this again too. Here it is before a provider starts.
-	if err := ledger.VerifyPlan(p, st.declares()); err != nil {
+	if err := ledger.VerifyPlan(p, st.providers()); err != nil {
 		return nil, fmt.Errorf("not applied: proposal %s: %w", p.ID, err)
 	}
 	before, err := ledger.ApplyAttempts(p.ID)

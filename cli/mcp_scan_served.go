@@ -117,7 +117,7 @@ const scanToolDescription = "Compare a served stack with live infrastructure. Wi
 	"and, if the ledger's files hold the value of a sensitive attribute in the clear, a list of the names of such attributes (.ubx/sensitive.json), by which every tool hides it from then on. " +
 	"recorded_in_clear lists those values, by address, attribute and the first proposal that has it, without the value: tell the person that each has to be rotated, if it was not since. " +
 	"A resource the ledger knows, live or destroyed, is read with the lookup, and through the provider source, that the ledger recorded for it; a call that gives a lookup for one is refused. " +
-	"If the stack's .ubx/config no longer declares that source, the resource is unreadable, except that a [provider] given by path has no source to compare and reads every resource. If it pins another version of it, the pinned version does the reading and the resource carries " +
+	"If the stack's .ubx/config no longer declares that source, or has another schema source for that name under [providers], the resource is unreadable, except that a [provider] given by path has no source to compare and reads every resource. If it pins another version of it, the pinned version does the reading and the resource carries " +
 	"recorded_version and read_version; a difference it shows can then come from the version, with nobody having changed anything. " +
 	providerFromStackClaim + " " +
 	"A sensitive attribute's value is returned only as a salted fingerprint, in the diff as well. " +
@@ -362,28 +362,19 @@ func readTarget(ctx context.Context, ledger *core.Ledger, readers *stackReaders,
 	if len(target.lookup) == 0 {
 		return nil, nil, errors.New("the ledger recorded no lookup for this resource, so the provider cannot be asked for it")
 	}
-	recorded := target.provider
-	if recorded != nil && recorded.Source == "" {
-		// Created through a provider configured by path, which has no name
-		// to record: the same as nothing recorded.
-		recorded = nil
-	}
-	through, err := readers.atPinnedVersion(recorded)
+	prov, err = readers.forRecorded(ctx, target.addr, target.provider)
 	if err != nil {
 		return nil, nil, err
 	}
-	prov, err = readers.forResource(ctx, target.addr, through)
-	if err != nil {
-		return nil, nil, err
-	}
-	if through != nil && through.Version != recorded.Version {
-		r.RecordedVersion, r.ReadVersion = recorded.Version, through.Version
+	if prov.RecordedVersion != "" {
+		r.RecordedVersion, r.ReadVersion = prov.RecordedVersion, prov.Through.Version
 	}
 	res, err = core.RunScan(ctx, prov.Reader, ledger, core.ScanRequest{
 		Address:        target.addr,
 		ProviderConfig: prov.Config,
 		CurrentState:   target.lookup,
 		ProviderSource: prov.Source,
+		Through:        prov.Through,
 	})
 	if target.recorded && errors.Is(err, core.ErrResourceUnreadable) {
 		// The provider answered. The error's own text is about choosing a
@@ -424,8 +415,10 @@ func readTarget(ctx context.Context, ledger *core.Ledger, readers *stackReaders,
 // one the ledger recorded for it: the same source, at the version the
 // stack's config pins now, so that a version bump does not hide every
 // resource until each is modified (UBI-335). A source the config does not
-// declare is refused. A provider configured by path, or under [providers],
-// has no version to compare.
+// declare is refused, and so is one of ubx's own providers that has another
+// schema source under the same name now: that is another provider. One
+// configured by path has no version to compare, and one recorded before
+// UBI-381 can have none either.
 //
 // Only scan reads this way. apply ships through the exact version a
 // proposal was approved with, and providerPool.Get refuses any other.
@@ -433,22 +426,22 @@ func (r *stackReaders) atPinnedVersion(recorded *core.ProviderRef) (*core.Provid
 	if recorded == nil {
 		return nil, nil
 	}
-	pinned, declared := r.cfg.Provider.Version, r.cfg.Provider.Source == recorded.Source
+	now, declared := core.ProviderRef{Source: recorded.Source, Version: r.cfg.Provider.Version}, r.cfg.Provider.Source == recorded.Source
 	if r.pool != nil {
-		if _, dynamic := r.cfg.Providers[recorded.Source]; dynamic {
-			return recorded, nil
-		}
-		pinned, declared = r.cfg.ThirdpartyProviders[recorded.Source]
+		now, declared = declaredNow(r.cfg, recorded.Source)
 	} else if r.cfg.Provider.Path != "" {
 		return recorded, nil
 	}
 	if !declared {
 		return nil, fmt.Errorf("the ledger recorded provider %s for this resource, and the stack's .ubx/config does not declare it", recorded.Source)
 	}
+	if recorded.Schema != "" && now.Schema != "" && recorded.Schema != now.Schema {
+		return nil, fmt.Errorf("the ledger recorded %s as provider %s for this resource, and the stack's .ubx/config has %s under that name now", recorded.Schema, recorded.Source, now.Schema)
+	}
 	if recorded.Version == "" {
 		return recorded, nil
 	}
-	return &core.ProviderRef{Source: recorded.Source, Version: pinned}, nil
+	return &now, nil
 }
 
 // driftDiff is what differs between the ledger and the live state, with

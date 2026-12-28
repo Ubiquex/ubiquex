@@ -114,6 +114,9 @@ at once and changes nothing. Reading is never blocked. A process that dies leave
 holds for every process that uses the same directory on one machine. It does not hold for a remote
 ledger store, nor between two clones of a repository: there, make sure yourself that only one runs.
 
+A change is applied with the providers that it was planned with. If the config pins another version of one
+now, nothing is accepted or applied, and no provider is started: plan again, or pin the old version again.
+
 A change can set a sensitive attribute from a secret that the stack's .ubx/config declares under
 [secrets]. The value is read from ubx's own environment, once, before anything is applied. If one is
 not set or is empty, nothing is accepted or applied.
@@ -187,7 +190,7 @@ consistency shows its own work instead of sitting silent.`,
 			// preflightProviderRoute.
 			declaredPath, declaredSource, declaredVersion := providerPath, source, providerVersion
 			applyProviderDefaults(cmd, &declaredPath, &declaredSource, &declaredVersion, cfg)
-			declares := declaresProvider(cfg, declaredPath, declaredSource)
+			providers := stackProviders(cfg, declaredPath, declaredSource, declaredVersion)
 
 			p, err := resolveAcceptedProposal(ledger, hashArg)
 			if err != nil {
@@ -259,7 +262,7 @@ consistency shows its own work instead of sitting silent.`,
 					return &ExitCodeError{Code: acceptErrorCode(lerr), Err: fmt.Errorf("ship: nothing was accepted or applied: %w", lerr)}
 				}
 				release()
-				accepted, cerr := confirmAndAccept(cmd, ledger, withProviderFlags(cfg, providerPath, source, providerVersion), st, draft, declares, yes)
+				accepted, cerr := confirmAndAccept(cmd, ledger, withProviderFlags(cfg, providerPath, source, providerVersion), st, draft, providers, yes)
 				if errors.Is(cerr, errShipDeclined) {
 					return nil
 				}
@@ -314,7 +317,7 @@ consistency shows its own work instead of sitting silent.`,
 			if _, _, err := ledger.ReadForExecution(p.ID); err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: nothing was applied: %w", err)}
 			}
-			if err := ledger.VerifyPlan(p, declares); err != nil {
+			if err := ledger.VerifyPlan(p, providers); err != nil {
 				return &ExitCodeError{Code: acceptErrorCode(err), Err: fmt.Errorf("ship: nothing was applied: %w", err)}
 			}
 
@@ -483,7 +486,7 @@ func resolveAndValidatePlan(ledger *core.Ledger, ledgerDir, hash string, confirm
 	// --propose` printed as its own short "next: ubx
 	// ship <shorthash>" handoff, not just plan.go's own full-hash output.
 	fullHash, draft, err = resolvePlanHash(ledgerDir, hash)
-	if errors.Is(err, core.ErrAmbiguousKeys) || errors.Is(err, core.ErrMisspelledKey) {
+	if refusesPlanFile(err) {
 		return nil, "", err
 	}
 	if err != nil {
@@ -545,7 +548,7 @@ func renderShipConfirmSummary(out io.Writer, st *styler, p *core.Proposal, age s
 		st.Red(fmt.Sprintf("-%d terminate(s)", p.BlastRadius.Destroys)))
 }
 
-func confirmAndAccept(cmd *cobra.Command, ledger *core.Ledger, cfg *Config, st *styler, draft *core.Proposal, declares func(source string) bool, yes bool) (*core.Proposal, error) {
+func confirmAndAccept(cmd *cobra.Command, ledger *core.Ledger, cfg *Config, st *styler, draft *core.Proposal, providers core.StackProviders, yes bool) (*core.Proposal, error) {
 	out := cmd.OutOrStdout()
 
 	// The staleness check runs BEFORE anything is rendered (UBI-263).
@@ -565,7 +568,7 @@ func confirmAndAccept(cmd *cobra.Command, ledger *core.Ledger, cfg *Config, st *
 		return nil, staleplanError(ledger, draft)
 	}
 	// Nobody is asked to approve what Ship would then refuse (UBI-339).
-	if err := ledger.VerifyPlan(draft, declares); err != nil {
+	if err := ledger.VerifyPlan(draft, providers); err != nil {
 		return nil, err
 	}
 

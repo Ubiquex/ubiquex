@@ -435,9 +435,20 @@ type Modification struct {
 // invocation invariant that amendment predates. Resolver-populated, never
 // hand-authored except IntentFile's own narrow ambiguity-breaking hint
 // (source only, no version -- see core/resolver.ProviderHint).
+//
+// One of ubx's own providers (ADR 0003) is recorded under the name that the
+// stack gives it, such as aws, because that is what the stack finds it by. The
+// name alone does not say what it was: a stack can point it at another source,
+// and two stacks can use it for different ones. Schema says it, and Version is
+// a version of that (UBI-381). In an entry from before that, Version is empty
+// and there is no Schema: what ran was not recorded.
 type ProviderRef struct {
 	Source  string `json:"source"`
 	Version string `json:"version"`
+
+	// Schema is the source of the schema snapshot of one of ubx's own
+	// providers, such as ubiquex/aws. A Terraform provider has none.
+	Schema string `json:"schema,omitempty"`
 }
 
 // DestroyEntry is one element of Delta.Destroys (ubiquex-knowledge/docs/engine/schema.md —
@@ -608,6 +619,11 @@ type Resolution struct {
 // to answer "which of my own resources references this neighbor pin."
 // From closes exactly that gap, purely additively (same "no
 // schema_version bump" reasoning as PinnedHead/LedgerDir before it).
+//
+// Provider is the provider that the resource was read through, in the
+// live_state entry of a proposal that a scan or a reconcile made (UBI-381). It
+// is here and not on the modify, because a modify with a provider restates the
+// declaration (restatesDeclaration).
 type ResolutionInput struct {
 	Kind              string          `json:"kind"`
 	Resource          string          `json:"resource"`
@@ -615,6 +631,7 @@ type ResolutionInput struct {
 	ObservedHash      string          `json:"observed_hash"`
 	Lookup            json.RawMessage `json:"lookup,omitempty"`
 	ProviderChecksum  string          `json:"provider_checksum,omitempty"`
+	Provider          *ProviderRef    `json:"provider,omitempty"`
 	PinnedHead        string          `json:"pinned_head,omitempty"`
 	LedgerDir         string          `json:"ledger_dir,omitempty"`
 	Status            string          `json:"status,omitempty"`

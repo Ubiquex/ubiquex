@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 
 	"github.com/ubiquex/ubiquex/core"
-	"github.com/ubiquex/ubiquex/core/resolver"
-	"github.com/ubiquex/ubiquex/provider"
 )
 
 // DriftedField is one attribute that differs between a resource's own
@@ -54,95 +52,41 @@ func scanDrift(ctx context.Context, ledger *core.Ledger, cfg *Config, providerPa
 		return nil, err
 	}
 
-	scanOne := func(app core.StateReader, provConfig json.RawMessage, provSource string, e core.FleetEntry) (*DriftedResource, error) {
+	readers, err := commandReaders(ctx, withProviderFlags(cfg, providerPath, source, providerVersion), salt, newStackSecrets(cfg, envSecrets{}), providerConfig)
+	if err != nil {
+		return nil, err
+	}
+	defer readers.Close()
+
+	var drifted []DriftedResource
+	for _, e := range fleet {
 		if len(e.Lookup) == 0 {
-			return nil, nil
+			continue
 		}
-		res, err := core.RunScan(ctx, app, ledger, core.ScanRequest{
+		prov, err := readers.forRecorded(ctx, e.Address, e.Provider)
+		if err != nil {
+			continue
+		}
+		res, err := core.RunScan(ctx, prov.Reader, ledger, core.ScanRequest{
 			Address:        e.Address,
-			ProviderConfig: provConfig,
+			ProviderConfig: prov.Config,
 			CurrentState:   e.Lookup,
-			ProviderSource: provSource,
+			ProviderSource: prov.Source,
 		})
 		if err != nil || res.Outcome != core.ScanDrifted {
-			return nil, nil
+			continue
 		}
-		before, after, derr := core.DiffAttributes(res.PreviousState, res.Observed)
-		if derr != nil {
-			return nil, nil
+		before, after, err := core.DiffAttributes(res.PreviousState, res.Observed)
+		if err != nil {
+			continue
 		}
 		before, after = core.FilterNormalizationNoise(before, after, res.ResourceSchema)
 		var fields []DriftedField
 		for _, path := range sortedAttributePaths(before, after) {
 			fields = append(fields, DriftedField{Path: path, Before: before[path], After: after[path]})
 		}
-		if len(fields) == 0 {
-			return nil, nil
-		}
-		return &DriftedResource{Address: e.Address, Fields: fields, Observed: res.Observed}, nil
-	}
-
-	var drifted []DriftedResource
-	secrets := newStackSecrets(cfg, envSecrets{})
-	if len(cfg.ThirdpartyProviders) > 0 || len(cfg.Providers) > 0 {
-		pool, err := newProviderPool(salt, secrets, cfg.ThirdpartyProviders, cfg.Providers, cfg.ProviderConfigs)
-		if err != nil {
-			return nil, err
-		}
-		defer pool.Close()
-
-		var declared []resolver.DeclaredProvider
-		for _, e := range fleet {
-			provSrc, provVer := "", ""
-			switch {
-			case e.Provider != nil:
-				provSrc, provVer = e.Provider.Source, e.Provider.Version
-			default:
-				if declared == nil {
-					declared, err = declaredProvidersForInference(ctx, pool, resolvedProviderVersions(cfg))
-					if err != nil {
-						return nil, err
-					}
-				}
-				winner, ierr := resolver.InferProvider(declared, e.Address.Type, nil)
-				if ierr != nil {
-					continue
-				}
-				provSrc, provVer = winner.Source, winner.Version
-			}
-			app, provConfig, gerr := pool.Get(ctx, provSrc, provVer)
-			if gerr != nil {
-				continue
-			}
-			d, err := scanOne(app, provConfig, provSrc, e)
-			if err != nil {
-				return nil, err
-			}
-			if d != nil {
-				drifted = append(drifted, *d)
-			}
-		}
-		return drifted, nil
-	}
-
-	path, _, err := resolveProviderBinary(ctx, providerPath, source, providerVersion)
-	if err != nil {
-		return nil, err
-	}
-	client, err := provider.Launch(ctx, path, secrets)
-	if err != nil {
-		return nil, err
-	}
-	defer client.Close()
-	stateReader := newStateReader(client.Provider, salt, source, secrets)
-
-	for _, e := range fleet {
-		d, err := scanOne(stateReader, json.RawMessage(providerConfig), source, e)
-		if err != nil {
-			return nil, err
-		}
-		if d != nil {
-			drifted = append(drifted, *d)
+		if len(fields) > 0 {
+			drifted = append(drifted, DriftedResource{Address: e.Address, Fields: fields, Observed: res.Observed})
 		}
 	}
 	return drifted, nil

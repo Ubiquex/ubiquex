@@ -201,6 +201,9 @@ type ScanResult struct {
 
 	// NotKnown is Observation.NotKnown: what Outcome says nothing about.
 	NotKnown []string
+
+	// Through is ScanRequest.Through.
+	Through *ProviderRef
 }
 
 // ScanRequest describes one resource to scan.
@@ -227,6 +230,10 @@ type ScanRequest struct {
 	// message instead of a type-specific hint, the same graceful
 	// degradation an unrecognized type already gets.
 	ProviderSource string
+
+	// Through is the provider that does the reading, if the stack has a name
+	// for it. A drift proposal made from the result records it.
+	Through *ProviderRef
 }
 
 // RunScan performs the full scan sequence against an already-launched,
@@ -270,6 +277,7 @@ func RunScan(ctx context.Context, prov StateReader, l *Ledger, req ScanRequest) 
 		ProviderChecksum: req.ProviderChecksum,
 		ResourceSchema:   resourceSchema,
 		NotKnown:         read.NotKnown,
+		Through:          req.Through,
 	}
 	switch {
 	case !found:
@@ -611,6 +619,7 @@ func GenerateProposal(l *Ledger, stack string, res *ScanResult) (*Proposal, erro
 					ObservedHash:     res.ObservedHash,
 					Lookup:           res.Lookup,
 					ProviderChecksum: res.ProviderChecksum,
+					Provider:         res.Through,
 				},
 			},
 		},
@@ -756,6 +765,7 @@ func GenerateRevertProposal(l *Ledger, stack string, res *ScanResult) (*Proposal
 					ObservedHash:     res.ObservedHash,
 					Lookup:           res.Lookup,
 					ProviderChecksum: res.ProviderChecksum,
+					Provider:         res.Through,
 				},
 			},
 		},

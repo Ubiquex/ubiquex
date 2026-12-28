@@ -7,8 +7,6 @@ import (
 	"io"
 
 	"github.com/ubiquex/ubiquex/core"
-	"github.com/ubiquex/ubiquex/core/resolver"
-	"github.com/ubiquex/ubiquex/provider"
 )
 
 // runScanFleet is UBI-49 residual round 1's "fleet-scoped --propose":
@@ -46,16 +44,32 @@ func runScanFleet(ctx context.Context, out io.Writer, st *styler, ledger *core.L
 		unreadableCount++
 		fmt.Fprintf(out, "unreadable: %s: %s\n", addr, reason)
 	}
-	scanOne := func(app core.StateReader, pConfig json.RawMessage, pSource string, e core.FleetEntry) error {
-		res, serr := core.RunScan(ctx, app, ledger, core.ScanRequest{
+	readers, err := commandReaders(ctx, withProviderFlags(cfg, providerPath, source, providerVersion), salt, newStackSecrets(cfg, envSecrets{}), providerConfig)
+	if err != nil {
+		return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --stack %s: %w", stack, err)}
+	}
+	defer readers.Close()
+
+	for _, e := range fleet {
+		if len(e.Lookup) == 0 {
+			unreadable(e.Address, "no lookup key recorded for this resource (authored before the resolution.inputs lookup amendment, or never had one)")
+			continue
+		}
+		prov, err := readers.forRecorded(ctx, e.Address, e.Provider)
+		if err != nil {
+			unreadable(e.Address, fmt.Sprintf("provider unavailable: %v", err))
+			continue
+		}
+		res, err := core.RunScan(ctx, prov.Reader, ledger, core.ScanRequest{
 			Address:        e.Address,
-			ProviderConfig: pConfig,
+			ProviderConfig: prov.Config,
 			CurrentState:   e.Lookup,
-			ProviderSource: pSource,
+			ProviderSource: prov.Source,
+			Through:        prov.Through,
 		})
-		if serr != nil {
-			unreadable(e.Address, serr.Error())
-			return nil
+		if err != nil {
+			unreadable(e.Address, err.Error())
+			continue
 		}
 		noteNotKnown(out, e.Address, res.NotKnown)
 		if res.Outcome != core.ScanDrifted {
@@ -63,79 +77,17 @@ func runScanFleet(ctx context.Context, out io.Writer, st *styler, ledger *core.L
 			// happen (Fleet only ever returns addresses it already
 			// tracks), but never treated as a hard stop if it somehow
 			// does -- this is only defensive.
-			return nil
+			continue
 		}
 		driftedCount++
-		hashes, _, gerr := generateProposeSaveAndRender(ctx, out, st, ledger, ledgerDir, stack, e.Address, res, propose, noAttribution, cfg.K8sAudit, pConfig, declaredSource(cfg, pSource))
-		if gerr != nil {
-			return gerr
+		if prov.RecordedVersion != "" {
+			fmt.Fprintf(out, "%s: %s\n", e.Address, readThroughNote(prov.Through.Version, prov.RecordedVersion))
+		}
+		hashes, _, err := generateProposeSaveAndRender(ctx, out, st, ledger, ledgerDir, stack, e.Address, res, propose, noAttribution, cfg.K8sAudit, prov.Config, declaredSource(cfg, prov.Source))
+		if err != nil {
+			return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --stack %s: %w", stack, err)}
 		}
 		proposalCount += len(hashes)
-		return nil
-	}
-
-	secrets := newStackSecrets(cfg, envSecrets{})
-	if len(cfg.ThirdpartyProviders) > 0 || len(cfg.Providers) > 0 {
-		pool, perr := newProviderPool(salt, secrets, cfg.ThirdpartyProviders, cfg.Providers, cfg.ProviderConfigs)
-		if perr != nil {
-			return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --stack %s: %w", stack, perr)}
-		}
-		defer pool.Close()
-
-		var declared []resolver.DeclaredProvider
-		for _, e := range fleet {
-			if len(e.Lookup) == 0 {
-				unreadable(e.Address, "no lookup key recorded for this resource (authored before the resolution.inputs lookup amendment, or never had one)")
-				continue
-			}
-			provSource, provVersion := "", ""
-			switch {
-			case e.Provider != nil:
-				provSource, provVersion = e.Provider.Source, e.Provider.Version
-			default:
-				if declared == nil {
-					declared, err = declaredProvidersForInference(ctx, pool, resolvedProviderVersions(cfg))
-					if err != nil {
-						return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --stack %s: %w", stack, err)}
-					}
-				}
-				winner, ierr := resolver.InferProvider(declared, e.Address.Type, nil)
-				if ierr != nil {
-					unreadable(e.Address, fmt.Sprintf("provider unavailable: %v", ierr))
-					continue
-				}
-				provSource, provVersion = winner.Source, winner.Version
-			}
-			app, pConfig, gerr := pool.Get(ctx, provSource, provVersion)
-			if gerr != nil {
-				unreadable(e.Address, fmt.Sprintf("provider unavailable: %v", gerr))
-				continue
-			}
-			if err := scanOne(app, pConfig, provSource, e); err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --stack %s: %w", stack, err)}
-			}
-		}
-	} else {
-		path, _, perr := resolveProviderBinary(ctx, providerPath, source, providerVersion)
-		if perr != nil {
-			return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --stack %s: %w", stack, perr)}
-		}
-		client, cerr := provider.Launch(ctx, path, secrets)
-		if cerr != nil {
-			return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --stack %s: %w", stack, cerr)}
-		}
-		defer client.Close()
-		stateReader := newStateReader(client.Provider, salt, source, secrets)
-
-		for _, e := range fleet {
-			if len(e.Lookup) == 0 {
-				unreadable(e.Address, "no lookup key recorded for this resource (authored before the resolution.inputs lookup amendment, or never had one)")
-				continue
-			}
-			if err := scanOne(stateReader, json.RawMessage(providerConfig), source, e); err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --stack %s: %w", stack, err)}
-			}
-		}
 	}
 
 	// UBI-76: blank line before, bold throughout, whole line green (affirmative-success,
@@ -251,4 +203,10 @@ func generateProposeSaveAndRender(ctx context.Context, out io.Writer, st *styler
 	}
 	fmt.Fprintf(out, "\n  saved to plan store            next: %s\n\n", nextShipHint(hashes, needsConfirm))
 	return hashes, adoptProposal, nil
+}
+
+// readThroughNote says that what a scan found can come from the version of the
+// provider that it was read with.
+func readThroughNote(read, recorded string) string {
+	return fmt.Sprintf("read through version %s of the provider. The ledger recorded %s, and the difference can come from that", read, recorded)
 }
