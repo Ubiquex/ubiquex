@@ -304,11 +304,11 @@ func TestLoadResolveProviders_BothNamespacesDeclareSameKey_PrefersProviders(t *t
 	defer func() { fetchThirdpartySchema, fetchDynamicSchema = origThirdparty, origDynamic }()
 
 	var thirdpartyCalls, dynamicCalls []string
-	fetchThirdpartySchema = func(ctx context.Context, source, version string) (*provider.Schemas, error) {
+	fetchThirdpartySchema = func(ctx context.Context, source, version string, _ *stackSecrets) (*provider.Schemas, error) {
 		thirdpartyCalls = append(thirdpartyCalls, source+"@"+version)
 		return fakeSchemas("aws_sqs_queue"), nil
 	}
-	fetchDynamicSchema = func(ctx context.Context, name string, params map[string]any) (*provider.Schemas, error) {
+	fetchDynamicSchema = func(ctx context.Context, name string, params map[string]any, _ *stackSecrets) (*provider.Schemas, error) {
 		dynamicCalls = append(dynamicCalls, name)
 		return fakeSchemas("aws_sqs_queue"), nil
 	}
@@ -357,11 +357,11 @@ func TestLoadResolveProviders_OnlyThirdpartyDeclared_FallsThroughToHashiCorp(t *
 	defer func() { fetchThirdpartySchema, fetchDynamicSchema = origThirdparty, origDynamic }()
 
 	var thirdpartyCalls, dynamicCalls []string
-	fetchThirdpartySchema = func(ctx context.Context, source, version string) (*provider.Schemas, error) {
+	fetchThirdpartySchema = func(ctx context.Context, source, version string, _ *stackSecrets) (*provider.Schemas, error) {
 		thirdpartyCalls = append(thirdpartyCalls, source+"@"+version)
 		return fakeSchemas("aws_sqs_queue"), nil
 	}
-	fetchDynamicSchema = func(ctx context.Context, name string, params map[string]any) (*provider.Schemas, error) {
+	fetchDynamicSchema = func(ctx context.Context, name string, params map[string]any, _ *stackSecrets) (*provider.Schemas, error) {
 		dynamicCalls = append(dynamicCalls, name)
 		return fakeSchemas("aws_sqs_queue"), nil
 	}

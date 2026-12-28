@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ubiquex/ubiquex/core"
@@ -24,7 +26,8 @@ import (
 //	db_password = { env = "PAYMENTS_DB_PASSWORD" }
 //
 // A change refers to the secret by its name. The value is read when the
-// change is applied, from the environment of the process that applies it.
+// change is applied, from the environment of the process that applies it. It
+// is also read when a provider has said something, to take it out (stackSecrets).
 type SecretSource struct {
 	Env string `toml:"env" json:"env"`
 }
@@ -273,27 +276,48 @@ func nameSecrets(names []string) string {
 	return "the secrets " + strings.Join(names, ", ")
 }
 
-// applySecrets are the declared secrets of one apply. read, which
-// executor.Ship calls before it applies anything, and again for a secret that
-// a modify turns out to need, is the one place that takes a value from its
-// source. The adapters of the apply share known, put
-// the values into what they send, and take them out of what comes back.
-type applySecrets struct {
+// stackSecrets are the secrets that a stack declares, for one run of its
+// providers: an apply, a scan, or a look at their schemas. It is what takes
+// them out of what those providers say (provider.Cleaner) and of the state they
+// return. Every adapter of the run has the same one, so that nothing from one
+// provider can hold a value that another was sent.
+//
+// read, which executor.Ship calls before it applies anything, and again for a
+// secret that a modify turns out to need, takes from the source what the apply
+// sends. The rest is only looked for. If all was before the first read, then
+// that takes the values from it, so that the source is asked once.
+type stackSecrets struct {
 	stack   string
 	sources map[string]SecretSource
 	values  SecretValues
-	known   *provider.Secrets
+	known   *provider.Secrets // what was sent, or came back as sensitive
+
+	once     sync.Once
+	declared provider.Secrets // every declared value, see all
+	unread   error
+
+	mu    sync.Mutex
+	early map[string]secretValue // what all has read, for the first read
 }
 
-func newApplySecrets(cfg *Config, values SecretValues) *applySecrets {
-	return &applySecrets{stack: cfg.Stack, sources: cfg.Secrets, values: values, known: &provider.Secrets{}}
+type secretValue struct {
+	value string
+	ok    bool
 }
 
-func (s *applySecrets) option(ctx context.Context) executor.ShipOption {
+func newStackSecrets(cfg *Config, values SecretValues) *stackSecrets {
+	return &stackSecrets{stack: cfg.Stack, sources: cfg.Secrets, values: values, known: &provider.Secrets{}}
+}
+
+func (s *stackSecrets) option(ctx context.Context) executor.ShipOption {
 	return executor.ReadSecrets(func(names []string) error { return s.read(ctx, names) })
 }
 
-func (s *applySecrets) read(ctx context.Context, names []string) error {
+func (s *stackSecrets) read(ctx context.Context, names []string) error {
+	s.mu.Lock()
+	early := s.early
+	s.early = nil
+	s.mu.Unlock()
 	values := make(map[string]string, len(names))
 	var undeclared, unset []string
 	for _, name := range names {
@@ -302,15 +326,18 @@ func (s *applySecrets) read(ctx context.Context, names []string) error {
 			undeclared = append(undeclared, name)
 			continue
 		}
-		value, ok, err := valueOf(ctx, s.values, s.stack, name, source)
-		if err != nil {
-			return err
+		v, has := early[name]
+		if !has {
+			var err error
+			if v.value, v.ok, err = valueOf(ctx, s.values, s.stack, name, source); err != nil {
+				return err
+			}
 		}
-		if !ok {
+		if !v.ok {
 			unset = append(unset, name)
 			continue
 		}
-		values[name] = value
+		values[name] = v.value
 	}
 	var says []string
 	if len(undeclared) > 0 {
@@ -328,38 +355,53 @@ func (s *applySecrets) read(ctx context.Context, names []string) error {
 	return nil
 }
 
-// clean is an error from starting a provider, without the secrets. A
-// provider inherits ubx's environment, and what it printed before it gave up
-// is in the error. This one comes before read, or instead of it. If the values
-// can't be read, nothing of what the provider printed is repeated.
-func (s *applySecrets) clean(ctx context.Context, err error) error {
-	if s == nil || err == nil {
-		return err
-	}
-	// ctx can be over already, which may be what err says.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanTimeout)
-	defer cancel()
-	var all provider.Secrets
-	for name, source := range s.sources {
-		v, ok, unread := valueOf(ctx, s.values, s.stack, name, source)
-		if unread != nil {
-			return &notCleaned{unread, err}
+// all has the value of every secret that the stack declares. A provider
+// inherits ubx's environment, so it can say any of them, and not only those
+// that it is sent. They are read once, when a provider has said something.
+func (s *stackSecrets) all(ctx context.Context) (*provider.Secrets, error) {
+	s.once.Do(func() {
+		// ctx can be over already, which may be what an error is about.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), readTimeout)
+		defer cancel()
+		early := make(map[string]secretValue, len(s.sources))
+		for name, source := range s.sources {
+			v, ok, err := valueOf(ctx, s.values, s.stack, name, source)
+			if err != nil {
+				s.unread = err
+				return
+			}
+			early[name] = secretValue{v, ok}
+			if ok {
+				s.declared.Declare(name, v)
+			}
 		}
-		if ok {
-			all.Declare(name, v)
-		}
+		s.mu.Lock()
+		s.early = early
+		s.mu.Unlock()
+	})
+	return &s.declared, s.unread
+}
+
+// readTimeout is how long all may take.
+const readTimeout = 10 * time.Second
+
+// Clean satisfies provider.Cleaner. If the values can't be read, nothing of
+// what the provider said is repeated.
+func (s *stackSecrets) Clean(ctx context.Context, err error) error {
+	all, unread := s.all(ctx)
+	if unread != nil {
+		return fmt.Errorf("a provider could not be started, or it answered with an error. What it said is not repeated here, because it could hold the value of a secret, and those could not be taken out: %w", unread)
 	}
 	return all.Clean(err)
 }
 
-// cleanTimeout is how long clean may take to read the values.
-const cleanTimeout = 10 * time.Second
-
-// notCleaned is err, which can hold the values of secrets, when unread kept
-// them from being taken out. err is for errors.Is, and never printed.
-type notCleaned struct{ unread, err error }
-
-func (e *notCleaned) Error() string {
-	return "a provider could not be started or asked for its schema. What it said is not repeated here, because it could hold the value of a secret, and those could not be taken out: " + e.unread.Error()
+// hide is state, which a provider returned and Redact has been through, with a
+// fingerprint for each string that holds the value of a declared secret
+// (provider.Secrets.Hide). sent is what the provider was sent.
+func (s *stackSecrets) hide(ctx context.Context, salt []byte, state, sent json.RawMessage) (json.RawMessage, error) {
+	all, unread := s.all(ctx)
+	if unread != nil {
+		return nil, fmt.Errorf("what the provider returned is not used, because it could hold the value of a secret, and those could not be looked for: %w", unread)
+	}
+	return all.Hide(salt, state, sent)
 }
-func (e *notCleaned) Unwrap() error { return e.err }

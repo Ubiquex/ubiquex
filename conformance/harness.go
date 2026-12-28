@@ -207,7 +207,7 @@ func RunAdoptMutateScanDiff(t *testing.T, cfg AdoptMutateScanDiffConfig) {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
 
-		client, err := provider.Launch(ctx, cfg.ProviderPath, provider.WithEnv(cfg.ProviderEnv...), provider.WithDir(cfg.ProviderDir))
+		client, err := provider.Launch(ctx, cfg.ProviderPath, provider.NoSecrets, provider.WithEnv(cfg.ProviderEnv...), provider.WithDir(cfg.ProviderDir))
 		if err != nil {
 			t.Fatalf("%s: launch provider: %v", step, err)
 		}

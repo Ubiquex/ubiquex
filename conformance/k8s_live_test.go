@@ -321,7 +321,7 @@ func TestConformance_HelmReleaseSensitiveOverride(t *testing.T) {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
-		client, err := provider.Launch(ctx, providerPath)
+		client, err := provider.Launch(ctx, providerPath, provider.NoSecrets)
 		if err != nil {
 			t.Fatalf("%s: launch provider: %v", step, err)
 		}

@@ -33,7 +33,7 @@ func (r *reconcileRead) gone() bool { return r.found.Status == scanNotFound }
 // readLive reads addr, a live resource of l's stack, with the lookup and
 // through the provider the ledger recorded for it. use is called while the
 // provider is still there.
-func readLive(ctx context.Context, l *core.Ledger, cfg *Config, addr core.Address, use func(*reconcileRead) error) error {
+func readLive(ctx context.Context, l *core.Ledger, cfg *Config, secrets *stackSecrets, addr core.Address, use func(*reconcileRead) error) error {
 	fleet, err := l.Fleet(addr.Stack)
 	if err != nil {
 		return err
@@ -49,7 +49,7 @@ func readLive(ctx context.Context, l *core.Ledger, cfg *Config, addr core.Addres
 		if err != nil {
 			return err
 		}
-		readers, err := newStackReaders(cfg, salt)
+		readers, err := newStackReaders(cfg, salt, secrets)
 		if err != nil {
 			return err
 		}
@@ -74,7 +74,7 @@ func planReconcile(ctx context.Context, l *core.Ledger, st *servedStack, provide
 	if addr.Stack != st.Name {
 		return nil, "", fmt.Errorf("reconcile.address %s belongs to stack %q, and the call is for stack %q", in.Address, addr.Stack, st.Name)
 	}
-	err = readLive(ctx, l, st.Cfg, addr, func(r *reconcileRead) (err error) {
+	err = readLive(ctx, l, st.Cfg, st.secrets(), addr, func(r *reconcileRead) (err error) {
 		note = versionNote(r)
 		p, err = settle(ctx, l, st, providers, in.Action, summary, r, opts...)
 		return err
@@ -174,14 +174,14 @@ func nothingDiffers(r *reconcileRead) error {
 // recheckReconcile reads the resource of p, a reconcile, again just before it
 // is accepted, and refuses if it is not what p was made from. p is any other
 // proposal: it does nothing.
-func recheckReconcile(ctx context.Context, l *core.Ledger, cfg *Config, p *core.Proposal) error {
+func recheckReconcile(ctx context.Context, l *core.Ledger, cfg *Config, secrets *stackSecrets, p *core.Proposal) error {
 	addr, action, ok := p.Reconciles()
 	if !ok {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	err := readLive(ctx, l, cfg, addr, func(r *reconcileRead) error {
+	err := readLive(ctx, l, cfg, secrets, addr, func(r *reconcileRead) error {
 		switch {
 		case action == core.ReconcileGone && r.gone():
 			return nil
@@ -208,7 +208,7 @@ func acceptRechecked(ctx context.Context, l *core.Ledger, cfg *Config, p *core.P
 	}
 	defer release()
 	if cfg != nil {
-		if err := recheckReconcile(ctx, locked, cfg, p); err != nil {
+		if err := recheckReconcile(ctx, locked, cfg, newStackSecrets(cfg, envSecrets{}), p); err != nil {
 			return nil, err
 		}
 	}

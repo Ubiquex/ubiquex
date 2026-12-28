@@ -48,7 +48,7 @@ func TestProbeSchema_RealProviders(t *testing.T) {
 			path := c.path(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 			defer cancel()
-			client, err := provider.Launch(ctx, path)
+			client, err := provider.Launch(ctx, path, provider.NoSecrets)
 			if err != nil {
 				t.Fatalf("launch %s: %v", c.source, err)
 			}
@@ -124,7 +124,7 @@ func TestProbeSchema_RealProviders_KnownFindings(t *testing.T) {
 		path := realHelmProviderPath(t)
 		ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 		defer cancel()
-		client, err := provider.Launch(ctx, path)
+		client, err := provider.Launch(ctx, path, provider.NoSecrets)
 		if err != nil {
 			t.Fatalf("launch: %v", err)
 		}
@@ -153,7 +153,7 @@ func TestProbeSchema_RealProviders_KnownFindings(t *testing.T) {
 		path := realAzureProviderPath(t)
 		ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 		defer cancel()
-		client, err := provider.Launch(ctx, path)
+		client, err := provider.Launch(ctx, path, provider.NoSecrets)
 		if err != nil {
 			t.Fatalf("launch: %v", err)
 		}

@@ -156,6 +156,7 @@ generated code (ubiquex-knowledge/records/retired/sdk.md); re-run this command a
 			if describeEnabled {
 				describeGen = describe.New(describe.Config{Model: describeModel})
 			}
+			secrets := newStackSecrets(cfg, envSecrets{})
 			perProviderCoverage := map[string]descriptionCoverage{}
 			var coverageOrder []string
 
@@ -167,7 +168,7 @@ generated code (ubiquex-knowledge/records/retired/sdk.md); re-run this command a
 				}
 				version := cfg.ThirdpartyProviders[source]
 
-				path, count, coverage, err := generateOneProvider(cmd.Context(), timeout, source, version, out, lang, describeGen, descriptionsDir, gapsDir, dumpIRDir, cfg.ProviderConfigs[source])
+				path, count, coverage, err := generateOneProvider(cmd.Context(), secrets, timeout, source, version, out, lang, describeGen, descriptionsDir, gapsDir, dumpIRDir, cfg.ProviderConfigs[source])
 				if err != nil {
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("sdk gen: %w", err)}
 				}
@@ -202,7 +203,7 @@ generated code (ubiquex-knowledge/records/retired/sdk.md); re-run this command a
 				}
 				params := cfg.DynamicProviders[name]
 
-				path, count, coverage, err := generateOneDynamicProvider(cmd.Context(), timeout, name, params, out, lang, dynamicProviderBin, requireCleanProvenance, describeGen, descriptionsDir, gapsDir, dumpIRDir, cmd.ErrOrStderr())
+				path, count, coverage, err := generateOneDynamicProvider(cmd.Context(), secrets, timeout, name, params, out, lang, dynamicProviderBin, requireCleanProvenance, describeGen, descriptionsDir, gapsDir, dumpIRDir, cmd.ErrOrStderr())
 				if err != nil {
 					fmt.Fprintf(cmd.ErrOrStderr(), "sdk gen: dynamic provider %q: %v\n", name, err)
 					dynamicFailures = append(dynamicFailures, name)
@@ -238,7 +239,7 @@ generated code (ubiquex-knowledge/records/retired/sdk.md); re-run this command a
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("sdk gen: dynamic provider group %q: %w", groupName, err)}
 				}
 
-				path, count, coverage, err := generateDynamicProviderGroup(cmd.Context(), timeout, groupName, repoName, members, exclude, cfg.DynamicProviders, out, lang, dynamicProviderBin, requireCleanProvenance, describeGen, descriptionsDir, gapsDir, dumpIRDir, cmd.ErrOrStderr())
+				path, count, coverage, err := generateDynamicProviderGroup(cmd.Context(), secrets, timeout, groupName, repoName, members, exclude, cfg.DynamicProviders, out, lang, dynamicProviderBin, requireCleanProvenance, describeGen, descriptionsDir, gapsDir, dumpIRDir, cmd.ErrOrStderr())
 				if err != nil {
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("sdk gen: %w", err)}
 				}
@@ -446,7 +447,7 @@ func groupExcludeFromParams(params map[string]any) (map[string]map[string]bool, 
 // directly. nil for a source with no [provider_configs] entry at all,
 // exactly like every other real per-source config value this pipeline
 // already reads that way.
-func generateOneProvider(ctx context.Context, timeout time.Duration, source, version, out, lang string, describeGen *describe.Generator, descriptionsDir, gapsDir, dumpIRDir string, providerConfig map[string]any) (path string, resourceCount int, coverage descriptionCoverage, err error) {
+func generateOneProvider(ctx context.Context, secrets *stackSecrets, timeout time.Duration, source, version, out, lang string, describeGen *describe.Generator, descriptionsDir, gapsDir, dumpIRDir string, providerConfig map[string]any) (path string, resourceCount int, coverage descriptionCoverage, err error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
@@ -458,7 +459,7 @@ func generateOneProvider(ctx context.Context, timeout time.Duration, source, ver
 	if err != nil {
 		return "", 0, descriptionCoverage{}, fmt.Errorf("acquire provider %s@%s: %w", source, version, err)
 	}
-	client, err := provider.Launch(ctx, result.Path)
+	client, err := provider.Launch(ctx, result.Path, secrets)
 	if err != nil {
 		return "", 0, descriptionCoverage{}, fmt.Errorf("launch provider %s@%s: %w", source, version, err)
 	}
@@ -489,7 +490,7 @@ func generateOneProvider(ctx context.Context, timeout time.Duration, source, ver
 // provider.Schemas into generated files. version is the real, honest
 // placeholder "dynamic" -- see resolveDynamicProviderBinary's own doc
 // comment for why no real per-target version pin exists yet.
-func generateOneDynamicProvider(ctx context.Context, timeout time.Duration, name string, params map[string]any, out, lang, dynamicProviderBin string, requireCleanProvenance bool, describeGen *describe.Generator, descriptionsDir, gapsDir, dumpIRDir string, stderr io.Writer) (path string, resourceCount int, coverage descriptionCoverage, err error) {
+func generateOneDynamicProvider(ctx context.Context, secrets *stackSecrets, timeout time.Duration, name string, params map[string]any, out, lang, dynamicProviderBin string, requireCleanProvenance bool, describeGen *describe.Generator, descriptionsDir, gapsDir, dumpIRDir string, stderr io.Writer) (path string, resourceCount int, coverage descriptionCoverage, err error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
@@ -522,7 +523,7 @@ func generateOneDynamicProvider(ctx context.Context, timeout time.Duration, name
 	prov.SchemaVersion = schemaVersion
 	prov.SchemaURL = schemaURL
 
-	schemas, err := dynamicProviderSchema(ctx, binPath, name, params)
+	schemas, err := dynamicProviderSchema(ctx, binPath, name, params, secrets)
 	if err != nil {
 		return "", 0, descriptionCoverage{}, err
 	}
@@ -533,7 +534,7 @@ func generateOneDynamicProvider(ctx context.Context, timeout time.Duration, name
 	// generation -- a failure here degrades gracefully (a warning, an
 	// empty signal set) rather than failing the whole provider, matching
 	// this codebase's own "skip, don't fail" discipline.
-	signalsByType, sigErr := dynamicProviderSignals(ctx, binPath, name, params)
+	signalsByType, sigErr := dynamicProviderSignals(ctx, binPath, name, params, secrets)
 	if sigErr != nil {
 		fmt.Fprintf(os.Stderr, "sdk gen: dynamic provider %q: signal collection failed, continuing without enum/constraint context: %v\n", name, sigErr)
 		signalsByType = nil
@@ -544,7 +545,7 @@ func generateOneDynamicProvider(ctx context.Context, timeout time.Duration, name
 	// already established -- a failure here means ServiceAndLocalNameForType
 	// falls back to the original mechanical split for this provider,
 	// not a failed generation.
-	namespacesByType, nsErr := dynamicProviderNamespaces(ctx, binPath, name, params)
+	namespacesByType, nsErr := dynamicProviderNamespaces(ctx, binPath, name, params, secrets)
 	if nsErr != nil {
 		fmt.Fprintf(os.Stderr, "sdk gen: dynamic provider %q: namespace collection failed, continuing with the mechanical wire-type split: %v\n", name, nsErr)
 		namespacesByType = nil
@@ -607,7 +608,7 @@ func generateOneDynamicProvider(ctx context.Context, timeout time.Duration, name
 // identical wire type name, a real, worth-surfacing anomaly, not routine
 // overlap this function should paper over by letting the second member
 // silently clobber the first's entry in the merged map.
-func generateDynamicProviderGroup(ctx context.Context, timeout time.Duration, groupName, repoName string, memberNames []string, exclude map[string]map[string]bool, dynamicProviders map[string]map[string]any, out, lang, dynamicProviderBin string, requireCleanProvenance bool, describeGen *describe.Generator, descriptionsDir, gapsDir, dumpIRDir string, stderr io.Writer) (path string, resourceCount int, coverage descriptionCoverage, err error) {
+func generateDynamicProviderGroup(ctx context.Context, secrets *stackSecrets, timeout time.Duration, groupName, repoName string, memberNames []string, exclude map[string]map[string]bool, dynamicProviders map[string]map[string]any, out, lang, dynamicProviderBin string, requireCleanProvenance bool, describeGen *describe.Generator, descriptionsDir, gapsDir, dumpIRDir string, stderr io.Writer) (path string, resourceCount int, coverage descriptionCoverage, err error) {
 	if len(memberNames) == 0 {
 		return "", 0, descriptionCoverage{}, fmt.Errorf("dynamic provider group %q: no members declared", groupName)
 	}
@@ -648,14 +649,14 @@ func generateDynamicProviderGroup(ctx context.Context, timeout time.Duration, gr
 		}
 
 		memberCtx, cancel := context.WithTimeout(ctx, timeout)
-		schemas, err := dynamicProviderSchema(memberCtx, binPath, name, params)
+		schemas, err := dynamicProviderSchema(memberCtx, binPath, name, params, secrets)
 		cancel()
 		if err != nil {
 			return "", 0, descriptionCoverage{}, fmt.Errorf("dynamic provider group %q: member %q: %w", groupName, name, err)
 		}
 
 		memberCtx, cancel = context.WithTimeout(ctx, timeout)
-		signalsByType, sigErr := dynamicProviderSignals(memberCtx, binPath, name, params)
+		signalsByType, sigErr := dynamicProviderSignals(memberCtx, binPath, name, params, secrets)
 		cancel()
 		if sigErr != nil {
 			fmt.Fprintf(os.Stderr, "sdk gen: dynamic provider group %q: member %q: signal collection failed, continuing without enum/constraint context: %v\n", groupName, name, sigErr)
@@ -663,7 +664,7 @@ func generateDynamicProviderGroup(ctx context.Context, timeout time.Duration, gr
 		}
 
 		memberCtx, cancel = context.WithTimeout(ctx, timeout)
-		namespacesByType, nsErr := dynamicProviderNamespaces(memberCtx, binPath, name, params)
+		namespacesByType, nsErr := dynamicProviderNamespaces(memberCtx, binPath, name, params, secrets)
 		cancel()
 		if nsErr != nil {
 			fmt.Fprintf(os.Stderr, "sdk gen: dynamic provider group %q: member %q: namespace collection failed, continuing with the mechanical wire-type split: %v\n", groupName, name, nsErr)

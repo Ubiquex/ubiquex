@@ -260,7 +260,7 @@ func computeServedScan(ctx context.Context, st *servedStack, in scanServedInput)
 	if err != nil {
 		return nil, err
 	}
-	readers, err := newStackReaders(st.Cfg, salt)
+	readers, err := newStackReaders(st.Cfg, salt, st.secrets())
 	if err != nil {
 		return nil, err
 	}

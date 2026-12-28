@@ -83,8 +83,9 @@ func scanDrift(ctx context.Context, ledger *core.Ledger, cfg *Config, providerPa
 	}
 
 	var drifted []DriftedResource
+	secrets := newStackSecrets(cfg, envSecrets{})
 	if len(cfg.ThirdpartyProviders) > 0 || len(cfg.Providers) > 0 {
-		pool, err := newProviderPool(salt, cfg.ThirdpartyProviders, cfg.Providers, cfg.ProviderConfigs)
+		pool, err := newProviderPool(salt, secrets, cfg.ThirdpartyProviders, cfg.Providers, cfg.ProviderConfigs)
 		if err != nil {
 			return nil, err
 		}
@@ -128,12 +129,12 @@ func scanDrift(ctx context.Context, ledger *core.Ledger, cfg *Config, providerPa
 	if err != nil {
 		return nil, err
 	}
-	client, err := provider.Launch(ctx, path)
+	client, err := provider.Launch(ctx, path, secrets)
 	if err != nil {
 		return nil, err
 	}
 	defer client.Close()
-	stateReader := newStateReader(client.Provider, salt, source)
+	stateReader := newStateReader(client.Provider, salt, source, secrets)
 
 	for _, e := range fleet {
 		d, err := scanOne(stateReader, json.RawMessage(providerConfig), source, e)

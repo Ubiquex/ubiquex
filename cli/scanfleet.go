@@ -74,8 +74,9 @@ func runScanFleet(ctx context.Context, out io.Writer, st *styler, ledger *core.L
 		return nil
 	}
 
+	secrets := newStackSecrets(cfg, envSecrets{})
 	if len(cfg.ThirdpartyProviders) > 0 || len(cfg.Providers) > 0 {
-		pool, perr := newProviderPool(salt, cfg.ThirdpartyProviders, cfg.Providers, cfg.ProviderConfigs)
+		pool, perr := newProviderPool(salt, secrets, cfg.ThirdpartyProviders, cfg.Providers, cfg.ProviderConfigs)
 		if perr != nil {
 			return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --stack %s: %w", stack, perr)}
 		}
@@ -119,12 +120,12 @@ func runScanFleet(ctx context.Context, out io.Writer, st *styler, ledger *core.L
 		if perr != nil {
 			return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --stack %s: %w", stack, perr)}
 		}
-		client, cerr := provider.Launch(ctx, path)
+		client, cerr := provider.Launch(ctx, path, secrets)
 		if cerr != nil {
 			return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --stack %s: %w", stack, cerr)}
 		}
 		defer client.Close()
-		stateReader := newStateReader(client.Provider, salt, source)
+		stateReader := newStateReader(client.Provider, salt, source, secrets)
 
 		for _, e := range fleet {
 			if len(e.Lookup) == 0 {

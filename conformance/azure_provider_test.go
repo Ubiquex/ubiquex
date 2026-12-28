@@ -65,7 +65,7 @@ func TestAzureProvider_AcquireAndProtocolVersion(t *testing.T) {
 		t.Fatalf("acquire hashicorp/azurerm: %v", err)
 	}
 
-	client, err := provider.Launch(ctx, result.Path)
+	client, err := provider.Launch(ctx, result.Path, provider.NoSecrets)
 	if err != nil {
 		t.Fatalf("launch hashicorp/azurerm: %v", err)
 	}
@@ -138,7 +138,7 @@ func TestAzapiProvider_AcquireAndAssess(t *testing.T) {
 		t.Fatalf("acquire azure/azapi: %v", err)
 	}
 
-	client, err := provider.Launch(ctx, result.Path)
+	client, err := provider.Launch(ctx, result.Path, provider.NoSecrets)
 	if err != nil {
 		t.Fatalf("launch azure/azapi: %v", err)
 	}

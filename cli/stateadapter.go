@@ -36,10 +36,14 @@ type stateReaderAdapter struct {
 	// returns passes through here on its way into an apply record or a
 	// tool's answer.
 	//
-	// It also has the declared secrets of an apply (ADR 0013). Every adapter
-	// of one apply has the same one, so that no provider's error can hold a
-	// value another one was sent.
+	// It also has the declared secrets that an apply sends (ADR 0013). It is
+	// stack's known.
 	secrets *provider.Secrets
+
+	// stack is the secrets that the stack declares. The provider's errors have
+	// been through it by the time they get here (provider.Launch). What it
+	// returns has not.
+	stack *stackSecrets
 
 	// identity is resource type -> the attribute names that identify one
 	// instance, when the provider was able to say. Populated from the
@@ -86,7 +90,11 @@ func (a stateReaderAdapter) ReadResource(ctx context.Context, resourceSchema any
 	}
 	a.learn(typeName, rs, observed)
 	a.secrets.Read(typeName, a.salt, observed)
-	return provider.Redact(a.source, typeName, rs.Block, a.salt, observed)
+	redacted, err := provider.Redact(a.source, typeName, rs.Block, a.salt, observed)
+	if err != nil {
+		return nil, a.secrets.Clean(err)
+	}
+	return a.stack.hide(ctx, a.salt, redacted, nil)
 }
 
 // ApplyResourceChange satisfies executor.Applier (UBI-26, ubiquex-knowledge/docs/engine/executor.md)
@@ -135,6 +143,11 @@ func (a stateReaderAdapter) ApplyResourceChange(ctx context.Context, resourceSch
 		return nil, nil, a.secrets.Clean(err)
 	}
 	if redacted, err = a.secrets.Hide(a.salt, redacted, plannedState); err != nil {
+		return nil, nil, a.secrets.Clean(err)
+	}
+	// The change may use none of the stack's secrets, and the provider can
+	// return one all the same.
+	if redacted, err = a.stack.hide(ctx, a.salt, redacted, plannedState); err != nil {
 		return nil, nil, a.secrets.Clean(err)
 	}
 	// UBI-63 session 2: this is the one place a concrete schema is
@@ -297,34 +310,31 @@ func (a stateReaderAdapter) PlanResourceChange(ctx context.Context, resourceSche
 // newStateReader wraps a provider.Provider as a core.StateReader. salt is
 // the ledger directory's redaction salt (core.Ledger.Salt); source is the
 // provider's registry source (e.g. "hashicorp/aws"), empty for a raw
-// --provider path -- see stateReaderAdapter's own doc comment.
-func newStateReader(p provider.Provider, salt []byte, source string) core.StateReader {
-	return stateReaderAdapter{p: p, salt: salt, source: source, secrets: &provider.Secrets{}}
+// --provider path -- see stateReaderAdapter's own doc comment. secrets are the
+// ones that the stack declares.
+func newStateReader(p provider.Provider, salt []byte, source string, secrets *stackSecrets) core.StateReader {
+	return newAdapter(p, salt, source, secrets)
 }
 
 // newApplier wraps a provider.Provider as an executor.Applier (UBI-26) --
 // the same stateReaderAdapter newStateReader builds, since it now
 // implements ApplyResourceChange too. Returned as executor.Applier so
 // ship.go's own call site never needs to know the concrete adapter type.
-func newApplier(p provider.Provider, salt []byte, source string) executor.Applier {
-	return stateReaderAdapter{p: p, salt: salt, source: source, secrets: &provider.Secrets{}}
+func newApplier(p provider.Provider, salt []byte, source string, secrets *stackSecrets) executor.Applier {
+	return newAdapter(p, salt, source, secrets)
 }
 
-// withSecrets is app with the secrets of the apply it is for. Only an
-// adapter of this package has any.
-func withSecrets(app executor.Applier, secrets *provider.Secrets) executor.Applier {
-	if a, ok := app.(stateReaderAdapter); ok && secrets != nil {
-		a.secrets = secrets
-		return a
-	}
-	return app
+func newAdapter(p provider.Provider, salt []byte, source string, secrets *stackSecrets) stateReaderAdapter {
+	return stateReaderAdapter{p: p, salt: salt, source: source, secrets: secrets.known, stack: secrets}
 }
 
 // newApplierWithIdentity is newApplier for a provider that publishes its
 // own identity map. Only the dynamic launch path has one; see
 // stateReaderAdapter.identity and ApplyResourceChange.
-func newApplierWithIdentity(p provider.Provider, salt []byte, source string, identity map[string][]string) executor.Applier {
-	return stateReaderAdapter{p: p, salt: salt, source: source, secrets: &provider.Secrets{}, identity: identity}
+func newApplierWithIdentity(p provider.Provider, salt []byte, source string, secrets *stackSecrets, identity map[string][]string) executor.Applier {
+	a := newAdapter(p, salt, source, secrets)
+	a.identity = identity
+	return a
 }
 
 // IdentityAttributes implements core.ResourceIdentityPublisher (UBI-270).

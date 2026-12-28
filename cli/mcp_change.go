@@ -79,7 +79,7 @@ func pendingLookup(served *servedStacks) approval.Lookup {
 			return nil, err
 		}
 		return &approval.Pending{Ledger: ledger, Close: closeLedger, Draft: draft, Awaited: st.waits.awaited(hash), Shown: func() { st.waits.opened(hash) }, Recheck: func(ctx context.Context, l *core.Ledger) error {
-			return recheckReconcile(ctx, l, st.Cfg, draft)
+			return recheckReconcile(ctx, l, st.Cfg, st.secrets(), draft)
 		}}, nil
 	}
 }
@@ -637,7 +637,7 @@ func applyProposal(ctx context.Context, st *servedStack, ledger *core.Ledger, p 
 		}
 	}
 	path, source, version := st.providerSelection()
-	secrets := newApplySecrets(st.Cfg, st.set.parts.Secrets)
+	secrets := st.secrets()
 	pool, closePool, err := newShipPool(ctx, st.Cfg, secrets, salt, path, source, version, providerConfig)
 	if err != nil {
 		return nil, fmt.Errorf("apply: %w", err)

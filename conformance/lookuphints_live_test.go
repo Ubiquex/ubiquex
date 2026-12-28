@@ -34,7 +34,7 @@ func TestLookupHints_LiveWrongLookup_TeachesTheMissingField(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
-	client, err := provider.Launch(ctx, providerPath)
+	client, err := provider.Launch(ctx, providerPath, provider.NoSecrets)
 	if err != nil {
 		t.Fatalf("launch provider: %v", err)
 	}
@@ -78,7 +78,7 @@ func TestLookupHints_LiveIDAlone_Succeeds(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
-	client, err := provider.Launch(ctx, providerPath)
+	client, err := provider.Launch(ctx, providerPath, provider.NoSecrets)
 	if err != nil {
 		t.Fatalf("launch provider: %v", err)
 	}

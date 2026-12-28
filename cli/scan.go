@@ -290,9 +290,10 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 			var reader core.StateReader
 			var checksum string
 
+			secrets := newStackSecrets(cfg, envSecrets{})
 			if hasProviderTable(cfg) {
 				warnIfLegacyProviderFlagsGiven(cmd, cfg)
-				pool, perr := newProviderPool(salt, cfg.ThirdpartyProviders, cfg.Providers, cfg.ProviderConfigs)
+				pool, perr := newProviderPool(salt, secrets, cfg.ThirdpartyProviders, cfg.Providers, cfg.ProviderConfigs)
 				if perr != nil {
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan %s: %w", addr, perr)}
 				}
@@ -337,12 +338,12 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 				if rerr != nil {
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan %s: %w", addr, rerr)}
 				}
-				client, lerr := provider.Launch(ctx, path)
+				client, lerr := provider.Launch(ctx, path, secrets)
 				if lerr != nil {
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan %s: %w", addr, lerr)}
 				}
 				defer client.Close()
-				reader = newStateReader(client.Provider, salt, source)
+				reader = newStateReader(client.Provider, salt, source, secrets)
 				checksum = ck
 			}
 

@@ -218,9 +218,11 @@ func (l *ownLedger) ledger() *core.Ledger { return core.OpenStore(l) }
 type ownSecrets struct {
 	values map[string]string
 	err    error
+	asked  atomic.Int32
 }
 
 func (s *ownSecrets) Value(_ context.Context, stack, name string, _ SecretSource) (string, bool, error) {
+	s.asked.Add(1)
 	if s.err != nil {
 		return "", false, s.err
 	}
@@ -628,7 +630,7 @@ func TestParts_SecretsFail(t *testing.T) {
 
 	// A provider that can't be started may print its environment. What it says
 	// is not passed on if the values can't be taken out of it.
-	cleaned := newApplySecrets(s.served.byName["payments"].Cfg, s.secrets).clean(t.Context(), fmt.Errorf("panic: %s", vaultValue))
+	cleaned := newStackSecrets(s.served.byName["payments"].Cfg, s.secrets).Clean(t.Context(), fmt.Errorf("panic: %s", vaultValue))
 	saysAll(t, "clean", cleaned.Error(), says)
 	noValue("clean", cleaned.Error())
 

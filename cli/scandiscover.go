@@ -35,16 +35,16 @@ var newDiscoveryTaggingAPI = discovery.NewTaggingAPI
 // adversarial scenario (a clean read, a permission-style error, a
 // not-found/deleted-since-list null read), with zero risk to the wide
 // existing fakeprovider-based test suite elsewhere in this project.
-var newDiscoveryStateReader = func(ctx context.Context, providerPath, source, providerVersion string, salt []byte) (reader core.StateReader, closeReader func() error, checksum string, err error) {
+var newDiscoveryStateReader = func(ctx context.Context, providerPath, source, providerVersion string, salt []byte, secrets *stackSecrets) (reader core.StateReader, closeReader func() error, checksum string, err error) {
 	path, checksum, err := resolveProviderBinary(ctx, providerPath, source, providerVersion)
 	if err != nil {
 		return nil, nil, "", err
 	}
-	client, err := provider.Launch(ctx, path)
+	client, err := provider.Launch(ctx, path, secrets)
 	if err != nil {
 		return nil, nil, "", err
 	}
-	return newStateReader(client.Provider, salt, source), client.Close, checksum, nil
+	return newStateReader(client.Provider, salt, source, secrets), client.Close, checksum, nil
 }
 
 // scanDiscoverOptions is `ubx scan --discover`'s own flag surface
@@ -142,8 +142,9 @@ func runScanDiscover(ctx context.Context, out io.Writer, opts scanDiscoverOption
 	// --source, matching this command's own "identity only, no read
 	// unless there's something to read" posture.
 	if adoptableCount > 0 {
+		secrets := newStackSecrets(opts.Config, envSecrets{})
 		if len(opts.Providers) > 0 || len(opts.Config.Providers) > 0 {
-			pool, err = newProviderPool(salt, opts.Providers, opts.Config.Providers, opts.ProviderConfigs)
+			pool, err = newProviderPool(salt, secrets, opts.Providers, opts.Config.Providers, opts.ProviderConfigs)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --discover: %w", err)}
 			}
@@ -154,7 +155,7 @@ func runScanDiscover(ctx context.Context, out io.Writer, opts scanDiscoverOption
 			}
 		} else {
 			var closeReader func() error
-			stateReader, closeReader, checksum, err = newDiscoveryStateReader(ctx, opts.ProviderPath, opts.Source, opts.ProviderVersion, salt)
+			stateReader, closeReader, checksum, err = newDiscoveryStateReader(ctx, opts.ProviderPath, opts.Source, opts.ProviderVersion, salt, secrets)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --discover: %w", err)}
 			}

@@ -363,9 +363,9 @@ func serveLive(t *testing.T, l *liveProviders) (root string, session *mcp.Client
 	noCloudCredentials(t)
 	orig := newDynamicLaunch
 	t.Cleanup(func() { newDynamicLaunch = orig })
-	newDynamicLaunch = func(salt []byte, _ map[string]map[string]any) launchFunc {
+	newDynamicLaunch = func(salt []byte, secrets *stackSecrets, _ map[string]map[string]any) launchFunc {
 		return func(_ context.Context, key, _ string) (executor.Applier, io.Closer, error) {
-			return newApplier(liveProvider{key: key, all: l}, salt, key), io.NopCloser(nil), nil
+			return newApplier(liveProvider{key: key, all: l}, salt, key, secrets), io.NopCloser(nil), nil
 		}
 	}
 	root = t.TempDir()

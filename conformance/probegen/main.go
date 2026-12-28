@@ -126,7 +126,7 @@ func probeOne(source, version string) (findings []conformance.Finding, typeCount
 	if err != nil {
 		return nil, 0, fmt.Errorf("acquire: %w", err)
 	}
-	client, err := provider.Launch(ctx, result.Path)
+	client, err := provider.Launch(ctx, result.Path, provider.NoSecrets)
 	if err != nil {
 		return nil, 0, fmt.Errorf("launch: %w", err)
 	}

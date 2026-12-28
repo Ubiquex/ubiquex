@@ -74,25 +74,13 @@ func (s *Secrets) learn(value any) {
 }
 
 // Clean is err without the values Learn has seen. It still is what err is
-// to errors.Is and errors.As.
+// to errors.Is, and to errors.As a DiagnosticError or a NotSentError.
 func (s *Secrets) Clean(err error) error {
 	if err == nil {
 		return nil
 	}
-	msg := err.Error()
-	if clean := s.clean(msg); clean != msg {
-		return &cleanedError{msg: clean, err: err}
-	}
-	return err
+	return showing(err, s.clean(err.Error()))
 }
-
-type cleanedError struct {
-	msg string
-	err error
-}
-
-func (e *cleanedError) Error() string { return e.msg }
-func (e *cleanedError) Unwrap() error { return e.err }
 
 // shortSecret is the length below which a value is replaced only where it
 // stands alone. A password of "a" would otherwise take every a out of the

@@ -35,21 +35,6 @@ type providerPool struct {
 	dynamicLaunch launchFunc                 // real ubx-provider-dynamic launch, swappable in tests
 	launched      map[string]executor.Applier
 	closers       []io.Closer
-
-	// secrets are the declared secrets of the apply this pool is for, nil
-	// for any other use of one.
-	secrets *applySecrets
-}
-
-// finish ends one launch: the adapter gets the apply's secrets.
-func (p *providerPool) finish(ctx context.Context, app executor.Applier, err error) (executor.Applier, error) {
-	if p.secrets == nil {
-		return app, err
-	}
-	if err != nil {
-		return nil, p.secrets.clean(ctx, err)
-	}
-	return withSecrets(app, p.secrets.known), nil
 }
 
 // launchFunc acquires and launches source@version, returning a ready
@@ -79,8 +64,9 @@ var newDynamicLaunch = newDynamicProviderLaunchFunc
 // generalizes. dynamic is [providers] (ubx's own, real, dynamic-
 // provider-backed sources, this session's own real addition) -- nil or
 // empty for every call site that hasn't started declaring one yet, in
-// which case Get behaves exactly as it always has.
-func newProviderPool(salt []byte, versions map[string]string, dynamic map[string]map[string]any, configs map[string]map[string]any) (*providerPool, error) {
+// which case Get behaves exactly as it always has. secrets are the ones that
+// the stack declares.
+func newProviderPool(salt []byte, secrets *stackSecrets, versions map[string]string, dynamic map[string]map[string]any, configs map[string]map[string]any) (*providerPool, error) {
 	resolvedConfigs := make(map[string]json.RawMessage, len(configs))
 	for source, cfg := range configs {
 		b, err := json.Marshal(cfg)
@@ -93,8 +79,8 @@ func newProviderPool(salt []byte, versions map[string]string, dynamic map[string
 		versions:      versions,
 		dynamic:       dynamic,
 		configs:       resolvedConfigs,
-		launch:        newRealLaunchFunc(salt),
-		dynamicLaunch: newDynamicLaunch(salt, dynamic),
+		launch:        newRealLaunchFunc(salt, secrets),
+		dynamicLaunch: newDynamicLaunch(salt, secrets, dynamic),
 		launched:      map[string]executor.Applier{},
 	}, nil
 }
@@ -104,7 +90,7 @@ func newProviderPool(salt []byte, versions map[string]string, dynamic map[string
 // executor.Applier via newApplier, exactly the single-provider flow
 // cli/ship.go already used before this session, just parameterized by
 // (source, version) instead of hardcoded to the one CLI-flag pair.
-func newRealLaunchFunc(salt []byte) launchFunc {
+func newRealLaunchFunc(salt []byte, secrets *stackSecrets) launchFunc {
 	return func(ctx context.Context, source, version string) (executor.Applier, io.Closer, error) {
 		src, err := provider.ParseSource(source)
 		if err != nil {
@@ -114,11 +100,11 @@ func newRealLaunchFunc(salt []byte) launchFunc {
 		if err != nil {
 			return nil, nil, fmt.Errorf("acquire provider %s@%s: %w", source, version, err)
 		}
-		client, err := provider.Launch(ctx, result.Path)
+		client, err := provider.Launch(ctx, result.Path, secrets)
 		if err != nil {
 			return nil, nil, fmt.Errorf("launch provider %s@%s: %w", source, version, err)
 		}
-		return newApplier(client.Provider, salt, source), client, nil
+		return newApplier(client.Provider, salt, source, secrets), client, nil
 	}
 }
 
@@ -159,7 +145,7 @@ func (p *providerPool) Get(ctx context.Context, source, version string) (executo
 	}
 
 	app, closer, err := p.launch(ctx, source, pinned)
-	if app, err = p.finish(ctx, app, err); err != nil {
+	if err != nil {
 		return nil, nil, err
 	}
 	p.launched[key] = app
@@ -187,7 +173,7 @@ func (p *providerPool) getDynamic(ctx context.Context, key string) (executor.App
 	}
 
 	app, closer, err := p.dynamicLaunch(ctx, key, "")
-	if app, err = p.finish(ctx, app, err); err != nil {
+	if err != nil {
 		return nil, nil, err
 	}
 	p.launched[cacheKey] = app

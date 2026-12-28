@@ -334,6 +334,11 @@ func readStackProposal(ledger *core.Ledger, stack, id string) (*core.Proposal, e
 	return p, nil
 }
 
+// secrets are the ones that the stack declares, for one use of its providers.
+func (st *servedStack) secrets() *stackSecrets {
+	return newStackSecrets(st.Cfg, st.set.parts.Secrets)
+}
+
 // providerSelection is the single-provider selection st's config makes,
 // exactly what applyProviderDefaults would fill in for a CLI verb given
 // no flags.
@@ -364,7 +369,7 @@ func (st *servedStack) providerSchemas(ctx context.Context) ([]stackSchema, erro
 		return st.schemas, nil
 	}
 	path, source, version := st.providerSelection()
-	loaded, err := loadStackSchemas(ctx, st.Cfg, st.set.parts.Secrets, path, source, version)
+	loaded, err := loadStackSchemas(ctx, st.Cfg, st.secrets(), path, source, version)
 	if err != nil {
 		return nil, fmt.Errorf("stack %s: load provider schema: %w", st.Name, err)
 	}

@@ -40,7 +40,7 @@ func TestMain(m *testing.M) {
 func launchFake(t *testing.T, mode string, opts ...Option) (*Client, error) {
 	t.Helper()
 	opts = append([]Option{WithEnv("FAKEPROVIDER_MODE=" + mode)}, opts...)
-	return Launch(context.Background(), fakeProviderBinary, opts...)
+	return Launch(context.Background(), fakeProviderBinary, NoSecrets, opts...)
 }
 
 func TestLaunch_HappyPath_V6(t *testing.T) {
@@ -134,7 +134,7 @@ func assertWidgetState(t *testing.T, got json.RawMessage, wantID, wantName strin
 }
 
 func TestLaunch_BinaryMissing(t *testing.T) {
-	_, err := Launch(context.Background(), filepath.Join(t.TempDir(), "does-not-exist"))
+	_, err := Launch(context.Background(), filepath.Join(t.TempDir(), "does-not-exist"), NoSecrets)
 	if err == nil {
 		t.Fatal("expected an error, got nil")
 	}
@@ -156,7 +156,7 @@ func TestLaunch_Cancelled(t *testing.T) {
 	again := false
 	for range 2 {
 		start := time.Now()
-		_, err := Launch(ctx, fakeProviderBinary)
+		_, err := Launch(ctx, fakeProviderBinary, NoSecrets)
 		if !errors.Is(err, context.Canceled) || strings.Contains(err.Error(), "not started") != again {
 			t.Errorf("got %v", err)
 		}
