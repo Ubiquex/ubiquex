@@ -37,7 +37,7 @@ var errSharedLedger = errors.New("ubx mcp serves only single-stack ledgers")
 // and this must not suggest one (ADR 0011).
 func sharedLedgerRefusal(stack string) error {
 	return fmt.Errorf("the ledger of stack %q holds proposals of another stack, and %w, so this call is refused. "+
-		"No tool can change that. Tell the person who runs this server: the ubx CLI still works on this ledger", stack, errSharedLedger)
+		"No tool can change that. Tell the person who runs this server: the ubx CLI still works on this ledger (scan, plan, ship and verify), and each of its proposals is a file in ledger/proposals", stack, errSharedLedger)
 }
 
 // stackCheck is when a ledger is checked to hold one stack.

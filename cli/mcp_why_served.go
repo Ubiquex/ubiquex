@@ -626,9 +626,11 @@ func whyAddress(ledger *core.Ledger, st *servedStack, addr core.Address, attribu
 // came from a proposal that is not st's own, which is not in records. A
 // shared ledger can hold one from before a destroy was held to its own
 // stack (UBI-333). Saying nothing would leave the verdict to a record
-// that did not decide it.
+// that did not decide it. No tool shows that proposal, so the text says
+// where a person finds it: only a git-local ledger is ever shared, and
+// there each proposal is a file.
 func madeUnderAnotherStack(st *servedStack, did string) (string, string) {
-	return verdictNotReverifiable, fmt.Sprintf("the change that %s was not made under stack %s, so it is not in these records and they do not show who approved it. `ubx why` on the machine running this server shows it", did, st.Name)
+	return verdictNotReverifiable, fmt.Sprintf("the change that %s was not made under stack %s, so it is not in these records and they do not show who approved it. No tool shows it. Its proposal is one of the files in ledger/proposals under the root of this stack, where the person who runs this server can read it", did, st.Name)
 }
 
 // matchAttribute finds attribute among the current attributes: one leaf,

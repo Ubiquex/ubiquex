@@ -343,6 +343,14 @@ func TestWhyAddress_ValueSetUnderAnotherStackIsNotApproved(t *testing.T) {
 		if err != nil || w.Verdict != verdictNotReverifiable || !strings.Contains(w.VerdictWhy, want) || strings.Contains(w.VerdictWhy, foreign) || len(w.Records) != 1 {
 			t.Errorf("why %s %s: %v %s: %s (%d records)", address, attribute, err, w.Verdict, w.VerdictWhy, len(w.Records))
 		}
+		// It says where a person can read the proposal, which has to be so.
+		const place = "ledger/proposals"
+		if !strings.Contains(w.VerdictWhy, "one of the files in "+place+" under the root") {
+			t.Errorf("why %s does not say where the proposal is: %s", address, w.VerdictWhy)
+		}
+		if b, err := os.ReadFile(filepath.Join(st.Root, place, foreign+".prop.json")); err != nil || !strings.Contains(string(b), address) {
+			t.Errorf("the proposal is not in %s: %v", place, err)
+		}
 	}
 	setup := func(t *testing.T, edit func(p *core.Proposal, addr core.Address)) (*servedStack, *core.Ledger, *core.Proposal, core.Address) {
 		root, a := servedFixtureStack(t)
