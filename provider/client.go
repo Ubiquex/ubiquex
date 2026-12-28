@@ -83,6 +83,9 @@ type Client struct {
 // implementation for — and dials the gRPC server it reports. The returned
 // Client owns the subprocess and connection; call Close when done with it.
 func Launch(ctx context.Context, path string, opts ...Option) (*Client, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("provider %q: not started: %w", path, err)
+	}
 	cfg := config{handshakeTimeout: defaultHandshakeTimeout}
 	for _, opt := range opts {
 		opt(&cfg)
@@ -90,6 +93,9 @@ func Launch(ctx context.Context, path string, opts ...Option) (*Client, error) {
 
 	cmd := exec.Command(path)
 	cmd.Dir = cfg.dir
+	if wantsOwnProcessGroup(ctx) {
+		setOwnProcessGroup(cmd)
+	}
 	cmd.Env = append(os.Environ(), magicCookieKey+"="+magicCookieValue)
 	cmd.Env = append(cmd.Env, "PLUGIN_PROTOCOL_VERSIONS="+supportedAppProtocolVersionsEnv())
 	cmd.Env = append(cmd.Env, cfg.extraEnv...)
@@ -105,7 +111,7 @@ func Launch(ctx context.Context, path string, opts ...Option) (*Client, error) {
 		return nil, fmt.Errorf("provider %q: launch: %w", path, err)
 	}
 
-	line, err := readHandshakeLine(stdout, cfg.handshakeTimeout)
+	line, err := readHandshakeLine(ctx, stdout, cfg.handshakeTimeout)
 	if err != nil {
 		_ = killAndWait(cmd)
 		return nil, annotateWithStderr(fmt.Errorf("provider %q: %w", path, err), stderr)
@@ -177,9 +183,9 @@ func (c *Client) Close() error {
 }
 
 // readHandshakeLine reads a single newline-terminated line from r, bounded
-// by timeout. It distinguishes a hung plugin (nothing arrives in time) from
+// by timeout and ctx. It distinguishes a hung plugin (nothing arrives in time) from
 // one that exited before writing anything (EOF with no data).
-func readHandshakeLine(r io.Reader, timeout time.Duration) (string, error) {
+func readHandshakeLine(ctx context.Context, r io.Reader, timeout time.Duration) (string, error) {
 	type result struct {
 		line string
 		err  error
@@ -206,6 +212,8 @@ func readHandshakeLine(r io.Reader, timeout time.Duration) (string, error) {
 		return res.line, nil
 	case <-time.After(timeout):
 		return "", ErrHandshakeTimeout
+	case <-ctx.Done():
+		return "", fmt.Errorf("waiting for the plugin handshake: %w", ctx.Err())
 	}
 }
 

@@ -74,6 +74,10 @@
 // a real, deliberate divergence from what was recorded, on top of
 // whichever base state persistence would otherwise report correctly.
 //
+// FAKEPROVIDER_APPLY_GATE (UBI-367, ok-v5/ok-v6 only), a directory, is
+// FAKEPROVIDER_APPLY_MODE=slow for a test that says itself when the change is
+// made: see applyGate.
+//
 // FAKEPROVIDER_APPLY_TOUCHES ("a=b", UBI-341, with FAKEPROVIDER_STATE_DIR),
 // if set, makes a create or modify of the widget named a also change the
 // tags of the persisted widget named b.
@@ -499,6 +503,9 @@ func (s *fakeProviderServerV6) ReadResource(_ context.Context, req *tfplugin6.Re
 }
 
 func (s *fakeProviderServerV6) ApplyResourceChange(ctx context.Context, req *tfplugin6.ApplyResourceChange_Request) (*tfplugin6.ApplyResourceChange_Response, error) {
+	if err := applyGate(ctx); err != nil {
+		return nil, err
+	}
 	switch os.Getenv("FAKEPROVIDER_APPLY_MODE") {
 	case "diagnostic-error":
 		return &tfplugin6.ApplyResourceChange_Response{
@@ -692,6 +699,9 @@ func (s *fakeProviderServerV5) ReadResource(_ context.Context, req *tfplugin5.Re
 }
 
 func (s *fakeProviderServerV5) ApplyResourceChange(ctx context.Context, req *tfplugin5.ApplyResourceChange_Request) (*tfplugin5.ApplyResourceChange_Response, error) {
+	if err := applyGate(ctx); err != nil {
+		return nil, err
+	}
 	switch os.Getenv("FAKEPROVIDER_APPLY_MODE") {
 	case "diagnostic-error":
 		return &tfplugin5.ApplyResourceChange_Response{
@@ -926,6 +936,36 @@ func touchAnother(applied string) error {
 		return err
 	}
 	return persistWidgetState(to, b)
+}
+
+// applyGate holds an ApplyResourceChange, before it changes anything, until the
+// file "open" is in FAKEPROVIDER_APPLY_GATE. It first adds a line to "begun"
+// there, with this process's id. If the call is cancelled, it changes nothing.
+func applyGate(ctx context.Context) error {
+	dir := os.Getenv("FAKEPROVIDER_APPLY_GATE")
+	if dir == "" {
+		return nil
+	}
+	begun, err := os.OpenFile(filepath.Join(dir, "begun"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintln(begun, os.Getpid()); err != nil {
+		return err
+	}
+	if err := begun.Close(); err != nil {
+		return err
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "open")); err == nil {
+			return nil
+		}
+		select {
+		case <-time.After(5 * time.Millisecond):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 }
 
 // fakeProviderStateDir returns FAKEPROVIDER_STATE_DIR, empty if unset (see

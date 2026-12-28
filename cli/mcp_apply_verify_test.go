@@ -325,6 +325,12 @@ func TestMCPApply_DescriptionClaimsAreTested(t *testing.T) {
 		{"a change with a create whose result is unknown is refused before the provider is started", "TestMCPApply_UnknownCreateIsNotToBeRepeated"},
 		{"The refusal names the resource and says what the human has to find out and what to do then. note names it too", "TestMCPApply_UnknownCreateIsNotToBeRepeated"},
 		{"One apply of a stack runs at a time, `ubx ship` included: a second one is refused at once, and changes nothing", "TestApply_OneAtATime"},
+		{"If this call is cancelled, or the client goes away, it still finishes and records each resource whose change it has sent to the provider, for up to 5 minutes from the start of the apply. It starts no other", "TestApplyCancelled"},
+		{"or the client goes away", "TestApplyCancelled_WithTheServer"},
+		{"for up to 5 minutes from the start of the apply", "TestApplyCancelled_TimeLimit"},
+		{"The apply record says which were not started and why, and the next apply goes on with them", "TestApplyCancelled"},
+		{"A call that is cancelled before it has sent anything changes no resource", "TestApplyCancelled_BeforeTheFirst"},
+		{"While a cancelled call finishes, the next one is refused as a second apply: call again shortly", "TestApplyCancelled"},
 	}
 
 	session := connectMCPTestClient(t)
@@ -342,7 +348,7 @@ func TestMCPApply_DescriptionClaimsAreTested(t *testing.T) {
 		t.Fatal("apply is not listed")
 	}
 	var sources strings.Builder
-	for _, f := range []string{"mcp_apply_verify_test.go", "mcp_change_test.go", "mcp_one_stack_test.go", "datasource_lookup_test.go", "plan_agrees_test.go", "interrupted_apply_test.go", "apply_in_order_test.go"} {
+	for _, f := range []string{"mcp_apply_verify_test.go", "mcp_change_test.go", "mcp_one_stack_test.go", "datasource_lookup_test.go", "plan_agrees_test.go", "interrupted_apply_test.go", "apply_in_order_test.go", "mcp_cancel_test.go"} {
 		b, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)

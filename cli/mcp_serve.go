@@ -48,6 +48,11 @@ type servedStack struct {
 	// plans is what the approval page may offer for st.
 	plans madePlans
 
+	// applying is held while an apply of st runs in this server. A ledger in
+	// a remote store has no apply lock (core.ApplyLocker), and an apply whose
+	// call was cancelled goes on for a while, so the next call would meet it.
+	applying sync.Mutex
+
 	schemaMu sync.Mutex
 	schemas  []stackSchema
 }
@@ -56,8 +61,9 @@ type servedStack struct {
 type servedStacks struct {
 	byName map[string]*servedStack
 
-	// stopping is closed when the client has gone (serveMCP). It is nil, and
-	// so never closed, where nobody would close it.
+	// stopping is closed when the client has gone or the server is told to
+	// stop (serveMCP). It is nil, and so never closed, where nobody would
+	// close it.
 	stopping chan struct{}
 
 	// startTimer is time.NewTimer for how long apply waits for an answer.

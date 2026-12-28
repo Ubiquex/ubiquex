@@ -21,11 +21,14 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/spf13/cobra"
@@ -81,6 +84,11 @@ The other two change a served stack, and neither can approve anything:
   apply    a proposal hash -> shipped once a human has approved it, idempotently. If nobody has
            answered yet, it waits up to 45 seconds for the answer on the approval page, and is
            refused if none comes or the human declines
+
+If the client cancels an apply or goes away, or the server gets SIGTERM or SIGINT, the resources whose
+change has been sent to the provider are finished and recorded, and no other is started. The next apply
+goes on with the rest. The server exits after that. SIGKILL can't be handled: it leaves a create whose
+result nobody knows, and many clients send it a few seconds after SIGTERM.
 
 There is no approve tool. Approval happens on a page this server serves on loopback
 (--approval-listen, default 127.0.0.1 on a free port): it shows the human the deterministic render
@@ -141,7 +149,9 @@ the provider download cache. An agent never names a binary for this server to ru
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("mcp: %w", err)}
 			}
 			defer page.Close()
-			if err := serveMCP(cmd.Context(), served, page, &mcp.StdioTransport{}); err != nil {
+			ctx, stop := stopOnSignal(cmd.Context())
+			defer stop()
+			if err := serveMCP(ctx, served, page, &mcp.StdioTransport{}); err != nil && ctx.Err() == nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("mcp: %w", err)}
 			}
 			return nil
@@ -150,6 +160,24 @@ the provider download cache. An agent never names a binary for this server to ru
 	cmd.Flags().StringArrayVar(&serve, serveFlagName, nil, serveFlagUsage)
 	cmd.Flags().StringVar(&approvalListen, "approval-listen", "127.0.0.1:0", "where the approval page listens; must be a loopback IP. Port 0 picks a free port, printed to stderr at startup")
 	return cmd
+}
+
+// stopOnSignal is ctx until this process gets SIGTERM or SIGINT. The server
+// then finishes what it has begun and exits by itself, so a second signal does
+// nothing more: clients send several, one soon after the other.
+//
+// It also keeps the process alive when it writes to a client that has gone. Go
+// ends a process that writes to a closed stdout or stderr, unless somebody
+// listens for SIGPIPE, and an apply may still be running then. The signal is
+// listened for and not ignored, because a provider would inherit the latter.
+func stopOnSignal(ctx context.Context) (context.Context, func()) {
+	pipe := make(chan os.Signal, 1)
+	signal.Notify(pipe, syscall.SIGPIPE)
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	return ctx, func() {
+		stop()
+		signal.Stop(pipe)
+	}
 }
 
 // Before adding a tool here, or changing what one does or says: a tool

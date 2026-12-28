@@ -495,6 +495,12 @@ func parseDebugDelay(envVar string) time.Duration {
 // It reads the declared secrets that the change sets something from, once,
 // before anything is applied or recorded, and applies nothing if one is missing
 // (ReadSecrets).
+//
+// If ctx is cancelled, Ship finishes and records the resources whose change it
+// has sent, starts no other, and returns the record. The next Ship goes on with
+// the rest. If it had not begun, it returns an error and records nothing. The
+// deadline of ctx is a limit for everything: a provider call that is still
+// running then is given up, and its result stays unknown.
 func Ship(ctx context.Context, l *core.Ledger, pool ApplierPool, providerSource string, p *core.Proposal, opts ...ShipOption) (*core.ApplyRecord, error) {
 	switch p.Kind {
 	case core.KindDriftRevert, core.KindChange:
@@ -534,8 +540,14 @@ func Ship(ctx context.Context, l *core.Ledger, pool ApplierPool, providerSource 
 	if p, err = l.AsMeant(p); err != nil {
 		return nil, fmt.Errorf("ship: nothing was applied: %w", err)
 	}
+	if err := notBegun(ctx); err != nil {
+		return nil, err
+	}
 	if err := o.checkSecrets(l, p); err != nil {
 		return nil, fmt.Errorf("ship: nothing was applied: %w", err)
+	}
+	if err := notBegun(ctx); err != nil {
+		return nil, err
 	}
 	switch p.Kind {
 	case core.KindDriftRevert:
@@ -855,7 +867,9 @@ func reconcileLoop(ctx context.Context, app Applier, addr core.Address, lookup j
 			rcd.mutate(ra, func(ra *core.ResourceApply) {
 				ra.Reconciliation = append(ra.Reconciliation, core.ReconciliationAttempt{At: at, Outcome: "inconclusive", Detail: err.Error()})
 			})
-			time.Sleep(reconcileRetryInterval)
+			if !pause(ctx, reconcileRetryInterval) {
+				break
+			}
 			continue
 		}
 
@@ -870,7 +884,9 @@ func reconcileLoop(ctx context.Context, app Applier, addr core.Address, lookup j
 			rcd.mutate(ra, func(ra *core.ResourceApply) {
 				ra.Reconciliation = append(ra.Reconciliation, core.ReconciliationAttempt{At: at, Outcome: "inconclusive", Detail: err.Error()})
 			})
-			time.Sleep(reconcileRetryInterval)
+			if !pause(ctx, reconcileRetryInterval) {
+				break
+			}
 			continue
 		}
 		detail := ""
@@ -904,9 +920,11 @@ func reconcileLoop(ctx context.Context, app Applier, addr core.Address, lookup j
 			rcd.transition(ctx, ra, core.ResourceFailed, "confirmed by reconciliation: change never landed")
 			return core.ResourceFailed
 		}
-		time.Sleep(reconcileRetryInterval)
+		if !pause(ctx, reconcileRetryInterval) {
+			break
+		}
 	}
-	rcd.transition(ctx, ra, core.ResourceStillUnknown, "reconciliation exhausted its retry budget without a conclusive answer")
+	rcd.transition(ctx, ra, core.ResourceStillUnknown, unsettled(ctx))
 	return core.ResourceStillUnknown
 }
 
@@ -1714,9 +1732,11 @@ func shipChange(ctx context.Context, l *core.Ledger, pool ApplierPool, providerS
 	// Before anything is applied: is everything this change destroys still
 	// what was approved (UBI-341)?
 	checks := checkDestroyTargets(ctx, l, pool, providerSource, p, nodes, attempts, hists)
-	refused, err := refuseAttempt(ctx, rcd, nodes, hists, raByAddr, checks)
-	if err != nil {
-		return nil, err
+	refused := false
+	if ctx.Err() == nil { // otherwise the walk below starts nothing, and says so
+		if refused, err = refuseAttempt(ctx, rcd, nodes, hists, raByAddr, checks); err != nil {
+			return nil, err
+		}
 	}
 	if refused {
 		applied, failed, stillUnknown := rcd.counts()
@@ -1744,10 +1764,10 @@ func shipChange(ctx context.Context, l *core.Ledger, pool ApplierPool, providerS
 	// abort" rule, unchanged) -- returns false if a persist failure itself
 	// makes this fatal to the whole walk (a real I/O error, distinct from
 	// an ordinary per-node outcome).
-	resolveFailedSync := func(key, message string) bool {
+	resolveFailedSync := func(key, message string, class core.ErrorClassification) bool {
 		ra := raByAddr[key]
 		rcd.transition(ctx, ra, core.ResourcePending, "")
-		if err := rcd.stopped(ctx, ra, hists[key], message, core.ErrorTerminal); err != nil {
+		if err := rcd.stopped(ctx, ra, hists[key], message, class); err != nil {
 			select {
 			case fatalCh <- err:
 			default:
@@ -1762,6 +1782,13 @@ func shipChange(ctx context.Context, l *core.Ledger, pool ApplierPool, providerS
 		n := nodesByAddr[key]
 		ra := raByAddr[key]
 
+		if ctx.Err() != nil {
+			if resolveFailedSync(key, notStarted(ctx), core.ErrorRetryable) {
+				doneCh <- completion{key: key}
+			}
+			return
+		}
+
 		var missingDep string
 		for _, dep := range n.dependsOn {
 			if !rcd.hasResult(dep) {
@@ -1770,7 +1797,7 @@ func shipChange(ctx context.Context, l *core.Ledger, pool ApplierPool, providerS
 			}
 		}
 		if missingDep != "" {
-			if resolveFailedSync(key, fmt.Sprintf("blocked: dependency %s has not applied -- refusing to ship a resource ahead of what it depends on", missingDep)) {
+			if resolveFailedSync(key, fmt.Sprintf("blocked: dependency %s has not applied -- refusing to ship a resource ahead of what it depends on", missingDep), core.ErrorTerminal) {
 				doneCh <- completion{key: key}
 			}
 			return
@@ -1799,8 +1826,14 @@ func shipChange(ctx context.Context, l *core.Ledger, pool ApplierPool, providerS
 			// goroutines without any locking of our own.
 			provSource, provVersion := n.providerOr(providerSource)
 			app, providerConfig, err := pool.Get(ctx, provSource, provVersion)
+			if ctx.Err() != nil { // also while it waited for a slot
+				if resolveFailedSync(key, notStarted(ctx), core.ErrorRetryable) {
+					doneCh <- completion{key: key}
+				}
+				return
+			}
 			if err != nil {
-				if resolveFailedSync(key, fmt.Sprintf("provider unavailable: %v", err)) {
+				if resolveFailedSync(key, fmt.Sprintf("provider unavailable: %v", err), core.ErrorTerminal) {
 					doneCh <- completion{key: key}
 				}
 				return
@@ -1873,6 +1906,12 @@ func shipChange(ctx context.Context, l *core.Ledger, pool ApplierPool, providerS
 	sealed, err := sealOutcome(l, rec, startedAt, resourcesApplied, resourcesFailed, resourcesStillUnknown, false)
 	if err != nil {
 		return nil, err
+	}
+	if asked(sealed) {
+		// What this attempt changed belongs to it, also if it was cancelled.
+		begun, done := finishing(ctx)
+		defer done()
+		ctx = begun
 	}
 	reconcileSameBatchEffects(ctx, l, pool, providerSource, p, nodes, sealed)
 	return sealed, nil
@@ -2071,7 +2110,10 @@ func hasShippedDependency(dependsOn []string, resultsByAddr map[string]json.RawM
 // found") stops the loop immediately rather than silently retrying past
 // what this narrow fix exists to smooth over; the loop's own final
 // (possibly different) error is what the caller's classification sees.
-func retryCreateOnDependencyNotVisible(ctx context.Context, app Applier, addr core.Address, resourceSchema any, typeName string, plannedState json.RawMessage, dependsOn []string, resultsByAddr map[string]json.RawMessage, firstErr error, ra *core.ResourceApply, rcd *recorder) (result, lookup json.RawMessage, err error) {
+//
+// begun is the context of a call that has been sent (finishing). Once ctx is
+// cancelled there is no further try.
+func retryCreateOnDependencyNotVisible(ctx, begun context.Context, app Applier, addr core.Address, resourceSchema any, typeName string, plannedState json.RawMessage, dependsOn []string, resultsByAddr map[string]json.RawMessage, firstErr error, ra *core.ResourceApply, rcd *recorder) (result, lookup json.RawMessage, err error) {
 	var terminal *TerminalError
 	if !errors.As(firstErr, &terminal) || !looksNotFound(terminal.Error()) || !hasShippedDependency(dependsOn, resultsByAddr) {
 		return nil, nil, firstErr
@@ -2092,10 +2134,15 @@ func retryCreateOnDependencyNotVisible(ctx context.Context, app Applier, addr co
 			Attempt: attempt + 1, Total: len(eventualConsistencyBackoffSchedule),
 			Detail: "dependency just shipped -- retrying to allow for provider propagation lag",
 		})
-		time.Sleep(eventualConsistencyBackoffSchedule[attempt])
+		if !pause(ctx, eventualConsistencyBackoffSchedule[attempt]) {
+			rcd.mutate(ra, func(ra *core.ResourceApply) {
+				ra.Reconciliation = append(ra.Reconciliation, core.ReconciliationAttempt{At: nowRFC3339(), Outcome: "inconclusive", Detail: "not tried again: " + whyEnded(ctx)})
+			})
+			return nil, nil, lastErr
+		}
 		elapsed += eventualConsistencyBackoffSchedule[attempt]
 
-		res, lu, applyErr := app.ApplyResourceChange(ctx, resourceSchema, typeName, json.RawMessage("null"), plannedState, nil)
+		res, lu, applyErr := app.ApplyResourceChange(begun, resourceSchema, typeName, json.RawMessage("null"), plannedState, nil)
 		if applyErr == nil {
 			rcd.mutate(ra, func(ra *core.ResourceApply) {
 				ra.Reconciliation = append(ra.Reconciliation, core.ReconciliationAttempt{At: nowRFC3339(), Outcome: "applied", Detail: "dependency became visible, retry succeeded"})
@@ -2204,6 +2251,10 @@ func shipCreate(ctx context.Context, app Applier, providerConfig json.RawMessage
 	}
 
 	secrets, err := app.CheckApply(ctx, resourceSchemas[cn.Type], cn.Type, json.RawMessage("null"), planned)
+	// The last moment at which a cancelled apply leaves this resource alone.
+	if ctx.Err() != nil {
+		return rcd.stopped(ctx, ra, hist, notStarted(ctx), core.ErrorRetryable)
+	}
 	if err != nil {
 		return rcd.neverSent(ctx, ra, hist, err)
 	}
@@ -2220,12 +2271,14 @@ func shipCreate(ctx context.Context, app Applier, providerConfig json.RawMessage
 	}
 
 	traceShipCreateConfig(ra.Address, planned)
-	result, lookup, applyErr := app.ApplyResourceChange(ctx, resourceSchemas[cn.Type], cn.Type, json.RawMessage("null"), planned, nil)
+	begun, done := finishing(ctx)
+	defer done()
+	result, lookup, applyErr := app.ApplyResourceChange(begun, resourceSchemas[cn.Type], cn.Type, json.RawMessage("null"), planned, nil)
 
 	// Only the first call's own error can say this. Once a call has gone
 	// out, a retry that was not sent proves nothing about it.
 	if notSent(applyErr) {
-		return rcd.neverSent(ctx, ra, hist, applyErr)
+		return rcd.neverSent(begun, ra, hist, applyErr)
 	}
 
 	// UBI-92: a failed create referencing an already-shipped same-batch
@@ -2238,7 +2291,7 @@ func shipCreate(ctx context.Context, app Applier, providerConfig json.RawMessage
 	// narrow shape -- see retryCreateOnDependencyNotVisible's own doc
 	// comment for the full scoping.
 	if applyErr != nil {
-		result, lookup, applyErr = retryCreateOnDependencyNotVisible(ctx, app, ra.Address, resourceSchemas[cn.Type], cn.Type, planned, cn.DependsOn, resultsByAddr, applyErr, ra, rcd)
+		result, lookup, applyErr = retryCreateOnDependencyNotVisible(ctx, begun, app, ra.Address, resourceSchemas[cn.Type], cn.Type, planned, cn.DependsOn, resultsByAddr, applyErr, ra, rcd)
 	}
 
 	if applyErr == nil {
@@ -2370,11 +2423,10 @@ func shipModifyNode(ctx context.Context, app Applier, providerSource string, pro
 		if errors.Is(err, core.ErrStaleObservation) {
 			rcd.recordErr(ctx, ra, err.Error(), core.ErrorTerminal)
 			rcd.markStale()
-		} else {
-			rcd.recordErr(ctx, ra, err.Error(), core.ErrorRetryable)
+			rcd.tally(core.ResourceFailed)
+			return rcd.persist()
 		}
-		rcd.tally(core.ResourceFailed)
-		return rcd.persist()
+		return rcd.stopped(ctx, ra, hist, err.Error(), core.ErrorRetryable)
 	}
 
 	if !haveLookup {
@@ -2405,6 +2457,10 @@ func shipModifyNode(ctx context.Context, app Applier, providerSource string, pro
 	}
 
 	uses, err := app.CheckApply(ctx, resourceSchemas[m.Target.Type], m.Target.Type, observed, planned)
+	// The last moment at which a cancelled apply leaves this resource alone.
+	if ctx.Err() != nil {
+		return rcd.stopped(ctx, ra, hist, notStarted(ctx), core.ErrorRetryable)
+	}
 	if err != nil {
 		return rcd.neverSent(ctx, ra, hist, err)
 	}
@@ -2422,7 +2478,9 @@ func shipModifyNode(ctx context.Context, app Applier, providerSource string, pro
 		time.Sleep(debugDelayAfterInFlight)
 	}
 
-	result, freshLookup, applyErr := app.ApplyResourceChange(ctx, resourceSchemas[m.Target.Type], m.Target.Type, observed, planned, nil)
+	begun, done := finishing(ctx)
+	defer done()
+	result, freshLookup, applyErr := app.ApplyResourceChange(begun, resourceSchemas[m.Target.Type], m.Target.Type, observed, planned, nil)
 
 	if applyErr == nil {
 		if debugDelayAfterApplySuccess > 0 {
@@ -2461,7 +2519,7 @@ func shipModifyNode(ctx context.Context, app Applier, providerSource string, pro
 	}
 
 	if notSent(applyErr) {
-		return rcd.neverSent(ctx, ra, hist, applyErr)
+		return rcd.neverSent(begun, ra, hist, applyErr)
 	}
 
 	// A diagnostic and a dead RPC both leave reality unknown, and a modify
@@ -2476,7 +2534,7 @@ func shipModifyNode(ctx context.Context, app Applier, providerSource string, pro
 	if err := rcd.persist(); err != nil {
 		return err
 	}
-	outcome := reconcileLoop(ctx, app, m.Target, lookup, substitutedMod, secrets, providerSource, providerConfig, rcd, ra, false)
+	outcome := reconcileLoop(begun, app, m.Target, lookup, substitutedMod, secrets, providerSource, providerConfig, rcd, ra, false)
 	rcd.tally(outcome)
 	return rcd.persist()
 }
@@ -2581,6 +2639,9 @@ func shipDestroyNode(ctx context.Context, app Applier, providerSource string, pr
 		return rcd.stopped(ctx, ra, hist, fmt.Sprintf("freshness recheck: %v", readErr), core.ErrorRetryable)
 	}
 	matches, diff := matchesApproved(ctx, app, entry, expectedHash, read.State, read.Hash)
+	if ctx.Err() != nil { // then it may not have been able to compare them
+		return rcd.stopped(ctx, ra, hist, notStarted(ctx), core.ErrorRetryable)
+	}
 	switch {
 	case p.RecordsGone(entry.Address):
 		record(OutcomeThere, "")
@@ -2622,12 +2683,13 @@ func shipDestroyNode(ctx context.Context, app Applier, providerSource string, pr
 	if planErr != nil {
 		var terminal *TerminalError
 		if errors.As(planErr, &terminal) {
-			rcd.recordErr(ctx, ra, terminal.Error(), core.ErrorTerminal)
-		} else {
-			rcd.recordErr(ctx, ra, planErr.Error(), core.ErrorRetryable)
+			return rcd.stopped(ctx, ra, hist, terminal.Error(), core.ErrorTerminal)
 		}
-		rcd.tally(core.ResourceFailed)
-		return rcd.persist()
+		return rcd.stopped(ctx, ra, hist, planErr.Error(), core.ErrorRetryable)
+	}
+	// The last moment at which a cancelled apply leaves this resource alone.
+	if ctx.Err() != nil {
+		return rcd.stopped(ctx, ra, hist, notStarted(ctx), core.ErrorRetryable)
 	}
 
 	// THE invariant (ubiquex-knowledge/docs/engine/executor.md): in_flight is durably persisted
@@ -2645,7 +2707,9 @@ func shipDestroyNode(ctx context.Context, app Applier, providerSource string, pr
 	// tfplugin signal for "destroy this," PriorState non-null (ubiquex-knowledge/docs/engine/executor.md's
 	// own amendment). plannedPrivate is threaded straight from the
 	// PlanResourceChange call above, opaque, never inspected here.
-	_, _, applyErr := app.ApplyResourceChange(ctx, resourceSchemas[entry.Address.Type], entry.Address.Type, observed, json.RawMessage("null"), plannedPrivate)
+	begun, done := finishing(ctx)
+	defer done()
+	_, _, applyErr := app.ApplyResourceChange(begun, resourceSchemas[entry.Address.Type], entry.Address.Type, observed, json.RawMessage("null"), plannedPrivate)
 
 	if applyErr == nil {
 		if debugDelayAfterApplySuccess > 0 {
@@ -2666,13 +2730,13 @@ func shipDestroyNode(ctx context.Context, app Applier, providerSource string, pr
 		if err := rcd.persist(); err != nil {
 			return err
 		}
-		outcome := reconcileDestroyLoop(ctx, app, entry.Address, lookup, providerSource, providerConfig, core.ReconciliationAttempt{Outcome: OutcomeDestroyed}, true, rcd, ra)
+		outcome := reconcileDestroyLoop(begun, app, entry.Address, lookup, providerSource, providerConfig, core.ReconciliationAttempt{Outcome: OutcomeDestroyed}, true, rcd, ra)
 		rcd.tally(outcome)
 		return rcd.persist()
 	}
 
 	if notSent(applyErr) {
-		return rcd.neverSent(ctx, ra, hist, applyErr)
+		return rcd.neverSent(begun, ra, hist, applyErr)
 	}
 
 	// This branch used to short-circuit a structured ERROR diagnostic
@@ -2696,7 +2760,7 @@ func shipDestroyNode(ctx context.Context, app Applier, providerSource string, pr
 	if err := rcd.persist(); err != nil {
 		return err
 	}
-	outcome := reconcileDestroyLoop(ctx, app, entry.Address, lookup, providerSource, providerConfig, core.ReconciliationAttempt{Outcome: OutcomeDestroyed}, false, rcd, ra)
+	outcome := reconcileDestroyLoop(begun, app, entry.Address, lookup, providerSource, providerConfig, core.ReconciliationAttempt{Outcome: OutcomeDestroyed}, false, rcd, ra)
 	rcd.tally(outcome)
 	return rcd.persist()
 }
@@ -2836,9 +2900,11 @@ func reconcileDestroyLoop(ctx context.Context, app Applier, addr core.Address, l
 				})
 			})
 		}
-		time.Sleep(eventualConsistencyBackoffSchedule[attempt])
+		if !pause(ctx, eventualConsistencyBackoffSchedule[attempt]) {
+			break
+		}
 	}
-	rcd.transition(ctx, ra, core.ResourceStillUnknown, "reconciliation exhausted its retry budget without a conclusive answer")
+	rcd.transition(ctx, ra, core.ResourceStillUnknown, unsettled(ctx))
 	return core.ResourceStillUnknown
 }
 

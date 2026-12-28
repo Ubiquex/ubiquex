@@ -71,7 +71,7 @@ func TestApply_OneAtATime(t *testing.T) {
 
 	const running = "another apply of this stack is running (process "
 	saysAll(t, "apply", callToolError(t, g.session, "apply", map[string]any{"stack": "payments", "proposal_hash": accepted}),
-		[]string{"not applied", running, "Call apply again with the same proposal_hash once that one has ended"})
+		[]string{"not applied", running, "It may be an earlier call of yours: one that was cancelled, or that your client gave up on, still finishes the resource it was changing. Call apply again shortly, with the same proposal_hash"})
 	ship := func(id string) (string, error) {
 		return runUbxTTY(t, "yes\n", nil, "ship", id, "--provider", g.providerPath(), "--ledger-dir", g.root)
 	}

@@ -289,6 +289,8 @@ func TestApplyWaits_Cancelled(t *testing.T) {
 	if a := answerOf(t, answer); a.err == nil {
 		t.Fatalf("%+v", a)
 	}
+	// The client's call ends before the server has heard of it.
+	eventually(t, "the server stops waiting", func() bool { return !g.served.byName["payments"].plans.awaited(p.ProposalHash) })
 	check()
 	if got := changed(before, snapshot(t, g.root)); len(got) > 0 {
 		t.Errorf("it changed %v", got)

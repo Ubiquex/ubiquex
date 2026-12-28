@@ -17,6 +17,7 @@ import (
 	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/core/executor"
 	"github.com/ubiquex/ubiquex/core/resolver"
+	"github.com/ubiquex/ubiquex/provider"
 )
 
 // The two change tools (UBI-295): plan proposes, apply ships what a human
@@ -446,6 +447,10 @@ func (out *applyJSON) describeApply(p *core.Proposal, attempts []*core.ApplyReco
 	}
 }
 
+// applyTimeout is how long one call of apply may take after the approval, what a
+// cancelled one still finishes included.
+const applyTimeout = 5 * time.Minute
+
 // applyToolDescription is everything the model knows about what apply
 // checks. Each safety claim in it is under test: see
 // TestMCPApply_DescriptionClaimsAreTested, which names the test behind
@@ -487,7 +492,10 @@ const applyToolDescription = "Apply a planned change once a human has approved i
 	"If the provider returns no value for a sensitive attribute that a modify leaves as it is, the declared secret it was set from is read then and sent again, if the approved plan names it and it still has the value that was sent before. The apply record lists it under sent_again_unchanged, not as a change. " +
 	"If that is not possible, that resource is not modified, and the refusal says why and what to plan. A value that the provider made itself is nobody's to send: the resource is modified, and not_known and note name it. " +
 	"A value goes to the provider and nowhere else: this answer, the ledger and the apply record have its name and a fingerprint, also where the provider's own error or result repeats it, as it is or quoted, URL-encoded or in base64. " +
-	"One apply of a stack runs at a time, `ubx ship` included: a second one is refused at once, and changes nothing. That does not hold for a stack whose ledger is in a remote store, nor between two copies of the repository. " +
+	"One apply of a stack runs at a time, `ubx ship` included: a second one is refused at once, and changes nothing. For a stack whose ledger is in a remote store that holds only within this server, and it does not hold between two copies of the repository. " +
+	"If this call is cancelled, or the client goes away, it still finishes and records each resource whose change it has sent to the provider, for up to 5 minutes from the start of the apply. It starts no other. " +
+	"The apply record says which were not started and why, and the next apply goes on with them. A call that is cancelled before it has sent anything changes no resource. " +
+	"While a cancelled call finishes, the next one is refused as a second apply: call again shortly. " +
 	"Safe to call again: a change already applied is reported, not applied twice, and a change with a create whose result is unknown is refused before the provider is started, because the resource may exist and nothing can look it up. " +
 	"The refusal names the resource and says what the human has to find out and what to do then. note names it too, when a call leaves one behind. " +
 	"Returns the acceptance (who approved, how, and the hash of what they were shown), the outcome, and the apply record. " +
@@ -513,7 +521,10 @@ func registerApplyTool(server *mcp.Server, served *servedStacks, channel approva
 		if err := awaitAnswer(ctx, st, in.ProposalHash); err != nil {
 			return nil, nil, err
 		}
-		opened, closeLedger, err := st.openLedger(ctx)
+		// Not with ctx: some remote stores go on using the context they were
+		// opened with, for new credentials, and what a cancelled apply
+		// finishes has to be recorded.
+		opened, closeLedger, err := st.openLedger(context.WithoutCancel(ctx))
 		if err != nil {
 			return nil, nil, err
 		}
@@ -554,13 +565,18 @@ func registerApplyTool(server *mcp.Server, served *servedStacks, channel approva
 		// One apply of a stack at a time (UBI-353), and what follows is read
 		// with the lock held.
 		ledger, release, err := ledger.LockApply()
+		if err == nil && !st.applying.TryLock() {
+			release()
+			err = core.ErrApplyRunning
+		}
 		if errors.Is(err, core.ErrApplyRunning) {
-			return nil, nil, fmt.Errorf("not applied: %w. This call changed nothing. Call apply again with the same proposal_hash once that one has ended", err)
+			return nil, nil, fmt.Errorf("not applied: %w. This call changed nothing. It may be an earlier call of yours: one that was cancelled, or that your client gave up on, still finishes the resource it was changing. Call apply again shortly, with the same proposal_hash", err)
 		}
 		if err != nil {
 			return nil, nil, fmt.Errorf("not applied: %w", err)
 		}
 		defer release()
+		defer st.applying.Unlock()
 		// ADR 0009, before a provider is started: the chain this change
 		// builds on hashes to its ids, and the acceptance is one that
 		// executes. executor.Ship runs the same gate again, so this is
@@ -580,7 +596,12 @@ func registerApplyTool(server *mcp.Server, served *servedStacks, channel approva
 			return nil, nil, fmt.Errorf("not applied: proposal %s cannot be applied again, and this call changed nothing. %s", p.ID, unknownCreateAdvice(p, before, unknown))
 		}
 
-		ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		// If the client cancels the call, or goes away, executor.Ship finishes
+		// what it has begun and starts nothing else (UBI-367). Everything here
+		// that is closed or released when this returns lasts until then.
+		ctx, done := st.set.untilStopping(ctx)
+		defer done()
+		ctx, cancel := context.WithTimeout(provider.InOwnProcessGroup(ctx), applyTimeout)
 		defer cancel()
 		salt, err := ledger.Salt()
 		if err != nil {
