@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"sort"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -14,11 +15,9 @@ import (
 
 // newRevertPlanCmd is UBI-16's "revert emits plan"
 // (ubiquex-knowledge/records/retired/architecture.md's Revert path): takes an already-accepted
-// drift_revert proposal and prints the reconciliation artifact a human (or
-// their own tooling) needs to actually fix cloud. It never writes a file,
-// never touches cloud, and has no --write flag at all. Applying the
-// correction is explicitly out of scope until the native executor earns
-// that trust; this command only ever emits.
+// drift_revert proposal and prints what the revert changes. It never writes
+// a file, never touches cloud, and has no --write flag at all. `ubx ship`
+// and the MCP apply tool make the change; this command only ever emits.
 func newRevertPlanCmd() *cobra.Command {
 	var (
 		ledgerDir string
@@ -31,10 +30,10 @@ func newRevertPlanCmd() *cobra.Command {
 		Long: `Emit the reconciliation plan for an accepted drift_revert proposal: a human-readable
 list of what changed and what restoring it requires.
 
-ubx revert-plan NEVER writes a file and NEVER touches cloud. Making the correction to the live
-resource is the operator's own tooling to run ("revert emits plan"; executor trust comes
-later). The corrective .tf diff it once offered with --tf-dir went with writeback
-(UBI-301): there are no source files for it to correct.`,
+ubx revert-plan NEVER writes a file and NEVER touches cloud. To make the correction, run
+"ubx ship <proposal-id>", or have an agent call the MCP tool apply with that id. ubx can't
+restore a value shown as (redacted), because the ledger has only a fingerprint of it: set
+that one yourself.`,
 		Args: cobra.ExactArgs(1),
 		// Exit code is a CI contract (UBI-20, docs/exit-codes.mdx): 0 (the
 		// plan was emitted, or there was nothing to plan) or 2 (error).
@@ -82,7 +81,10 @@ later). The corrective .tf diff it once offered with --tf-dir went with writebac
 			out := cmd.OutOrStdout()
 			printPlan(out, p.Delta.Modifies)
 
-			fmt.Fprintln(out, "\nmake the correction above in cloud via your own tooling; ubx never makes it for you")
+			fmt.Fprintf(out, "\nnothing was changed. To make the correction above: ubx ship %s\n", shortRef(p.ID))
+			if left := redactedTargets(p.Delta.Modifies); len(left) > 0 {
+				fmt.Fprintf(out, "ubx can't restore a redacted value, and ship declines a resource that has one. Correct these yourself: %s\n", strings.Join(left, ", "))
+			}
 			return nil
 		},
 	}
@@ -90,6 +92,21 @@ later). The corrective .tf diff it once offered with --tf-dir went with writebac
 	cmd.Flags().StringVar(&ledgerDir, "ledger-dir", ".", "root directory containing ledger/ and .ubx/")
 	cmd.Flags().StringVar(&stack, "stack", "", "which stack's ledger to open -- required only when .ubx/config's [ledger] store is a remote store; unused for the default git store")
 	return cmd
+}
+
+// redactedTargets is every resource with a value to restore that the ledger
+// holds only a fingerprint of. ship declines those.
+func redactedTargets(modifies []core.Modification) []string {
+	var out []string
+	for _, m := range modifies {
+		for _, after := range m.After {
+			if core.IsRedactedValue(after) {
+				out = append(out, m.Target.String())
+				break
+			}
+		}
+	}
+	return out
 }
 
 // printPlan prints the human-readable reconciliation plan: one line per

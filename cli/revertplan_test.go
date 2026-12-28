@@ -70,8 +70,11 @@ func TestRevertPlan_PrintsHumanReadablePlan(t *testing.T) {
 	if strings.Contains(out, ".tf diff") {
 		t.Fatalf("revert-plan no longer emits a .tf diff (UBI-301), got: %s", out)
 	}
-	if !strings.Contains(out, "ubx never makes it for you") {
-		t.Fatalf("expected the never-makes-it-for-you reminder, got: %s", out)
+	if !strings.Contains(out, "nothing was changed. To make the correction above: ubx ship "+shortRef(id)) {
+		t.Fatalf("expected the command that makes the correction, got: %s", out)
+	}
+	if strings.Contains(out, "redacted") {
+		t.Fatalf("speaks of a redacted value, and there is none: %s", out)
 	}
 }
 

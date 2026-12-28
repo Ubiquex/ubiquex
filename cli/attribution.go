@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/ubiquex/ubiquex/audit/azure"
@@ -61,7 +62,11 @@ func driftSince(ledger *core.Ledger, addr core.Address, until time.Time) time.Ti
 func driftSources(ctx context.Context, ledger *core.Ledger, addr core.Address, observed json.RawMessage, until time.Time, providerConfig json.RawMessage, providerSource string, k8sAudit K8sAuditConfig) []core.IntentSource {
 	since := driftSince(ledger, addr, time.Now().UTC())
 
-	lookup, backend, closeFn, err := newAttributionBackend(ctx, providerSource, providerConfig, k8sAudit)
+	source, ok := auditLogSource(providerSource, addr)
+	if !ok {
+		return noAuditLog()
+	}
+	lookup, backend, closeFn, err := openAuditLog(ctx, source, providerConfig, k8sAudit)
 	if err != nil {
 		reason := core.ReasonNotLogged
 		if errors.Is(err, errK8sAuditNotConfigured) {
@@ -72,6 +77,24 @@ func driftSources(ctx context.Context, ledger *core.Ledger, addr core.Address, o
 	defer closeFn()
 
 	return core.AttributeDrift(ctx, lookup, addr, observed, since, until, backend)
+}
+
+// auditLogSource is the source that newAttributionBackend knows the audit log
+// for addr by, and false if ubx has none to read for its provider. A provider
+// that is given by its path has no source, and there the resource type says
+// whose it is.
+func auditLogSource(providerSource string, addr core.Address) (string, bool) {
+	name := providerShortName(providerSource)
+	if name == "" {
+		name, _, _ = strings.Cut(addr.Type, "_")
+	}
+	log, ok := auditLogs[name]
+	return log.source, ok
+}
+
+// noAuditLog is what a proposal records where there was nothing to read.
+func noAuditLog() []core.IntentSource {
+	return []core.IntentSource{{Kind: "audit_unattributed", Reason: core.ReasonNoAuditLog}}
 }
 
 // attributeGenesis best-effort attaches genesis-attribution audit-log
@@ -94,7 +117,12 @@ func attributeGenesis(ctx context.Context, addr core.Address, observed json.RawM
 	}
 	since := until.Add(-90 * 24 * time.Hour) // CloudTrail's own default management-event retention
 
-	lookup, backend, closeFn, err := newAttributionBackend(ctx, providerSource, providerConfig, k8sAudit)
+	source, ok := auditLogSource(providerSource, addr)
+	if !ok {
+		proposal.Intent.Sources = append(proposal.Intent.Sources, noAuditLog()...)
+		return
+	}
+	lookup, backend, closeFn, err := openAuditLog(ctx, source, providerConfig, k8sAudit)
 	if err != nil {
 		reason := core.ReasonNotLogged
 		if errors.Is(err, errK8sAuditNotConfigured) {
@@ -124,10 +152,8 @@ func attributeGenesis(ctx context.Context, addr core.Address, observed json.RawM
 // returning errK8sAuditNotConfigured if .ubx/config's [k8s_audit].cluster
 // is unset -- never blocking, degrading to audit_unattributed/not_configured
 // at the call site instead; "hashicorp/azurerm" gets audit/azure (UBI-37);
-// everything else -- "hashicorp/aws" explicitly, and any unrecognized or
-// empty source (a raw --provider path, no known registry source) -- falls
-// back to audit/cloudtrail, preserving exactly the behavior every caller
-// had before this backend registry existed. closeFn is always non-nil and
+// everything else gets audit/cloudtrail. Callers ask auditLogSource or
+// auditLogs first, so nothing but "hashicorp/aws" gets that far. closeFn is always non-nil and
 // safe to call even when err != nil (a no-op in that case).
 func newAttributionBackend(ctx context.Context, providerSource string, providerConfig json.RawMessage, k8sAudit K8sAuditConfig) (lookup core.EventLookup, backend core.AttributionBackend, closeFn func() error, err error) {
 	noop := func() error { return nil }
@@ -282,6 +308,9 @@ func attributionCardLine(st *styler, sources []core.IntentSource) string {
 		return line
 	}
 	if reason, backend, ok := recordedUnattributedReason(sources); ok {
+		if reason == core.ReasonNoAuditLog {
+			return fmt.Sprintf("%s not known (%s)", st.Dim("attribution:"), unattributedReason(reason, backend))
+		}
 		if backend != "" {
 			return fmt.Sprintf("%s none found yet (%s, %s) -- re-scan to attribute", st.Dim("attribution:"), unattributedReason(reason, backend), backend)
 		}

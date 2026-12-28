@@ -15,6 +15,7 @@ import (
 // credential-blanking setup (a real, hermetic way to produce a genuine
 // "not_logged" reason with no live AWS account involved).
 func TestScan_Card_SurfacesUnattributedReason(t *testing.T) {
+	fakeIsAWS(t)
 	t.Setenv("AWS_ACCESS_KEY_ID", "")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "")
 	t.Setenv("AWS_SESSION_TOKEN", "")
@@ -47,6 +48,7 @@ func TestScan_Card_SurfacesUnattributedReason(t *testing.T) {
 // group whose own AttributedActors came back empty, indistinguishable
 // from "attribution was never attempted at all."
 func TestBlame_SurfacesUnattributedReason(t *testing.T) {
+	fakeIsAWS(t)
 	t.Setenv("AWS_ACCESS_KEY_ID", "")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "")
 	t.Setenv("AWS_SESSION_TOKEN", "")
@@ -87,6 +89,7 @@ func TestBlame_SurfacesUnattributedReason(t *testing.T) {
 // it unattributed, and it may simply be too soon for CloudTrail's own
 // delivery window. Never blocking: the plan still ships with --yes.
 func TestShip_WarnsBeforeAcceptingRecentUnattributedAdopt(t *testing.T) {
+	fakeIsAWS(t)
 	t.Setenv("AWS_ACCESS_KEY_ID", "")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "")
 	t.Setenv("AWS_SESSION_TOKEN", "")

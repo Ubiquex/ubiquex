@@ -204,7 +204,7 @@ func newWhyCmd() *cobra.Command {
 	cmd.Flags().StringVar(&ledgerDir, "ledger-dir", ".", "root directory containing ledger/ and .ubx/")
 	cmd.Flags().StringVar(&stack, "stack", "", "which stack's ledger to open, for a bare proposal-id argument -- required only when .ubx/config's [ledger] store is a remote store (a resource-address argument already names its own stack); unused for the default git store")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit one JSON document instead of human text; the chain view emits a JSON array under \"chain\"")
-	cmd.Flags().BoolVar(&dialogue, "dialogue", false, "if this proposal's intent.sources names a captured dialogue (ubx chat), read and render the actual conversation behind it -- change proposal -> the draft it came from -> the real conversation")
+	cmd.Flags().BoolVar(&dialogue, "dialogue", false, "if this proposal's intent.sources names a captured dialogue (an older ubx recorded those), read and render the actual conversation behind it -- change proposal -> the draft it came from -> the real conversation")
 	cmd.Flags().BoolVar(&fullHashes, "full-hashes", false, "render every hash in full instead of the default 12-char short form")
 	return cmd
 }
@@ -320,7 +320,7 @@ func renderApplies(out io.Writer, st *styler, attempts []*core.ApplyRecord) {
 	for _, a := range attempts {
 		status := st.Dim("unsealed (interrupted or still in progress)")
 		if a.Sealed() {
-			shown := displayOutcome(string(a.Summary.Outcome))
+			shown := attemptOutcome(a)
 			if shown == "shipped" {
 				status = st.Green(shown)
 			} else {
@@ -733,7 +733,7 @@ func loadDialogueSource(ledgerDir string, p *core.Proposal) *resolver.Dialogue {
 // first as part of renderProposal).
 func renderDialogue(out io.Writer, p *core.Proposal, dlg *resolver.Dialogue) {
 	if dlg == nil {
-		fmt.Fprintln(out, "\n--dialogue: this proposal has no captured dialogue source (it wasn't drafted via `ubx chat`, or the file couldn't be read)")
+		fmt.Fprintln(out, "\n--dialogue: this proposal has no captured dialogue source (only an older ubx recorded those, or the file couldn't be read)")
 		return
 	}
 	fmt.Fprintf(out, "\nconversation (%s / %s, started %s):\n", dlg.Adapter, dlg.Model, dlg.StartedAt)

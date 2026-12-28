@@ -82,7 +82,7 @@ list as a teaching error.
 
 <hash>, given or resolved, is looked up two ways, in order: first as an already-accepted proposal
 id in this stack's ledger (the four-verb ceremony's own path -- "ubx accept" ran separately,
-including PR-merge acceptance) -- shipped immediately, no further confirmation, since that
+or somebody approved it on the page that "ubx mcp" serves) -- shipped immediately, no further confirmation, since that
 acceptance already was the consent moment; if not found there, as a plan "ubx plan" saved at
 .ubx/plans/<hash>.json. For THAT path only, the full receipt renders again and a typed "yes" is
 required before anything is accepted or shipped -- the prompt IS the local-tier signing moment.
@@ -661,7 +661,7 @@ func confirmCreateAgain(cmd *cobra.Command, ledger *core.Ledger, st *styler, p *
 // names `ubx history`. This one did not.
 //
 // The realistic trigger is not a contrived sequence. It is a shared
-// stack: you plan, a teammate's PR-merge acceptance lands, you ship.
+// stack: you plan, a teammate accepts something, you ship.
 func staleplanError(ledger *core.Ledger, draft *core.Proposal) error {
 	was := "an empty ledger"
 	if draft.Parent != "" {
@@ -704,6 +704,9 @@ func warnIfRecentUnattributedAdopt(out io.Writer, st *styler, p *core.Proposal) 
 	resolvedAt, ok := parseResolvedAt(p)
 	if !ok || time.Since(resolvedAt) >= 10*time.Minute {
 		return
+	}
+	if reason == core.ReasonNoAuditLog {
+		return // scanning again finds nobody either
 	}
 	detail := unattributedReason(reason, backend)
 	if backend != "" {
@@ -1593,19 +1596,39 @@ func printShipReport(out io.Writer, st *styler, rec *core.ApplyRecord) {
 	if e := shipTotalElapsed(rec.Summary); e != "" {
 		total = " " + st.Dim("· total "+e)
 	}
+	outcome, didNot := attemptOutcome(rec), "failed"
+	if outcome == outcomeRefused {
+		didNot = "not changed"
+	}
 	fmt.Fprintln(out)
 	fmt.Fprintln(out, st.forceBold(fmt.Sprintf("%d resource(s), %s, %s, %s -- outcome: %s%s",
 		len(rec.Resources),
 		st.Green(fmt.Sprintf("%d shipped", rec.Summary.ResourcesApplied)),
-		st.Red(fmt.Sprintf("%d failed", rec.Summary.ResourcesFailed)),
+		st.Red(fmt.Sprintf("%d %s", rec.Summary.ResourcesFailed, didNot)),
 		st.Dim(fmt.Sprintf("%d still unknown", rec.Summary.ResourcesStillUnknown)),
-		displayOutcome(rec.Summary.Outcome), total)))
+		outcome, total)))
 	if left := notKnownIn(rec); len(left) > 0 {
 		fmt.Fprintln(out, notKnownNote(left)+".")
 	}
 	if drifted := driftedDestroys(rec); len(drifted) > 0 {
-		fmt.Fprintf(out, "%s changed after the destroy was planned. To have the ledger record what is there now: `ubx scan --propose adopt`, and `ubx accept` what it proposes.\n", strings.Join(drifted, ", "))
+		fmt.Fprintf(out, "%s changed after the destroy was planned, so ubx did not destroy it. Shipping this again does not help while it differs. "+
+			"If it should still go: run `ubx scan --propose adopt` to have the ledger record what is there now, ship what it proposes, and then run `ubx terminate` again.\n", strings.Join(drifted, ", "))
 	}
+}
+
+// attemptOutcome is what became of one sealed attempt, in the CLI's words.
+// The record says failed also where ubx stopped before it asked the provider
+// for anything. Those say refused here, as the MCP tools do.
+func attemptOutcome(rec *core.ApplyRecord) string {
+	if rec.Summary.Outcome != outcomeFailed || len(rec.Resources) == 0 {
+		return displayOutcome(rec.Summary.Outcome)
+	}
+	for _, ra := range rec.Resources {
+		if changeOutcome(core.KindChange, []*core.ApplyRecord{rec}, ra.Address) != outcomeRefused {
+			return outcomeFailed
+		}
+	}
+	return outcomeRefused
 }
 
 // shipJSON is `ubx ship --json`'s payload -- format:1, the same contract

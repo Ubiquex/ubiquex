@@ -2,6 +2,8 @@ name: release
 
 # Releases happen via tag push only -- never from a working session. Push a
 # v* tag (e.g. `git tag v0.1.0 && git push origin v0.1.0`) to run this.
+# The text of the release is .github/release-notes/<tag>.md, which has to be
+# in the tagged commit.
 on:
   push:
     tags:
@@ -26,6 +28,16 @@ jobs:
           # in September 2026 on a tag that produced no release at all.
           submodules: true
 
+      # Before anything is built. Without a file GoReleaser would list every
+      # commit since the previous tag, and before the first one there is none.
+      - name: The tag has release notes
+        run: |
+          notes=".github/release-notes/${GITHUB_REF_NAME}.md"
+          if [ ! -s "$notes" ]; then
+            echo "::error::No release notes for ${GITHUB_REF_NAME}: ${notes} is missing or empty in the tagged commit. Nothing was built or published."
+            exit 1
+          fi
+
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
@@ -36,6 +48,6 @@ jobs:
         with:
           distribution: goreleaser
           version: "~> v2"
-          args: release --clean
+          args: release --clean --release-notes=.github/release-notes/${{ github.ref_name }}.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

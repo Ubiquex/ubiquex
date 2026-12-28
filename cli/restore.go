@@ -81,11 +81,12 @@ every resource the target head's own chain actually contains, with its own resol
 config as it was recorded then. A value that the ledger records as taken from another
 resource, such as its id, is taken from that one again if the restore creates it again.
 
-The result is resolved against CURRENT reality, not copied: a resource the target head
-had but current live state does not is a create; one both have, with a different value,
-is a modify; one current live state has but the target head does not is a destroy. Blast
-radius and cost delta come out of the ordinary resolver path, real and reviewable, the
-same as any other proposal.
+The result is worked out against what the ledger records now, not copied: a resource the
+target head had but the ledger does not have now is a create; one both have, with a
+different value, is a modify; one the ledger has now but the target head did not is a
+destroy. No resource is read from the provider, so a change made outside ubx is not seen
+here. "ubx scan" finds those. Blast radius and cost delta come out of the ordinary
+resolver path, real and reviewable, the same as any other proposal.
 
 This is exact-state restore, not a merge: a resource created since the target head is
 destroyed, unconditionally -- the same "does not need its own special handling" posture

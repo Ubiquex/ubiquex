@@ -31,7 +31,7 @@ func runScanFleet(ctx context.Context, out io.Writer, st *styler, ledger *core.L
 		return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --stack %s: %w", stack, err)}
 	}
 	if len(fleet) == 0 {
-		fmt.Fprintf(out, "0 resource(s) tracked for stack %s -- nothing to scan (run ubx plan/ubx terminate to create or adopt one first)\n", stack)
+		fmt.Fprintf(out, "0 resource(s) tracked for stack %s -- nothing to scan (create one first with ubx plan and ubx ship, or adopt one with ubx scan --type, --name and --lookup)\n", stack)
 		return nil
 	}
 
@@ -66,7 +66,7 @@ func runScanFleet(ctx context.Context, out io.Writer, st *styler, ledger *core.L
 			return nil
 		}
 		driftedCount++
-		hashes, _, gerr := generateProposeSaveAndRender(ctx, out, st, ledger, ledgerDir, stack, e.Address, res, propose, noAttribution, cfg.K8sAudit, pConfig, pSource)
+		hashes, _, gerr := generateProposeSaveAndRender(ctx, out, st, ledger, ledgerDir, stack, e.Address, res, propose, noAttribution, cfg.K8sAudit, pConfig, declaredSource(cfg, pSource))
 		if gerr != nil {
 			return gerr
 		}

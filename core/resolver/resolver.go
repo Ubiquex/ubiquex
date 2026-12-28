@@ -710,7 +710,7 @@ type requiredAttributeError struct {
 }
 
 func (e requiredAttributeError) Error() string {
-	return fmt.Sprintf("%s: %s: config has no value for required attribute %q on %s -- a medium that structurally can't express this attribute (e.g. the diagram medium's own topology-only design) needs it filled in some other way: a hand-edited plan file, or authoring this resource via a different medium (--from-doc, an SDK program, or a hand-written intent file) instead",
+	return fmt.Sprintf("%s: %s: config has no value for required attribute %q on %s. Set it in the resource's config",
 		ErrMissingRequiredAttribute, e.addr, e.issue.Path, e.typeName)
 }
 
