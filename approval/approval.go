@@ -67,11 +67,30 @@ type Pending struct {
 	// Shown, if set, is called when the page has shown Draft to somebody.
 	Shown func()
 
-	// Recheck, if set, is called before Draft is accepted, with no apply of
+	// Recheck, if set, is called by Accept before Draft is accepted, with no apply of
 	// the stack running if Draft is one that waits for those. It refuses if
 	// what Draft was made from is not so any more. It is not called to show
 	// the page.
 	Recheck func(ctx context.Context, l *core.Ledger) error
+}
+
+// Accept records that a human approved Draft on a page of this machine, having
+// read the render whose hash is renderedHash. It is how a channel does that:
+// what has to hold at that moment is checked here, with the locks held, and not
+// by the channel.
+func (p *Pending) Accept(ctx context.Context, renderedHash string) error {
+	ledger, release, err := p.Ledger.LockForAcceptance(p.Draft)
+	if err != nil {
+		return err
+	}
+	defer release()
+	if p.Recheck != nil {
+		if err := p.Recheck(ctx, ledger); err != nil {
+			return err
+		}
+	}
+	_, err = core.AcceptFromLoopback(ledger, p.Draft, renderedHash)
+	return err
 }
 
 // ErrNotPending means no proposal with that hash is waiting in that stack.
