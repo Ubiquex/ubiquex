@@ -30,23 +30,23 @@ func writeDanglingHead(t *testing.T, ledgerDir, missing string) {
 // row (UBI-64): head -> missing proposal, git store. ubx verify already
 // detects this as a missing_parent finding (core/verify_test.go proves
 // that directly); this test proves the teaching error ALSO reaches
-// fold-touching commands other than verify (status, here), and that the
+// fold-touching commands other than verify (scan, here), and that the
 // sanctioned `ubx init --reset-ledger` fresh-start actually clears it.
 func TestInit_ResetLedger_HeadPointsToMissingProposal_GitStore(t *testing.T) {
 	dir := t.TempDir()
 	missing := strings.Repeat("4", 64)
 	writeDanglingHead(t, dir, missing)
 
-	// Before reset: a fold-touching command other than verify (status
+	// Before reset: a fold-touching command other than verify (scan
 	// walks Chain() via FoldState) hits the raw chain crash, now with the
 	// UBI-64 teaching text instead of a bare "proposal not found."
-	_, statusErr := runUbx(t, nil, "status", "--ledger-dir", dir, "--stack", "payments")
-	if statusErr == nil {
-		t.Fatal("expected ubx status to fail against a dangling head")
+	_, scanErr := runUbx(t, nil, "scan", "--ledger-dir", dir, "--stack", "payments", "--provider", fakeProviderBinary)
+	if scanErr == nil {
+		t.Fatal("expected ubx scan to fail against a dangling head")
 	}
 	for _, want := range []string{".ubx/ledger.lock", "ubx init --reset-ledger", "ubx verify", "deleted or moved"} {
-		if !strings.Contains(statusErr.Error(), want) {
-			t.Fatalf("status error %q missing teaching text %q", statusErr.Error(), want)
+		if !strings.Contains(scanErr.Error(), want) {
+			t.Fatalf("scan error %q missing teaching text %q", scanErr.Error(), want)
 		}
 	}
 
@@ -73,9 +73,9 @@ func TestInit_ResetLedger_HeadPointsToMissingProposal_GitStore(t *testing.T) {
 
 	// Post-reset, the ledger is a genesis ledger again -- every command
 	// that used to crash now sees an ordinary empty chain.
-	statusOut, err := runUbx(t, nil, "status", "--ledger-dir", dir, "--stack", "payments")
+	scanOut, err := runUbx(t, nil, "scan", "--ledger-dir", dir, "--stack", "payments", "--provider", fakeProviderBinary)
 	if err != nil {
-		t.Fatalf("ubx status after reset: %v\noutput: %s", err, statusOut)
+		t.Fatalf("ubx scan after reset: %v\noutput: %s", err, scanOut)
 	}
 	verifyOut2, err := runUbx(t, nil, "verify", "--ledger-dir", dir)
 	if err != nil {

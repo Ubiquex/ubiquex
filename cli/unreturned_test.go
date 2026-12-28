@@ -103,7 +103,6 @@ func TestSecrets_UnreturnedPassword_WholeLife(t *testing.T) {
 			t.Fatalf("%s, the ledger has %s from %s", when, fp, refs)
 		}
 		for _, args := range [][]string{
-			{"status", "--drift", "--provider", fakeProviderBinary, "--ledger-dir", h.root, "--stack", "payments"},
 			{"scan", "--provider", fakeProviderBinary, "--ledger-dir", h.root, "--stack", "payments"},
 			{"scan", "--provider", fakeProviderBinary, "--ledger-dir", h.root, "--stack", "payments", "--type", "fake_vault", "--name", "b"},
 		} {

@@ -197,37 +197,23 @@ func TestLedger_HCLBlueprintCallHistoryStillReads(t *testing.T) {
 		t.Fatalf("ubx verify: %v\n%s", err, out)
 	}
 
-	out, err = runUbx(t, nil, "why", "demo.fake_widget.primary", "--ledger-dir", ledgerDir)
-	if err != nil {
-		t.Fatalf("ubx why: %v\n%s", err, out)
-	}
-	if !strings.Contains(out, "source: blueprint platform:sha256:") {
-		t.Fatalf("ubx why no longer shows the blueprint provenance a .ubx.hcl call recorded:\n%s", out)
+	why, text := whyOf(t, ledgerDir, "demo.fake_widget.primary")
+	if s := why.Records[0].Sources; len(s) != 1 || s[0].Kind != "blueprint" || !strings.HasPrefix(s[0].Ref, "platform:sha256:") {
+		t.Fatalf("why no longer shows the blueprint provenance a .ubx.hcl call recorded:\n%s", text)
 	}
 	// UBI-320: and says what such a record is now. The kind is history,
 	// not something this build produces or can check again.
-	if !strings.Contains(out, "recorded by a blueprint call before blueprints were removed in ADR 0008") ||
-		!strings.Contains(out, "ubx can no longer fetch it to check this hash") {
-		t.Fatalf("ubx why does not say that a blueprint source is a pre-ADR 0008 record:\n%s", out)
-	}
-	if strings.Contains(out, "in this build yet") {
-		t.Fatalf("ubx why still describes blueprint signing as a feature to come:\n%s", out)
+	if says := why.Words["blueprint"]; !strings.Contains(says, "an older ubx expanded a blueprint into this") || !strings.Contains(says, "ubx can no longer fetch it to check its hash") {
+		t.Fatalf("why does not say that a blueprint source is a pre-ADR 0008 record: %q", says)
 	}
 
-	out, err = runUbx(t, nil, "why", id, "--ledger-dir", ledgerDir)
-	if err != nil || !strings.Contains(out, "platform from demo.ubx.hcl") {
-		t.Fatalf("ubx why <id>: %v\n%s", err, out)
+	// The proposal as recorded, under the kind it was written with. Nothing
+	// is rewritten on read.
+	why, text = whyOf(t, ledgerDir, id)
+	if why.Records[0].Summary != "platform from demo.ubx.hcl" || !strings.Contains(text, `"kind":"blueprint"`) || !strings.Contains(text, `"declared_args"`) {
+		t.Fatalf("why %s lost the recorded blueprint source:\n%s", id, text)
 	}
-
-	out, err = runUbx(t, nil, "history", "--stack", "demo", "--ledger-dir", ledgerDir)
-	if err != nil || !strings.Contains(out, id[:12]) {
-		t.Fatalf("ubx history: %v\n%s", err, out)
-	}
-
-	// UBI-320: the JSON form keeps the source exactly as recorded, under
-	// the kind it was written with. Nothing is rewritten on read.
-	out, err = runUbx(t, nil, "why", "--json", id, "--ledger-dir", ledgerDir)
-	if err != nil || !strings.Contains(out, `"kind": "blueprint"`) || !strings.Contains(out, `"declared_args"`) {
-		t.Fatalf("ubx why --json lost the recorded blueprint source: %v\n%s", err, out)
+	if head := headOf(t, ledgerDir); head != id {
+		t.Fatalf("history has %s, want %s", head, id)
 	}
 }

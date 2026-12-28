@@ -13,7 +13,7 @@ import (
 
 // TestAcceptThenWhy exercises the whole Slice 2 loop through the CLI
 // surface: a hand-written proposal JSON file, `ubx accept` (local signing +
-// ledger append), then `ubx why` reading it back.
+// ledger append), then the why tool reading it back.
 func TestAcceptThenWhy(t *testing.T) {
 	ledgerDir := t.TempDir()
 	proposalPath := filepath.Join(t.TempDir(), "proposal.json")
@@ -55,23 +55,15 @@ func TestAcceptThenWhy(t *testing.T) {
 	}
 	id := matches[1]
 
-	whyOut := &bytes.Buffer{}
-	whyCmd := NewRootCmd()
-	whyCmd.SetOut(whyOut)
-	whyCmd.SetErr(whyOut)
-	whyCmd.SetArgs([]string{"why", id, "--ledger-dir", ledgerDir})
-	if err := whyCmd.Execute(); err != nil {
-		t.Fatalf("ubx why: %v\noutput: %s", err, whyOut.String())
-	}
-
-	got := whyOut.String()
-	if !strings.Contains(got, "postgres for payments") {
+	why, got := whyOf(t, ledgerDir, id)
+	rec := why.Records[0]
+	if !strings.Contains(rec.Summary, "postgres for payments") {
 		t.Fatalf("why output missing intent summary: %s", got)
 	}
-	if !strings.Contains(got, "d-99f2") {
+	if len(rec.Sources) != 1 || rec.Sources[0].Ref != "d-99f2" {
 		t.Fatalf("why output missing intent source: %s", got)
 	}
-	if !strings.Contains(got, "local") {
+	if rec.Acceptance.Method != "local" {
 		t.Fatalf("why output missing acceptance method: %s", got)
 	}
 

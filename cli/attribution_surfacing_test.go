@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ubiquex/ubiquex/core"
 )
 
 // TestScan_Card_SurfacesUnattributedReason is UBI-49 residual #5's own
@@ -43,11 +45,10 @@ func TestScan_Card_SurfacesUnattributedReason(t *testing.T) {
 	}
 }
 
-// TestBlame_SurfacesUnattributedReason is blame's own half of the same
-// correction -- previously silently omitted the line entirely for a
-// group whose own AttributedActors came back empty, indistinguishable
-// from "attribution was never attempted at all."
-func TestBlame_SurfacesUnattributedReason(t *testing.T) {
+// TestWhy_SurfacesUnattributedReason is why's own half of the same
+// correction: a record with no attributed actor says why there is none,
+// so it can't be taken for one where attribution was never attempted.
+func TestWhy_SurfacesUnattributedReason(t *testing.T) {
 	fakeIsAWS(t)
 	t.Setenv("AWS_ACCESS_KEY_ID", "")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "")
@@ -73,12 +74,9 @@ func TestBlame_SurfacesUnattributedReason(t *testing.T) {
 		t.Fatalf("ubx accept (drift_adopt): %v", err)
 	}
 
-	out, err := runUbx(t, nil, "blame", "payments.fake_widget.widget-attr-blame", "--ledger-dir", ledgerDir)
-	if err != nil {
-		t.Fatalf("ubx blame: %v\noutput: %s", err, out)
-	}
-	if !strings.Contains(out, "unattributed (CloudTrail visibility unavailable (denied access or not logged))") {
-		t.Fatalf("expected blame to surface the recorded unattributed reason, got: %s", out)
+	why, text := whyOf(t, ledgerDir, "payments.fake_widget.widget-attr-blame")
+	if a := why.Records[0].Attribution; a == nil || a.UnattributedReason != core.ReasonNotLogged || why.Words[core.ReasonNotLogged] == "" {
+		t.Fatalf("expected why to surface the recorded unattributed reason, got: %s", text)
 	}
 }
 

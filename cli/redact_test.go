@@ -136,37 +136,16 @@ func TestScan_RedactsSensitiveAttribute_AdoptionAndDriftBothDirections(t *testin
 	}
 	driftID := mustExtractID(t, acceptOut2)
 
-	// why must render "(redacted)" for the changed attribute, never the
-	// hash or the real value.
-	whyOut, err := runUbx(t, nil, "why", driftID, "--ledger-dir", ledgerDir)
-	if err != nil {
-		t.Fatalf("ubx why (drift): %v\noutput: %s", err, whyOut)
+	// why must return the $redacted marker for the changed attribute, never
+	// the real value.
+	_, why := whyOf(t, ledgerDir, driftID)
+	if !strings.Contains(why, "$redacted") {
+		t.Fatalf("expected why to carry the $redacted marker, got: %s", why)
 	}
-	if !strings.Contains(whyOut, "(redacted)") {
-		t.Fatalf("expected why to render (redacted) for the changed sensitive attribute, got: %s", whyOut)
-	}
-	if strings.Contains(whyOut, secretV1) || strings.Contains(whyOut, secretV2) || strings.Contains(whyOut, "sha256") {
-		t.Fatalf("why output must never show the real secret or its raw hash inline, got: %s", whyOut)
+	if strings.Contains(why, secretV1) || strings.Contains(why, secretV2) {
+		t.Fatalf("why must never contain the real secret material, got: %s", why)
 	}
 	_ = adoptID
-
-	// --json output must carry the same $redacted marker, never the real
-	// material -- no separate code path to diverge from the human view's
-	// safety guarantee.
-	jsonOut, err := runUbx(t, nil, "why", driftID, "--ledger-dir", ledgerDir, "--json")
-	if err != nil {
-		t.Fatalf("ubx why --json: %v\noutput: %s", err, jsonOut)
-	}
-	if !strings.Contains(jsonOut, "$redacted") {
-		t.Fatalf("expected --json output to carry the $redacted marker, got: %s", jsonOut)
-	}
-	if strings.Contains(jsonOut, secretV1) || strings.Contains(jsonOut, secretV2) {
-		t.Fatalf("--json output must never contain the real secret material, got: %s", jsonOut)
-	}
-	var decoded map[string]interface{}
-	if err := json.Unmarshal([]byte(jsonOut), &decoded); err != nil {
-		t.Fatalf("expected valid JSON: %v", err)
-	}
 }
 
 // requireNoSecretMaterial reads path and fails the test if it contains

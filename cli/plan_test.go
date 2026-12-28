@@ -87,15 +87,12 @@ func TestPlanShip_SimpleCreate_FusedAcceptApply(t *testing.T) {
 		t.Fatalf("expected outcome: shipped, got: %s", shipOut)
 	}
 
-	whyOut, err := runUbx(t, env, "why", hash, "--ledger-dir", ledgerDir)
-	if err != nil {
-		t.Fatalf("ubx why: %v\noutput: %s", err, whyOut)
+	why, text := whyOf(t, ledgerDir, hash)
+	if why.Records[0].Acceptance.Method != "local" {
+		t.Fatalf("expected why to show local acceptance method, got: %s", text)
 	}
-	if !strings.Contains(whyOut, "via local") {
-		t.Fatalf("expected why to show local acceptance method, got: %s", whyOut)
-	}
-	if !strings.Contains(whyOut, "attempt 1") {
-		t.Fatalf("expected why to show ship history, got: %s", whyOut)
+	if a := why.Records[0].Applied; a == nil || a.Attempts != 1 || len(a.Steps) == 0 {
+		t.Fatalf("expected why to show ship history, got: %s", text)
 	}
 }
 

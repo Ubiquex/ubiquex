@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ubiquex/ubiquex/core"
 )
 
 // TestShip_CreateFailsNotFoundReferencingShippedDependency_RealFakeProvider
@@ -92,15 +94,21 @@ func TestShip_CreateFailsNotFoundReferencingShippedDependency_RealFakeProvider(t
 		t.Fatalf("expected outcome: shipped (the retry should have absorbed the simulated eventual-consistency lag), got: %s", shipOut)
 	}
 
-	whyOut, err := runUbx(t, env, "why", changeID, "--ledger-dir", ledgerDir)
-	if err != nil {
-		t.Fatalf("ubx why %s: %v\noutput: %s", changeID, err, whyOut)
+	why, text := whyOf(t, ledgerDir, changeID)
+	inconclusive, retried := 0, false
+	for _, step := range why.Records[0].Applied.Steps {
+		for _, r := range step.ReadBacks {
+			if r.Outcome == "inconclusive" {
+				inconclusive++
+			}
+			retried = retried || r.Outcome == "applied" && strings.Contains(r.Detail, "retry succeeded")
+		}
 	}
-	if strings.Count(whyOut, "reconcile: inconclusive") < 3 {
-		t.Fatalf("expected at least 3 inconclusive reconcile attempts logged (one per simulated not-found failure), got: %s", whyOut)
+	if inconclusive < 3 {
+		t.Fatalf("expected at least 3 inconclusive reconcile attempts logged (one per simulated not-found failure), got: %s", text)
 	}
-	if !strings.Contains(whyOut, "reconcile: applied") || !strings.Contains(whyOut, "retry succeeded") {
-		t.Fatalf("expected a final 'reconcile: applied ... retry succeeded' entry, got: %s", whyOut)
+	if !retried {
+		t.Fatalf("expected a final 'reconcile: applied ... retry succeeded' entry, got: %s", text)
 	}
 }
 
@@ -195,17 +203,22 @@ func TestShip_CreateFailsNotFoundReferencingShippedDependency_BudgetExhausted_Re
 		t.Fatalf("expected the summary to show 1 shipped (role), 1 failed (attach), got: %s", shipOut)
 	}
 
-	whyOut, err := runUbx(t, env, "why", changeID, "--ledger-dir", ledgerDir)
-	if err != nil {
-		t.Fatalf("ubx why %s: %v\noutput: %s", changeID, err, whyOut)
+	why, text := whyOf(t, ledgerDir, changeID)
+	said := ""
+	for _, step := range why.Records[0].Applied.Steps {
+		for _, e := range step.Errors {
+			if e.Classification == core.ErrorTerminal {
+				said += e.Message
+			}
+		}
 	}
-	if !strings.Contains(whyOut, "error (terminal)") {
-		t.Fatalf("expected attach's own exhausted retry to surface as a terminal error, got: %s", whyOut)
+	if said == "" {
+		t.Fatalf("expected attach's own exhausted retry to surface as a terminal error, got: %s", text)
 	}
-	if !strings.Contains(whyOut, "cannot be found") {
-		t.Fatalf("expected the original not-found diagnostic to still be the surfaced error, got: %s", whyOut)
+	if !strings.Contains(said, "cannot be found") {
+		t.Fatalf("expected the original not-found diagnostic to still be the surfaced error, got: %s", text)
 	}
-	if !strings.Contains(whyOut, "does not appear to exist") {
-		t.Fatalf("expected UBI-93's own honest early-bailout wording, got: %s", whyOut)
+	if !strings.Contains(said, "does not appear to exist") {
+		t.Fatalf("expected UBI-93's own honest early-bailout wording, got: %s", text)
 	}
 }

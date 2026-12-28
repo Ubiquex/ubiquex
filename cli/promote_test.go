@@ -427,13 +427,9 @@ func TestWhy_RendersPromotionSource(t *testing.T) {
 		{Kind: "promotion", Ref: strings.Repeat("8", 64), Base: "staging"},
 	}).ID
 
-	out, err := runUbx(t, nil, "why", id, "--ledger-dir", ledgerDir)
-	if err != nil {
-		t.Fatalf("ubx why: %v\noutput: %s", err, out)
-	}
-	want := "source: promoted from staging/" + displayHash(strings.Repeat("8", 64), false)
-	if !strings.Contains(out, want) {
-		t.Errorf("expected why to render %q, got:\n%s", want, out)
+	why, text := whyOf(t, ledgerDir, id)
+	if s := why.Records[0].Sources; len(s) != 1 || s[0].Kind != "promotion" || s[0].Base != "staging" || s[0].Ref != strings.Repeat("8", 64) {
+		t.Errorf("expected why to name what it was promoted from, got:\n%s", text)
 	}
 }
 

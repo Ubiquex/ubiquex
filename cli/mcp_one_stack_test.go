@@ -577,13 +577,13 @@ func TestMCP_AlteredEntryKeepsItsOwnError(t *testing.T) {
 // TestCLI_StillWorksOnASharedLedger: ADR 0011 is about MCP. The refusals
 // send a person to the CLI, so it has to work there.
 func TestCLI_StillWorksOnASharedLedger(t *testing.T) {
-	payments, paymentsAddr, _, billingAddr := sharedLedger(t)
+	payments, _, _, billingAddr := sharedLedger(t)
 	for _, args := range [][]string{
-		{"status", "--stack", "payments"},
-		{"history", "--stack", "payments"},
-		{"why", paymentsAddr},
-		{"why", billingAddr},
 		{"verify"},
+		{"verify", "--stack", "payments"},
+		{"stats"},
+		{"scan", "--stack", "payments", "--provider", fakeProviderBinary},
+		{"scan", "--stack", "billing", "--provider", fakeProviderBinary},
 	} {
 		if out, err := runUbx(t, nil, append(args, "--ledger-dir", payments)...); err != nil {
 			t.Errorf("ubx %v: %v\n%s", args, err, out)

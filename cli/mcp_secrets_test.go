@@ -196,9 +196,6 @@ func TestSecrets_ValueGoesOnlyToTheProvider(t *testing.T) {
 					call("schema", "schema", map[string]any{"type": "fake_widget"})
 					call("scan", "scan", map[string]any{"address": widgetBAddr})
 					say("stacks", toolTextContent(t, callTool(t, h.session, "stacks", map[string]any{})))
-					cli("why", ledgerHead(t, h.root))
-					cli("why", ledgerHead(t, h.root), "--json")
-					cli("history", "--stack", "payments")
 					cli("verify")
 				})
 				say("stdout and stderr", output)
@@ -442,8 +439,10 @@ func TestSecrets_LaterChanges(t *testing.T) {
 		`set from {"$secret":{"name":"db_password"}}`, `after   {"$secret":{"name":"other"}}`, `It sets something from "other"`,
 		"You approve the names, not the values", "whoever controls that environment decides what is sent"})
 	modified := apply(change("the other password", renamed))
-	if out, err := runUbx(t, nil, "why", modified, "--ledger-dir", h.root); err != nil || !strings.Contains(out, "password: (redacted) $secret:db_password -> $secret:other") {
-		t.Errorf("ubx why: %v\n%s", err, out)
+	if c := h.why(t, map[string]any{"subject": modified}).Records[0].Changes[0].Attributes; !slices.ContainsFunc(c, func(a whyServedAttrChange) bool {
+		return a.Path == "password" && strings.Contains(string(a.Before), `"$redacted"`) && strings.Contains(string(a.After), `"other"`)
+	}) {
+		t.Errorf("why: %+v", c)
 	}
 	refs(`{"password":{"$secret":{"name":"other"}}}`)
 	if got := atProvider(t, "b"); !strings.Contains(got, otherValue) {

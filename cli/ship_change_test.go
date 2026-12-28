@@ -2,6 +2,7 @@ package cli
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -95,14 +96,11 @@ func TestResolveAcceptShip_CreateChain_RealFakeProvider(t *testing.T) {
 		t.Fatalf("expected mirror to show shipped (aligned with a trailing pad space), got: %s", shipOut)
 	}
 
-	whyOut, err := runUbx(t, env, "why", changeID, "--ledger-dir", ledgerDir)
-	if err != nil {
-		t.Fatalf("ubx why: %v\noutput: %s", err, whyOut)
+	why, text := whyOf(t, ledgerDir, changeID)
+	if a := why.Records[0].Applied; a == nil || a.Attempts != 1 {
+		t.Fatalf("expected why to have ship history for a change proposal, got: %s", text)
 	}
-	if !strings.Contains(whyOut, "attempt 1") {
-		t.Fatalf("expected why to render ship history for a change proposal, got: %s", whyOut)
-	}
-	if !strings.Contains(whyOut, "payments.fake_widget.mirror") {
-		t.Fatalf("expected why's ship history to mention mirror, got: %s", whyOut)
+	if !slices.ContainsFunc(why.Records[0].Applied.Steps, func(s whyServedSteps) bool { return s.Address == "payments.fake_widget.mirror" }) {
+		t.Fatalf("expected why's ship history to mention mirror, got: %s", text)
 	}
 }

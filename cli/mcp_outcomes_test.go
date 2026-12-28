@@ -233,22 +233,15 @@ func TestMCPHistory_ResourcesAreLimited(t *testing.T) {
 	}
 }
 
-// TestMCP_LastChangeIsOneThatTookEffect: state and `ubx status` name the
+// TestMCP_LastChangeIsOneThatTookEffect: state names the
 // create, not the destroy that was refused after it, and stacks does not
 // list the resource as destroyed.
 func TestMCP_LastChangeIsOneThatTookEffect(t *testing.T) {
 	h, created, _ := refusedDestroy(t)
 	var state stateJSON
 	callToolJSON(t, h.session, "state", map[string]any{"stack": "payments"}, &state)
-	printed, err := runUbx(t, nil, "status", "--ledger-dir", h.root, "--json")
-	if err != nil {
-		t.Fatalf("ubx status: %v\n%s", err, printed)
-	}
-	var status statusJSON
-	if err := json.Unmarshal([]byte(printed), &status); err != nil {
-		t.Fatal(err)
-	}
-	for what, resources := range map[string][]statusResourceJSON{"state": state.Resources, "ubx status": status.Resources} {
+	{
+		what, resources := "state", state.Resources
 		found := false
 		for _, r := range resources {
 			if r.Address.Name == "b" {

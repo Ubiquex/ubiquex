@@ -5,8 +5,12 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ubiquex/ubiquex/core"
+	"github.com/ubiquex/ubiquex/core/executor"
 )
 
 // TestDestroy_HappyPath_ShipsAndTombstones is UBI-49 finding #7's own
@@ -53,15 +57,12 @@ func TestDestroy_HappyPath_ShipsAndTombstones(t *testing.T) {
 	// known from mustExtractPlanHash, above) is reused directly rather
 	// than re-extracting it from ship's own "accepted <hash>" line, which
 	// only ever prints the short form now (UBI-49 polish).
-	whyOut, err := runUbx(t, env, "why", hash, "--ledger-dir", ledgerDir)
-	if err != nil {
-		t.Fatalf("ubx why %s: %v\noutput: %s", hash, err, whyOut)
+	why, text := whyOf(t, ledgerDir, hash)
+	if c := why.Records[0].Changes; len(c) != 1 || c[0].Address != addr || c[0].Op != "destroy" || c[0].Outcome != outcomeApplied {
+		t.Fatalf("expected the destroy of %s as applied, got: %s", addr, text)
 	}
-	if !strings.Contains(whyOut, addr+" destroy") {
-		t.Fatalf("expected a \"%s destroy\" line, got: %s", addr, whyOut)
-	}
-	if !strings.Contains(whyOut, "(destroyed)") {
-		t.Fatalf("expected the terminal transition annotated \"(destroyed)\", got: %s", whyOut)
+	if steps := why.Records[0].Applied.Steps; len(steps) != 1 || !slices.ContainsFunc(steps[0].ReadBacks, func(r core.ReconciliationAttempt) bool { return r.Outcome == executor.OutcomeDestroyed }) {
+		t.Fatalf("expected a read-back that says %s, got: %s", executor.OutcomeDestroyed, text)
 	}
 }
 

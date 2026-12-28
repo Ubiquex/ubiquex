@@ -304,13 +304,11 @@ func servedPayments(t *testing.T, root string) *servedStack {
 }
 
 // TestWhyAddress_ListsOnlyTheStacksOwnProposals: billing's change that
-// read payments' resource is not payments' history. The CLI lists it, as
-// before.
+// read payments' resource is not payments' history.
 func TestWhyAddress_ListsOnlyTheStacksOwnProposals(t *testing.T) {
 	payments, paymentsAddr := servedFixtureStack(t)
 	st := servedPayments(t, payments)
 	pinAcross(t, payments, "billing", payments, paymentsAddr)
-	reader := ledgerHead(t, payments)
 
 	w, err := whyDirect(t, st, paymentsAddr, "")
 	if err != nil || len(w.Records) != 1 || w.Records[0].Kind != core.KindAdoption || w.Verdict != verdictNotReverifiable || !strings.Contains(w.VerdictWhy, "approved by") {
@@ -323,10 +321,6 @@ func TestWhyAddress_ListsOnlyTheStacksOwnProposals(t *testing.T) {
 	}
 	if own := ownProposals(touched, "payments"); len(own) != 1 || own[0].Stack != "payments" {
 		t.Errorf("ownProposals kept %d", len(own))
-	}
-	out, err := runUbx(t, nil, "why", paymentsAddr, "--ledger-dir", payments, "--json")
-	if err != nil || !strings.Contains(out, reader) {
-		t.Errorf("ubx why no longer lists billing's change: %v\n%s", err, out)
 	}
 }
 

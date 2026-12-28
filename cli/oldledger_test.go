@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -123,9 +124,10 @@ func TestOldLedger_WhatItSays(t *testing.T) {
 	if len(why.Attributes) != 1 || !strings.Contains(string(why.Attributes[0].Value), "$unsettled") || why.Records[*why.Attributes[0].SetBy].Proposal != oldBeside {
 		t.Errorf("why: %+v", why.Attributes)
 	}
-	for name, says := range map[string]string{"changed": `keyed["x.y"].label:`, "beside": `keyed["x.y"]:`} {
-		if text := ubx(t, "blame", oldAddr(name), "--ledger-dir", h.root); !strings.Contains(text, says) {
-			t.Errorf("ubx blame does not have %s:\n%s", says, text)
+	for name, path := range map[string]string{"changed": `keyed["x.y"].label`, "beside": `keyed["x.y"]`} {
+		callToolJSON(t, h.session, "why", obj{"stack": "payments", "subject": oldAddr(name)}, &why)
+		if !slices.ContainsFunc(why.Attributes, func(a whyServedAttribute) bool { return a.Path == path }) {
+			t.Errorf("why does not have %s: %+v", path, why.Attributes)
 		}
 	}
 
@@ -174,9 +176,6 @@ func TestOldLedger_WrongPlace(t *testing.T) {
 			var why whyServedJSON
 			callToolJSON(t, h.session, "why", obj{"stack": "payments", "subject": subject}, &why)
 			check("why "+subject, why.Records[0].WrongPlace, only)
-			if text := ubx(t, "why", subject, "--ledger-dir", h.root); strings.Contains(text, "wrong place: 1 change(s)") != (len(only) == 1) {
-				t.Errorf("ubx why %s: %s", subject, text)
-			}
 		}
 	}
 }

@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"strings"
+	"slices"
 	"testing"
 )
 
@@ -146,12 +146,9 @@ func TestRestore_ExactState_CreateModifyDestroy_RealFakeProvider(t *testing.T) {
 	// destructive proposal (cli/accept.go) -- restore gets no exemption.
 	acceptShipRestore(t, ledgerDir, env, restoreID)
 
-	whyOut, err := runUbx(t, nil, "why", "payments.fake_widget.a", "--ledger-dir", ledgerDir)
-	if err != nil {
-		t.Fatalf("ubx why: %v", err)
-	}
-	if !strings.Contains(whyOut, "restored ledger head") {
-		t.Fatalf("expected ubx why to render the restore provenance, got:\n%s", whyOut)
+	why, text := whyOf(t, ledgerDir, "payments.fake_widget.a")
+	if !slices.ContainsFunc(why.Records[0].Sources, func(s whyServedSource) bool { return s.Kind == "restore" }) {
+		t.Fatalf("expected why to have the restore provenance, got:\n%s", text)
 	}
 }
 

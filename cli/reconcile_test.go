@@ -168,9 +168,8 @@ func TestReconcile_Keep(t *testing.T) {
 			t.Errorf("%s, which nobody changed: %+v, %s", path, a.Attributes, a.VerdictWhy)
 		}
 	}
-	withConfigSearchDir(t, h.root)
 	for _, subject := range []string{vaultAddr, p.ProposalHash} {
-		saysAll(t, "ubx why "+subject, ubx(t, "why", subject, "--ledger-dir", h.root), []string{"changed outside ubx; what was approved is keeping it"})
+		saysAll(t, "why "+subject, h.why(t, obj{"subject": subject}).VerdictWhy, []string{"this was changed outside ubx, and not by it. What the verdict is about is keeping it"})
 	}
 
 	vaultApplied(t, h, destroyed("b"))
@@ -628,8 +627,6 @@ func TestReconcile_GoneIsKept(t *testing.T) {
 	}
 	w := h.why(t, obj{"subject": vaultAddr})
 	saysAll(t, "why", w.VerdictWhy, []string{"it is gone, and ubx did not destroy it"})
-	withConfigSearchDir(t, h.root)
-	saysAll(t, "ubx why", ubx(t, "why", vaultAddr, "--ledger-dir", h.root), []string{"gone outside ubx; what was approved is recording that"})
 	if got := scanned(t, h); got.Status != scanNotFound {
 		t.Errorf("%+v", got)
 	}

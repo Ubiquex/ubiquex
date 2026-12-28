@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/core/resolver"
 	"github.com/ubiquex/ubiquex/provider"
 )
@@ -81,12 +82,8 @@ func TestResolveAccept_SimpleCreate(t *testing.T) {
 	}
 	changeID := mustExtractID(t, acceptOut)
 
-	whyOut, err := runUbx(t, env, "why", changeID, "--ledger-dir", ledgerDir)
-	if err != nil {
-		t.Fatalf("ubx why (change): %v\noutput: %s", err, whyOut)
-	}
-	if !strings.Contains(whyOut, "change") {
-		t.Fatalf("why output missing change kind: %s", whyOut)
+	if why, text := whyOf(t, ledgerDir, changeID); why.Records[0].Kind != core.KindChange {
+		t.Fatalf("why output missing change kind: %s", text)
 	}
 }
 

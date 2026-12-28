@@ -123,8 +123,7 @@ func shownEverywhere(t *testing.T, h *changeHarness, created, modified string) m
 		}
 		shown["the page of "+id] = page
 	}
-	for _, args := range [][]string{{"why", created}, {"why", modified}, {"why", vaultAddr}, {"status", "--stack", "payments"}, {"verify"},
-		{"why", modified, "--json"}, {"status", "--json"}, {"verify", "--json"}} {
+	for _, args := range [][]string{{"verify"}, {"verify", "--json"}} {
 		out, err := runUbx(t, nil, append(args, "--ledger-dir", h.root)...)
 		if err != nil {
 			t.Errorf("ubx %v: %v\n%s", args, err, out)
@@ -177,7 +176,7 @@ func TestClear_NothingShowsWhatTheLedgerHoldsInClear(t *testing.T) {
 		t.Errorf("sensitive.json: %v\n%s", err, places)
 	}
 
-	for _, args := range [][]string{{"verify"}, {"status", "--drift", "--provider", fakeProviderBinary}, {"scan", "--provider", fakeProviderBinary}} {
+	for _, args := range [][]string{{"verify"}, {"scan", "--provider", fakeProviderBinary}} {
 		text, err := runUbx(t, nil, append(args, "--stack", "payments", "--ledger-dir", h.root)...)
 		if err != nil {
 			t.Errorf("ubx %v: %v\n%s", args, err, text)

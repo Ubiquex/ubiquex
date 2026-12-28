@@ -319,27 +319,8 @@ func TestMCP_ListsWhatStateFinds(t *testing.T) {
 	for _, r := range scanned.Resources {
 		fromScan = append(fromScan, r.Address)
 	}
-	cli := func(into any, args ...string) {
-		t.Helper()
-		out, err := runUbx(t, nil, append(args, "--ledger-dir", root, "--json")...)
-		if err != nil {
-			t.Fatalf("%v: %v\n%s", args, err, out)
-		}
-		if err := json.Unmarshal([]byte(out), into); err != nil {
-			t.Fatalf("%v: %v\n%s", args, err, out)
-		}
-	}
-	var status statusJSON
-	cli(&status, "status")
-	var inventory addressesJSON
-	cli(&inventory, "addresses")
-	var fromAddresses []string
-	for _, e := range inventory.Entries {
-		fromAddresses = append(fromAddresses, e.Address.Stack+"."+e.Address.Type+"."+e.Address.Name)
-	}
 	for what, got := range map[string][]string{
 		"stacks": listed.Stacks[0].Resources, "state": fromStatus(whole.statusJSON), "scan": fromScan,
-		"ubx status": fromStatus(status), "ubx addresses": fromAddresses,
 	} {
 		if g := names(got); g != want {
 			t.Errorf("%s lists %q, want %q", what, g, want)
