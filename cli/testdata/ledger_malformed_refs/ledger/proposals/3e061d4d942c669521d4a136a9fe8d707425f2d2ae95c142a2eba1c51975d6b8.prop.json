@@ -1,0 +1,69 @@
+{
+  "schema_version": 3,
+  "id": "3e061d4d942c669521d4a136a9fe8d707425f2d2ae95c142a2eba1c51975d6b8",
+  "stack": "payments",
+  "parent": "",
+  "kind": "change",
+  "intent": {
+    "summary": "add a and b"
+  },
+  "delta": {
+    "creates": [
+      {
+        "config": {
+          "name": "vault-a"
+        },
+        "name": "a",
+        "provider": {
+          "source": "",
+          "version": ""
+        },
+        "stack": "payments",
+        "type": "fake_vault"
+      },
+      {
+        "config": {
+          "groups": {
+            "computed": {
+              "$computed": "payments.fake_vault.a.id"
+            },
+            "cross": {
+              "$cross": "network.fake_vault.a.id"
+            },
+            "ref": {
+              "$ref": "payments.fake_vault.a.id"
+            }
+          },
+          "name": "vault-b",
+          "note": "{\"Resource\":{\"$ref\":\"payments.fake_vault.a.id\"}}"
+        },
+        "name": "b",
+        "provider": {
+          "source": "",
+          "version": ""
+        },
+        "stack": "payments",
+        "type": "fake_vault"
+      }
+    ]
+  },
+  "resolution": {
+    "resolved_at": "2026-12-28T17:19:36Z"
+  },
+  "cost_delta": {
+    "monthly_usd": 0
+  },
+  "blast_radius": {
+    "creates": 2,
+    "modifies": 0,
+    "destroys": 0
+  },
+  "acceptance": {
+    "method": "local",
+    "approvers": [
+      "root"
+    ],
+    "accepted_at": "2026-12-28T17:19:36Z"
+  },
+  "status": "accepted"
+}

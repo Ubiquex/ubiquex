@@ -1496,8 +1496,8 @@ func substituteComputed(v interface{}, resultsByAddr map[string]json.RawMessage)
 		}
 		return out, nil
 	case string:
-		var decoded interface{}
-		if err := json.Unmarshal([]byte(t), &decoded); err != nil || !containsComputedMarker(decoded) {
+		decoded, err := core.DecodeEmbedded(t)
+		if err != nil || !containsComputedMarker(decoded) {
 			return t, nil
 		}
 		substituted, err := substituteComputed(decoded, resultsByAddr)

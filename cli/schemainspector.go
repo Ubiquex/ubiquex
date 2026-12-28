@@ -51,6 +51,11 @@ func (s schemaInspectorAdapter) IsComputedAt(typeName, path string) bool {
 	return s.schemas.Resources[typeName].IsComputedAt(path)
 }
 
+// TakesKey satisfies resolver.KeyPlacer.
+func (s schemaInspectorAdapter) TakesKey(typeName, path, key string) bool {
+	return s.schemas.Resources[typeName].TakesKey(path, key)
+}
+
 func (s schemaInspectorAdapter) IsSensitive(typeName, attrPath string) bool {
 	rs, ok := s.schemas.Resources[typeName]
 	if !ok {

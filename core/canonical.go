@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"sort"
 	"strconv"
 	"strings"
@@ -141,6 +142,22 @@ func CanonicalJSONBytes(raw []byte) ([]byte, error) {
 		return nil, fmt.Errorf("decode json: %w", err)
 	}
 	return CanonicalJSON(generic)
+}
+
+// DecodeEmbedded decodes the JSON that a string attribute has in it, such as a
+// policy. A number stays as it was written, because what is decoded is written
+// back into the attribute after a reference in it is resolved.
+func DecodeEmbedded(s string) (interface{}, error) {
+	dec := json.NewDecoder(strings.NewReader(s))
+	dec.UseNumber()
+	var v interface{}
+	if err := dec.Decode(&v); err != nil {
+		return nil, err
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return nil, errors.New("more than one JSON value")
+	}
+	return v, nil
 }
 
 // canonicalizeNumbers walks a generic JSON value (as decoded with

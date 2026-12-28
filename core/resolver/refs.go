@@ -33,22 +33,16 @@ const (
 // present at all.
 var markerKeys = []string{markerRef, markerCross, markerSecret, markerComputed, markerEphemeral}
 
-// isAnyMarkerShape reports whether v is a single-key object whose one
-// key is a recognized marker key -- the shape-only check asMarker/
-// isComputedMarker/isEphemeralMarker each already perform for one
-// specific key, generalized to "is this ANY marker at all" for
-// containsMarker's own walk, which doesn't care which marker it finds.
+// isAnyMarkerShape reports whether v is a marker, whichever it is, for
+// containsMarker's own walk, which doesn't care which one it finds. A $ref
+// of an OpenAPI document is none, so the string it is in stays as it is.
 func isAnyMarkerShape(v interface{}) bool {
-	m, ok := v.(map[string]interface{})
-	if !ok || len(m) != 1 {
-		return false
-	}
 	for _, k := range markerKeys {
-		if _, ok := m[k]; ok {
+		if _, ok := asMarker(v, k); ok {
 			return true
 		}
 	}
-	return false
+	return isEphemeralMarker(v)
 }
 
 // containsMarker reports whether v (an already-decoded JSON value)
@@ -146,7 +140,10 @@ func unsafeToEmbedSecret(v interface{}) bool {
 // asMarker reports whether v is exactly {key: inner-object} -- one key,
 // mirroring core.RedactedMarkerKey's own "$redacted" recognition
 // convention (core/redacted.go's isRedactedMarker): any other shape
-// (additional keys, a non-object value under the key) is not a marker.
+// (additional keys, a non-object value under the key) is not a marker. A
+// $ref has to have a "to" as well: a JSON Schema can have a property that is
+// called $ref. checkIntentMarkers has refused what was meant as a marker and
+// is not one, so what is none here is somebody else's.
 func asMarker(v interface{}, key string) (map[string]interface{}, bool) {
 	m, ok := v.(map[string]interface{})
 	if !ok || len(m) != 1 {
@@ -157,7 +154,7 @@ func asMarker(v interface{}, key string) (map[string]interface{}, bool) {
 		return nil, false
 	}
 	innerMap, ok := inner.(map[string]interface{})
-	if !ok {
+	if _, hasTo := innerMap["to"]; !ok || key == markerRef && !hasTo {
 		return nil, false
 	}
 	return innerMap, true
@@ -292,8 +289,7 @@ func scanRefEdges(v interface{}, batch map[string]*batchEntry) ([]string, error)
 				}
 			}
 		case string:
-			var decoded interface{}
-			if err := json.Unmarshal([]byte(t), &decoded); err == nil && containsMarker(decoded) {
+			if decoded, err := core.DecodeEmbedded(t); err == nil && containsMarker(decoded) {
 				return walk(decoded)
 			}
 		}
@@ -446,18 +442,10 @@ func resolveValue(v interface{}, path, typeName, from string, l *core.Ledger, sc
 	}
 }
 
-// resolveStringValue handles a config leaf that arrived as a JSON
-// string -- UBI-63 bug 1's own two-part fix. First, a hard refusal for
-// a string that LOOKS like a mis-encoded marker attempt (starts with a
-// recognized marker key + ":", e.g. "$ref:payments.aws_iam_role.
-// ci-runner.arn") -- the exact shape an earlier version of this
-// project's own md-medium intent pipeline was (wrongly) instructed to
-// produce, confirmed live: this must never silently reach a real
-// provider as a broken literal, regardless of which upstream producer
-// made the mistake or whether intentprovider/claude's own system prompt
-// has since been fixed (ubiquex-knowledge/records/resolver-adversarial.md's own "hard
-// refusal, not a silent pass-through" standard). Second, the
-// "JSON-embedded refs" amendment: a string that parses as JSON AND
+// resolveStringValue handles a config leaf that arrived as a JSON string. One
+// that looks like a mis-encoded marker ("$ref:payments.aws_iam_role.a.arn") is
+// refused before this, by checkIntentMarkers. Here is the "JSON-embedded
+// refs" amendment: a string that parses as JSON AND
 // carries a marker somewhere within (typically an IAM policy document
 // with a $ref standing in for what would otherwise be a literal ARN,
 // since the provider's own schema still wants a single opaque string
@@ -478,20 +466,8 @@ func resolveValue(v interface{}, path, typeName, from string, l *core.Ledger, sc
 // unsafeToEmbedSecret gates this re-encode now; see its own doc comment
 // for why $computed was removed from that check and $secret wasn't.
 func resolveStringValue(t, path, typeName, from string, l *core.Ledger, schema SchemaInspector, batch map[string]*batchEntry, destroyAddrs map[string]bool, scope LedgerScope) (interface{}, []core.ResolutionInput, error) {
-	for _, key := range markerKeys {
-		prefix := key + ":"
-		if strings.HasPrefix(t, prefix) {
-			if schema.IsSensitive(typeName, path) {
-				return nil, nil, fmt.Errorf("%w: %s.%s -- wire markers are objects, e.g. {\"$secret\": {\"name\": \"...\"}}, never a string prefixed with %q",
-					ErrMarkerStringLiteral, typeName, path, prefix)
-			}
-			return nil, nil, fmt.Errorf("%w: %s.%s: %q -- wire markers are objects, e.g. {\"$ref\": {\"to\": \"...\"}}, never a string prefixed with %q",
-				ErrMarkerStringLiteral, typeName, path, t, prefix)
-		}
-	}
-
-	var decoded interface{}
-	if err := json.Unmarshal([]byte(t), &decoded); err != nil || !containsMarker(decoded) {
+	decoded, err := core.DecodeEmbedded(t)
+	if err != nil || !containsMarker(decoded) {
 		return t, nil, nil
 	}
 
@@ -635,8 +611,7 @@ func referencesIn(e *batchEntry, batch map[string]*batchEntry) ([]core.Reference
 				}
 			}
 		case string:
-			var doc interface{}
-			if json.Unmarshal([]byte(t), &doc) == nil && containsMarker(doc) {
+			if doc, err := core.DecodeEmbedded(t); err == nil && containsMarker(doc) {
 				return walk(doc, path)
 			}
 		}

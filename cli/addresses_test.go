@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ubiquex/ubiquex/core"
+	"github.com/ubiquex/ubiquex/core/resolver"
 )
 
 // shipFakeWidgetCreate hand-builds and accepts+ships a kind:"change"
@@ -177,13 +178,13 @@ func TestAddresses_ActiveInventory_AttributesAndCrossForms(t *testing.T) {
 	if !strings.Contains(out, "provider: fake/widget@0.1.0") {
 		t.Fatalf("expected the provider line, got: %s", out)
 	}
-	if !strings.Contains(out, "@payments.fake_widget.widget-1.id (computed, known after ship)") {
+	if !strings.Contains(out, resolver.CrossTo(ledgerDir, "payments.fake_widget.widget-1.id")+" (computed, known after ship)") {
 		t.Fatalf("expected id marked computed, got: %s", out)
 	}
-	if !strings.Contains(out, "@payments.fake_widget.widget-1.name (always present)") {
+	if !strings.Contains(out, resolver.CrossTo(ledgerDir, "payments.fake_widget.widget-1.name")+" (always present)") {
 		t.Fatalf("expected name marked always-present, got: %s", out)
 	}
-	if !strings.Contains(out, "@payments.fake_widget.widget-1.tags (always present)") {
+	if !strings.Contains(out, resolver.CrossTo(ledgerDir, "payments.fake_widget.widget-1.tags")+" (always present)") {
 		t.Fatalf("expected tags marked always-present, got: %s", out)
 	}
 }
@@ -319,7 +320,7 @@ func TestAddresses_JSON_Shape(t *testing.T) {
 	found := map[string]bool{}
 	for _, a := range e.Attributes {
 		found[a.Name] = a.Computed
-		if a.CrossForm != "@payments.fake_widget.widget-json."+a.Name {
+		if a.CrossForm != resolver.CrossTo(ledgerDir, "payments.fake_widget.widget-json."+a.Name) {
 			t.Fatalf("unexpected cross_form: %s", a.CrossForm)
 		}
 	}
@@ -391,6 +392,46 @@ networking = "`+filepath.ToSlash(base)+`"
 	}
 	if !strings.Contains(out, "networking.fake_widget.vpc-main") {
 		t.Fatalf("expected the neighbor's own address, got: %s", out)
+	}
+
+	// What it lists is what a change takes (UBI-374).
+	reference, _, found := strings.Cut(out[strings.Index(out, `{"$cross"`):], " (")
+	if !found || !json.Valid([]byte(reference)) {
+		t.Fatalf("no $cross: %s", out)
+	}
+	intent := filepath.Join(t.TempDir(), "intent.json")
+	writeFile(t, intent, `{"schema_version":1,"kind":"ubx:intent/v1","stack":"payments","intent":{"summary":"add app"},"resources":[`+
+		`{"type":"fake_widget","name":"app","op":"create","config":{"name":`+reference+`}}]}`)
+	if out, err = runUbx(t, env, "plan", intent, "--ledger-dir", localDir, "--provider", fakeProviderBinary); err != nil {
+		t.Fatalf("ubx plan with %s: %v\n%s", reference, err, out)
+	}
+}
+
+// TestAddresses_CrossFormOfAStore: a store's address is in it without the
+// login that the config has, and a directory in full.
+func TestAddresses_CrossFormOfAStore(t *testing.T) {
+	l := core.Open(t.TempDir())
+	shipFakeWidgetCreate(t, l, core.Address{Stack: "payments", Type: "fake_widget", Name: "a"}, "w-a")
+	mirror, _ := addressesMirrorEnv(t)
+	t.Setenv("FAKEPROVIDER_MODE", "ok-v6")
+	t.Setenv("UBX_PROVIDER_MIRROR", mirror)
+	entries, err := l.Addresses("payments", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	here, err := filepath.Abs("ledgers")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for ref, want := range map[string]string{"s3://key:hunter2@acme/prod/payments/?endpoint=https%3A%2F%2Fs3.internal&region=eu-west-1": "s3://acme/prod/payments/?endpoint=https%3A%2F%2Fs3.internal&region=eu-west-1", "ledgers": here} {
+		listing, err := buildAddressListing(t.Context(), l, ref, entries)
+		if err != nil {
+			t.Fatal(err)
+		}
+		attr := listing.Entries[0].Attributes[0]
+		if got := attr.CrossForm; got != `{"$cross": {"ledger_dir": "`+want+`", "to": "payments.fake_widget.a.`+attr.Name+`"}}` {
+			t.Errorf("%s: %s", ref, got)
+		}
 	}
 }
 

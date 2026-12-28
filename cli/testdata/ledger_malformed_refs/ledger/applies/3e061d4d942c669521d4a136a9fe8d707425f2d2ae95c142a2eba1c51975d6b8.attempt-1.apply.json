@@ -1,0 +1,116 @@
+{
+  "schema_version": 2,
+  "id": "358180e2f00758aaca11fe1a8923c7bc8271f42f83e21f723493c4987ebb3479",
+  "proposal": "3e061d4d942c669521d4a136a9fe8d707425f2d2ae95c142a2eba1c51975d6b8",
+  "parent": "",
+  "attempt": 1,
+  "acceptance_tier": "convenience",
+  "resources": [
+    {
+      "address": {
+        "stack": "payments",
+        "type": "fake_vault",
+        "name": "a"
+      },
+      "transitions": [
+        {
+          "state": "pending",
+          "at": "2026-12-28T17:19:36Z"
+        },
+        {
+          "state": "in_flight",
+          "at": "2026-12-28T17:19:36Z"
+        },
+        {
+          "state": "applied",
+          "at": "2026-12-28T17:19:36Z"
+        }
+      ],
+      "provider_result": {
+        "api_key": null,
+        "deep": null,
+        "groups": null,
+        "hosts": null,
+        "id": "vault-vault-a",
+        "keyed": null,
+        "login": [],
+        "many": null,
+        "name": "vault-a",
+        "note": null,
+        "one": null,
+        "password": null,
+        "report": null,
+        "settings": null,
+        "skip_snapshot": null,
+        "some": null,
+        "tags": null,
+        "zone": null
+      },
+      "lookup": {
+        "id": "vault-vault-a",
+        "name": "vault-a"
+      }
+    },
+    {
+      "address": {
+        "stack": "payments",
+        "type": "fake_vault",
+        "name": "b"
+      },
+      "transitions": [
+        {
+          "state": "pending",
+          "at": "2026-12-28T17:19:36Z"
+        },
+        {
+          "state": "in_flight",
+          "at": "2026-12-28T17:19:36Z"
+        },
+        {
+          "state": "applied",
+          "at": "2026-12-28T17:19:36Z"
+        }
+      ],
+      "provider_result": {
+        "api_key": null,
+        "deep": null,
+        "groups": {
+          "computed": null,
+          "cross": {
+            "$cross": "network.fake_vault.a.id"
+          },
+          "ref": {
+            "$ref": "payments.fake_vault.a.id"
+          }
+        },
+        "hosts": null,
+        "id": "vault-vault-b",
+        "keyed": null,
+        "login": [],
+        "many": null,
+        "name": "vault-b",
+        "note": "{\"Resource\":{\"$ref\":\"payments.fake_vault.a.id\"}}",
+        "one": null,
+        "password": null,
+        "report": null,
+        "settings": null,
+        "skip_snapshot": null,
+        "some": null,
+        "tags": null,
+        "zone": null
+      },
+      "lookup": {
+        "id": "vault-vault-b",
+        "name": "vault-b"
+      }
+    }
+  ],
+  "summary": {
+    "outcome": "applied",
+    "started_at": "2026-12-28T17:19:36Z",
+    "finished_at": "2026-12-28T17:19:36Z",
+    "resources_applied": 2,
+    "resources_failed": 0,
+    "resources_still_unknown": 0
+  }
+}
