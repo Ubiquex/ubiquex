@@ -306,6 +306,15 @@ func TestApply_RefusesAnotherVersion(t *testing.T) {
 				if out := s.plan(t, change("three", noted("three"))); len(out.UnappliedChanges) != 0 {
 					t.Errorf("a new plan names %+v", out.UnappliedChanges)
 				}
+				intent, err := json.Marshal(obj{"schema_version": 1, "kind": "ubx:intent/v1", "stack": "payments", "intent": obj{"summary": "three"}, "resources": []any{noted("three")}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				file := filepath.Join(t.TempDir(), "three.json")
+				writeFile(t, file, string(intent))
+				if out := ubx(t, "plan", file, "--ledger-dir", s.root); strings.Contains(out, hash[:12]) {
+					t.Errorf("ubx plan names it: %s", out)
+				}
 
 				s.pin(t, "ubiquex", "1.4.0")
 				if out := s.apply(t, hash); out.Outcome != outcomeApplied {
