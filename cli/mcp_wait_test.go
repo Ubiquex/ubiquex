@@ -333,7 +333,7 @@ func TestApplyWaits_NobodyListens(t *testing.T) {
 				return nil, func() bool { return true }
 			}
 			st.plans.keep(p.ProposalHash, draft, data)
-			if err := awaitAnswer(c.ctx, st, p.ProposalHash); err == nil || !strings.Contains(err.Error(), want) {
+			if err := awaitAnswer(c.ctx, st, p.ProposalHash, &callWait{set: st.set}); err == nil || !strings.Contains(err.Error(), want) {
 				t.Fatalf("%v, want %q", err, want)
 			}
 		}
@@ -412,7 +412,7 @@ func TestApplyWaits_ADeclineStandsForTheCall(t *testing.T) {
 		st.plans.keep(p.ProposalHash, draft, data)
 		return nil, func() bool { return true }
 	}
-	if err := awaitAnswer(context.Background(), st, p.ProposalHash); err == nil || !strings.HasSuffix(err.Error(), "The reason they gave: no") {
+	if err := awaitAnswer(context.Background(), st, p.ProposalHash, &callWait{set: st.set}); err == nil || !strings.HasSuffix(err.Error(), "The reason they gave: no") {
 		t.Errorf("apply hears %v", err)
 	}
 }
@@ -453,8 +453,8 @@ func TestApplyWaits_ForAReconcile(t *testing.T) {
 	}
 }
 
-// TestApplyWaits_TwoCalls for one plan: one applies it. The other gets what a
-// second apply gets without a wait.
+// TestApplyWaits_TwoCalls for one plan: one applies it. The other waits for that
+// and returns the same.
 func TestApplyWaits_TwoCalls(t *testing.T) {
 	for range 5 {
 		g := newApplyGate(t)
@@ -465,19 +465,10 @@ func TestApplyWaits_TwoCalls(t *testing.T) {
 		w.hasBegun(t)
 		w.hasBegun(t)
 		g.submitForm(t, p, form)
-		applied := 0
-		for _, a := range []applyAnswer{answerOf(t, one), answerOf(t, two)} {
-			switch {
-			case strings.Contains(a.text, `"outcome":"applied"`):
-				applied++
-			case strings.Contains(a.text, `"outcome":"already_applied"`):
-			case a.isError && strings.Contains(a.text, "another apply of this stack is running"):
-			default:
-				t.Errorf("%+v", a)
-			}
-		}
-		if applied != 1 {
-			t.Errorf("%d calls applied it", applied)
+		a, b := answerOf(t, one), answerOf(t, two)
+		requireOutcome(t, a, outcomeApplied)
+		if a != b {
+			t.Errorf("they return\n%+v\n%+v", a, b)
 		}
 		g.appliedOnce(t, p.ProposalHash)
 		check()

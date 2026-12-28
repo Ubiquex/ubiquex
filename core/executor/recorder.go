@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/ubiquex/ubiquex/core"
@@ -93,6 +94,18 @@ func (r *recorder) persist() error {
 		return fmt.Errorf("ship: %w", err)
 	}
 	return nil
+}
+
+// sending records that the provider is about to be asked for ra. If the ledger
+// can't be written, nothing may be sent, and ra stays as it was.
+func (r *recorder) sending(ctx context.Context, ra *core.ResourceApply) error {
+	r.transition(ctx, ra, core.ResourceInFlight, "")
+	err := r.persist()
+	if err == nil {
+		return nil
+	}
+	r.mutate(ra, func(ra *core.ResourceApply) { ra.Transitions = ra.Transitions[:len(ra.Transitions)-1] })
+	return fmt.Errorf("%w. So the provider was not asked to change %s", err, ra.Address)
 }
 
 // transition mutates ra's own Transitions (recordTransition's existing
@@ -226,4 +239,36 @@ func (r *recorder) snapshotResults() map[string]json.RawMessage {
 		m[k] = v
 	}
 	return m
+}
+
+// unsaved is err, which ended the attempt because the ledger could not be
+// written, with what this attempt knows of the changes it had sent. The ledger
+// may say no more of them than that they were asked for, and nobody else knows
+// what came of it (UBI-368). Call it when nothing else runs.
+func (r *recorder) unsaved(err error) error {
+	if err == nil {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var known []string
+	for _, ra := range r.rec.Resources {
+		sent := false
+		for _, t := range ra.Transitions {
+			sent = sent || t.State == core.ResourceInFlight
+		}
+		if !sent {
+			continue
+		}
+		state, _ := ra.LastState()
+		of := fmt.Sprintf("%s is %s", ra.Address, state)
+		if state == core.ResourceApplied && len(ra.Lookup) > 0 {
+			of += ", and the provider finds it by " + string(ra.Lookup)
+		}
+		known = append(known, of)
+	}
+	if len(known) == 0 {
+		return err
+	}
+	return fmt.Errorf("%w. The ledger may not have what became of the changes that were sent, so keep this: %s", err, strings.Join(known, "; "))
 }

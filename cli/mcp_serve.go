@@ -17,6 +17,7 @@ import (
 
 	"github.com/ubiquex/ubiquex/approval"
 	"github.com/ubiquex/ubiquex/core"
+	"github.com/ubiquex/ubiquex/core/executor"
 	"github.com/ubiquex/ubiquex/ledgerstore"
 	"github.com/ubiquex/ubiquex/provider"
 )
@@ -48,10 +49,7 @@ type servedStack struct {
 	// plans is what the approval page may offer for st.
 	plans madePlans
 
-	// applying is held while an apply of st runs in this server. A ledger in
-	// a remote store has no apply lock (core.ApplyLocker), and an apply whose
-	// call was cancelled goes on for a while, so the next call would meet it.
-	applying sync.Mutex
+	applies applies
 
 	schemaMu sync.Mutex
 	schemas  []stackSchema
@@ -66,9 +64,12 @@ type servedStacks struct {
 	// close it.
 	stopping chan struct{}
 
-	// startTimer is time.NewTimer for how long apply waits for an answer.
-	// Tests set it, so that none has to wait that long.
+	// startTimer is time.NewTimer for how long a call of apply waits
+	// (callWait). Tests set it, so that none has to wait that long.
 	startTimer func(time.Duration) (expired <-chan time.Time, stop func() bool)
+
+	// clock measures the applies. It is nil, for the real one, but in tests.
+	clock executor.Clock
 }
 
 // servedRoots is where the served set comes from (UBI-302, decided

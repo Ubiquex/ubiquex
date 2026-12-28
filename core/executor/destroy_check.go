@@ -95,7 +95,12 @@ func checkDestroyTargets(ctx context.Context, l *core.Ledger, pool ApplierPool, 
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			c := checkDestroyTarget(ctx, l, pool, providerSource, p, n)
+			ready, done := GettingReady(ctx)
+			defer done()
+			c := checkDestroyTarget(ready, l, pool, providerSource, p, n)
+			if ready.Err() != nil { // then what it found is only that
+				c = destroyCheck{found: firstReadUnusable, err: errors.New(whyEnded(ready)), class: core.ErrorRetryable}
+			}
 			if c.found == firstReadDrifted && len(dependentsRun(n, attempts, nil)) > 0 {
 				c.found = firstReadExcused
 			}

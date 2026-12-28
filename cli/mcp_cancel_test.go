@@ -157,8 +157,8 @@ func TestApplyCancelled(t *testing.T) {
 				t.Fatalf("%+v", a)
 			}
 			before := snapshot(t, g.root)
-			saysAll(t, "another apply", g.applyError(t, hash), []string{"not applied: another apply of this stack is running", "This call changed nothing",
-				"It may be an earlier call of yours: one that was cancelled, or that your client gave up on, still finishes the resource it was changing. Call apply again shortly, with the same proposal_hash"})
+			saysAll(t, "another apply", g.applyError(t, hash), []string{"not applied by this call, which changed nothing: an earlier apply of this proposal is still running. Nothing is wrong",
+				"ing payments.fake_widget." + tt.first + ", for ", "Call apply again in a minute, with the same proposal_hash"})
 			if got := changed(before, snapshot(t, g.root)); len(got) > 0 || len(gate.asked(t)) != 1 {
 				t.Errorf("the refused one changed %v, and the provider was asked for %d changes", got, len(gate.asked(t)))
 			}
@@ -199,9 +199,7 @@ func TestApplyCancelled_BeforeTheFirst(t *testing.T) {
 	eventually(t, "the provider is started", func() bool { return g.launches(t) == 1 })
 	cancel()
 	answerOf(t, answer)
-	h := g.served.byName["payments"]
-	eventually(t, "the apply ends", h.applying.TryLock)
-	h.applying.Unlock()
+	eventually(t, "the apply ends", g.served.byName["payments"].idle)
 	check()
 	if got := changed(before, snapshot(t, g.root)); len(got) > 0 || len(gate.asked(t)) != 0 {
 		t.Errorf("it changed %v, and asked for %d changes", got, len(gate.asked(t)))
@@ -277,14 +275,13 @@ func TestApplyCancelled_RemoteStore(t *testing.T) {
 	provider := gate.hasBegun(t)
 	cancel()
 	answerOf(t, answer)
-	saysAll(t, "another apply", h.applyError(t, hash), []string{"another apply of this stack is running", "Call apply again shortly"})
+	saysAll(t, "another apply", h.applyError(t, hash), []string{"an earlier apply of this proposal is still running"})
 	if len(opened) == 0 || opened[0].Err() != nil {
 		t.Errorf("the store was opened %d time(s), with a context that is over", len(opened))
 	}
 	gate.open(t)
 	isGone(t, provider)
-	eventually(t, "the apply ends", h.served.byName["payments"].applying.TryLock)
-	h.served.byName["payments"].applying.Unlock()
+	eventually(t, "the apply ends", h.served.byName["payments"].idle)
 	s, _, err := open(context.Background(), "payments")
 	if err != nil {
 		t.Fatal(err)
@@ -292,14 +289,6 @@ func TestApplyCancelled_RemoteStore(t *testing.T) {
 	requireApply(t, recordedApply(t, core.OpenStore(s), hash), "b", "c", "this apply was cancelled")
 	if out := h.apply(t, hash); out.Outcome != outcomeApplied || len(gate.asked(t)) != 2 {
 		t.Errorf("the next one: %+v", out)
-	}
-}
-
-// TestApplyCancelled_TimeLimit: the text has the time that applies.
-// TestShip_Deadline is about what happens then.
-func TestApplyCancelled_TimeLimit(t *testing.T) {
-	if applyTimeout != 5*time.Minute {
-		t.Errorf("the description says 5 minutes, and it is %s", applyTimeout)
 	}
 }
 

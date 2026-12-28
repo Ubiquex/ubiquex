@@ -24,10 +24,13 @@ type obedient struct {
 	onSend    func()          // the provider has the request, and has done nothing yet
 	onRead    func(id string) // before a read
 	afterRead func(id string)
-	onCheck   func()              // the last thing before a change is sent: CheckApply, or the plan of a destroy
-	readErr   func() error        // instead of a read
-	sent      atomic.Int64        // changes asked for
-	refuse    func(n int64) error // instead of the nth change
+	onCheck   func()       // the last thing before a change is sent: CheckApply, or the plan of a destroy
+	readErr   func() error // instead of a read
+
+	onSchema, onConfigure func()
+
+	sent   atomic.Int64        // changes asked for
+	refuse func(n int64) error // instead of the nth change
 }
 
 func (o *obedient) ReadResource(ctx context.Context, schema any, typeName string, current json.RawMessage) (json.RawMessage, error) {
@@ -51,7 +54,20 @@ func (o *obedient) ReadResource(ctx context.Context, schema any, typeName string
 	return state, err
 }
 
+func (o *obedient) Configure(ctx context.Context, schema any, config json.RawMessage) error {
+	if o.onConfigure != nil {
+		o.onConfigure()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return o.fakeApplier.Configure(ctx, schema, config)
+}
+
 func (o *obedient) Schema(ctx context.Context) (any, map[string]any, error) {
+	if o.onSchema != nil {
+		o.onSchema()
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
@@ -439,9 +455,11 @@ func TestCancelledShip_DoesNotWaitOut(t *testing.T) {
 	d := newOneChange(t, "destroy")
 	eventualConsistencyBackoffSchedule = []time.Duration{time.Hour, time.Hour}
 	d.interrupted()
-	d.h.readErr = func(string) error { return errors.New("throttled") }
 	ctx, cancel := context.WithCancel(context.Background())
-	time.AfterFunc(20*time.Millisecond, cancel)
+	d.h.readErr = func(string) error {
+		time.AfterFunc(20*time.Millisecond, cancel)
+		return errors.New("throttled")
+	}
 	rec, err := Ship(ctx, d.l, d.pool, "", d.p)
 	if err != nil {
 		t.Fatal(err)
@@ -507,31 +525,16 @@ func TestCancelledShip_RecordsWhatItChangedElsewhere(t *testing.T) {
 	}
 }
 
-// TestShip_Deadline: a call that is still running when the time is up is given
-// up, as it was before, and nothing else starts. The record says why, as it
-// does for a cause that the caller gives.
-func TestShip_Deadline(t *testing.T) {
-	c := newCancelled(t)
-	p := c.accept(c.resolve(widgets("create", "a", "b")))
-	ctx, cancel := context.WithTimeout(c.ctx, 50*time.Millisecond)
-	defer cancel()
-	c.o.onSend = func() {
-		c.cancel(nil) // which gives it no more time
-		time.Sleep(100 * time.Millisecond)
-	}
-	rec := c.ship(ctx, p)
-	if got := states(rec); got["a"] != "unknown_post_timeout" || c.o.sent.Load() != 1 {
-		t.Errorf("%v", got)
-	}
-
-	tooLate, stop := context.WithTimeout(context.Background(), 50*time.Millisecond)
-	defer stop()
+// TestCancelledShip_SaysWhy: the record has the reason, also one that the caller
+// gives. TestLimits_TimeToStart has the rest about a deadline.
+func TestCancelledShip_SaysWhy(t *testing.T) {
+	tooLate := &overdue{Context: context.Background(), done: make(chan struct{})}
 	left, leave := context.WithCancelCause(context.Background())
 	for want, tt := range map[string]struct {
 		ctx context.Context
 		end func()
 	}{
-		"not started: the time for this apply ran out, and": {tooLate, func() { <-tooLate.Done() }},
+		"not started: the time for this apply ran out, and": {tooLate, func() { close(tooLate.done) }},
 		"not started: the client left, and":                 {left, func() { leave(errors.New("the client left")) }},
 	} {
 		c := newCancelled(t)

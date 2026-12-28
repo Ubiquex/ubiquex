@@ -88,7 +88,14 @@ The other two change a served stack, and neither can approve anything:
 If the client cancels an apply or goes away, or the server gets SIGTERM or SIGINT, the resources whose
 change has been sent to the provider are finished and recorded, and no other is started. The next apply
 goes on with the rest. The server exits after that. SIGKILL can't be handled: it leaves a create whose
-result nobody knows, and many clients send it a few seconds after SIGTERM.
+result nobody knows, and many clients send it a few seconds after SIGTERM. So don't close the client
+while something is being created.
+
+An apply takes as long as the provider needs, and only after 3 hours does ubx give up on a change it has
+sent. Before a change is sent, each resource has 5 minutes for starting the provider, reading and
+planning. If the client gives up on the call and calls apply again for the same proposal, that call
+waits up to 45 seconds for the earlier one to end and goes on with the rest, or is told which resources
+are in progress, for how long already, and when to call again.
 
 There is no approve tool. Approval happens on a page this server serves on loopback
 (--approval-listen, default 127.0.0.1 on a free port): it shows the human the deterministic render

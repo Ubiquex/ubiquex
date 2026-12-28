@@ -76,7 +76,9 @@
 //
 // FAKEPROVIDER_APPLY_GATE (UBI-367, ok-v5/ok-v6 only), a directory, is
 // FAKEPROVIDER_APPLY_MODE=slow for a test that says itself when the change is
-// made: see applyGate.
+// made: see gate.
+//
+// FAKEPROVIDER_READ_GATE (UBI-368, ok-v5/ok-v6 only) is the same for a read.
 //
 // FAKEPROVIDER_APPLY_TOUCHES ("a=b", UBI-341, with FAKEPROVIDER_STATE_DIR),
 // if set, makes a create or modify of the widget named a also change the
@@ -487,7 +489,10 @@ func (s *fakeProviderServerV6) ConfigureProvider(context.Context, *tfplugin6.Con
 	return &tfplugin6.ConfigureProvider_Response{}, nil
 }
 
-func (s *fakeProviderServerV6) ReadResource(_ context.Context, req *tfplugin6.ReadResource_Request) (*tfplugin6.ReadResource_Response, error) {
+func (s *fakeProviderServerV6) ReadResource(ctx context.Context, req *tfplugin6.ReadResource_Request) (*tfplugin6.ReadResource_Response, error) {
+	if err := gate(ctx, "FAKEPROVIDER_READ_GATE"); err != nil {
+		return nil, err
+	}
 	if id, ok := currentStateID(req.CurrentState.GetMsgpack()); ok && isDestroyed(id) {
 		// A destroy (UBI-30) landed against this id in a prior
 		// ApplyResourceChange call, this same process lifetime -- report
@@ -503,7 +508,7 @@ func (s *fakeProviderServerV6) ReadResource(_ context.Context, req *tfplugin6.Re
 }
 
 func (s *fakeProviderServerV6) ApplyResourceChange(ctx context.Context, req *tfplugin6.ApplyResourceChange_Request) (*tfplugin6.ApplyResourceChange_Response, error) {
-	if err := applyGate(ctx); err != nil {
+	if err := gate(ctx, "FAKEPROVIDER_APPLY_GATE"); err != nil {
 		return nil, err
 	}
 	switch os.Getenv("FAKEPROVIDER_APPLY_MODE") {
@@ -687,7 +692,10 @@ func (s *fakeProviderServerV5) Configure(context.Context, *tfplugin5.Configure_R
 	return &tfplugin5.Configure_Response{}, nil
 }
 
-func (s *fakeProviderServerV5) ReadResource(_ context.Context, req *tfplugin5.ReadResource_Request) (*tfplugin5.ReadResource_Response, error) {
+func (s *fakeProviderServerV5) ReadResource(ctx context.Context, req *tfplugin5.ReadResource_Request) (*tfplugin5.ReadResource_Response, error) {
+	if err := gate(ctx, "FAKEPROVIDER_READ_GATE"); err != nil {
+		return nil, err
+	}
 	if id, ok := currentStateID(req.CurrentState.GetMsgpack()); ok && isDestroyed(id) {
 		return &tfplugin5.ReadResource_Response{}, nil
 	}
@@ -699,7 +707,7 @@ func (s *fakeProviderServerV5) ReadResource(_ context.Context, req *tfplugin5.Re
 }
 
 func (s *fakeProviderServerV5) ApplyResourceChange(ctx context.Context, req *tfplugin5.ApplyResourceChange_Request) (*tfplugin5.ApplyResourceChange_Response, error) {
-	if err := applyGate(ctx); err != nil {
+	if err := gate(ctx, "FAKEPROVIDER_APPLY_GATE"); err != nil {
 		return nil, err
 	}
 	switch os.Getenv("FAKEPROVIDER_APPLY_MODE") {
@@ -938,11 +946,12 @@ func touchAnother(applied string) error {
 	return persistWidgetState(to, b)
 }
 
-// applyGate holds an ApplyResourceChange, before it changes anything, until the
-// file "open" is in FAKEPROVIDER_APPLY_GATE. It first adds a line to "begun"
-// there, with this process's id. If the call is cancelled, it changes nothing.
-func applyGate(ctx context.Context) error {
-	dir := os.Getenv("FAKEPROVIDER_APPLY_GATE")
+// gate holds an ApplyResourceChange, before it changes anything, or a
+// ReadResource, until the file "open" is in the directory that env names. It
+// first adds a line to "begun" there, with this process's id. If the call is
+// cancelled, it changes nothing.
+func gate(ctx context.Context, env string) error {
+	dir := os.Getenv(env)
 	if dir == "" {
 		return nil
 	}
