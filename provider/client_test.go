@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -143,6 +144,26 @@ func TestLaunch_HandshakeTimeout(t *testing.T) {
 	_, err := launchFake(t, "hang", WithHandshakeTimeout(300*time.Millisecond))
 	if !errors.Is(err, ErrHandshakeTimeout) {
 		t.Fatalf("got %v, want ErrHandshakeTimeout", err)
+	}
+}
+
+// TestLaunch_Cancelled: a provider that is starting is not waited for, and one
+// that was not started yet is not.
+func TestLaunch_Cancelled(t *testing.T) {
+	t.Setenv("FAKEPROVIDER_MODE", "hang")
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(100*time.Millisecond, cancel)
+	again := false
+	for range 2 {
+		start := time.Now()
+		_, err := Launch(ctx, fakeProviderBinary)
+		if !errors.Is(err, context.Canceled) || strings.Contains(err.Error(), "not started") != again {
+			t.Errorf("got %v", err)
+		}
+		again = true
+		if took := time.Since(start); took > 5*time.Second {
+			t.Errorf("it took %s", took)
+		}
 	}
 }
 

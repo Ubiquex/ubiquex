@@ -120,7 +120,13 @@ func (r *recorder) recordErr(ctx context.Context, ra *core.ResourceApply, messag
 // what became of that, ra stays unknown: ending it at pending would say
 // that nothing was asked, and the next attempt would believe it (UBI-350).
 // The caller has recorded pending, or, for neverSent, failed.
+//
+// Once ctx is over, what could be retried failed because of that, so that is
+// what it says.
 func (r *recorder) stopped(ctx context.Context, ra *core.ResourceApply, hist resourceHistory, message string, class core.ErrorClassification) error {
+	if class == core.ErrorRetryable && ctx.Err() != nil {
+		message = notStarted(ctx)
+	}
 	r.recordErr(ctx, ra, message, class)
 	if hist.unresolved() {
 		r.transition(ctx, ra, core.ResourceStillUnknown, "an earlier attempt asked the provider for this change, and this one stopped before looking into what became of it")

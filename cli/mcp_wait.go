@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
@@ -86,12 +88,42 @@ func (st *servedStack) holds(ctx context.Context, hash string) (bool, error) {
 // serveMCP serves the client at the other end of t until it goes away.
 //
 // The library lets the calls that are running end first, and does not tell them
-// that the client has gone. That is right for an apply that has begun. One that
-// waits for a human has to stop instead: it would keep the server running, and
-// would apply the change for nobody if the approval still came.
+// that the client has gone or that ctx is over. An apply has to know: one that
+// waits for a human ends, and one that has begun finishes the resources it has
+// asked the provider to change and starts no other (UBI-367).
 func serveMCP(ctx context.Context, served *servedStacks, page approval.Channel, t mcp.Transport) error {
 	served.stopping = make(chan struct{})
-	return newMCPServer(served, page).Run(ctx, &watchedTransport{Transport: t, gone: sync.OnceFunc(func() { close(served.stopping) })})
+	watched := &watchedTransport{Transport: t, gone: sync.OnceFunc(func() { close(served.stopping) })}
+	err := newMCPServer(served, page).Run(ctx, watched)
+	if watched.left.Load() {
+		// The library returns an error if a call was running then, whose answer
+		// it could not write. A client may leave whenever it wants to.
+		return nil
+	}
+	return err
+}
+
+// errStopping is why an apply ends when the client goes away or the server is
+// told to stop.
+var errStopping = errors.New("the client went away, or ubx mcp was told to stop")
+
+// untilStopping is ctx, cancelled as well when the server stops. Call done when
+// the call ends.
+func (s *servedStacks) untilStopping(ctx context.Context) (until context.Context, done func()) {
+	until, cancel := context.WithCancelCause(ctx)
+	select {
+	case <-s.stopping:
+		cancel(errStopping)
+	default:
+		go func() {
+			select {
+			case <-s.stopping:
+				cancel(errStopping)
+			case <-until.Done():
+			}
+		}()
+	}
+	return until, func() { cancel(nil) }
 }
 
 // watchedTransport calls gone when nothing more can come from the client. As
@@ -101,6 +133,7 @@ func serveMCP(ctx context.Context, served *servedStacks, page approval.Channel, 
 type watchedTransport struct {
 	mcp.Transport
 	gone func()
+	left atomic.Bool // the client ended the connection itself
 }
 
 func (t *watchedTransport) Connect(ctx context.Context) (mcp.Connection, error) {
@@ -111,18 +144,21 @@ func (t *watchedTransport) Connect(ctx context.Context) (mcp.Connection, error) 
 	// The library stops its connection by waiting for the running calls, and
 	// closes this one after that. So ctx has to be watched too.
 	context.AfterFunc(ctx, t.gone)
-	return &watchedConnection{Connection: conn, gone: t.gone}, nil
+	return &watchedConnection{Connection: conn, transport: t}, nil
 }
 
 type watchedConnection struct {
 	mcp.Connection
-	gone func()
+	transport *watchedTransport
 }
 
 func (c *watchedConnection) Read(ctx context.Context) (jsonrpc.Message, error) {
 	msg, err := c.Connection.Read(ctx)
 	if err != nil {
-		c.gone()
+		if errors.Is(err, io.EOF) {
+			c.transport.left.Store(true)
+		}
+		c.transport.gone()
 	}
 	return msg, err
 }
