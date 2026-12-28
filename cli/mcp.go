@@ -83,7 +83,9 @@ The other two change a served stack, and neither can approve anything:
            URL for a human
   apply    a proposal hash -> shipped once a human has approved it, idempotently. If nobody has
            answered yet, it waits up to 45 seconds for the answer on the approval page, and is
-           refused if none comes or the human declines
+           refused if none comes or the human declines. If nobody has opened that page yet, it has
+           the client ask the human to open it. If the client can't, the first apply does not wait
+           and tells the agent to give the human the link
 
 If the client cancels an apply or goes away, or the server gets SIGTERM or SIGINT, the resources whose
 change has been sent to the provider are finished and recorded, and no other is started. The next apply

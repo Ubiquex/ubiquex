@@ -333,7 +333,8 @@ func TestApplyWaits_NobodyListens(t *testing.T) {
 				return nil, func() bool { return true }
 			}
 			st.plans.keep(p.ProposalHash, draft, data)
-			if err := awaitAnswer(c.ctx, st, p.ProposalHash, &callWait{set: st.set}); err == nil || !strings.Contains(err.Error(), want) {
+			st.plans.opened(p.ProposalHash)
+			if err := awaitAnswer(c.ctx, st, p.ProposalHash, &callWait{set: st.set}, asker{session: &mcp.ServerSession{}}); err == nil || !strings.Contains(err.Error(), want) {
 				t.Fatalf("%v, want %q", err, want)
 			}
 		}
@@ -357,6 +358,7 @@ func TestApplyWaits_EndsWhenThePlanIsDropped(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			g := newApplyGate(t)
 			p := g.plan(t, createWidgetB)
+			getPage(t, p.ApprovalURL)
 			w, check := g.timed(), nothingLeft(t)
 			answer := applying(context.Background(), g.session, p.ProposalHash)
 			w.hasBegun(t)
@@ -412,7 +414,8 @@ func TestApplyWaits_ADeclineStandsForTheCall(t *testing.T) {
 		st.plans.keep(p.ProposalHash, draft, data)
 		return nil, func() bool { return true }
 	}
-	if err := awaitAnswer(context.Background(), st, p.ProposalHash, &callWait{set: st.set}); err == nil || !strings.HasSuffix(err.Error(), "The reason they gave: no") {
+	st.plans.opened(p.ProposalHash)
+	if err := awaitAnswer(context.Background(), st, p.ProposalHash, &callWait{set: st.set}, asker{session: &mcp.ServerSession{}}); err == nil || !strings.HasSuffix(err.Error(), "The reason they gave: no") {
 		t.Errorf("apply hears %v", err)
 	}
 }
@@ -430,6 +433,7 @@ func TestApplyWaits_ForAReconcile(t *testing.T) {
 				setInAPI(t, "note", "somebody's")
 			}
 			p := h.reconcile(t, strings.Replace(action, "gone", "keep", 1))
+			getPage(t, p.ApprovalURL)
 			w, check := h.timed(), nothingLeft(t)
 			answer := applying(context.Background(), h.session, p.ProposalHash)
 			w.hasBegun(t)
@@ -480,6 +484,7 @@ func TestApplyWaits_OtherCallsGoOn(t *testing.T) {
 	g := newApplyGate(t)
 	other := g.planApproved(t, createWidget("c"))
 	p := g.plan(t, createWidgetB)
+	getPage(t, p.ApprovalURL)
 	w := g.timed()
 	answer := applying(context.Background(), g.session, p.ProposalHash)
 	w.hasBegun(t)
@@ -521,6 +526,7 @@ func TestApplyWaits_AcceptedElsewhere(t *testing.T) {
 		t.Run(by, func(t *testing.T) {
 			g := newApplyGate(t)
 			p := g.plan(t, createWidgetB)
+			getPage(t, p.ApprovalURL)
 			w := g.timed()
 			answer := applying(context.Background(), g.session, p.ProposalHash)
 			w.hasBegun(t)
@@ -563,13 +569,18 @@ func TestApplyWaits_OnlyForAPlanThatWaits(t *testing.T) {
 // hangUp is what a client that exits does. ended has what serveMCP returned.
 func (h *changeHarness) overPipes(t *testing.T, ctx context.Context) (session *mcp.ClientSession, hangUp func(), ended <-chan error) {
 	t.Helper()
+	return h.overPipesWith(t, ctx, nil)
+}
+
+func (h *changeHarness) overPipesWith(t *testing.T, ctx context.Context, opts *mcp.ClientOptions) (session *mcp.ClientSession, hangUp func(), ended <-chan error) {
+	t.Helper()
 	fromClient, toServer := io.Pipe()
 	fromServer, toClient := io.Pipe()
 	out := make(chan error, 1)
 	go func() {
 		out <- serveMCP(ctx, h.served, h.page, &mcp.IOTransport{Reader: fromClient, Writer: toClient})
 	}()
-	session, err := mcp.NewClient(&mcp.Implementation{Name: "mcp-test", Version: "v0"}, nil).Connect(context.Background(), &mcp.IOTransport{Reader: fromServer, Writer: toServer}, nil)
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "mcp-test", Version: "v0"}, opts).Connect(context.Background(), &mcp.IOTransport{Reader: fromServer, Writer: toServer}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

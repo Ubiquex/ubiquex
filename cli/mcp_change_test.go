@@ -209,10 +209,12 @@ func TestMCPChange_PlanRefuseApproveApply(t *testing.T) {
 		t.Fatalf("plan file not written: %v", err)
 	}
 
-	refusal := callToolError(t, h.session, "apply", map[string]any{"stack": "payments", "proposal_hash": p.ProposalHash})
-	for _, want := range []string{"nobody has approved", p.ApprovalURL, "cannot approve it yourself", "call apply again"} {
-		if !strings.Contains(refusal, want) {
-			t.Fatalf("apply refusal does not say %q:\n%s", want, refusal)
+	for _, why := range []string{"nobody has opened the approval page yet", "nobody has approved"} {
+		refusal := callToolError(t, h.session, "apply", map[string]any{"stack": "payments", "proposal_hash": p.ProposalHash})
+		for _, want := range []string{why, p.ApprovalURL, "cannot approve it yourself", "call apply again"} {
+			if !strings.Contains(refusal, want) {
+				t.Fatalf("apply refusal does not say %q:\n%s", want, refusal)
+			}
 		}
 	}
 	if _, err := core.Open(h.root).Read(p.ProposalHash); err == nil {
