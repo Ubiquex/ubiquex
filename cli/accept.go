@@ -251,7 +251,7 @@ func checkDestroysConfirmed(p *core.Proposal, confirmed bool) error {
 // session), and only on a not-found does it fall back to the plan store
 // (resolvePlanHash, the same short-hash-aware lookup ship.go's own
 // acceptPlanInline fallback already uses) -- the hash `ubx plan`/`ubx
-// scan --propose`/`ubx terminate` printed as their own "next: ubx ship
+// scan --propose` printed as their own "next: ubx ship
 // <hash>" handoff is just as acceptable to `ubx accept` directly. A plan
 // file found this way gets the identical hash-matches-filename integrity
 // check acceptPlanInline already performs. If neither interpretation
@@ -282,7 +282,7 @@ func readProposalArg(ledgerDir, ref string) (p *core.Proposal, planHash string, 
 	}
 	if planErr != nil {
 		return nil, "", fmt.Errorf("no such file %q, and no matching plan in %s: %w -- "+
-			"pass a path to a hand-authored proposal file, or a hash printed by `ubx plan`/`ubx scan --propose`/`ubx terminate`",
+			"pass a path to a hand-authored proposal file, or a hash printed by `ubx plan` or `ubx scan --propose`",
 			ref, filepath.Join(ledgerDir, ".ubx", "plans"), planErr)
 	}
 	computedHash, herr := core.Hash(planP)

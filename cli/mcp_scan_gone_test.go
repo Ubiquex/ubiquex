@@ -258,7 +258,9 @@ func TestMCPScan_ReadsThroughThePinnedVersion(t *testing.T) {
   "resources": [{"type": "fake_widget", "name": "`+widget+`", "op": "create", "config": {"name": "`+widget+`-widget", "tags": {"env": "prod"}}}], "destroys": []}`)
 				ship("plan", intent)
 			}
-			ship("terminate", "payments.fake_widget.old")
+			remove := filepath.Join(t.TempDir(), "remove.json")
+			writeFile(t, remove, `{"schema_version": 1, "kind": "ubx:intent/v1", "stack": "payments", "intent": {"summary": "remove it"}, "destroys": ["payments.fake_widget.old"]}`)
+			ship("plan", remove)
 
 			scan := func(address string) (scanServedResource, string) {
 				t.Helper()

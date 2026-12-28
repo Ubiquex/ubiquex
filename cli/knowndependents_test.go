@@ -135,7 +135,7 @@ func pinAcross(t *testing.T, consumerDir, consumerStack, producerDir, targetAddr
 // Everything else here is about a status string. This is about whether
 // the config key actually buys protection, which is the only reason to
 // add it.
-func TestTerminate_KnownDependentsFromConfigAlone_RefusesOrphaningDestroy(t *testing.T) {
+func TestDestroy_KnownDependentsFromConfigAlone_RefusesOrphaningDestroy(t *testing.T) {
 	producer := t.TempDir()
 	consumer := t.TempDir()
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
@@ -145,7 +145,7 @@ func TestTerminate_KnownDependentsFromConfigAlone_RefusesOrphaningDestroy(t *tes
 
 	writeKnownDependentsConfig(t, producer, consumer)
 
-	out, err := runUbx(t, env, "terminate", target, "--provider", fakeProviderBinary, "--ledger-dir", producer)
+	out, err := planDestroy(t, env, producer, target, "--provider", fakeProviderBinary)
 	requireExitCode(t, err, 2, out)
 	if !strings.Contains(err.Error(), "pinned by a cross-stack reference") {
 		t.Fatalf("expected the configured neighbour's pin to refuse this destroy, got: %v", err)
@@ -155,7 +155,7 @@ func TestTerminate_KnownDependentsFromConfigAlone_RefusesOrphaningDestroy(t *tes
 // The same setup with nothing configured still succeeds, and says so.
 // This is the state every destroy was in before this change: allowed,
 // unchecked, and silent about it.
-func TestTerminate_NoKnownDependents_WarnsRatherThanChecking(t *testing.T) {
+func TestDestroy_NoKnownDependents_WarnsRatherThanChecking(t *testing.T) {
 	producer := t.TempDir()
 	consumer := t.TempDir()
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
@@ -163,7 +163,7 @@ func TestTerminate_NoKnownDependents_WarnsRatherThanChecking(t *testing.T) {
 	target := seedShippedWidget(t, producer, "payments", "target")
 	pinAcross(t, consumer, "networking", producer, target)
 
-	out, err := runUbx(t, env, "terminate", target, "--provider", fakeProviderBinary, "--ledger-dir", producer)
+	out, err := planDestroy(t, env, producer, target, "--provider", fakeProviderBinary)
 	if err != nil {
 		t.Fatalf("an unchecked destroy still resolves, by design: %v\n%s", err, out)
 	}
@@ -178,7 +178,7 @@ func TestTerminate_NoKnownDependents_WarnsRatherThanChecking(t *testing.T) {
 // A configured neighbour that does not pin the target renders the
 // positive result, naming what was checked. Without this line a clean
 // check and a ubx that performs no check at all look identical.
-func TestTerminate_KnownDependentsClear_RendersWhatWasChecked(t *testing.T) {
+func TestDestroy_KnownDependentsClear_RendersWhatWasChecked(t *testing.T) {
 	producer := t.TempDir()
 	neighbour := t.TempDir()
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
@@ -187,9 +187,9 @@ func TestTerminate_KnownDependentsClear_RendersWhatWasChecked(t *testing.T) {
 	seedShippedWidget(t, neighbour, "networking", "unrelated")
 	writeKnownDependentsConfig(t, producer, neighbour)
 
-	out, err := runUbx(t, env, "terminate", target, "--provider", fakeProviderBinary, "--ledger-dir", producer)
+	out, err := planDestroy(t, env, producer, target, "--provider", fakeProviderBinary)
 	if err != nil {
-		t.Fatalf("ubx terminate: %v\n%s", err, out)
+		t.Fatalf("plan the destroy: %v\n%s", err, out)
 	}
 	if !strings.Contains(out, "cross-stack check:") || !strings.Contains(out, neighbour) {
 		t.Fatalf("expected the receipt to name the neighbour that was checked, got: %s", out)
@@ -202,7 +202,7 @@ func TestTerminate_KnownDependentsClear_RendersWhatWasChecked(t *testing.T) {
 // The flag adds to the configured list rather than replacing it, proven
 // where it matters: the configured neighbour is the one holding the pin,
 // and a flag naming an unrelated directory must not disarm it.
-func TestTerminate_FlagDoesNotReplaceConfiguredDependents(t *testing.T) {
+func TestDestroy_FlagDoesNotReplaceConfiguredDependents(t *testing.T) {
 	producer := t.TempDir()
 	pinning := t.TempDir()
 	unrelated := t.TempDir()
@@ -213,9 +213,8 @@ func TestTerminate_FlagDoesNotReplaceConfiguredDependents(t *testing.T) {
 	seedShippedWidget(t, unrelated, "security", "unrelated")
 	writeKnownDependentsConfig(t, producer, pinning)
 
-	out, err := runUbx(t, env, "terminate", target,
-		"--provider", fakeProviderBinary, "--ledger-dir", producer,
-		"--known-dependent", unrelated)
+	out, err := planDestroy(t, env, producer, target,
+		"--provider", fakeProviderBinary, "--known-dependent", unrelated)
 	requireExitCode(t, err, 2, out)
 	if !strings.Contains(err.Error(), "pinned by a cross-stack reference") {
 		t.Fatalf("a --known-dependent flag replaced the configured list instead of adding to it, disarming a real pin: %v", err)
@@ -230,9 +229,9 @@ func TestShip_ConfirmationSurfacesUncheckedOrphanRisk(t *testing.T) {
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 
 	target := seedShippedWidget(t, ledgerDir, "payments", "target")
-	termOut, err := runUbx(t, env, "terminate", target, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+	termOut, err := planDestroy(t, env, ledgerDir, target, "--provider", fakeProviderBinary)
 	if err != nil {
-		t.Fatalf("ubx terminate: %v\n%s", err, termOut)
+		t.Fatalf("plan the destroy: %v\n%s", err, termOut)
 	}
 	hash := mustExtractPlanHash(t, ledgerDir, termOut)
 

@@ -9,11 +9,11 @@ import (
 	"github.com/ubiquex/ubiquex/core"
 )
 
-// TestTerminate_ScanCleanButShipRefused_NormalizationNoise is UBI-63
+// TestDestroy_ScanCleanButShipRefused_NormalizationNoise is UBI-63
 // session 5's own end-to-end reproduction, through the real `ubx`
 // commands (not just Go-level executor calls), of a live divergence that
 // blocked the founder's actual cleanup: `ubx scan` on a resource reported
-// clean seconds before `ubx terminate` + `ubx ship` on the EXACT SAME,
+// clean seconds before planning its destroy + `ubx ship` on the EXACT SAME,
 // untouched resource refused with "destroy target drifted since it was
 // signed away" -- same resource, same real state, back to back, nothing
 // touched in between.
@@ -24,9 +24,9 @@ import (
 // exact "recorded null, later {}" shape this bug needs impossible to
 // construct through the normal adopt flow) with tags recorded as null,
 // the same real provider-read-nondeterminism shape as bug 4's own
-// original repro. `ubx scan`, `ubx terminate`, and `ubx ship` are then
+// original repro. `ubx scan`, `ubx plan`, and `ubx ship` are then
 // driven as the real CLI commands a founder actually types.
-func TestTerminate_ScanCleanButShipRefused_NormalizationNoise(t *testing.T) {
+func TestDestroy_ScanCleanButShipRefused_NormalizationNoise(t *testing.T) {
 	ledgerDir := t.TempDir()
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 	addr := core.Address{Stack: "payments", Type: "fake_widget", Name: "role-1"}
@@ -79,11 +79,11 @@ func TestTerminate_ScanCleanButShipRefused_NormalizationNoise(t *testing.T) {
 		t.Fatalf("expected a 'no drift' verdict, got: %s", scanOut)
 	}
 
-	// 2. `ubx terminate`, on the exact same, untouched resource,
+	// 2. `ubx plan` of its destroy, on the exact same, untouched resource,
 	// immediately after.
-	termOut, err := runUbx(t, env, "terminate", addr.String(), "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+	termOut, err := planDestroy(t, env, ledgerDir, addr.String(), "--provider", fakeProviderBinary)
 	if err != nil {
-		t.Fatalf("ubx terminate: %v\noutput: %s", err, termOut)
+		t.Fatalf("plan the destroy: %v\noutput: %s", err, termOut)
 	}
 	hash := mustExtractPlanHash(t, ledgerDir, termOut)
 

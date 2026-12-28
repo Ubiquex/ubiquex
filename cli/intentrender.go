@@ -279,8 +279,8 @@ func renderPinnedHeads(out io.Writer, st *styler, inputs []core.ResolutionInput)
 // a destroy sees it. Grepped before writing this: "not_performed"
 // appeared only in the resolver that writes it and in doc comments.
 // renderPinnedHeads above rendered cross_stack_pin entries and skipped
-// every other kind, `ubx terminate`'s receipt said nothing, and neither
-// did `ubx ship --confirm-terminate`'s confirmation. It reached the
+// every other kind, a destroy's receipt said nothing, and neither did
+// `ubx ship --confirm-destroys`'s confirmation. It reached the
 // proposal JSON and `ubx why --json` and stopped there, which inverted
 // the audience: an assistant reading raw JSON could see it and the
 // person signing could not. A gap recorded for a human's benefit and
@@ -326,7 +326,7 @@ func renderOrphanCheck(out io.Writer, st *styler, inputs []core.ResolutionInput)
 
 // joinAddresses renders a destroy list for one line of prose: every
 // address when there are few, a count plus the first two when there are
-// many, so a bulk terminate does not push the remedy off the screen.
+// many, so a destroy of many does not push the remedy off the screen.
 func joinAddresses(addrs []string) string {
 	if len(addrs) <= 3 {
 		return strings.Join(addrs, ", ")

@@ -37,9 +37,9 @@ func toolDescription(t *testing.T, session *mcp.ClientSession, name string) stri
 // that did.
 func destroyViaCLI(t *testing.T, root, addr string) string {
 	t.Helper()
-	out, err := runUbx(t, nil, "terminate", addr, "--provider", fakeProviderBinary, "--ledger-dir", root)
+	out, err := planDestroy(t, nil, root, addr, "--provider", fakeProviderBinary)
 	if err != nil {
-		t.Fatalf("terminate %s: %v\n%s", addr, err, out)
+		t.Fatalf("plan the destroy %s: %v\n%s", addr, err, out)
 	}
 	hash := mustExtractPlanHash(t, root, out)
 	if out, err := runUbx(t, nil, "ship", hash, "--provider", fakeProviderBinary, "--ledger-dir", root, "--yes", "--confirm-destroys"); err != nil {

@@ -493,7 +493,7 @@ func renderDestroys(out io.Writer, st *styler, destroys []core.DestroyEntry, ind
 	// UBI-77: one blank line between consecutive destroy blocks -- the
 	// identical i>0 convention renderCreates already uses (its own doc
 	// comment: "one empty line separates resource blocks"). Before this,
-	// nothing separated a multi-address `ubx terminate` receipt's own
+	// nothing separated the receipt of several destroys' own
 	// destroy entries at all: the first block's own leading blank comes
 	// from the section header above it, the last block's own trailing
 	// blank comes from renderPlanReceipt's post-delta spacer below it, but

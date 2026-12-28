@@ -37,9 +37,9 @@ func TestShip_Destroy_NarratesReadBackAttempts(t *testing.T) {
 		t.Fatalf("ubx accept (adopt): %v", err)
 	}
 
-	termOut, err := runUbx(t, env, "terminate", "payments.fake_widget.narrated", "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+	termOut, err := planDestroy(t, env, ledgerDir, "payments.fake_widget.narrated", "--provider", fakeProviderBinary)
 	if err != nil {
-		t.Fatalf("ubx terminate: %v\noutput: %s", err, termOut)
+		t.Fatalf("plan the destroy: %v\noutput: %s", err, termOut)
 	}
 	hash := mustExtractPlanHash(t, ledgerDir, termOut)
 

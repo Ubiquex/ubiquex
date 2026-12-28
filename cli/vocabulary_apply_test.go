@@ -13,8 +13,8 @@ import (
 // this session found. Drives two independent real end-to-end flows against
 // the real fakeprovider subprocess -- a create/modify/ship (adopt, drift,
 // propose+accept a revert, ship it, status, why, a fleet-scoped scan) and,
-// on a SEPARATE resource, a destroy flow (adopt, terminate, ship via the
-// new --confirm-terminate alias, why over the fully-destroyed chain) -- and
+// on a SEPARATE resource, a destroy flow (adopt, destroy, ship with
+// --confirm-destroys, why over the fully-destroyed chain) -- and
 // asserts none of the banned apply-family words ever appear in any of it.
 // Two separate resources, not one chained through both flows: fakeprovider
 // is a fresh, stateless subprocess per CLI invocation (its own "live"
@@ -93,8 +93,7 @@ func TestNoApplyVocabulary_AcrossRenderedOutput(t *testing.T) {
 	// Fleet-scoped scan (scanfleet.go's own closing summary, UBI-76).
 	run("scan", "--provider", fakeProviderBinary, "--stack", "payments", "--ledger-dir", ledgerDir, "--no-attribution")
 
-	// --- Resource 2: adopt -> terminate -> ship the destroy via the new
-	// --confirm-terminate alias (UBI-77) -- the destroy progress-
+	// --- Resource 2: adopt -> plan -> ship the destroy -- the destroy progress-
 	// narration and full-state-receipt path (UBI-75/UBI-78).
 	addr2 := "payments.fake_widget.vocab-check-destroy"
 	adopt2Path := filepath.Join(ledgerDir, "adopt2.json")
@@ -111,12 +110,16 @@ func TestNoApplyVocabulary_AcrossRenderedOutput(t *testing.T) {
 	}
 	run("accept", adopt2Path, "--ledger-dir", ledgerDir)
 
-	termOut := run("terminate", addr2, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+	termOut, err := planDestroy(t, env, ledgerDir, addr2, "--provider", fakeProviderBinary)
+	rendered.WriteString(termOut)
+	if err != nil {
+		t.Fatalf("plan the destroy: %v\noutput: %s", err, termOut)
+	}
 	destroyHash := mustExtractPlanHash(t, ledgerDir, termOut)
-	shipDestroyOut, err := runUbx(t, env, "ship", destroyHash, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir, "--confirm-terminate", "--yes")
+	shipDestroyOut, err := runUbx(t, env, "ship", destroyHash, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir, "--confirm-destroys", "--yes")
 	rendered.WriteString(shipDestroyOut)
 	if err != nil {
-		t.Fatalf("ubx ship (destroy via --confirm-terminate): %v\noutput: %s", err, shipDestroyOut)
+		t.Fatalf("ubx ship (destroy): %v\noutput: %s", err, shipDestroyOut)
 	}
 
 	// why one more time, now over the fully-destroyed chain.

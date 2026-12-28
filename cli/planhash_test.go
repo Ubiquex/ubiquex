@@ -13,7 +13,7 @@ import (
 // TestShip_ShortHash_ResolvesUniquePrefix is UBI-49 finding #6's own
 // acceptance test for the plan store's short-hash support
 // (ubiquex-knowledge/records/retired/cli-output-spec.md principle 3): whatever 12-char prefix `ubx
-// plan`/`ubx scan --propose`/`ubx terminate` would print as their own
+// plan`/`ubx scan --propose` would print as their own
 // "next: ubx ship <shorthash>" handoff must actually resolve.
 func TestShip_ShortHash_ResolvesUniquePrefix(t *testing.T) {
 	ledgerDir := t.TempDir()

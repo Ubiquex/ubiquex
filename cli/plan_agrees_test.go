@@ -391,7 +391,7 @@ func TestEverythingThatMakesAPlan_MakesOneThatAgrees(t *testing.T) {
 			ubx(t, "accept", scanFor(t, dir, "adopt"), "--ledger-dir", dir)
 		},
 		"a recreate": func(t *testing.T, dir string) {
-			ship(t, dir, ubx(t, "terminate", "payments.fake_widget.a", "--ledger-dir", dir))
+			ship(t, dir, plannedDestroy(t, dir, "payments.fake_widget.a"))
 			change(t, dir, intentDoc("create", "a-again", "prod"))
 		},
 		"a provider version bump": func(t *testing.T, dir string) { mirrored(t, dir, "0.2.0") },
@@ -405,8 +405,8 @@ func TestEverythingThatMakesAPlan_MakesOneThatAgrees(t *testing.T) {
 			}
 		},
 		"ubx plan": func(t *testing.T, dir, _ string) { change(t, dir, intentDoc("modify", "a-planned", "test")) },
-		"ubx terminate": func(t *testing.T, dir, _ string) {
-			ship(t, dir, ubx(t, "terminate", "payments.fake_widget.a", "--ledger-dir", dir))
+		"ubx plan, a destroy": func(t *testing.T, dir, _ string) {
+			ship(t, dir, plannedDestroy(t, dir, "payments.fake_widget.a"))
 		},
 		"plan, a restore": func(t *testing.T, dir, first string) {
 			change(t, dir, intentDoc("modify", "a-planned", "test"))
@@ -502,7 +502,7 @@ func TestPlan_ProviderSourceIsTheLedgers(t *testing.T) {
 		t.Fatal(err)
 	}
 	declare("fake/widget")
-	destroy, err := readPlanFile(dir, mustExtractPlanHash(t, dir, ubx(t, "terminate", "payments.fake_widget.a", "--ledger-dir", dir)))
+	destroy, err := readPlanFile(dir, mustExtractPlanHash(t, dir, plannedDestroy(t, dir, "payments.fake_widget.a")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -539,7 +539,7 @@ func TestPlan_ProviderSourceIsTheLedgers(t *testing.T) {
 
 	// The stack moves to the other provider.
 	declare("other/gadget")
-	hash := mustExtractPlanHash(t, dir, ubx(t, "terminate", "payments.fake_widget.a", "--ledger-dir", dir))
+	hash := mustExtractPlanHash(t, dir, plannedDestroy(t, dir, "payments.fake_widget.a"))
 	ubx(t, "ship", hash, "--yes", "--confirm-destroys", "--ledger-dir", dir)
 }
 

@@ -218,9 +218,9 @@ func TestClear_TheResourceCanStillBeChanged(t *testing.T) {
 func TestClear_DestroyFromTheCLI(t *testing.T) {
 	h, _, _ := clearStack(t)
 	files := ledgerFiles(t, h.root)
-	out, err := runUbx(t, nil, "terminate", vaultAddr, "--provider", fakeProviderBinary, "--ledger-dir", h.root)
+	out, err := planDestroy(t, nil, h.root, vaultAddr, "--provider", fakeProviderBinary)
 	if err != nil {
-		t.Fatalf("terminate: %v\n%s", err, out)
+		t.Fatalf("plan the destroy: %v\n%s", err, out)
 	}
 	hash := mustExtractPlanHash(t, h.root, out)
 	shipped, err := runUbx(t, nil, "ship", hash, "--provider", fakeProviderBinary, "--ledger-dir", h.root, "--yes", "--confirm-destroys")

@@ -66,6 +66,17 @@ Bare "ubx plan" with no argument finds the entry file itself: stack.ts, stack.go
 stack.py if one is there, otherwise the only SDK program in the directory. Two
 conventional entries in different languages are refused rather than ranked.
 
+To destroy a resource, name its address in "destroys" of an intent file, and give "ubx ship"
+--confirm-destroys:
+
+  {
+    "schema_version": 1,
+    "kind": "ubx:intent/v1",
+    "stack": "payments",
+    "intent": {"summary": "Remove the old queue"},
+    "destroys": ["payments.aws_sqs_queue.old"]
+  }
+
 The result resolves through the identical, unmodified core/resolver.Resolve every other entry
 point already uses -- same invariants, same orphan/pin checks, same failure modes. Its full
 receipt (delta, cost_delta, blast radius, assumptions/defaults/questions) renders to the
@@ -382,7 +393,7 @@ func autodetectMedium(dir string) ([]detectedMedium, error) {
 }
 
 // renderPlanReceipt is `ubx plan`'s own human-readable preview (also
-// reused, unchanged, by `ubx terminate` and `ubx ship`'s own interactive
+// reused, unchanged, by `ubx promote` and `ubx ship`'s own interactive
 // confirmation) -- the same "make the content visible, not just the
 // decision" posture `ubx why` already applies to an accepted proposal
 // (renderProposal, why.go), rendered here for one that's ONLY been
@@ -394,15 +405,15 @@ func autodetectMedium(dir string) ([]detectedMedium, error) {
 // built by the caller, not derived here, since what counts as "source"
 // differs per caller (an SDK program's path for `ubx plan --from-code`,
 // an intent file's path for a hand-written one, nothing at all for
-// `ubx terminate`, whose own address IS the spec) and `ubx ship`'s own
-// confirmation header names a plan age instead of a source entirely.
+// `ubx promote`) and `ubx ship`'s own confirmation header names a plan
+// age instead of a source entirely.
 //
 // showDefaults is UBI-72's own [intent] show_defaults resolution
 // (config.go's resolveShowDefaults) -- `ubx plan` passes its own resolved
-// value; `ubx terminate`/`ubx promote` pass true unconditionally, since
-// neither ever populates Intent.Assumptions/Defaults with real AI content
-// (no LLM in either path) -- there's nothing for false to ever collapse
-// there, so neither needs its own --show-defaults/--hide-defaults flags.
+// value; `ubx promote` passes true unconditionally, since it never
+// populates Intent.Assumptions/Defaults with real AI content (no LLM in
+// that path) -- there's nothing for false to ever collapse there, so it
+// needs no --show-defaults/--hide-defaults flags of its own.
 // notes are extra lines rendered under the delta block, for something
 // true about the whole plan rather than about one resource. Variadic so
 // the three other callers stay untouched.
@@ -490,8 +501,7 @@ func renderPlanReceipt(out io.Writer, st *styler, p *core.Proposal, header strin
 // planReceiptHeader builds renderPlanReceipt's own "Plan  <stack> · from
 // <source>" header line -- source is empty for a caller with no natural
 // authoring-document source (a hand-written intent file passed
-// positionally still names itself; `ubx terminate` passes "" since the
-// address IS the spec, no file involved at all). The "from <source>"
+// positionally still names itself; `ubx promote` passes ""). The "from <source>"
 // segment renders dim (ubiquex-knowledge/records/retired/cli-output-spec.md §v2's own worked
 // example) -- st is nil-safe (styler.Dim/color both tolerate a nil
 // receiver), so callers that render header text through some other
