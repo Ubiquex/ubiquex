@@ -25,7 +25,7 @@ import (
 // ubiquex-knowledge/plans/cli-to-mcp-migration.md §4). One question: is
 // this what someone approved, and who? It answers for a resource, one of
 // its attributes, or a proposal, with the verdict first and the records
-// behind it after. It takes in what `ubx blame` reports per attribute and
+// behind it after. It takes in what core.Blame has per attribute and
 // what `ubx verify` decides per acceptance. The acceptance checks are
 // verify's own (checkAcceptance), not a second implementation.
 

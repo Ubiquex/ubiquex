@@ -681,9 +681,8 @@ func parseResolvedAt(p *core.Proposal) (time.Time, bool) {
 }
 
 // warnIfRecentUnattributedAdopt is UBI-49 residual #5's one behavioral
-// addition (the display-only surfacing lives in attributionCardLine/
-// blame.go instead): an unattributed adoption/drift_adopt is PERMANENT
-// once accepted -- core.Blame/why never re-attempt attribution later,
+// addition (the display-only surfacing lives in attributionCardLine): an
+// unattributed adoption/drift_adopt is PERMANENT once accepted -- core.Blame/why never re-attempt attribution later,
 // they only ever replay what was recorded at accept time. A drift this
 // recent (<10 minutes since it was resolved) may simply be too new for
 // CloudTrail's own delivery window (typically 2-5 minutes, per

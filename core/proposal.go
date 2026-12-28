@@ -292,8 +292,8 @@ type IntentSource struct {
 // from an authoring medium this project no longer supports drafting new
 // intent from. Explaining an existing proposal is not authoring, so
 // these stay real, exported constants rather than being deleted with
-// the drafting machinery that used to produce them -- ubx why/blame
-// still read a proposal accepted before this change and must still be
+// the drafting machinery that used to produce them -- the why
+// tool still reads a proposal accepted before this change and must be
 // able to name what kind of source it came from. SourceKindIntentProvider
 // named the LLM's own tamper-evident audit entry that always accompanied
 // a document/dialogue source; it stays for the same reason.

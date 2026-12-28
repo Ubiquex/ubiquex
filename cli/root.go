@@ -39,7 +39,6 @@ func NewRootCmd() *cobra.Command {
 	root.AddCommand(newSDKCmd())
 	root.AddCommand(newRenderCmd())
 	root.AddCommand(newVerifyCmd())
-	root.AddCommand(newBlameCmd())
 	root.AddCommand(newStatsCmd())
 	root.AddCommand(newAddressesCmd())
 	root.AddCommand(newPromoteCmd())

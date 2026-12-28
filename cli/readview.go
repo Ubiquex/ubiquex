@@ -145,13 +145,12 @@ func deltaCounts(st *styler, creates, modifies, destroys int64) string {
 		st.Red(fmt.Sprintf("-%d", destroys)))
 }
 
-// flattenAttrs turns a nested config map into blame's own dotted, one
-// line per leaf form: tags.env: "prod", never a nested JSON block.
+// flattenAttrs turns a nested config map into a dotted, one line per
+// leaf form: tags.env: "prod", never a nested JSON block.
 //
 // The receipt used to open a brace for any object-valued attribute, so a
 // resource with three tags cost six lines and a reader had to track
-// indentation to know which key they were under. blame already flattened
-// and was the easiest of the four to read because of it.
+// indentation to know which key they were under.
 //
 // Values are rendered as compact JSON so a string keeps its quotes and a
 // number does not gain any: the quoting is what tells a reader which is
@@ -300,7 +299,7 @@ func sortedRawKeys(m map[string]json.RawMessage) []string {
 // renderConfigAttr prints one config attribute, choosing between the two
 // forms that matter.
 //
-// Nested objects and arrays flatten to blame's dotted form, one leaf per
+// Nested objects and arrays flatten to a dotted form, one leaf per
 // line, which is what makes three tags three lines instead of six.
 //
 // A STRING value does not, and that distinction is the whole reason this

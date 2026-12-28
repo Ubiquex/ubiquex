@@ -320,7 +320,7 @@ func displayOutcome(s string) string {
 // where truncation must stay directly reusable as a real command
 // argument: a "next: ubx ship <hash>" handoff (or any other hint meant to
 // be copied and run verbatim). displayHash's trailing "…" is exactly
-// right for a purely informational display (blame/why/status/promote's
+// right for a purely informational display (a receipt's
 // own "set by"/"accepted"/"promoted from" lines, never re-typed), but
 // would silently corrupt a copy-pasted argument here -- "…" isn't a legal
 // hex char, so resolvePlanHash would refuse it as a non-matching prefix.
