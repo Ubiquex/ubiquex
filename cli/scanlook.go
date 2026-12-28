@@ -123,7 +123,7 @@ func (l scanLook) report(ctx context.Context, ledger *core.Ledger) (report *scan
 	}
 	limited, cancel := context.WithTimeout(ctx, l.timeout)
 	defer cancel()
-	readers, err := newStackReaders(l.cfg, salt)
+	readers, err := newStackReaders(l.cfg, salt, newStackSecrets(l.cfg, envSecrets{}))
 	if err != nil {
 		return nil, false, err
 	}

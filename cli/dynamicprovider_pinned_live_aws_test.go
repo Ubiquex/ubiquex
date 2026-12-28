@@ -99,7 +99,7 @@ func TestConformance_DynamicProvider_AWS_Pinned_PopulatesCache(t *testing.T) {
 	}
 
 	start := time.Now()
-	schemas, err := loadDynamicProviderSchema(context.Background(), "aws", pinnedAWSParams)
+	schemas, err := loadDynamicProviderSchema(context.Background(), "aws", pinnedAWSParams, noSecrets())
 	elapsed := time.Since(start)
 	if err != nil {
 		t.Fatalf("loadDynamicProviderSchema (pinned, aws): %v", err)
@@ -172,7 +172,7 @@ func TestConformance_DynamicProvider_AWS_Pinned_ZeroNetworkOnCacheHit(t *testing
 	t.Setenv("HTTP_PROXY", "http://127.0.0.1:1")
 
 	start := time.Now()
-	schemas, err := loadDynamicProviderSchema(context.Background(), "aws", pinnedAWSParams)
+	schemas, err := loadDynamicProviderSchema(context.Background(), "aws", pinnedAWSParams, noSecrets())
 	elapsed := time.Since(start)
 	if err != nil {
 		t.Fatalf("loadDynamicProviderSchema (pinned, network poisoned) failed -- this means real network was attempted and blocked, not that resolution is cache-only: %v", err)

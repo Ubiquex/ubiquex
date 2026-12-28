@@ -85,7 +85,7 @@ func TestProviderErrors_HoldNoSensitiveValue(t *testing.T) {
 			},
 		}
 		for call, do := range calls {
-			err := do(newApplier(quotingProvider{fails: call, diagnostic: diagnostic}, []byte("salt"), ""))
+			err := do(newApplier(quotingProvider{fails: call, diagnostic: diagnostic}, []byte("salt"), "", noSecrets()))
 			if err == nil {
 				t.Fatalf("%s did not fail", call)
 			}
@@ -100,7 +100,7 @@ func TestProviderErrors_HoldNoSensitiveValue(t *testing.T) {
 		}
 	}
 	// What the provider gave back is known for the next call as well.
-	app := newApplier(readsSecret{quotingProvider{fails: "apply"}}, []byte("salt"), "")
+	app := newApplier(readsSecret{quotingProvider{fails: "apply"}}, []byte("salt"), "", noSecrets())
 	if _, err := app.ReadResource(context.Background(), res, "fake_widget", json.RawMessage(`{"id":"i"}`)); err != nil {
 		t.Fatal(err)
 	}
@@ -121,9 +121,9 @@ func (readsSecret) ReadResource(context.Context, *provider.Schema, string, json.
 func TestMCP_AFailedApplysErrorsHoldNoSensitiveValue(t *testing.T) {
 	orig := newDynamicLaunch
 	t.Cleanup(func() { newDynamicLaunch = orig })
-	newDynamicLaunch = func(salt []byte, _ map[string]map[string]any) launchFunc {
+	newDynamicLaunch = func(salt []byte, secrets *stackSecrets, _ map[string]map[string]any) launchFunc {
 		return func(_ context.Context, key, _ string) (executor.Applier, io.Closer, error) {
-			return newApplier(quotingProvider{fails: "apply", diagnostic: true}, salt, key), io.NopCloser(nil), nil
+			return newApplier(quotingProvider{fails: "apply", diagnostic: true}, salt, key, secrets), io.NopCloser(nil), nil
 		}
 	}
 	root := t.TempDir()

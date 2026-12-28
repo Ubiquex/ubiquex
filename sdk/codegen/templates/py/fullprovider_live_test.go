@@ -63,7 +63,7 @@ func TestFullProvider_Py_ImportsClean(t *testing.T) {
 	if err != nil {
 		t.Fatalf("provider.Acquire(%s@%s): %v", source, version, err)
 	}
-	client, err := provider.Launch(ctx, acquired.Path)
+	client, err := provider.Launch(ctx, acquired.Path, provider.NoSecrets)
 	if err != nil {
 		t.Fatalf("provider.Launch: %v", err)
 	}

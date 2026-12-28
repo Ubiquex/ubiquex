@@ -223,6 +223,10 @@ func (l *Ledger) secretUsesOf(proposalID string, addr Address, sent map[string]j
 // attribute that its schema does not call sensitive. The apply that sent it
 // fingerprints the copy, and nothing else knows what it is. A provider can
 // also go on returning what a change took away.
+//
+// The other way round, a reader fingerprints whatever holds a secret that the
+// stack declares now (UBI-378). Where the ledger has that same text written
+// out, from before, it stays written out. It is no news, and no drift.
 func (l *Ledger) fingerprintAsRecorded(addr Address, observed json.RawMessage) (json.RawMessage, error) {
 	if l == nil {
 		return observed, nil
@@ -232,7 +236,7 @@ func (l *Ledger) fingerprintAsRecorded(addr Address, observed json.RawMessage) (
 		return nil, err
 	}
 	recorded, err := l.foldStateOverChain(chain, addr)
-	if err != nil || !recorded.Found || len(recorded.takenAway) == 0 && !strings.Contains(string(recorded.State), RedactedMarkerKey) {
+	if err != nil || !recorded.Found || len(recorded.takenAway) == 0 && !strings.Contains(string(recorded.State)+string(observed), RedactedMarkerKey) {
 		return observed, err
 	}
 	var now, was any
@@ -263,6 +267,14 @@ func (l *Ledger) fingerprintAsRecorded(addr Address, observed json.RawMessage) (
 		}
 		switch t := now.(type) {
 		case map[string]any:
+			if text, ok := was.(string); ok && isRedactedMarker(t) {
+				same, err := fingerprintOf(salt, text)
+				if err != nil || !reflect.DeepEqual(same, now) {
+					return now, err
+				}
+				changed = true
+				return text, nil
+			}
 			w, _ := was.(map[string]any)
 			for k, el := range t {
 				if t[k], err = walk(el, w[k]); err != nil {

@@ -27,7 +27,7 @@ type fakeApplierStub struct{ executor.Applier }
 // times a real launch would have happened, not just the end state.
 func newTestPool(t *testing.T, versions map[string]string, configs map[string]map[string]any) (*providerPool, *[]string) {
 	t.Helper()
-	pp, err := newProviderPool(nil, versions, nil, configs)
+	pp, err := newProviderPool(nil, noSecrets(), versions, nil, configs)
 	if err != nil {
 		t.Fatalf("newProviderPool: %v", err)
 	}
@@ -120,7 +120,7 @@ func TestResolveProviderPrecedence_IndependentKeysBothSurvive(t *testing.T) {
 // never the thirdparty one -- the real mechanism a [providers.aws] entry
 // depends on to actually run infrastructure.
 func TestProviderPool_DynamicRouting_LaunchesViaDynamicLaunch(t *testing.T) {
-	pool, err := newProviderPool(nil, nil, map[string]map[string]any{"aws": {"schema_source": "cloudformation"}}, nil)
+	pool, err := newProviderPool(nil, noSecrets(), nil, map[string]map[string]any{"aws": {"schema_source": "cloudformation"}}, nil)
 	if err != nil {
 		t.Fatalf("newProviderPool: %v", err)
 	}
@@ -260,7 +260,7 @@ func TestProviderPool_VersionEmpty_UsesPinned(t *testing.T) {
 }
 
 func TestProviderPool_LaunchFailure_Propagates(t *testing.T) {
-	pool, err := newProviderPool(nil, map[string]string{"hashicorp/aws": "6.60.0"}, nil, nil)
+	pool, err := newProviderPool(nil, noSecrets(), map[string]string{"hashicorp/aws": "6.60.0"}, nil, nil)
 	if err != nil {
 		t.Fatalf("newProviderPool: %v", err)
 	}

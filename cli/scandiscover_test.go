@@ -90,7 +90,7 @@ func (f *fakeDiscoveryStateReaderImpl) ReadResource(_ context.Context, _ any, ty
 func withDiscoveryStateReader(t *testing.T, r *fakeDiscoveryStateReaderImpl) {
 	t.Helper()
 	orig := newDiscoveryStateReader
-	newDiscoveryStateReader = func(ctx context.Context, providerPath, source, providerVersion string, salt []byte) (core.StateReader, func() error, string, error) {
+	newDiscoveryStateReader = func(ctx context.Context, providerPath, source, providerVersion string, salt []byte, _ *stackSecrets) (core.StateReader, func() error, string, error) {
 		return r, func() error { return nil }, "", nil
 	}
 	t.Cleanup(func() { newDiscoveryStateReader = orig })

@@ -9,6 +9,9 @@ import (
 	"testing"
 )
 
+// noSecrets are those of a stack that declares none.
+func noSecrets() *stackSecrets { return newStackSecrets(&Config{}, envSecrets{}) }
+
 // UBI-351, ADR 0013: a stack's config declares its secrets.
 
 const inConfig = "Tr0ub4dor-in-the-config"
@@ -93,7 +96,7 @@ func TestApplySecrets_Read(t *testing.T) {
 	t.Setenv("UBX_T_EMPTY", "")
 	t.Setenv("UBX_T_BLANK", " \n")
 	cfg := &Config{Secrets: map[string]SecretSource{"set": {"UBX_T_SET"}, "empty": {"UBX_T_EMPTY"}, "blank": {"UBX_T_BLANK"}, "unset": {"UBX_T_UNSET"}}}
-	err := newApplySecrets(cfg, envSecrets{}).read(t.Context(), []string{"set", "empty", "blank", "unset", "other"})
+	err := newStackSecrets(cfg, envSecrets{}).read(t.Context(), []string{"set", "empty", "blank", "unset", "other"})
 	if err == nil {
 		t.Fatal("no error")
 	}
@@ -101,7 +104,7 @@ func TestApplySecrets_Read(t *testing.T) {
 	if strings.Contains(err.Error(), "UBX_T") || strings.Contains(err.Error(), "made-up") {
 		t.Error(err)
 	}
-	if err := newApplySecrets(cfg, envSecrets{}).read(t.Context(), []string{"set"}); err != nil {
+	if err := newStackSecrets(cfg, envSecrets{}).read(t.Context(), []string{"set"}); err != nil {
 		t.Error(err)
 	}
 	if got, err := secretsWithoutValue(t.Context(), cfg, envSecrets{}, []string{"blank", "empty", "set", "unset"}); err != nil || !reflect.DeepEqual(got, []string{"blank", "empty", "unset"}) {

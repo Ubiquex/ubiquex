@@ -235,7 +235,7 @@ func evaluateSDKProgram(ctx context.Context, entryFile string) ([]byte, error) {
 // launching a real provider binary or a real ubx-provider-dynamic
 // checkout. Production always uses the real Acquire/Launch/Schema/Close
 // sequence and the real loadDynamicProviderSchema, respectively.
-var fetchThirdpartySchema = func(ctx context.Context, source, version string) (*provider.Schemas, error) {
+var fetchThirdpartySchema = func(ctx context.Context, source, version string, secrets *stackSecrets) (*provider.Schemas, error) {
 	parsed, err := provider.ParseSource(source)
 	if err != nil {
 		return nil, err
@@ -244,7 +244,7 @@ var fetchThirdpartySchema = func(ctx context.Context, source, version string) (*
 	if err != nil {
 		return nil, fmt.Errorf("acquire provider %s@%s: %w", source, version, err)
 	}
-	client, err := provider.Launch(ctx, result.Path)
+	client, err := provider.Launch(ctx, result.Path, secrets)
 	if err != nil {
 		return nil, fmt.Errorf("launch provider %s@%s: %w", source, version, err)
 	}
@@ -307,7 +307,7 @@ func loadResolveProviders(ctx context.Context, cmd *cobra.Command, cfg *Config, 
 	} else {
 		applyProviderDefaults(cmd, providerPath, source, providerVersion, cfg)
 	}
-	loaded, err := loadStackSchemas(ctx, cfg, envSecrets{}, *providerPath, *source, *providerVersion)
+	loaded, err := loadStackSchemas(ctx, cfg, newStackSecrets(cfg, envSecrets{}), *providerPath, *source, *providerVersion)
 	if err != nil {
 		return nil, err
 	}
@@ -335,9 +335,7 @@ type stackSchema struct {
 //
 // Order is the declared keys sorted, so two calls over one config always
 // agree.
-func loadStackSchemas(ctx context.Context, cfg *Config, values SecretValues, providerPath, source, providerVersion string) (loaded []stackSchema, err error) {
-	// A provider that does not start can say what is in its environment.
-	defer func() { err = newApplySecrets(cfg, values).clean(ctx, err) }()
+func loadStackSchemas(ctx context.Context, cfg *Config, secrets *stackSecrets, providerPath, source, providerVersion string) (loaded []stackSchema, err error) {
 	resolved := resolveProviderPrecedence(cfg)
 	if len(resolved) > 0 {
 		keys := make([]string, 0, len(resolved))
@@ -350,14 +348,14 @@ func loadStackSchemas(ctx context.Context, cfg *Config, values SecretValues, pro
 		for _, key := range keys {
 			r := resolved[key]
 			if r.Dynamic {
-				schemas, err := fetchDynamicSchema(ctx, r.Key, r.Params)
+				schemas, err := fetchDynamicSchema(ctx, r.Key, r.Params, secrets)
 				if err != nil {
 					return nil, err
 				}
 				out = append(out, stackSchema{Source: r.Key, Version: "", Schemas: schemas})
 				continue
 			}
-			schemas, err := fetchThirdpartySchema(ctx, r.Source, r.Version)
+			schemas, err := fetchThirdpartySchema(ctx, r.Source, r.Version, secrets)
 			if err != nil {
 				return nil, err
 			}
@@ -370,7 +368,7 @@ func loadStackSchemas(ctx context.Context, cfg *Config, values SecretValues, pro
 	if err != nil {
 		return nil, err
 	}
-	client, err := provider.Launch(ctx, path)
+	client, err := provider.Launch(ctx, path, secrets)
 	if err != nil {
 		return nil, err
 	}

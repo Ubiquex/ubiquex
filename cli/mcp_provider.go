@@ -26,8 +26,9 @@ import (
 // and [provider_config]. The CLI's `ubx scan` keeps its
 // flags: a person typing a path is not the model choosing one.
 type stackReaders struct {
-	cfg  *Config
-	salt []byte
+	cfg     *Config
+	salt    []byte
+	secrets *stackSecrets
 
 	// noSalt is that salt isn't the one the ledger's fingerprints were made
 	// with, so none of them can be compared with a live one.
@@ -65,13 +66,13 @@ func requireStackProvider(cfg *Config) error {
 	return errStackHasNoProvider(cfg.Stack)
 }
 
-func newStackReaders(cfg *Config, salt []byte) (*stackReaders, error) {
+func newStackReaders(cfg *Config, salt []byte, secrets *stackSecrets) (*stackReaders, error) {
 	if err := requireStackProvider(cfg); err != nil {
 		return nil, err
 	}
-	r := &stackReaders{cfg: cfg, salt: salt}
+	r := &stackReaders{cfg: cfg, salt: salt, secrets: secrets}
 	if hasProviderTable(cfg) {
-		pool, err := newProviderPool(salt, cfg.ThirdpartyProviders, cfg.Providers, cfg.ProviderConfigs)
+		pool, err := newProviderPool(salt, secrets, cfg.ThirdpartyProviders, cfg.Providers, cfg.ProviderConfigs)
 		if err != nil {
 			return nil, err
 		}
@@ -149,11 +150,11 @@ func (r *stackReaders) launchSingle(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	client, err := provider.Launch(ctx, bin)
+	client, err := provider.Launch(ctx, bin, r.secrets)
 	if err != nil {
 		return err
 	}
-	r.single = newStateReader(client.Provider, r.salt, source)
+	r.single = newStateReader(client.Provider, r.salt, source, r.secrets)
 	r.singleSource, r.singleClose = source, client.Close
 	return nil
 }

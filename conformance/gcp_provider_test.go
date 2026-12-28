@@ -50,7 +50,7 @@ func TestGCPProvider_AcquireAndProtocolVersion(t *testing.T) {
 		t.Fatalf("acquire hashicorp/google: %v", err)
 	}
 
-	client, err := provider.Launch(ctx, result.Path)
+	client, err := provider.Launch(ctx, result.Path, provider.NoSecrets)
 	if err != nil {
 		t.Fatalf("launch hashicorp/google: %v", err)
 	}

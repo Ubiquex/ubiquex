@@ -354,7 +354,7 @@ consistency shows its own work instead of sitting silent.`,
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: %w", err)}
 				}
 			}
-			secrets := newApplySecrets(cfg, envSecrets{})
+			secrets := newStackSecrets(cfg, envSecrets{})
 			pool, closePool, err := newShipPool(ctx, cfg, secrets, salt, providerPath, source, providerVersion, providerConfig)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: %w", err)}
@@ -433,13 +433,17 @@ consistency shows its own work instead of sitting silent.`,
 // tool, so the two cannot come to apply differently. The returned close
 // releases whatever was launched. secrets are the stack's declared ones, and
 // executor.Ship has to be given their option.
-func newShipPool(ctx context.Context, cfg *Config, secrets *applySecrets, salt []byte, providerPath, source, providerVersion, providerConfig string) (executor.ApplierPool, func(), error) {
+func newShipPool(ctx context.Context, cfg *Config, secrets *stackSecrets, salt []byte, providerPath, source, providerVersion, providerConfig string) (executor.ApplierPool, func(), error) {
+	// What a provider returns from an apply has to be recorded, and by then it
+	// is too late to find out that the secrets in it can't be looked for.
+	if _, unread := secrets.all(ctx); unread != nil {
+		return nil, nil, fmt.Errorf("nothing was applied: %w", unread)
+	}
 	if hasProviderTable(cfg) {
-		pp, err := newProviderPool(salt, cfg.ThirdpartyProviders, cfg.Providers, cfg.ProviderConfigs)
+		pp, err := newProviderPool(salt, secrets, cfg.ThirdpartyProviders, cfg.Providers, cfg.ProviderConfigs)
 		if err != nil {
 			return nil, nil, err
 		}
-		pp.secrets = secrets
 		return pp, func() { pp.Close() }, nil
 	}
 	ready, done := executor.GettingReady(ctx)
@@ -454,11 +458,11 @@ func newShipPool(ctx context.Context, cfg *Config, secrets *applySecrets, salt [
 	if err != nil {
 		return nil, nil, tooSlow(err)
 	}
-	client, err := provider.Launch(ready, path)
+	client, err := provider.Launch(ready, path, secrets)
 	if err != nil {
-		return nil, nil, tooSlow(secrets.clean(ctx, err))
+		return nil, nil, tooSlow(err)
 	}
-	applier := withSecrets(newApplier(client.Provider, salt, source), secrets.known)
+	applier := newApplier(client.Provider, salt, source, secrets)
 	return executor.SingleApplierPool(applier, json.RawMessage(providerConfig)), func() { client.Close() }, nil
 }
 

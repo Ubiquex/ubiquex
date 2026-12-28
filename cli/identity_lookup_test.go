@@ -176,7 +176,7 @@ func TestStateReaderAdapter_IdentityAttributes(t *testing.T) {
 // the pool hands to scan really does answer, which is the whole point of
 // UBI-270: the map existed and was reachable only from the apply path.
 func TestNewApplierWithIdentity_CarriesTheMapToTheReadSide(t *testing.T) {
-	app := newApplierWithIdentity(nil, nil, "ubiquex/aws", map[string][]string{
+	app := newApplierWithIdentity(nil, nil, "ubiquex/aws", noSecrets(), map[string][]string{
 		"aws_sqs_queue": {"queue_url"},
 	})
 

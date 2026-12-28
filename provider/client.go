@@ -73,16 +73,32 @@ func WithDir(dir string) Option {
 type Client struct {
 	Provider Provider
 
-	cmd    *exec.Cmd
-	conn   *grpc.ClientConn
-	stderr *syncBuffer
+	cmd     *exec.Cmd
+	conn    *grpc.ClientConn
+	stderr  *syncBuffer
+	secrets Cleaner
 }
 
 // Launch starts the provider binary at path, performs the tfplugin
 // handshake — advertising every protocol version ubx has a wire
 // implementation for — and dials the gRPC server it reports. The returned
 // Client owns the subprocess and connection; call Close when done with it.
-func Launch(ctx context.Context, path string, opts ...Option) (*Client, error) {
+//
+// secrets takes the values of secrets out of everything the process says: the
+// error of Launch, every error of Client.Provider, and Client.Stderr.
+func Launch(ctx context.Context, path string, secrets Cleaner, opts ...Option) (*Client, error) {
+	if secrets == nil {
+		return nil, errNoCleaner
+	}
+	c, err := launch(ctx, path, opts...)
+	if err != nil {
+		return nil, cleaned(ctx, secrets, err)
+	}
+	c.Provider, c.secrets = cleanProvider{c.Provider, secrets}, secrets
+	return c, nil
+}
+
+func launch(ctx context.Context, path string, opts ...Option) (*Client, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("provider %q: not started: %w", path, err)
 	}
@@ -160,12 +176,15 @@ func Launch(ctx context.Context, path string, opts ...Option) (*Client, error) {
 }
 
 // Stderr returns everything the launched provider process has written to
-// its own stderr so far -- a real, generically useful diagnostic surface
-// (a provider's own panic/log output after a successful launch, not just
-// the handshake-failure case annotateWithStderr already surfaces), not
-// specific to any one caller.
-func (c *Client) Stderr() string {
-	return c.stderr.String()
+// its own stderr so far, without the values of secrets: its log and its
+// panics after a successful launch. What it wrote before a failed one is in
+// Launch's error (annotateWithStderr).
+func (c *Client) Stderr(ctx context.Context) string {
+	said := c.stderr.String()
+	if said == "" {
+		return ""
+	}
+	return c.secrets.Clean(ctx, errors.New(said)).Error()
 }
 
 // Close tears down the gRPC connection and terminates the provider process.

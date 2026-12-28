@@ -17,7 +17,6 @@ package cli
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -549,7 +548,7 @@ func dynamicProviderEnv(ctx context.Context, workDir, name string, params map[st
 // acquirePinnedSchemaAndBinary) but share launchAndFetchSchema's own real
 // launch/fetch/observability-note mechanics, so that part can never
 // silently diverge between them.
-func dynamicProviderSchema(ctx context.Context, binPath, name string, params map[string]any) (*provider.Schemas, error) {
+func dynamicProviderSchema(ctx context.Context, binPath, name string, params map[string]any, secrets *stackSecrets) (*provider.Schemas, error) {
 	workDir, err := os.MkdirTemp("", "ubx-sdk-gen-"+name)
 	if err != nil {
 		return nil, err
@@ -560,7 +559,7 @@ func dynamicProviderSchema(ctx context.Context, binPath, name string, params map
 	if err != nil {
 		return nil, err
 	}
-	return launchAndFetchSchema(ctx, binPath, name, workDir, env)
+	return launchAndFetchSchema(ctx, binPath, name, workDir, env, secrets)
 }
 
 // launchAndFetchSchema is dynamicProviderSchema's and
@@ -573,7 +572,7 @@ func dynamicProviderSchema(ctx context.Context, binPath, name string, params map
 // workDir at all (UBX_SNAPSHOT_PATH is self-sufficient), so Launch is
 // left to inherit the caller's own cwd rather than pointing it at a
 // real, empty temp directory for no reason.
-func launchAndFetchSchema(ctx context.Context, binPath, name, workDir string, env []string) (*provider.Schemas, error) {
+func launchAndFetchSchema(ctx context.Context, binPath, name, workDir string, env []string, secrets *stackSecrets) (*provider.Schemas, error) {
 	opts := []provider.Option{
 		provider.WithEnv(env...),
 		provider.WithHandshakeTimeout(dynamicProviderHandshakeTimeout),
@@ -581,7 +580,7 @@ func launchAndFetchSchema(ctx context.Context, binPath, name, workDir string, en
 	if workDir != "" {
 		opts = append(opts, provider.WithDir(workDir))
 	}
-	client, err := provider.Launch(ctx, binPath, opts...)
+	client, err := provider.Launch(ctx, binPath, secrets, opts...)
 	if err != nil {
 		return nil, fmt.Errorf("launch ubx-provider-dynamic for %q: %w", name, err)
 	}
@@ -611,7 +610,7 @@ func launchAndFetchSchema(ctx context.Context, binPath, name, workDir string, en
 	// (every one of its genuine skip-reason Note prints, across
 	// discoverydoc/cloudformation/resourcemap/smithy alike) are the
 	// actual diagnostic surface this fix exists for.
-	for _, line := range strings.Split(client.Stderr(), "\n") {
+	for _, line := range strings.Split(client.Stderr(ctx), "\n") {
 		if strings.HasPrefix(line, "ubx-provider-dynamic: ") {
 			fmt.Fprintln(os.Stderr, line)
 		}
@@ -647,12 +646,12 @@ func resolveAmbientDynamicProviderBinary() (string, error) {
 // dynamicProviderSchema (schema-fetch-then-close, the identical real
 // shape resolve's own thirdparty branch already has for a real
 // Terraform-registry provider).
-func loadDynamicProviderSchema(ctx context.Context, name string, params map[string]any) (*provider.Schemas, error) {
+func loadDynamicProviderSchema(ctx context.Context, name string, params map[string]any, secrets *stackSecrets) (*provider.Schemas, error) {
 	binPath, env, _, err := acquirePinnedSchemaAndBinary(ctx, name, params)
 	if err != nil {
 		return nil, err
 	}
-	return launchAndFetchSchema(ctx, binPath, name, "", env)
+	return launchAndFetchSchema(ctx, binPath, name, "", env, secrets)
 }
 
 // dynamicProviderSignals runs the SAME ubx-provider-dynamic binary a
@@ -673,7 +672,7 @@ func loadDynamicProviderSchema(ctx context.Context, name string, params map[stri
 // ubx-provider-dynamic Stage B), the same way it already reads
 // UBX_SNAPSHOT_PATH for real tfplugin6 serving. No more hard refusal for
 // a pinned entry.
-func dynamicProviderSignals(ctx context.Context, binPath, name string, params map[string]any) (map[string]map[string]*fieldSignal, error) {
+func dynamicProviderSignals(ctx context.Context, binPath, name string, params map[string]any, secrets *stackSecrets) (map[string]map[string]*fieldSignal, error) {
 	workDir, err := os.MkdirTemp("", "ubx-sdk-gen-signals-"+name)
 	if err != nil {
 		return nil, err
@@ -685,19 +684,9 @@ func dynamicProviderSignals(ctx context.Context, binPath, name string, params ma
 		return nil, err
 	}
 
-	cmd := exec.CommandContext(ctx, binPath, "--dump-signals")
-	cmd.Dir = workDir
-	cmd.Env = append(os.Environ(), env...)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("dump signals for dynamic provider %q: %w\n%s", name, err, stderr.String())
-	}
-
 	var out map[string]map[string]*fieldSignal
-	if err := json.Unmarshal(stdout.Bytes(), &out); err != nil {
-		return nil, fmt.Errorf("parse signal output for dynamic provider %q: %w", name, err)
+	if err := provider.Dump(ctx, binPath, secrets, "--dump-signals", &out, provider.WithDir(workDir), provider.WithEnv(env...)); err != nil {
+		return nil, fmt.Errorf("dump signals for dynamic provider %q: %w", name, err)
 	}
 	return out, nil
 }
@@ -722,7 +711,7 @@ func dynamicProviderSignals(ctx context.Context, binPath, name string, params ma
 // a dynamicProviderSignals error as "skip, don't fail"; this is the
 // identical real posture). UBI-182: no more hard refusal for a pinned
 // entry, matching dynamicProviderSignals' own fix.
-func dynamicProviderNamespaces(ctx context.Context, binPath, name string, params map[string]any) (map[string]string, error) {
+func dynamicProviderNamespaces(ctx context.Context, binPath, name string, params map[string]any, secrets *stackSecrets) (map[string]string, error) {
 	workDir, err := os.MkdirTemp("", "ubx-sdk-gen-namespaces-"+name)
 	if err != nil {
 		return nil, err
@@ -734,19 +723,9 @@ func dynamicProviderNamespaces(ctx context.Context, binPath, name string, params
 		return nil, err
 	}
 
-	cmd := exec.CommandContext(ctx, binPath, "--dump-namespaces")
-	cmd.Dir = workDir
-	cmd.Env = append(os.Environ(), env...)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("dump namespaces for dynamic provider %q: %w\n%s", name, err, stderr.String())
-	}
-
 	var out map[string]string
-	if err := json.Unmarshal(stdout.Bytes(), &out); err != nil {
-		return nil, fmt.Errorf("parse namespace output for dynamic provider %q: %w", name, err)
+	if err := provider.Dump(ctx, binPath, secrets, "--dump-namespaces", &out, provider.WithDir(workDir), provider.WithEnv(env...)); err != nil {
+		return nil, fmt.Errorf("dump namespaces for dynamic provider %q: %w", name, err)
 	}
 	return out, nil
 }
@@ -770,7 +749,7 @@ func dynamicProviderNamespaces(ctx context.Context, binPath, name string, params
 // threaded through every real command this touches, `ubx sdk gen`'s own
 // only current caller) -- extending that flag to ubx resolve/ubx ship/
 // etc. is real, separate, not-yet-done work.
-func newDynamicProviderLaunchFunc(salt []byte, dynamic map[string]map[string]any) launchFunc {
+func newDynamicProviderLaunchFunc(salt []byte, secrets *stackSecrets, dynamic map[string]map[string]any) launchFunc {
 	return func(ctx context.Context, key, _ string) (executor.Applier, io.Closer, error) {
 		params, ok := dynamic[key]
 		if !ok {
@@ -804,14 +783,14 @@ func newDynamicProviderLaunchFunc(salt []byte, dynamic map[string]map[string]any
 			return nil, nil, fmt.Errorf("provider %q: %w", key, err)
 		}
 
-		client, err := provider.Launch(ctx, binPath,
+		client, err := provider.Launch(ctx, binPath, secrets,
 			provider.WithEnv(env...),
 			provider.WithHandshakeTimeout(dynamicProviderHandshakeTimeout),
 		)
 		if err != nil {
 			return nil, nil, fmt.Errorf("launch ubx-provider-dynamic for %q: %w", key, err)
 		}
-		return newApplierWithIdentity(client.Provider, salt, "ubiquex/dynamic/"+key, identity), client, nil
+		return newApplierWithIdentity(client.Provider, salt, "ubiquex/dynamic/"+key, secrets, identity), client, nil
 	}
 }
 

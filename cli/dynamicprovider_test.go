@@ -351,7 +351,7 @@ func TestDynamicProviderSignals_PinnedMode_NoLongerRefused(t *testing.T) {
 	out, err := dynamicProviderSignals(context.Background(), binPath, "widget", map[string]any{
 		"source":  "ubiquex/widget",
 		"version": "1.0.0",
-	})
+	}, noSecrets())
 	if err != nil {
 		t.Fatalf("dynamicProviderSignals: %v", err)
 	}
@@ -370,7 +370,7 @@ func TestDynamicProviderNamespaces_PinnedMode_NoLongerRefused(t *testing.T) {
 	out, err := dynamicProviderNamespaces(context.Background(), binPath, "widget", map[string]any{
 		"source":  "ubiquex/widget",
 		"version": "1.0.0",
-	})
+	}, noSecrets())
 	if err != nil {
 		t.Fatalf("dynamicProviderNamespaces: %v", err)
 	}

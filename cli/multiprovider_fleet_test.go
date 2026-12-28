@@ -53,7 +53,7 @@ func TestResourceTypeSchemaInspector_HasType(t *testing.T) {
 // launch (UBI-43 session 5).
 func TestDeclaredProvidersForInference_BuildsFromPool(t *testing.T) {
 	versions := map[string]string{"hashicorp/aws": "6.60.0", "hashicorp/helm": "3.0.2"}
-	pool, err := newProviderPool(nil, versions, nil, nil)
+	pool, err := newProviderPool(nil, noSecrets(), versions, nil, nil)
 	if err != nil {
 		t.Fatalf("newProviderPool: %v", err)
 	}
@@ -111,7 +111,7 @@ func TestDeclaredProvidersForInference_BuildsFromPool(t *testing.T) {
 // ErrUnknownType.
 func TestDeclaredProvidersForInference_LaunchFailure_Propagates(t *testing.T) {
 	versions := map[string]string{"hashicorp/aws": "6.60.0"}
-	pool, err := newProviderPool(nil, versions, nil, nil)
+	pool, err := newProviderPool(nil, noSecrets(), versions, nil, nil)
 	if err != nil {
 		t.Fatalf("newProviderPool: %v", err)
 	}
@@ -142,7 +142,7 @@ func TestDeclaredProvidersForInference_ResolvedVersions_PrecedenceReachesInferPr
 			"hashicorp/aws": "6.60.0",
 		},
 	}
-	pool, err := newProviderPool(nil, cfg.ThirdpartyProviders, cfg.Providers, nil)
+	pool, err := newProviderPool(nil, noSecrets(), cfg.ThirdpartyProviders, cfg.Providers, nil)
 	if err != nil {
 		t.Fatalf("newProviderPool: %v", err)
 	}

@@ -90,7 +90,7 @@ func TestConformance_DynamicProvider_Datadog_Pinned_PopulatesCache(t *testing.T)
 		t.Fatalf("clear existing cache at %s: %v", cacheDir, err)
 	}
 
-	schemas, err := loadDynamicProviderSchema(context.Background(), "datadog", pinnedDatadogParams)
+	schemas, err := loadDynamicProviderSchema(context.Background(), "datadog", pinnedDatadogParams, noSecrets())
 	if err != nil {
 		t.Fatalf("loadDynamicProviderSchema (pinned, datadog): %v", err)
 	}
@@ -138,7 +138,7 @@ func TestConformance_DynamicProvider_Datadog_Pinned_ZeroNetworkOnCacheHit(t *tes
 	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:1")
 	t.Setenv("HTTP_PROXY", "http://127.0.0.1:1")
 
-	schemas, err := loadDynamicProviderSchema(context.Background(), "datadog", pinnedDatadogParams)
+	schemas, err := loadDynamicProviderSchema(context.Background(), "datadog", pinnedDatadogParams, noSecrets())
 	if err != nil {
 		t.Fatalf("loadDynamicProviderSchema (pinned, network poisoned) failed -- this means real network was attempted and blocked, not that resolution is cache-only: %v", err)
 	}

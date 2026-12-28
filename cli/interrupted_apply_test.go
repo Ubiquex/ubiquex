@@ -282,7 +282,7 @@ func TestApplier_SaysWhatWasNotSent(t *testing.T) {
 	schemas, _ := quotingProvider{}.Schema(context.Background())
 	res := schemas.Resources["fake_widget"]
 	planned := json.RawMessage(`{"name":{"first":"b"},"secret":"string"}`) // "string" is in the message
-	app := newApplier(quotingProvider{}, []byte("salt"), "")
+	app := newApplier(quotingProvider{}, []byte("salt"), "", noSecrets())
 	_, err := app.CheckApply(context.Background(), res, "fake_widget", json.RawMessage("null"), planned)
 	var notSent *executor.NotSentError
 	if !errors.As(err, &notSent) || strings.Contains(err.Error(), "string") {

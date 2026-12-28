@@ -68,7 +68,7 @@ func TestApplyResourceChange_RealProvider_TimeStatic(t *testing.T) {
 	if err != nil {
 		t.Fatalf("acquire hashicorp/time: %v", err)
 	}
-	client, err := Launch(ctx, result.Path)
+	client, err := Launch(ctx, result.Path, NoSecrets)
 	if err != nil {
 		t.Fatalf("launch hashicorp/time: %v", err)
 	}
@@ -171,7 +171,7 @@ func TestApplyResourceChange_RealProvider_TimeStatic_Create(t *testing.T) {
 	if err != nil {
 		t.Fatalf("acquire hashicorp/time: %v", err)
 	}
-	client, err := Launch(ctx, result.Path)
+	client, err := Launch(ctx, result.Path, NoSecrets)
 	if err != nil {
 		t.Fatalf("launch hashicorp/time: %v", err)
 	}
@@ -260,7 +260,7 @@ func TestApplyResourceChange_RealProvider_TimeStatic_ComputedMarker(t *testing.T
 	if err != nil {
 		t.Fatalf("acquire hashicorp/time: %v", err)
 	}
-	client, err := Launch(ctx, result.Path)
+	client, err := Launch(ctx, result.Path, NoSecrets)
 	if err != nil {
 		t.Fatalf("launch hashicorp/time: %v", err)
 	}
