@@ -1,6 +1,6 @@
 ubx-render proposal/v1
 
-proposal        9d2ee604f170ddddbefb5a1bbce9f89660d36b15278c80e1d0bbccb479a1af12
+proposal        e0bc043133ad25feb709c9fc39de4a29780afb5ba66273338d50b9f1e7af4c0b
 stack           payments
 kind            change
 parent          7f3c1a9e0b2d4c6e8f1a3b5c7d9e0f2a4b6c8d0e1f3a5b7c9d1e3f5a7b9c1d3e
@@ -93,8 +93,8 @@ intent.assumptions[0].affects[0] = "payments.aws_db_instance.payments-db-replica
 intent.assumptions[0].text = "replica lives in the same subnet group"
 intent.questions[0].text = "keep the cache snapshot?"
 intent.sources[0].content_hash = "sha256:abc"
-intent.sources[0].kind = "dialogue"
-intent.sources[0].ref = "d-99f2"
+intent.sources[0].kind = "document"
+intent.sources[0].ref = "stack.ts"
 intent.summary = "add a read replica for payments and retire the old cache"
 
 == EVERYTHING ELSE IN THE PROPOSAL ==
@@ -186,7 +186,7 @@ resolution.resolved_at = "2026-11-15T12:00:00Z"
 
 ubx-render proposal/v1
 
-proposal        f199590791009118445e20a706b2e0e1ef2fa82835e8b0079b608d5b9f95fbcd
+proposal        1eb29c141d250bb6f51ef5c30db15ecc2f8edd430ca99a1c6433fb33361c2e3d
 stack           payments
 kind            drift_adopt
 parent          sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd
@@ -219,9 +219,6 @@ ubx found these events about the resource in the audit log. It does not know whi
 The author of this proposal wrote everything in this section.
 Nothing here was checked against the change above.
 
-intent.sources[0].content_hash = "sha256:1"
-intent.sources[0].kind = "dialogue"
-intent.sources[0].ref = "chat.json"
 intent.summary = "settle what was changed in the console"
 
 == EVERYTHING ELSE IN THE PROPOSAL ==

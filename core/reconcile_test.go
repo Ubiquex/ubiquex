@@ -40,7 +40,6 @@ func keepFixture() *Proposal {
 		BeforeSecrets: jsonMap("password", `{"$secret":{"name":"db_password"}}`),
 	}}})
 	p.Intent.Sources = []IntentSource{
-		{Kind: "dialogue", Ref: "chat.json", ContentHash: "sha256:1"},
 		{Kind: "gcp_audit", Ref: "e1", ContentHash: "sha256:2", EventID: "e1", EventName: "UpdateDB", EventTime: "2026-12-26T11:00:00Z", ActorARN: "sam@example.com", SourceIP: "10.0.0.1"},
 	}
 	p.AsReconcile(settledAddr, ReconcileKeep, "hashicorp/aws", []string{"master_key"})

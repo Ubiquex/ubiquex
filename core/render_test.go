@@ -24,7 +24,7 @@ func renderFixture() *Proposal {
 		Intent: Intent{
 			Summary: "add a read replica for payments and retire the old cache",
 			Sources: []IntentSource{
-				{Kind: "dialogue", Ref: "d-99f2", ContentHash: "sha256:abc"},
+				{Kind: SourceKindDocument, Ref: "stack.ts", ContentHash: "sha256:abc"},
 			},
 			Assumptions: []AmbiguityNote{
 				{Text: "replica lives in the same subnet group", Affects: []string{"payments.aws_db_instance.payments-db-replica"}},
