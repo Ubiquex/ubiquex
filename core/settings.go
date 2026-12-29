@@ -359,21 +359,9 @@ func canonicalSettings(s *StackSettings) ([]byte, error) {
 	return CanonicalJSONBytes(raw)
 }
 
-// Settings are the current settings of stack, and the proposal that made them.
-// Both are nil if the ledger has none.
-func (l *Ledger) Settings(stack string) (*StackSettings, *Proposal, error) {
-	chain, err := l.Chain()
-	if err != nil {
-		return nil, nil, fmt.Errorf("settings: %w", err)
-	}
-	s, from := settingsIn(chain, stack)
-	return s, from, nil
-}
-
-// SettingsOfLedger is Settings for whoever does not know yet whose ledger this
-// is: one with settings is one stack's (checkSettings). It is the proposal that
-// made the current ones, or nil if there are none.
-func (l *Ledger) SettingsOfLedger() (*Proposal, error) {
+// Settings is the proposal that made the current settings of the stack, or nil if
+// the ledger has nothing in it.
+func (l *Ledger) Settings() (*Proposal, error) {
 	head, err := l.Head()
 	if err != nil {
 		return nil, fmt.Errorf("settings: %w", err)
@@ -381,29 +369,23 @@ func (l *Ledger) SettingsOfLedger() (*Proposal, error) {
 	return l.SettingsAt(head)
 }
 
-// SettingsAt is SettingsOfLedger as it was when head was the ledger's.
+// SettingsAt is Settings as it was when head was the ledger's.
 func (l *Ledger) SettingsAt(head string) (*Proposal, error) {
 	chain, err := l.ChainFrom(head)
 	if err != nil {
 		return nil, fmt.Errorf("settings: %w", err)
 	}
-	for _, p := range slices.Backward(chain) {
-		if p.Kind == KindSettings && p.Settings != nil {
-			return p, nil
-		}
-	}
-	return nil, nil
+	return settingsIn(chain), nil
 }
 
-func settingsIn(chain []*Proposal, stack string) (*StackSettings, *Proposal) {
+// settingsIn is the newest entry of chain that has settings, or nil.
+func settingsIn(chain []*Proposal) *Proposal {
 	for _, p := range slices.Backward(chain) {
-		// One without settings is from an older ubx, which was given one as a
-		// file and dropped the field (settingsMismatch).
-		if p.Kind == KindSettings && p.Stack == stack && p.Settings != nil {
-			return &p.Settings.After, p
+		if p.Kind == KindSettings {
+			return p
 		}
 	}
-	return nil, nil
+	return nil
 }
 
 // ErrSettingsUnchanged is ProposeSettings's answer if a stack has the settings
@@ -435,7 +417,13 @@ func (l *Ledger) ProposeSettings(stack string, after StackSettings, summary stri
 	if err != nil {
 		return nil, fmt.Errorf("settings: %w", err)
 	}
-	before, _ := settingsIn(chain, stack)
+	if err := checkStack(chain, stack); err != nil {
+		return nil, err
+	}
+	var before *StackSettings
+	if from := settingsIn(chain); from != nil {
+		before = &from.Settings.After
+	}
 	if same, err := sameSettings(before, &after); err != nil {
 		return nil, fmt.Errorf("settings: %w", err)
 	} else if same {
@@ -461,24 +449,24 @@ func (l *Ledger) ProposeSettings(stack string, after StackSettings, summary stri
 	return p, l.VerifyPlan(p, nil)
 }
 
-// checkSettings is VerifyPlan's part about settings. A ledger that has some is
-// one stack's, and p has to say of the settings before it what the ledger says.
-// It may not take a provider away that resources still need.
+// checkStack refuses stack if chain is another one's.
+func checkStack(chain []*Proposal, stack string) error {
+	if len(chain) > 0 && chain[0].Stack != stack {
+		return fmt.Errorf("%w: its settings say that it is the ledger of another stack, and that can't change", ErrDisagreesWithLedger)
+	}
+	return nil
+}
+
+// checkSettings is VerifyPlan's part about settings. The ledger is one stack's,
+// and p has to say of the settings before it what the ledger says. It may not take
+// a provider away that resources still need.
 func (l *Ledger) checkSettings(p *Proposal) error {
 	chain, err := l.Chain()
 	if err != nil {
 		return fmt.Errorf("verify plan: %w", err)
 	}
-	for _, q := range chain {
-		if q.Stack == p.Stack {
-			continue
-		}
-		if q.Kind == KindSettings {
-			return fmt.Errorf("%w: its settings say that it is the ledger of another stack, and that can't change", ErrDisagreesWithLedger)
-		}
-		if p.Kind == KindSettings {
-			return fmt.Errorf("%w: it holds proposals of another stack, and a stack with settings needs a ledger of its own", ErrDisagreesWithLedger)
-		}
+	if err := checkStack(chain, p.Stack); err != nil {
+		return err
 	}
 	if p.Kind != KindSettings || p.Settings == nil {
 		return nil
@@ -498,10 +486,11 @@ func (l *Ledger) checkSettings(p *Proposal) error {
 // settingsMismatch says how what p has as the settings before it is not what
 // chain, the ledger up to p, has.
 func settingsMismatch(chain []*Proposal, p *Proposal) (string, error) {
-	if p.Settings == nil {
-		return "it has no settings in it, so an ubx that does not know settings recorded it. It changed none", nil
+	var was *StackSettings
+	from := settingsIn(chain)
+	if from != nil {
+		was = &from.Settings.After
 	}
-	was, from := settingsIn(chain, p.Stack)
 	same, err := sameSettings(was, p.Settings.Before)
 	switch {
 	case err != nil || same:
@@ -532,7 +521,7 @@ func (l *Ledger) checkProvidersNeeded(p *Proposal) error {
 	for name := range before {
 		removes = removes || !after[name]
 	}
-	fleet, err := l.Fleet(p.Stack)
+	fleet, err := l.Fleet()
 	if err != nil {
 		return fmt.Errorf("verify plan: %w", err)
 	}

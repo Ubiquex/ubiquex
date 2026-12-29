@@ -6,9 +6,10 @@ import (
 	"testing"
 
 	"github.com/ubiquex/ubiquex/core"
+	"github.com/ubiquex/ubiquex/internal/ledgertest"
 )
 
-// chainedProposal appends p (via the real l.Append path, so it's
+// chainedProposal accepts p (after settings, if it is the first one, so it's
 // genuinely chained, not just written) and returns it with a real ID/
 // Status/Acceptance set, matching sampleProposal's own real shape.
 // label is folded into Intent.Summary so two calls sharing the same
@@ -20,15 +21,9 @@ func chainedProposal(t *testing.T, l *core.Ledger, parent, label string) *core.P
 	p := sampleProposal()
 	p.Parent = parent
 	p.Intent.Summary = label
-	hash, err := core.Hash(p)
+	p, err := ledgertest.Accept(l, p)
 	if err != nil {
-		t.Fatalf("Hash: %v", err)
-	}
-	p.ID = hash
-	p.Status = core.StatusAccepted
-	p.Acceptance = &core.Acceptance{Method: "local", Approvers: []string{"tester"}, AcceptedAt: "2026-07-19T00:00:00Z"}
-	if err := l.Append(p); err != nil {
-		t.Fatalf("Append: %v", err)
+		t.Fatalf("Accept: %v", err)
 	}
 	return p
 }

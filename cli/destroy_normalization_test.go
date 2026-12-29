@@ -60,7 +60,7 @@ func TestDestroy_ScanCleanButShipRefused_NormalizationNoise(t *testing.T) {
 		CostDelta: core.CostDelta{MonthlyUSD: json.RawMessage(`0`)},
 		Status:    core.StatusDraft,
 	}
-	if _, err := core.Accept(ledger, adopt); err != nil {
+	if _, err := acceptAfter(t, ledger, adopt); err != nil {
 		t.Fatalf("hand-seed adopt: %v", err)
 	}
 

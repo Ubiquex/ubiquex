@@ -81,7 +81,7 @@ func TestFleet_LookupIsLastLookup(t *testing.T) {
 			{Kind: "live_state", Resource: addr("adopted").String(), ObservedHash: "x", Lookup: json.RawMessage(`{"id":"first"}`)},
 			{Kind: "live_state", Resource: addr("adopted").String(), ObservedHash: "x", Lookup: json.RawMessage(`{"id":"second"}`)},
 		}}}
-	if _, err := Accept(l, mention); err != nil {
+	if _, err := acceptIn(l, mention); err != nil {
 		t.Fatal(err)
 	}
 	want["mentioned"] = planned("mentioned")
@@ -94,7 +94,7 @@ func TestFleet_LookupIsLastLookup(t *testing.T) {
 		b, _ := json.Marshal(v)
 		return string(b)
 	}
-	fleet, err := l.Fleet("payments")
+	fleet, err := l.Fleet()
 	if err != nil {
 		t.Fatal(err)
 	}

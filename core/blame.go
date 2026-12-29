@@ -199,6 +199,17 @@ func Blame(l *Ledger, addr Address) (*BlameResult, error) {
 				v, _ := valueAt(current, path)
 				stampPath(provenance, path, v, p, p.Resolution.ResolvedAt)
 			}
+			// An object that lost its last attribute is a value of its own, and
+			// this is what made it so.
+			for _, path := range mod.takesAway() {
+				keys, _ := attrpath.Split(path) // foldInto has split it
+				in := attrpath.Of(keys[:len(keys)-1]...)
+				if left, ok := valueAtKeys(current, keys[:len(keys)-1]); ok && left != nil {
+					if m, ok := left.(map[string]any); ok && len(m) == 0 {
+						stampPath(provenance, in, m, p, p.Resolution.ResolvedAt)
+					}
+				}
+			}
 			found = true
 		}
 

@@ -131,23 +131,6 @@ func renderStatsHuman(out io.Writer, r *core.StatsResult) {
 	} else {
 		fmt.Fprintln(out, "Mean time-to-decision: no drift proposals with parseable timestamps in this window")
 	}
-
-	if len(r.DriftByStack) > 0 {
-		fmt.Fprintln(out)
-		fmt.Fprintln(out, "Drift by stack:")
-		for _, stack := range sortedStringKeys(r.DriftByStack) {
-			fmt.Fprintf(out, "  %s: %d\n", stack, r.DriftByStack[stack])
-		}
-	}
-}
-
-func sortedStringKeys(m map[string]int) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 func pctOf(n, total int) float64 {
@@ -168,7 +151,6 @@ type statsJSON struct {
 	DriftResolution driftResolutionJSON `json:"drift_resolution"`
 	Attribution     attributionJSON     `json:"attribution"`
 	TimeToDecision  timeToDecisionJSON  `json:"time_to_decision"`
-	DriftByStack    map[string]int      `json:"drift_by_stack,omitempty"`
 }
 
 type driftResolutionJSON struct {
@@ -212,7 +194,6 @@ func statsToJSON(r *core.StatsResult) statsJSON {
 			TotalDriftAdopts:      r.TotalDriftAdoptsForAttribution,
 		},
 		TimeToDecision: timeToDecisionJSON{Samples: r.TimeToDecisionSamples},
-		DriftByStack:   r.DriftByStack,
 	}
 	if pct, ok := r.DriftResolutionPct(); ok {
 		payload.DriftResolution.ResolutionPct = &pct

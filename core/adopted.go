@@ -67,7 +67,7 @@ func (l *Ledger) checkAdoptedLookups(p *Proposal) error {
 	if err != nil || len(adopted) == 0 {
 		return err
 	}
-	managed, err := l.Fleet(p.Stack)
+	managed, err := l.Fleet()
 	if err != nil {
 		return fmt.Errorf("verify plan: %w", err)
 	}

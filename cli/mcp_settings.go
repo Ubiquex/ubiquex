@@ -64,7 +64,7 @@ func settingsID(p *core.Proposal) string {
 // settingsInEffect is what a person or an agent is told about p, which has
 // settings and is approved: whether the stack goes by them.
 func settingsInEffect(ledger *core.Ledger, p *core.Proposal) (string, error) {
-	newest, err := ledger.SettingsOfLedger()
+	newest, err := ledger.Settings()
 	if err != nil {
 		return "", err
 	}

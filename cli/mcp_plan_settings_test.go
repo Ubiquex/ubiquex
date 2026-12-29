@@ -455,26 +455,6 @@ func TestPlanSettings_SaysWhatFollows(t *testing.T) {
 	}
 }
 
-// TestPlanSettings_OfAStackFromBefore, which has a resource of a provider in its
-// ledger and no settings. Its name stays, and the settings have to have that
-// provider.
-func TestPlanSettings_OfAStackFromBefore(t *testing.T) {
-	s := newRecordedStack(t)
-	createdBy(t, s.root, "a", "acme/widgets", "1.4.0")
-	h := s.served(t)
-	var state stateJSON
-	callToolJSON(t, h.session, "state", obj{"stack": "payments"}, &state)
-	if state.Settings != nil {
-		t.Errorf("%+v", state.Settings)
-	}
-	saysAll(t, "without what is needed", h.settingsRefused(t, obj{"providers": obj{"vault": obj{"version": "1.4.0"}}}), []string{"leave out the provider acme/widgets", "payments.fake_widget.a still needs it"})
-	h.approveAll(t, h.planSettings(t, obj{"providers": obj{"vault": obj{"version": "1.5.0"}, "acme/widgets": obj{"version": "1.5.0"}}}))
-	if got := h.versions(t); got != "acme/widgets 1.5.0, vault 1.5.0" {
-		t.Errorf("schema answers from %s", got)
-	}
-	h.applied(t, vaultAs("b", "create", obj{"note": "two"}))
-}
-
 // TestPlanSettings_OtherOnesAreApprovedMeanwhile, while the versions are looked
 // up. A plan of what the stack had before would undo them.
 func TestPlanSettings_OtherOnesAreApprovedMeanwhile(t *testing.T) {

@@ -30,6 +30,7 @@ const (
 	FindingApplyHashMismatch = "apply_hash_mismatch"
 	FindingApplyChainBreak   = "apply_chain_break"
 	FindingSettingsMismatch  = "settings_mismatch"
+	FindingMisplacedEntry    = "misplaced_entry"
 )
 
 // VerifyResult is VerifyChain's own report.
@@ -147,9 +148,6 @@ func VerifyChain(l *Ledger) (*VerifyResult, error) {
 
 		recomputed, herr := Hash(s.p)
 		hashOK := herr == nil && recomputed == s.id
-		if hashOK && l.only.refuses(s.p.Stack) {
-			return nil, l.only.refusal
-		}
 		switch {
 		case !hashOK:
 			if err := refuseNewerEntry(s.raw, s.id); err != nil {
@@ -172,15 +170,26 @@ func VerifyChain(l *Ledger) (*VerifyResult, error) {
 			result.ChainIntact = false
 		}
 
-		// The approver was shown what the settings were before. The ledger has
-		// to say the same.
-		if s.p.Kind == KindSettings && whole && hashOK && !tainted {
-			says, err := settingsMismatch(sound, s.p)
-			if err != nil {
-				return nil, fmt.Errorf("verify: %w", err)
+		if whole && hashOK && !tainted {
+			var first *Proposal
+			if len(sound) > 0 {
+				first = sound[0]
+			}
+			kind, says := FindingMisplacedEntry, misplaced(s.p, first)
+			if first == nil && s.p.Kind != KindSettings {
+				says += ": " + ErrLedgerFromBefore.Error()
+			}
+			// The approver was shown what the settings were before. The ledger
+			// has to say the same.
+			if says == "" && first != nil && s.p.Kind == KindSettings {
+				var err error
+				if says, err = settingsMismatch(sound, s.p); err != nil {
+					return nil, fmt.Errorf("verify: %w", err)
+				}
+				kind = FindingSettingsMismatch
 			}
 			if says != "" {
-				result.Findings = append(result.Findings, ChainFinding{ProposalID: s.id, Kind: FindingSettingsMismatch, Detail: says})
+				result.Findings = append(result.Findings, ChainFinding{ProposalID: s.id, Kind: kind, Detail: says})
 				result.ChainIntact = false
 			}
 		}

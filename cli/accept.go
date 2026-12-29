@@ -150,7 +150,7 @@ func reverify(ctx context.Context, ledger *core.Ledger, cfg *Config, p *core.Pro
 	if _, _, ok := p.Reconciles(); ok {
 		return true, nil
 	}
-	fleet, err := ledger.Fleet(p.Stack)
+	fleet, err := ledger.Fleet()
 	if err != nil {
 		return false, err
 	}

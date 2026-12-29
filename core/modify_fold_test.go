@@ -50,7 +50,7 @@ func shipChangeModifyForTest(t *testing.T, l *Ledger, addr Address, before, afte
 		BlastRadius: BlastRadius{Modifies: 1},
 		Status:      StatusDraft,
 	}
-	accepted, err := Accept(l, p)
+	accepted, err := acceptIn(l, p)
 	if err != nil {
 		t.Fatalf("accept modify: %v", err)
 	}

@@ -13,6 +13,7 @@ import (
 	"gocloud.dev/blob/memblob"
 
 	"github.com/ubiquex/ubiquex/core"
+	"github.com/ubiquex/ubiquex/internal/ledgertest"
 )
 
 // newTestStore returns a Store backed by a fresh, empty memblob bucket --
@@ -43,11 +44,24 @@ func sampleProposal() *core.Proposal {
 
 // --- basic roundtrip ---------------------------------------------------
 
+// begun gives l the settings of stack, and returns its head.
+func begun(t *testing.T, l *core.Ledger, stack string) string {
+	t.Helper()
+	if err := ledgertest.Begin(l, stack); err != nil {
+		t.Fatal(err)
+	}
+	head, err := l.Head()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return head
+}
+
 func TestStore_AcceptAppendAndRead(t *testing.T) {
 	l := core.OpenStore(newTestStore(t))
 
 	p := sampleProposal()
-	accepted, err := core.Accept(l, p)
+	accepted, err := ledgertest.Accept(l, p)
 	if err != nil {
 		t.Fatalf("Accept: %v", err)
 	}
@@ -70,14 +84,14 @@ func TestStore_AcceptAppendAndRead(t *testing.T) {
 func TestStore_ChainedAcceptSucceeds(t *testing.T) {
 	l := core.OpenStore(newTestStore(t))
 
-	first, err := core.Accept(l, sampleProposal())
+	first, err := ledgertest.Accept(l, sampleProposal())
 	if err != nil {
 		t.Fatalf("Accept(first): %v", err)
 	}
 	second := sampleProposal()
 	second.Intent.Summary = "a second, unrelated change"
 	second.Parent = first.ID
-	acceptedSecond, err := core.Accept(l, second)
+	acceptedSecond, err := ledgertest.Accept(l, second)
 	if err != nil {
 		t.Fatalf("Accept(second): %v", err)
 	}
@@ -134,8 +148,10 @@ func TestStore_CASRace_ExactlyOneAdvanceWins(t *testing.T) {
 func TestLedgerAppend_TwoConcurrentAccepts(t *testing.T) {
 	l := core.OpenStore(newTestStore(t))
 
+	settings := begun(t, l, sampleProposal().Stack)
 	newDraft := func(summary string) *core.Proposal {
 		p := sampleProposal()
+		p.Parent = settings
 		p.Intent.Summary = summary
 		return p
 	}
@@ -264,6 +280,7 @@ func TestStore_InterruptedAppendResumes(t *testing.T) {
 	ctx := context.Background()
 
 	p := sampleProposal()
+	p.Parent = begun(t, l, p.Stack)
 	hash, err := core.Hash(p)
 	if err != nil {
 		t.Fatalf("Hash: %v", err)
@@ -282,8 +299,8 @@ func TestStore_InterruptedAppendResumes(t *testing.T) {
 	if err := store.WriteProposalIfAbsent(ctx, p.ID, b); err != nil {
 		t.Fatalf("WriteProposalIfAbsent: %v", err)
 	}
-	if head, err := l.Head(); err != nil || head != "" {
-		t.Fatalf("test setup: head = %q, err = %v -- want empty before the resume", head, err)
+	if head, err := l.Head(); err != nil || head != p.Parent {
+		t.Fatalf("test setup: head = %q, err = %v -- want the settings before the resume", head, err)
 	}
 
 	if err := l.Append(p); err != nil {
@@ -501,6 +518,7 @@ func TestStore_RenderedRoundTripAndCreateOnly(t *testing.T) {
 
 	l := core.OpenStore(s)
 	p := sampleProposal()
+	p.Parent = begun(t, l, p.Stack)
 	h, shown, err := l.StageRender(p)
 	if err != nil {
 		t.Fatalf("StageRender: %v", err)

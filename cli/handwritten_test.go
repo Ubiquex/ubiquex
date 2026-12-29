@@ -24,6 +24,10 @@ func writeHandWrittenEntry(t *testing.T, ledgerDir, entryJSON, at string, shippe
 	if err := json.Unmarshal([]byte(entryJSON), &p); err != nil {
 		t.Fatal(err)
 	}
+	if p.Parent == "" {
+		p.Parent = begun(t, core.Open(ledgerDir), p.Stack)
+		entryJSON = strings.Replace(entryJSON, `"parent": ""`, `"parent": "`+p.Parent+`"`, 1)
+	}
 	id, err := core.Hash(&p)
 	if err != nil {
 		t.Fatal(err)

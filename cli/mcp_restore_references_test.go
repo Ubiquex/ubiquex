@@ -93,7 +93,7 @@ func goneBefore(t *testing.T, h *changeHarness, name string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := core.Accept(l, &core.Proposal{
+	p, err := acceptAfter(t, l, &core.Proposal{
 		SchemaVersion: core.SchemaVersion, Stack: "payments", Parent: head, Kind: core.KindChange, Status: core.StatusDraft, Intent: core.Intent{Summary: "it is gone"},
 		Delta: core.Delta{Destroys: []core.DestroyEntry{{Address: addr, State: state, Provider: &core.ProviderRef{Source: fakeSource, Version: fakeVersion}}}},
 		Resolution: core.Resolution{ResolvedAt: "2026-12-26T00:00:00Z", Inputs: []core.ResolutionInput{{Kind: "destroy_target", Resource: addr.String(), ObservedHash: hash, Lookup: lookup},

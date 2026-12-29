@@ -13,9 +13,8 @@ import (
 // a ledger, and opens that ledger if so. stack is the stack of the address
 // a $cross names in "to", or a cross_stack_pin records. ref is the ledger
 // that $cross resolves to, or the pin records, exactly as core.OpenRef
-// would be given it. Both are needed: one git-local ledger can hold
-// several stacks' resources, so the ledger alone does not say whose is
-// read (UBI-333).
+// would be given it. Both are needed: which stack's ledger is at ref is not
+// known before it is opened (UBI-333).
 //
 // `ubx mcp` passes one built from its served set, because there the
 // intent comes from an agent and the served set is the only scope
@@ -34,10 +33,8 @@ type LedgerScope interface {
 	// whoever has to act on it to refuse. It opens nothing.
 	Allow(stack, ref string) error
 	// OpenNeighbour opens ref, a ledger Allow has allowed stack to be read
-	// from, as core.OpenRef does. folds says the caller folds the chain
-	// before it uses anything from it, so a check the fold makes itself
-	// need not be made on opening too.
-	OpenNeighbour(ctx context.Context, stack, ref string, folds bool) (*core.Ledger, func() error, error)
+	// from, as core.OpenRef does.
+	OpenNeighbour(ctx context.Context, stack, ref string) (*core.Ledger, func() error, error)
 }
 
 // ErrCrossOutsideScope wraps a LedgerScope refusal of a $cross target or a

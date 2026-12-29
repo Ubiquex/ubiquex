@@ -32,7 +32,7 @@ func TestFleetWalks_AfterARenameThereIsNoDrift(t *testing.T) {
 	}
 
 	ledger := core.Open(root)
-	fleet, err := ledger.Fleet("payments")
+	fleet, err := ledger.Fleet()
 	if err != nil {
 		t.Fatal(err)
 	}

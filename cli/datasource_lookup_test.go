@@ -20,7 +20,7 @@ func misdirectedPlan(t *testing.T, g *applyGate) (planJSON, *core.Proposal, stri
 	read := stackChange("payments", ledgerHead(t, g.root), "unused")
 	read.Delta, read.BlastRadius = core.Delta{}, core.BlastRadius{}
 	read.Resolution.Inputs = []core.ResolutionInput{{Kind: "data_source", Resource: g.addr, ObservedHash: "x", Lookup: json.RawMessage(`{"name":"theirs"}`)}}
-	if _, err := core.Accept(core.Open(g.root), read); err != nil {
+	if _, err := acceptAfter(t, core.Open(g.root), read); err != nil {
 		t.Fatal(err)
 	}
 
@@ -60,7 +60,7 @@ func wantSays(t *testing.T, what, got string) {
 func TestMCPApply_RefusesADataSourcesLookup(t *testing.T) {
 	g := newApplyGate(t)
 	good, p, _ := misdirectedPlan(t, g)
-	accepted, err := core.Accept(core.Open(g.root), p)
+	accepted, err := acceptAfter(t, core.Open(g.root), p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestDataSourcesLookup_NobodyIsAskedToApprove(t *testing.T) {
 func TestShip_RefusesAnAcceptedPlanWithADataSourcesLookup(t *testing.T) {
 	g := newApplyGate(t)
 	_, p, _ := misdirectedPlan(t, g)
-	accepted, err := core.Accept(core.Open(g.root), p)
+	accepted, err := acceptAfter(t, core.Open(g.root), p)
 	if err != nil {
 		t.Fatal(err)
 	}

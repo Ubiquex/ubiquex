@@ -23,21 +23,21 @@ func TestVerifyChain_EmptyLedger(t *testing.T) {
 func TestVerifyChain_ValidChain_NoFindings(t *testing.T) {
 	l := Open(t.TempDir())
 
-	first, err := Accept(l, sampleProposal())
+	first, err := acceptIn(l, sampleProposal())
 	if err != nil {
 		t.Fatalf("accept first: %v", err)
 	}
 	second := sampleProposal()
 	second.Intent.Summary = "a second, unrelated change"
 	second.Parent = first.ID
-	acceptedSecond, err := Accept(l, second)
+	acceptedSecond, err := acceptIn(l, second)
 	if err != nil {
 		t.Fatalf("accept second: %v", err)
 	}
 	third := sampleProposal()
 	third.Intent.Summary = "a third, unrelated change"
 	third.Parent = acceptedSecond.ID
-	if _, err := Accept(l, third); err != nil {
+	if _, err := acceptIn(l, third); err != nil {
 		t.Fatalf("accept third: %v", err)
 	}
 
@@ -45,11 +45,11 @@ func TestVerifyChain_ValidChain_NoFindings(t *testing.T) {
 	if err != nil {
 		t.Fatalf("VerifyChain: %v", err)
 	}
-	if result.ProposalsChecked != 3 || !result.ChainIntact || len(result.Findings) != 0 {
-		t.Fatalf("result = %+v, want 3 proposals, intact, no findings", result)
+	if result.ProposalsChecked != 4 || !result.ChainIntact || len(result.Findings) != 0 {
+		t.Fatalf("result = %+v, want 4 proposals, intact, no findings", result)
 	}
-	if len(result.Proposals) != 3 {
-		t.Fatalf("Proposals = %d, want 3", len(result.Proposals))
+	if len(result.Proposals) != 4 {
+		t.Fatalf("Proposals = %d, want 4", len(result.Proposals))
 	}
 }
 
@@ -58,21 +58,21 @@ func TestVerifyChain_TamperedProposal_HashBreaksAndDescendantsTainted(t *testing
 	dir := t.TempDir()
 	l := Open(dir)
 
-	first, err := Accept(l, sampleProposal())
+	first, err := acceptIn(l, sampleProposal())
 	if err != nil {
 		t.Fatalf("accept first: %v", err)
 	}
 	second := sampleProposal()
 	second.Intent.Summary = "second"
 	second.Parent = first.ID
-	acceptedSecond, err := Accept(l, second)
+	acceptedSecond, err := acceptIn(l, second)
 	if err != nil {
 		t.Fatalf("accept second: %v", err)
 	}
 	third := sampleProposal()
 	third.Intent.Summary = "third"
 	third.Parent = acceptedSecond.ID
-	acceptedThird, err := Accept(l, third)
+	acceptedThird, err := acceptIn(l, third)
 	if err != nil {
 		t.Fatalf("accept third: %v", err)
 	}
@@ -107,8 +107,8 @@ func TestVerifyChain_TamperedProposal_HashBreaksAndDescendantsTainted(t *testing
 	if result.ChainIntact {
 		t.Fatal("ChainIntact = true, want false after tampering")
 	}
-	if result.ProposalsChecked != 3 {
-		t.Fatalf("ProposalsChecked = %d, want 3 (a tampered proposal is still readable, still checked)", result.ProposalsChecked)
+	if result.ProposalsChecked != 4 {
+		t.Fatalf("ProposalsChecked = %d, want 4 (a tampered proposal is still readable, still checked)", result.ProposalsChecked)
 	}
 
 	byID := map[string][]string{}
@@ -236,7 +236,7 @@ func TestVerifyChain_TruncatedApplyRecord(t *testing.T) {
 	dir := t.TempDir()
 	l := Open(dir)
 
-	first, err := Accept(l, sampleProposal())
+	first, err := acceptIn(l, sampleProposal())
 	if err != nil {
 		t.Fatalf("accept: %v", err)
 	}
@@ -275,7 +275,7 @@ func TestApplyRecord_NewerFormat(t *testing.T) {
 		for where, old := range map[string]string{"in the record": `"schema_version"`, "in a resource": `"address"`} {
 			t.Run(name+", "+where, func(t *testing.T) {
 				l := Open(t.TempDir())
-				p, err := Accept(l, sampleProposal())
+				p, err := acceptIn(l, sampleProposal())
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -331,7 +331,7 @@ func TestVerifyChain_ApplyChain_CrashedAttemptNotFlagged(t *testing.T) {
 	dir := t.TempDir()
 	l := Open(dir)
 
-	first, err := Accept(l, sampleProposal())
+	first, err := acceptIn(l, sampleProposal())
 	if err != nil {
 		t.Fatalf("accept: %v", err)
 	}
@@ -368,7 +368,7 @@ func TestVerifyChain_MalformedRedacted_Flagged(t *testing.T) {
 	p.Delta.Creates = []json.RawMessage{
 		json.RawMessage(`{"stack":"payments","type":"aws_db_instance","name":"payments-db","config":{"password":{"$redacted":"not-an-object"}}}`),
 	}
-	accepted, err := Accept(l, p)
+	accepted, err := acceptIn(l, p)
 	if err != nil {
 		t.Fatalf("accept: %v", err)
 	}
@@ -398,7 +398,7 @@ func TestVerifyChain_WellFormedRedacted_NotFlagged(t *testing.T) {
 		json.RawMessage(`{"stack":"payments","type":"aws_db_instance","name":"payments-db","config":{"password":{"$redacted":{"sha256":"` +
 			"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" + `"}}}}`),
 	}
-	if _, err := Accept(l, p); err != nil {
+	if _, err := acceptIn(l, p); err != nil {
 		t.Fatalf("accept: %v", err)
 	}
 

@@ -16,6 +16,7 @@ import (
 func TestAcceptFromLoopback_RoundTrip(t *testing.T) {
 	l := Open(t.TempDir())
 	p := sampleProposal()
+	p.Parent = begun(t, l, p.Stack)
 
 	renderedHash, shown, err := l.StageRender(p)
 	if err != nil {
@@ -80,6 +81,7 @@ func TestAcceptFromLoopback_RoundTrip(t *testing.T) {
 func TestAcceptFromLoopback_NoOSUsername(t *testing.T) {
 	l := Open(t.TempDir())
 	p := sampleProposal()
+	p.Parent = begun(t, l, p.Stack)
 	h, _, err := l.StageRender(p)
 	if err != nil {
 		t.Fatal(err)
@@ -101,7 +103,9 @@ func TestAcceptFromLoopback_NoOSUsername(t *testing.T) {
 // never moves the proposal's hash, and a loopback-accepted proposal's ID
 // is the hash of the proposal as it was before acceptance.
 func TestAcceptance_RenderedHashExcludedFromContentHash(t *testing.T) {
+	l := Open(t.TempDir())
 	p := sampleProposal()
+	p.Parent = begun(t, l, p.Stack)
 	before, err := Hash(p)
 	if err != nil {
 		t.Fatal(err)
@@ -115,8 +119,8 @@ func TestAcceptance_RenderedHashExcludedFromContentHash(t *testing.T) {
 		t.Fatalf("RenderedHash changed the content hash: %s -> %s", before, after)
 	}
 
-	l := Open(t.TempDir())
 	q := sampleProposal()
+	q.Parent = p.Parent
 	h, _, err := l.StageRender(q)
 	if err != nil {
 		t.Fatal(err)
@@ -225,62 +229,11 @@ func TestStageRender_IdempotentAndCreateOnly(t *testing.T) {
 	}
 }
 
-// TestLedger_ReadsEntryWrittenBeforeRenderedHash: a ledger entry in the
-// exact shape written before UBI-294 (no rendered_hash key at all) reads,
-// verifies, and keeps its meaning.
-func TestLedger_ReadsEntryWrittenBeforeRenderedHash(t *testing.T) {
-	const preChange = `{"schema_version":1,"id":"ID","stack":"payments","parent":"","kind":"change",` +
-		`"intent":{"summary":"postgres for payments","sources":[{"kind":"document","ref":"d-99f2","content_hash":"sha256:abc"}]},` +
-		`"delta":{"creates":[{"stack":"payments","type":"aws_db_instance","name":"payments-db","config":{"engine":"postgres"}}]},` +
-		`"resolution":{"resolved_at":"2026-07-10T00:00:00Z"},"cost_delta":{"monthly_usd":59},` +
-		`"blast_radius":{"creates":1,"modifies":0,"destroys":0},` +
-		`"acceptance":{"method":"local","approvers":["roozbeh"],"accepted_at":"2026-09-01T10:00:00Z"},"status":"accepted"}`
-
-	var p Proposal
-	if err := json.Unmarshal([]byte(preChange), &p); err != nil {
-		t.Fatal(err)
-	}
-	id, err := Hash(&p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw := []byte(strings.Replace(preChange, `"id":"ID"`, `"id":"`+id+`"`, 1))
-
-	dir := t.TempDir()
-	store := newGitLedgerStore(dir)
-	ctx := context.Background()
-	if err := store.WriteProposalIfAbsent(ctx, id, raw); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.AdvanceHead(ctx, "", id); err != nil {
-		t.Fatal(err)
-	}
-
-	l := Open(dir)
-	read, err := l.Read(id)
-	if err != nil {
-		t.Fatalf("Read pre-change entry: %v", err)
-	}
-	if read.Acceptance == nil || read.Acceptance.Method != "local" || read.Acceptance.RenderedHash != "" {
-		t.Fatalf("pre-change acceptance read back as %+v", read.Acceptance)
-	}
-	if len(read.Acceptance.Approvers) != 1 || read.Acceptance.Approvers[0] != "roozbeh" {
-		t.Fatalf("pre-change approvers changed meaning: %v", read.Acceptance.Approvers)
-	}
-	res, err := VerifyChain(l)
-	if err != nil {
-		t.Fatalf("VerifyChain: %v", err)
-	}
-	if !res.ChainIntact {
-		t.Fatalf("pre-change ledger no longer verifies: %+v", res.Findings)
-	}
-}
-
 // TestAccept_LocalUnchanged: the local tier still records the OS user and
 // never a rendered hash.
 func TestAccept_LocalUnchanged(t *testing.T) {
 	l := Open(t.TempDir())
-	accepted, err := Accept(l, sampleProposal())
+	accepted, err := acceptIn(l, sampleProposal())
 	if err != nil {
 		t.Fatal(err)
 	}

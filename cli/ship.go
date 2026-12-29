@@ -147,7 +147,7 @@ consistency shows its own work instead of sitting silent.`,
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: %w", err)}
 			}
 			// What is shipped can be the ledger's first settings.
-			opened, closeLedger, cfg, noSettings, err := openStackAnyway(cmd.Context(), at, "")
+			opened, closeLedger, cfg, err := openStackAnyway(cmd.Context(), at, "")
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: %w", err)}
 			}
@@ -218,8 +218,8 @@ consistency shows its own work instead of sitting silent.`,
 				// proposal's resolution IS its acceptance, it never launches
 				// anything, and demanding a provider for one would refuse a
 				// flow that has always worked without.
-				if noSettings != nil && draft.Kind != core.KindSettings {
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: nothing was accepted or applied: %w", noSettings)}
+				if cfg.settingsFrom == "" && draft.Kind != core.KindSettings {
+					return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: nothing was accepted or applied: %w", &noSettingsError{at, cfg.Stack})}
 				}
 				if draft.Kind == core.KindDriftRevert || draft.Kind == core.KindChange {
 					if perr := cfg.checkHasProvider(); perr != nil {
@@ -303,10 +303,7 @@ consistency shows its own work instead of sitting silent.`,
 			defer release()
 			// Other settings can have been approved while this waited for an
 			// answer. From here on they stay as they are (LockForAcceptance).
-			if cfg, err = goBy(ledger, p.Stack); err == nil && cfg.settingsFrom == "" {
-				err = noSettings
-			}
-			if err != nil {
+			if cfg, err = goBy(ledger, p.Stack); err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: nothing was applied: %w", err)}
 			}
 			// ADR 0009's gate, before a provider is launched. executor.Ship

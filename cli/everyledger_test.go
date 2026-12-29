@@ -239,11 +239,9 @@ func TestPromote_WhereTheLedgersAre(t *testing.T) {
 	}
 }
 
-// TestCommands_OnALedgerWithoutSettings: it can have entries, from before there
-// were any, or nothing at all. What needs settings is refused, before it downloads
-// or starts a provider, and says how to propose them. What only reads the ledger
-// works, and so does what gives it settings.
-func TestCommands_OnALedgerWithoutSettings(t *testing.T) {
+// TestCommands_OnANewLedger, which has nothing in it. What needs settings is
+// refused, before it downloads or starts a provider, and says how to propose them.
+func TestCommands_OnANewLedger(t *testing.T) {
 	change := func(s *recordedStack, t *testing.T) string {
 		head, err := s.ledger().Head()
 		if err != nil {
@@ -255,9 +253,8 @@ func TestCommands_OnALedgerWithoutSettings(t *testing.T) {
 	writeFile(t, tfstate, `{"version":4,"terraform_version":"1.9.0","resources":[{"mode":"managed","type":"fake_widget","name":"api","instances":[{"attributes":{"id":"api"}}]}]}`)
 	const works = "works"
 	for name, c := range map[string]struct {
-		args  func(t *testing.T, s *recordedStack, id string) []string
-		says  string // works, or the refusal if it is another one
-		empty string // the same on a ledger with nothing in it, if that differs
+		args func(t *testing.T, s *recordedStack, id string) []string
+		says string // works, or the refusal if it is another one
 	}{
 		"accept": {args: func(t *testing.T, s *recordedStack, _ string) []string { return []string{"accept", change(s, t)} }},
 		"init": {args: func(t *testing.T, s *recordedStack, _ string) []string {
@@ -271,7 +268,7 @@ func TestCommands_OnALedgerWithoutSettings(t *testing.T) {
 		"resolve": {args: func(t *testing.T, _ *recordedStack, _ string) []string {
 			return []string{"resolve", intentOf(t, "payments", widgetAs("create", "a", "prod"))}
 		}},
-		"revert-plan": {args: func(_ *testing.T, _ *recordedStack, id string) []string { return []string{"revert-plan", id} }, says: "not drift_revert", empty: "there is no ledger at"},
+		"revert-plan": {args: func(_ *testing.T, _ *recordedStack, id string) []string { return []string{"revert-plan", id} }, says: "there is no ledger at"},
 		"scan":        {args: func(*testing.T, *recordedStack, string) []string { return []string{"scan"} }},
 		"scan of one": {args: func(*testing.T, *recordedStack, string) []string {
 			return []string{"scan", "--type", "fake_widget", "--name", "a", "--propose", "adopt", "--lookup", `{"id":"a"}`}
@@ -279,46 +276,37 @@ func TestCommands_OnALedgerWithoutSettings(t *testing.T) {
 		"scan --all": {args: func(*testing.T, *recordedStack, string) []string {
 			return []string{"scan", "--all", "--tfstate", tfstate}
 		}},
-		"ship":   {args: func(_ *testing.T, _ *recordedStack, id string) []string { return []string{"ship", id, "--yes"} }, empty: "no accepted proposal"},
-		"stats":  {args: func(*testing.T, *recordedStack, string) []string { return []string{"stats"} }, says: works, empty: "there is no ledger at"},
-		"verify": {args: func(*testing.T, *recordedStack, string) []string { return []string{"verify"} }, says: works, empty: "there is no ledger at"},
+		"ship":   {args: func(_ *testing.T, _ *recordedStack, id string) []string { return []string{"ship", id, "--yes"} }, says: "no accepted proposal"},
+		"stats":  {args: func(*testing.T, *recordedStack, string) []string { return []string{"stats"} }, says: "there is no ledger at"},
+		"verify": {args: func(*testing.T, *recordedStack, string) []string { return []string{"verify"} }, says: "there is no ledger at"},
 	} {
 		for where, begin := range initPlaces(t) {
-			for _, empty := range []bool{false, true} {
-				t.Run(fmt.Sprintf("%s, %s, empty=%t", name, where, empty), func(t *testing.T) {
-					s, id := begin(t), nobodysID
-					if !empty {
-						id = record(t, s.ledger(), stackChange("payments", "", "a"))
+			t.Run(name+", "+where, func(t *testing.T) {
+				s := begin(t)
+				out, err := s.run(t, c.args(t, s, nobodysID)...)
+				want := c.says
+				switch {
+				case want == works:
+					if err != nil {
+						t.Errorf("%v\n%s", err, out)
 					}
-					before := s.entries(t)
-					out, err := s.run(t, c.args(t, s, id)...)
-					want := c.says
-					if empty && c.empty != "" {
-						want = c.empty
-					}
-					switch {
-					case want == works:
-						if err != nil {
-							t.Errorf("%v\n%s", err, out)
-						}
-					case exitCode(err) != 2:
-						t.Errorf("ended with %d: %v\n%s", exitCode(err), err, out)
-					case want == "":
-						saysAll(t, "the refusal", errText(err), []string{"the ledger at " + s.at + " has no settings", "ubx init --ledger " + s.at, "ubx mcp --serve " + s.at})
-					default:
-						saysAll(t, "the refusal", errText(err), []string{want})
-					}
-					if got := s.started(t); got != "" {
-						t.Errorf("it started %s", got)
-					}
-					if got := s.published.wasAsked(); len(got) > 0 && name != "init" {
-						t.Errorf("it asked for %q", got)
-					}
-					if got := s.entries(t); !slices.Equal(got, before) {
-						t.Errorf("the ledger has %q, and had %q", got, before)
-					}
-				})
-			}
+				case exitCode(err) != 2:
+					t.Errorf("ended with %d: %v\n%s", exitCode(err), err, out)
+				case want == "":
+					saysAll(t, "the refusal", errText(err), []string{"the ledger at " + s.at + " has nothing in it", "ubx init --ledger " + s.at, "ubx mcp --serve " + s.at})
+				default:
+					saysAll(t, "the refusal", errText(err), []string{want})
+				}
+				if got := s.started(t); got != "" {
+					t.Errorf("it started %s", got)
+				}
+				if got := s.published.wasAsked(); len(got) > 0 && name != "init" {
+					t.Errorf("it asked for %q", got)
+				}
+				if got := s.entries(t); len(got) > 0 {
+					t.Errorf("the ledger has %q", got)
+				}
+			})
 		}
 	}
 }
@@ -391,12 +379,11 @@ func TestMCP_OneOfEach(t *testing.T) {
 	hasNoLogin(t, "the ledger", asJSON(t, chain))
 }
 
-// TestShip_AHandMadePlanOnALedgerWithoutSettings: ship accepts a plan before it
+// TestShip_AHandMadePlanOnANewLedger: ship accepts a plan before it
 // applies it, so it says first that there are no settings.
-func TestShip_AHandMadePlanOnALedgerWithoutSettings(t *testing.T) {
+func TestShip_AHandMadePlanOnANewLedger(t *testing.T) {
 	s := newRecordedStack(t)
-	first := record(t, s.ledger(), stackChange("payments", "", "a"))
-	p := stackChange("payments", first, "b")
+	p := stackChange("payments", "", "b")
 	hash, err := core.Hash(p)
 	if err != nil {
 		t.Fatal(err)
@@ -408,8 +395,8 @@ func TestShip_AHandMadePlanOnALedgerWithoutSettings(t *testing.T) {
 	if exitCode(err) != 2 {
 		t.Errorf("%v\n%s", err, out)
 	}
-	saysAll(t, "ship", errText(err), []string{"nothing was accepted or applied", "has no settings"})
-	if got := s.entries(t); !slices.Equal(got, []string{first}) {
+	saysAll(t, "ship", errText(err), []string{"nothing was accepted or applied", "has nothing in it"})
+	if got := s.entries(t); len(got) > 0 {
 		t.Errorf("the ledger has %q", got)
 	}
 }

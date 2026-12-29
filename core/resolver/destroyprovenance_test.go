@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ubiquex/ubiquex/core"
+	"github.com/ubiquex/ubiquex/internal/ledgertest"
 )
 
 // seedLedgerWithSources is seedLedgerWithLookup (destroys_test.go) with
@@ -31,7 +32,7 @@ func seedLedgerWithSources(t *testing.T, l *core.Ledger, addr core.Address, stat
 	if err != nil {
 		t.Fatalf("seed ledger: observed hash: %v", err)
 	}
-	if _, err := core.Accept(l, &core.Proposal{
+	if _, err := ledgertest.Accept(l, &core.Proposal{
 		SchemaVersion: core.SchemaVersion,
 		Stack:         addr.Stack,
 		Parent:        head,

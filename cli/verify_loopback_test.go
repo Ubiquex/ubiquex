@@ -13,10 +13,11 @@ import (
 )
 
 // loopbackFixtureProposal is a minimal proposal that validates and hashes.
-func loopbackFixtureProposal() *core.Proposal {
+func loopbackFixtureProposal(parent string) *core.Proposal {
 	return &core.Proposal{
 		SchemaVersion: core.SchemaVersion,
 		Stack:         "payments",
+		Parent:        parent,
 		Kind:          core.KindChange,
 		Intent:        core.Intent{Summary: "postgres for payments"},
 		Delta: core.Delta{Creates: []json.RawMessage{
@@ -34,7 +35,7 @@ func loopbackFixtureProposal() *core.Proposal {
 func acceptViaLoopback(t *testing.T, ledgerDir string) (id, renderedHash string) {
 	t.Helper()
 	l := core.Open(ledgerDir)
-	p := loopbackFixtureProposal()
+	p := loopbackFixtureProposal(begun(t, core.Open(ledgerDir), "payments"))
 	h, _, err := l.StageRender(p)
 	if err != nil {
 		t.Fatalf("StageRender: %v", err)
@@ -61,7 +62,7 @@ func appendLoopbackRecord(t *testing.T, ledgerDir string, rendered []byte) strin
 	if err := os.WriteFile(filepath.Join(dir, h+".render"), rendered, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	p := loopbackFixtureProposal()
+	p := loopbackFixtureProposal(begun(t, core.Open(ledgerDir), "payments"))
 	id, err := core.Hash(p)
 	if err != nil {
 		t.Fatal(err)
@@ -109,8 +110,8 @@ func verifyLoopbackJSON(t *testing.T, ledgerDir string, wantExit int) loopbackVe
 	if err := json.Unmarshal([]byte(out), &payload); err != nil {
 		t.Fatalf("unmarshal: %v\noutput: %s", err, out)
 	}
-	if len(payload.Acceptance.Checks) != 1 || payload.Acceptance.Checks[0].Method != "loopback" {
-		t.Fatalf("want exactly one loopback check, got %+v", payload.Acceptance.Checks)
+	if len(payload.Acceptance.Checks) != 2 || payload.Acceptance.Checks[0].Method != "local" || payload.Acceptance.Checks[1].Method != "loopback" {
+		t.Fatalf("want the check of the settings and one loopback check, got %+v", payload.Acceptance.Checks)
 	}
 	return payload
 }
@@ -123,7 +124,7 @@ func TestVerify_Loopback_Verified(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ubx verify: %v\noutput: %s", err, out)
 	}
-	if !strings.Contains(out, "acceptance: 1 re-derived, 0 convenience-tier (local), 0 inconclusive") {
+	if !strings.Contains(out, "acceptance: 1 re-derived, 1 convenience-tier (local), 0 inconclusive") {
 		t.Fatalf("loopback acceptance not counted as re-derived:\n%s", out)
 	}
 	if !strings.Contains(out, id+" (loopback): VERIFIED") || !strings.Contains(out, "not identity") {
@@ -133,7 +134,7 @@ func TestVerify_Loopback_Verified(t *testing.T) {
 		t.Fatalf("loopback still reported as unrecognized:\n%s", out)
 	}
 
-	c := verifyLoopbackJSON(t, ledgerDir, 0).Acceptance.Checks[0]
+	c := verifyLoopbackJSON(t, ledgerDir, 0).Acceptance.Checks[1]
 	if !c.OK || c.Outcome != core.LoopbackVerified {
 		t.Fatalf("JSON check = %+v, want ok with outcome verified", c)
 	}
@@ -151,7 +152,7 @@ func TestVerify_Loopback_RenderedMissing_Fails(t *testing.T) {
 	if !strings.Contains(out, "(loopback): FAILED") || !strings.Contains(out, "no render under rendered_hash") {
 		t.Fatalf("missing render not reported as a failure:\n%s", out)
 	}
-	c := verifyLoopbackJSON(t, ledgerDir, 1).Acceptance.Checks[0]
+	c := verifyLoopbackJSON(t, ledgerDir, 1).Acceptance.Checks[1]
 	if c.OK || c.Inconclusive || c.Outcome != core.LoopbackRenderedMissing {
 		t.Fatalf("JSON check = %+v, want failed with outcome rendered_missing", c)
 	}
@@ -164,7 +165,7 @@ func TestVerify_Loopback_TamperedRender_Fails(t *testing.T) {
 	if err := os.WriteFile(path, []byte("ubx-render proposal/v1\n\nnothing to see\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	c := verifyLoopbackJSON(t, ledgerDir, 1).Acceptance.Checks[0]
+	c := verifyLoopbackJSON(t, ledgerDir, 1).Acceptance.Checks[1]
 	if c.OK || c.Inconclusive || c.Outcome != core.LoopbackRenderedHashMismatch {
 		t.Fatalf("JSON check = %+v, want failed with outcome rendered_hash_mismatch", c)
 	}
@@ -173,7 +174,7 @@ func TestVerify_Loopback_TamperedRender_Fails(t *testing.T) {
 func TestVerify_Loopback_RerenderDiffers_Fails(t *testing.T) {
 	ledgerDir := t.TempDir()
 	appendLoopbackRecord(t, ledgerDir, []byte(core.RendererVersion+"\n\nsomething this proposal does not render to\n"))
-	c := verifyLoopbackJSON(t, ledgerDir, 1).Acceptance.Checks[0]
+	c := verifyLoopbackJSON(t, ledgerDir, 1).Acceptance.Checks[1]
 	if c.OK || c.Inconclusive || c.Outcome != core.LoopbackRerenderDiffers {
 		t.Fatalf("JSON check = %+v, want failed with outcome rerender_differs", c)
 	}
@@ -193,7 +194,7 @@ func TestVerify_Loopback_RendererChanged_Inconclusive(t *testing.T) {
 		t.Fatalf("renderer change not reported as inconclusive:\n%s", out)
 	}
 	p := verifyLoopbackJSON(t, ledgerDir, 0)
-	c := p.Acceptance.Checks[0]
+	c := p.Acceptance.Checks[1]
 	if c.OK || !c.Inconclusive || c.Outcome != core.LoopbackRendererChanged {
 		t.Fatalf("JSON check = %+v, want inconclusive with outcome renderer_version_changed", c)
 	}
@@ -204,7 +205,7 @@ func TestVerify_Loopback_RendererChanged_Inconclusive(t *testing.T) {
 
 func TestVerify_Loopback_NoRenderedHash_Fails(t *testing.T) {
 	ledgerDir := t.TempDir()
-	p := loopbackFixtureProposal()
+	p := loopbackFixtureProposal(begun(t, core.Open(ledgerDir), "payments"))
 	id, err := core.Hash(p)
 	if err != nil {
 		t.Fatal(err)
@@ -215,7 +216,7 @@ func TestVerify_Loopback_NoRenderedHash_Fails(t *testing.T) {
 	if err := core.Open(ledgerDir).Append(p); err != nil {
 		t.Fatal(err)
 	}
-	c := verifyLoopbackJSON(t, ledgerDir, 1).Acceptance.Checks[0]
+	c := verifyLoopbackJSON(t, ledgerDir, 1).Acceptance.Checks[1]
 	if c.OK || c.Inconclusive || c.Outcome != core.LoopbackNoRenderedHash {
 		t.Fatalf("JSON check = %+v, want failed with outcome no_rendered_hash", c)
 	}

@@ -43,7 +43,7 @@ func settingsFixtures(t *testing.T) []*Proposal {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := Accept(l, p); err != nil {
+		if _, err := acceptIn(l, p); err != nil {
 			t.Fatal(err)
 		}
 		p.Resolution.ResolvedAt = "2026-12-28T12:00:00Z"
@@ -59,7 +59,7 @@ func acceptSettings(t *testing.T, l *Ledger, s StackSettings) *Proposal {
 	if err != nil {
 		t.Fatal(err)
 	}
-	accepted, err := Accept(l, p)
+	accepted, err := acceptIn(l, p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,8 +69,8 @@ func acceptSettings(t *testing.T, l *Ledger, s StackSettings) *Proposal {
 func TestSettings_TheCurrentOnesAreTheLast(t *testing.T) {
 	dir := t.TempDir()
 	l := Open(dir)
-	if s, from, err := l.Settings(settingsStack); s != nil || from != nil || err != nil {
-		t.Fatalf("an empty ledger has settings: %v %v %v", s, from, err)
+	if from, err := l.Settings(); from != nil || err != nil {
+		t.Fatalf("an empty ledger has settings: %v %v", from, err)
 	}
 	one := StackSettings{Providers: []SettingsProvider{terraformAWS("5.60.0", "eu-west-1")}, Secrets: []string{"b", "a"}}
 	first := acceptSettings(t, l, one)
@@ -87,9 +87,9 @@ func TestSettings_TheCurrentOnesAreTheLast(t *testing.T) {
 
 	// Read again from the files.
 	l = Open(dir)
-	s, from, err := l.Settings(settingsStack)
-	if err != nil || from.ID != second.ID || s.Providers[0].Version != "5.61.0" || len(s.Secrets) != 0 {
-		t.Fatalf("%+v %v", s, err)
+	from, err := l.Settings()
+	if err != nil || from.ID != second.ID || from.Settings.After.Providers[0].Version != "5.61.0" || len(from.Settings.After.Secrets) != 0 {
+		t.Fatalf("%+v %v", from, err)
 	}
 	if same, err := sameSettings(from.Settings.Before, &first.Settings.After); !same || err != nil {
 		t.Errorf("before is not what the first one made them: %+v %v", from.Settings.Before, err)
@@ -98,7 +98,7 @@ func TestSettings_TheCurrentOnesAreTheLast(t *testing.T) {
 	if err != nil || !result.ChainIntact || len(result.Findings) > 0 {
 		t.Errorf("%+v %v", result, err)
 	}
-	if fleet, err := l.Fleet(settingsStack); err != nil || len(fleet) != 0 {
+	if fleet, err := l.Fleet(); err != nil || len(fleet) != 0 {
 		t.Errorf("settings are in the fleet: %v %v", fleet, err)
 	}
 }
@@ -110,14 +110,15 @@ func TestSettings_NumbersStayAsWritten(t *testing.T) {
 	aws := terraformAWS("5.60.0", "eu-west-1")
 	aws.Config["max_retries"] = 9007199254740993
 	acceptSettings(t, l, StackSettings{Providers: []SettingsProvider{aws}})
-	s, _, err := l.Settings(settingsStack)
+	from, err := l.Settings()
 	if err != nil {
 		t.Fatal(err)
 	}
+	s := from.Settings.After
 	if got := s.Providers[0].Config["max_retries"]; got != json.Number("9007199254740993") {
 		t.Errorf("%T %v", got, got)
 	}
-	if _, err := l.ProposeSettings(settingsStack, *s, "the same"); !errors.Is(err, ErrSettingsUnchanged) {
+	if _, err := l.ProposeSettings(settingsStack, s, "the same"); !errors.Is(err, ErrSettingsUnchanged) {
 		t.Errorf("%v", err)
 	}
 }
@@ -275,7 +276,7 @@ func TestSettings_ARemovedProvider(t *testing.T) {
 		if kind == KindChange {
 			p.BlastRadius.Creates = 1
 		}
-		accepted, err := Accept(l, p)
+		accepted, err := acceptIn(l, p)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -308,24 +309,6 @@ func TestSettings_ARemovedProvider(t *testing.T) {
 	}
 }
 
-// TestSettings_TheFirstOnesKnowWhatTheLedgerNeeds: a ledger that had none gets
-// settings, and they can't leave out a provider that it has resources of.
-func TestSettings_TheFirstOnesKnowWhatTheLedgerNeeds(t *testing.T) {
-	l := Open(t.TempDir())
-	p := inputForTest(t, l, KindChange, "2026-12-28T00:00:00Z", Delta{Creates: []json.RawMessage{
-		json.RawMessage(`{"stack":"payments","type":"fake_widget","name":"one","config":{},"provider":{"source":"hashicorp/random"},"depends_on":[]}`)}})
-	p.Stack, p.BlastRadius.Creates = settingsStack, 1
-	accepted, err := Accept(l, p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	applyForTest(t, l, accepted, map[string]string{"one": `{"id":"one"}`})
-	if _, err := l.ProposeSettings(settingsStack, StackSettings{Secrets: []string{"a"}}, "no provider"); !errors.Is(err, ErrDisagreesWithLedger) {
-		t.Errorf("%v", err)
-	}
-	acceptSettings(t, l, StackSettings{Providers: []SettingsProvider{{Kind: ProviderTerraform, Source: "hashicorp/random", Version: "3.6.2"}}})
-}
-
 func TestVerifyPlan_Settings(t *testing.T) {
 	l := Open(t.TempDir())
 	acceptSettings(t, l, StackSettings{Secrets: []string{"a"}})
@@ -351,18 +334,9 @@ func TestVerifyPlan_Settings(t *testing.T) {
 		t.Errorf("a change of another stack: %v", err)
 	}
 
-	// Nor does a ledger of several stacks get settings.
-	many := Open(t.TempDir())
-	if _, err := Accept(many, sampleProposal()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := many.ProposeSettings("web", StackSettings{Secrets: []string{"a"}}, "settings"); !errors.Is(err, ErrDisagreesWithLedger) {
-		t.Errorf("another stack's ledger: %v", err)
-	}
-
 	// One that is behind is not approved.
 	acceptSettings(t, l, StackSettings{Secrets: []string{"c"}})
-	if _, err := Accept(l, p); !errors.Is(err, ErrParentMismatch) {
+	if _, err := acceptIn(l, p); !errors.Is(err, ErrParentMismatch) {
 		t.Errorf("a plan made before: %v", err)
 	}
 }
@@ -377,7 +351,7 @@ func TestVerifyChain_SettingsThatLie(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.Settings.Before = &StackSettings{Secrets: []string{"z"}}
-	bad, err := Accept(l, p) // without the VerifyPlan that every caller does first
+	bad, err := acceptIn(l, p) // without the VerifyPlan that every caller does first
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -400,11 +374,11 @@ func TestSettings_WaitForAnApply(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Accept(l, p); !errors.Is(err, ErrApplyRunning) || !strings.Contains(err.Error(), "the settings of a stack do not change while one does") {
+	if _, err := acceptIn(l, p); !errors.Is(err, ErrApplyRunning) || !strings.Contains(err.Error(), "the settings of a stack do not change while one does") {
 		t.Errorf("%v", err)
 	}
 	release()
-	if _, err := Accept(l, p); err != nil {
+	if _, err := acceptIn(l, p); err != nil {
 		t.Error(err)
 	}
 }
@@ -476,34 +450,6 @@ func TestLedger_ReadsSettingsOnlyIfItKnowsThem(t *testing.T) {
 	if fields["settings"] == nil {
 		t.Errorf("nothing in the entry would make an older ubx refuse it: %s", raw)
 	}
-}
-
-// TestSettings_AnEntryWithNoneInIt: an ubx from before settings drops the field
-// of a proposal that it is given as a file, and records the rest. Such an entry
-// changes nothing, and verify names it.
-func TestSettings_AnEntryWithNoneInIt(t *testing.T) {
-	l := Open(t.TempDir())
-	acceptSettings(t, l, StackSettings{Secrets: []string{"a"}})
-	p, err := l.ProposeSettings(settingsStack, StackSettings{Secrets: []string{"b"}}, "settings")
-	if err != nil {
-		t.Fatal(err)
-	}
-	p.Settings, p.Status = nil, StatusAccepted
-	if p.ID, err = Hash(p); err != nil {
-		t.Fatal(err)
-	}
-	p.Acceptance = &Acceptance{Method: "local", Approvers: []string{"someone"}, AcceptedAt: "2026-12-28T00:00:00Z"}
-	if err := l.Append(p); err != nil {
-		t.Fatal(err)
-	}
-	if s, _, err := l.Settings(settingsStack); err != nil || !slices.Equal(s.Secrets, []string{"a"}) {
-		t.Errorf("%+v %v", s, err)
-	}
-	result, err := VerifyChain(l)
-	if err != nil || len(result.Findings) != 1 || result.Findings[0].Kind != FindingSettingsMismatch {
-		t.Errorf("%+v %v", result, err)
-	}
-	acceptSettings(t, l, StackSettings{Secrets: []string{"b"}})
 }
 
 // TestSecretVariable: every name has a variable that a shell can set, and two

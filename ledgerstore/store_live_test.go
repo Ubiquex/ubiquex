@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ubiquex/ubiquex/core"
+	"github.com/ubiquex/ubiquex/internal/ledgertest"
 )
 
 // liveBucketURI is the real, already-existing S3 bucket prior live
@@ -124,7 +125,7 @@ func testLiveBasicRoundTrip(t *testing.T, bucketURI string) {
 
 	l := core.OpenStore(store)
 	p := sampleProposal()
-	accepted, err := core.Accept(l, p)
+	accepted, err := ledgertest.Accept(l, p)
 	if err != nil {
 		t.Fatalf("Accept: %v", err)
 	}

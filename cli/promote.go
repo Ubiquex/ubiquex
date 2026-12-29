@@ -107,6 +107,10 @@ directory for plans, so --out says where the plan goes.`,
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}
 			}
 			defer closeSource()
+			// A proposal is read alone. What it is in has to be sound too.
+			if _, err := sourceLedger.Chain(); err != nil {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}
+			}
 
 			p, err := readProposal(sourceLedger, args[0])
 			if err != nil {

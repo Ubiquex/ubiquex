@@ -135,7 +135,7 @@ func TestRevert_CountsOnlyOnceApplied(t *testing.T) {
 		if last, _, err := l.LastContributor(addr); err != nil || last.ID != id {
 			t.Errorf("the last change is %s, %v, want %s", last.ID, err, id)
 		}
-		fleet, err := l.Fleet("payments")
+		fleet, err := l.Fleet()
 		if err != nil || len(fleet) != 1 || fleet[0].ProposalID != id {
 			t.Errorf("the fleet has %+v, %v, want %s", fleet, err, id)
 		}
@@ -269,7 +269,7 @@ func TestAccept_ReconcileWaitsForAnApply(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, p := range []*Proposal{keep, undo, gone} {
-		if _, err := Accept(l, p); !errors.Is(err, ErrApplyRunning) || !strings.Contains(err.Error(), "Try again when it has ended") {
+		if _, err := acceptIn(l, p); !errors.Is(err, ErrApplyRunning) || !strings.Contains(err.Error(), "Try again when it has ended") {
 			t.Errorf("%s: %v", p.Kind, err)
 		}
 	}

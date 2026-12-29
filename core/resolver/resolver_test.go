@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ubiquex/ubiquex/core"
+	"github.com/ubiquex/ubiquex/internal/ledgertest"
 )
 
 // fakeSchema is a hermetic SchemaInspector -- real provider Sensitive/
@@ -199,7 +200,7 @@ func seedLedger(t *testing.T, l *core.Ledger, addr core.Address, state string) {
 		CostDelta: core.CostDelta{MonthlyUSD: json.RawMessage(`0`)},
 		Status:    core.StatusDraft,
 	}
-	if _, err := core.Accept(l, p); err != nil {
+	if _, err := ledgertest.Accept(l, p); err != nil {
 		t.Fatalf("seed ledger: accept: %v", err)
 	}
 }

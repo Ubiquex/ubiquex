@@ -175,7 +175,7 @@ func TestSecrets_UnreturnedPassword_AdoptedDrift(t *testing.T) {
 	if err := json.Unmarshal(raw, &p); err != nil {
 		t.Fatalf("%v: %s", err, raw)
 	}
-	if _, err := core.Accept(core.Open(h.root), &p); err != nil {
+	if _, err := acceptAfter(t, core.Open(h.root), &p); err != nil {
 		t.Fatal(err)
 	}
 	if now, refs := recordedPassword(t, h); now != was || !strings.Contains(refs, "db_password") {

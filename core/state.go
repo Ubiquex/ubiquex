@@ -47,15 +47,15 @@ func (l *Ledger) ChainFrom(headID string) ([]*Proposal, error) {
 			}
 			return nil, fmt.Errorf("chain: %w", err)
 		}
-		if l.only.refuses(p.Stack) {
-			return nil, l.only.refusal
-		}
 		reversed = append(reversed, p)
 		id = p.Parent
 	}
 	chain := make([]*Proposal, len(reversed))
 	for i, p := range reversed {
 		chain[len(reversed)-1-i] = p
+	}
+	if err := checkPlaces(chain); err != nil {
+		return nil, fmt.Errorf("chain: %w", err)
 	}
 	return chain, nil
 }
@@ -252,8 +252,7 @@ func (l *Ledger) LastObservationTime(addr Address) (t time.Time, found bool, err
 // observation of addr — any proposal with a resolution.inputs entry about
 // the resource there, the same entries LastObservedHash/LastObservationTime
 // read, so not one that only read a data source at addr — or that read the
-// resource through a $cross, which a ledger several stacks share can hold;
-// plus (UBI-29) the
+// resource through a $cross that names this same ledger; plus (UBI-29) the
 // change proposal that created addr, once shipped, even though a create
 // never gets a resolution.inputs entry for its own address. In practice
 // this is addr's adoption (or shipped-create) proposal plus every

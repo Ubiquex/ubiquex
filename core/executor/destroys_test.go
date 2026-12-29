@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ubiquex/ubiquex/core"
+	"github.com/ubiquex/ubiquex/internal/ledgertest"
 )
 
 // --- happy path -----------------------------------------------------------
@@ -110,7 +111,7 @@ func TestShipDestroy_NormalizationNoise_NotRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := core.Accept(l, p); err != nil {
+	if _, err := ledgertest.Accept(l, p); err != nil {
 		t.Fatal(err)
 	}
 
@@ -380,7 +381,7 @@ func TestShipDestroy_MixedProposal_ReversedOrder(t *testing.T) {
 		BlastRadius: core.BlastRadius{Creates: 1, Modifies: 1, Destroys: 1},
 		Status:      core.StatusDraft,
 	}
-	accepted, err := core.Accept(l, p)
+	accepted, err := ledgertest.Accept(l, p)
 	if err != nil {
 		t.Fatalf("accept: %v", err)
 	}

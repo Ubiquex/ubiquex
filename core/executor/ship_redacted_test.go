@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ubiquex/ubiquex/core"
+	"github.com/ubiquex/ubiquex/internal/ledgertest"
 )
 
 // UBI-330: a $redacted marker is a salted fingerprint of a sensitive
@@ -89,7 +90,7 @@ func TestShip_ModifyWithRedactedValue_Declined_NothingSent(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			p, err := core.Accept(l, &core.Proposal{
+			p, err := ledgertest.Accept(l, &core.Proposal{
 				SchemaVersion: core.SchemaVersion,
 				Stack:         "payments",
 				Parent:        head,

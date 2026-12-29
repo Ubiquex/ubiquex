@@ -17,7 +17,6 @@ type testScope struct {
 	allowed []string
 	asked   *[]string
 	opened  []string
-	folds   []bool
 	refusal error // what OpenNeighbour returns instead of opening
 }
 
@@ -31,9 +30,8 @@ func (s *testScope) Allow(stack, ref string) error {
 	return errors.New("not served")
 }
 
-func (s *testScope) OpenNeighbour(ctx context.Context, stack, ref string, folds bool) (*core.Ledger, func() error, error) {
+func (s *testScope) OpenNeighbour(ctx context.Context, stack, ref string) (*core.Ledger, func() error, error) {
 	s.opened = append(s.opened, stack+" "+ref)
-	s.folds = append(s.folds, folds)
 	if s.refusal != nil {
 		return nil, nil, s.refusal
 	}
@@ -279,9 +277,8 @@ func TestWalkPinChain_AsksTheScopeAtEveryHop(t *testing.T) {
 }
 
 // A neighbour ledger is opened by the scope, for a $cross and for a pin,
-// so what the scope refuses on opening is refused here (UBI-334). A $cross
-// folds the chain it opens and says so; a pin reads only the head and must
-// not claim to. Pins on one ledger open it once.
+// so what the scope refuses on opening is refused here (UBI-334). Pins on one ledger open
+// it once.
 func TestLedgerScope_OpensEveryNeighbour(t *testing.T) {
 	neighborDir := t.TempDir()
 	seedLedger(t, core.Open(neighborDir), core.Address{Stack: "networking", Type: "aws_vpc", Name: "main"}, `{"id":"vpc-123"}`)
@@ -299,9 +296,9 @@ func TestLedgerScope_OpensEveryNeighbour(t *testing.T) {
 	if len(scope.opened) == 0 {
 		t.Fatal("the $cross was not opened through the scope")
 	}
-	for i, ref := range scope.opened {
-		if ref != neighbour+neighborDir || !scope.folds[i] {
-			t.Errorf("the $cross opened %s, folds %v", ref, scope.folds[i])
+	for _, ref := range scope.opened {
+		if ref != neighbour+neighborDir {
+			t.Errorf("the $cross opened %s", ref)
 		}
 	}
 
@@ -310,8 +307,8 @@ func TestLedgerScope_OpensEveryNeighbour(t *testing.T) {
 	if err := VerifyPinsWithin(p, scope); err != nil {
 		t.Fatal(err)
 	}
-	if len(scope.opened) != 1 || scope.opened[0] != neighbour+neighborDir || scope.folds[0] {
-		t.Errorf("two pins on one ledger opened %v, folds %v", scope.opened, scope.folds)
+	if len(scope.opened) != 1 || scope.opened[0] != neighbour+neighborDir {
+		t.Errorf("two pins on one ledger opened %v", scope.opened)
 	}
 
 	refusal := errors.New("holds another stack")

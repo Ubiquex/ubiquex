@@ -40,10 +40,6 @@ type Ledger struct {
 	// memory.
 	verified *verifiedSet
 
-	// only is non-nil on a view returned by OnlyStack: the one stack whose
-	// proposals the chain may hold.
-	only *onlyStack
-
 	// applying is set on the view LockApply returns: this operation holds
 	// the stack's apply lock.
 	applying bool
@@ -161,7 +157,8 @@ func (l *Ledger) Head() (string, error) {
 // Accept — to the ledger and advances the head to p.ID. It refuses to
 // append if p.Parent doesn't match the current head, and refuses to
 // overwrite an existing entry for the same ID (ledger entries are
-// immutable once written).
+// immutable once written). It refuses one that can't be the next entry of this
+// ledger too (checkNext).
 //
 // A proposal object that already exists is only treated as a genuine,
 // already-accepted duplicate if the head already reflects it (this ID is
@@ -232,6 +229,9 @@ func (l *Ledger) Append(p *Proposal) error {
 
 	if p.Parent != head {
 		return fmt.Errorf("append: %w: proposal parent %q, ledger head %q", ErrParentMismatch, p.Parent, head)
+	}
+	if err := l.checkNext(p); err != nil {
+		return fmt.Errorf("append: %w", err)
 	}
 
 	b, err := json.MarshalIndent(p, "", "  ")

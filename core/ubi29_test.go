@@ -45,7 +45,7 @@ func shipChangeCreateForTest(t *testing.T, l *Ledger, addr Address, result json.
 		BlastRadius:   BlastRadius{Creates: 1},
 		Status:        StatusDraft,
 	}
-	accepted, err := Accept(l, p)
+	accepted, err := acceptIn(l, p)
 	if err != nil {
 		t.Fatalf("accept change: %v", err)
 	}
@@ -110,7 +110,7 @@ func shipChangeInFlightForTest(t *testing.T, l *Ledger, addr Address) *Proposal 
 		BlastRadius:   BlastRadius{Creates: 1},
 		Status:        StatusDraft,
 	}
-	accepted, err := Accept(l, p)
+	accepted, err := acceptIn(l, p)
 	if err != nil {
 		t.Fatalf("accept change: %v", err)
 	}
@@ -142,7 +142,7 @@ func TestUBI29_Fleet_ShippedCreate_Discoverable(t *testing.T) {
 	result := json.RawMessage(`{"id":"https://sqs.example/chain-a","url":"https://sqs.example/chain-a","name":"chain-a"}`)
 	p := shipChangeCreateForTest(t, l, addr, result, true, true)
 
-	entries, err := l.Fleet("")
+	entries, err := l.Fleet()
 	if err != nil {
 		t.Fatalf("Fleet: %v", err)
 	}
@@ -251,7 +251,7 @@ func TestUBI29_CreatedThenDrifted_FullLifecycle(t *testing.T) {
 	result := json.RawMessage(`{"id":"q-1","url":"https://sqs.example/q-1","tags":{"env":"prod"}}`)
 	shipChangeCreateForTest(t, l, addr, result, true, true)
 
-	entries, err := l.Fleet("")
+	entries, err := l.Fleet()
 	if err != nil {
 		t.Fatalf("Fleet: %v", err)
 	}
@@ -287,12 +287,12 @@ func TestUBI29_CreatedThenDrifted_FullLifecycle(t *testing.T) {
 	if driftProposal.Kind != KindDriftAdopt {
 		t.Fatalf("Kind = %q, want %q", driftProposal.Kind, KindDriftAdopt)
 	}
-	if _, err := Accept(l, driftProposal); err != nil {
+	if _, err := acceptIn(l, driftProposal); err != nil {
 		t.Fatalf("accept drift_adopt: %v", err)
 	}
 
 	// Fleet now reflects the drift_adopt as the latest touching proposal.
-	entries, err = l.Fleet("")
+	entries, err = l.Fleet()
 	if err != nil {
 		t.Fatalf("Fleet (after drift): %v", err)
 	}
@@ -328,7 +328,7 @@ func TestUBI29_OldApplyRecord_NoLookupField_DerivesGracefully(t *testing.T) {
 	result := json.RawMessage(`{"id":"q-old","url":"https://sqs.example/q-old"}`)
 	shipChangeCreateForTest(t, l, addr, result, true, false) // recordLookup=false: simulates a pre-UBI-29 record
 
-	entries, err := l.Fleet("")
+	entries, err := l.Fleet()
 	if err != nil {
 		t.Fatalf("Fleet: %v", err)
 	}
@@ -364,7 +364,7 @@ func TestUBI29_KillMidCreate_UnsealedRecord_NeverDiscoverable(t *testing.T) {
 	addr := Address{Stack: "payments", Type: "aws_sqs_queue", Name: "half-created"}
 	shipChangeInFlightForTest(t, l, addr)
 
-	entries, err := l.Fleet("")
+	entries, err := l.Fleet()
 	if err != nil {
 		t.Fatalf("Fleet: %v", err)
 	}
@@ -431,7 +431,7 @@ func TestUBI29_MixedAttempt_OnlyAppliedResourceDiscoverable(t *testing.T) {
 		BlastRadius:   BlastRadius{Creates: 2},
 		Status:        StatusDraft,
 	}
-	accepted, err := Accept(l, p)
+	accepted, err := acceptIn(l, p)
 	if err != nil {
 		t.Fatalf("accept: %v", err)
 	}
@@ -454,7 +454,7 @@ func TestUBI29_MixedAttempt_OnlyAppliedResourceDiscoverable(t *testing.T) {
 	}
 	// Left unsealed.
 
-	entries, err := l.Fleet("")
+	entries, err := l.Fleet()
 	if err != nil {
 		t.Fatalf("Fleet: %v", err)
 	}

@@ -25,7 +25,7 @@ func inputForTest(t *testing.T, l *Ledger, kind ProposalKind, resolvedAt string,
 
 func acceptForTest(t *testing.T, l *Ledger, p *Proposal) *Proposal {
 	t.Helper()
-	p, err := Accept(l, p)
+	p, err := acceptIn(l, p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestOnlyInputsAboutTheResourceCount(t *testing.T) {
 			if ps, err := l.ProposalsForAddress(addr); err != nil || len(ps) != n {
 				t.Errorf("ProposalsForAddress gives %d, %v; want %d", len(ps), err, n)
 			}
-			fleet, err := l.Fleet("payments")
+			fleet, err := l.Fleet()
 			if err != nil || len(fleet) != 1 {
 				t.Fatalf("Fleet %v, %v", fleet, err)
 			}
@@ -151,7 +151,7 @@ func TestLastLookup_PassesOverPlansThatCopiedADataSource(t *testing.T) {
 		if err != nil || found != (lookup != "") || (found && !SameLookup(got, json.RawMessage(lookup))) {
 			t.Errorf("%s: LastLookup %s, %v, %v; want %s", what, got, found, err, lookup)
 		}
-		fleet, err := l.Fleet("payments")
+		fleet, err := l.Fleet()
 		if err != nil {
 			t.Fatal(err)
 		}

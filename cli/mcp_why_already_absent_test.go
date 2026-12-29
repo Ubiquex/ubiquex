@@ -42,7 +42,7 @@ func TestWhy_AlreadyAbsentDestroy(t *testing.T) {
 		}},
 		CostDelta: core.CostDelta{MonthlyUSD: json.RawMessage(`0`)}, Status: core.StatusDraft,
 	}
-	if _, err := core.Accept(l, adopt); err != nil {
+	if _, err := acceptAfter(t, l, adopt); err != nil {
 		t.Fatalf("accept adoption: %v", err)
 	}
 
@@ -59,7 +59,7 @@ func TestWhy_AlreadyAbsentDestroy(t *testing.T) {
 		}},
 		CostDelta: core.CostDelta{MonthlyUSD: json.RawMessage(`0`)}, BlastRadius: core.BlastRadius{Destroys: 1}, Status: core.StatusDraft,
 	}
-	accepted, err := core.Accept(l, destroyProp)
+	accepted, err := acceptAfter(t, l, destroyProp)
 	if err != nil {
 		t.Fatalf("accept destroy: %v", err)
 	}

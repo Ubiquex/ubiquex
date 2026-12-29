@@ -42,9 +42,7 @@ type FleetEntry struct {
 // canonical address string: one an applied change created, or an adoption
 // recorded, that no applied destroy has removed since (UBI-336). It is the
 // set of addresses FoldState finds, and everything that lists resources
-// lists it. If stack is non-empty, only addresses in that stack are
-// returned; otherwise those of every stack the ledger holds are (one
-// git-local ledger can hold several stacks' proposals).
+// lists it.
 //
 // A resolution.inputs entry does not make an address a resource. A change
 // records one for each data source it read, whether or not it was ever
@@ -54,12 +52,12 @@ type FleetEntry struct {
 // (UBI-349): an applied create, modify or drift_revert, an adoption, or
 // adopted drift. One that was approved and never applied, or whose apply
 // failed or was refused, changed nothing and is not named.
-func (l *Ledger) Fleet(stack string) ([]FleetEntry, error) {
+func (l *Ledger) Fleet() ([]FleetEntry, error) {
 	chain, err := l.Chain()
 	if err != nil {
 		return nil, fmt.Errorf("fleet: %w", err)
 	}
-	resources, err := l.resourcesOverChain(chain, stack)
+	resources, err := l.resourcesOverChain(chain)
 	if err != nil {
 		return nil, fmt.Errorf("fleet: %w", err)
 	}
@@ -116,7 +114,7 @@ func (r *ledgerResource) provider() *ProviderRef {
 // key its apply recorded for a shipped create or modify, or else the first
 // one its inputs about the resource carry, which is the key from before it
 // was applied.
-func (l *Ledger) resourcesOverChain(chain []*Proposal, stack string) ([]*ledgerResource, error) {
+func (l *Ledger) resourcesOverChain(chain []*Proposal) ([]*ledgerResource, error) {
 	// known also holds addresses that only an input or a destroy names.
 	known := map[Address]*ledgerResource{}
 	at := func(addr Address) *ledgerResource {
@@ -211,9 +209,6 @@ func (l *Ledger) resourcesOverChain(chain []*Proposal, stack string) ([]*ledgerR
 	for addr, r := range known {
 		if !r.live && r.destroyedBy == "" {
 			continue // never a resource here
-		}
-		if stack != "" && addr.Stack != stack {
-			continue
 		}
 		// An address no one can write down, such as one whose type holds
 		// a dot, cannot be asked for either.

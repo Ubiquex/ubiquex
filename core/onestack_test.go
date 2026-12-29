@@ -1,7 +1,6 @@
 package core
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -10,232 +9,235 @@ import (
 	"testing"
 )
 
-// UBI-334, ADR 0011: OnlyStack's view refuses a chain holding another
-// stack's proposal, on every walk, and CheckOnlyStack finds one without a
-// fold.
-
-var errShared = errors.New("shared, for this test")
-
-// stackChain appends one empty record per name in stacks and returns the
-// ledger, its directory and the ids, oldest first.
-func stackChain(t *testing.T, stacks ...string) (*Ledger, string, []string) {
+// putIn puts p after the newest entry of l as it is. No command does that:
+// Append checks what it is given.
+func putIn(t *testing.T, l *Ledger, p *Proposal) *Proposal {
 	t.Helper()
-	dir := t.TempDir()
-	l := Open(dir)
-	var ids []string
-	parent := ""
-	for i, stack := range stacks {
-		p, err := Accept(l, &Proposal{
-			SchemaVersion: SchemaVersion,
-			Stack:         stack,
-			Parent:        parent,
-			Kind:          KindAdoption,
-			Intent:        Intent{Summary: stack + " " + string(rune('a'+i))},
-			Resolution:    Resolution{ResolvedAt: "2026-12-20T00:00:00Z"},
-			CostDelta:     CostDelta{MonthlyUSD: json.RawMessage(`0`)},
-			Status:        StatusDraft,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		ids, parent = append(ids, p.ID), p.ID
-	}
-	return l, dir, ids
-}
-
-func entryPath(dir, id string) string {
-	return filepath.Join(dir, "ledger", "proposals", id+".prop.json")
-}
-
-func rewriteEntry(t *testing.T, dir, id string, edit func(string) string) {
-	t.Helper()
-	b, err := os.ReadFile(entryPath(dir, id))
+	head, err := l.Head()
 	if err != nil {
 		t.Fatal(err)
 	}
-	edited := edit(string(b))
-	if edited == string(b) {
-		t.Fatal("fixture: the edit changed nothing")
-	}
-	if err := os.WriteFile(entryPath(dir, id), []byte(edited), 0o644); err != nil {
+	p.Parent = head
+	if p.ID, err = Hash(p); err != nil {
 		t.Fatal(err)
 	}
-}
-
-// countingStore counts proposal reads, and fails those of failID.
-type countingStore struct {
-	LedgerStore
-	reads  int
-	failID string
-}
-
-func (s *countingStore) ReadProposal(ctx context.Context, id string) ([]byte, error) {
-	s.reads++
-	if id == s.failID {
-		return nil, errors.New("the store did not answer")
+	p.Status = StatusAccepted
+	p.Acceptance = &Acceptance{Method: MethodLocal, Approvers: []string{"someone"}, AcceptedAt: "2026-12-20T00:00:00Z"}
+	b, err := json.MarshalIndent(p, "", "  ")
+	if err != nil {
+		t.Fatal(err)
 	}
-	return s.LedgerStore.ReadProposal(ctx, id)
+	if err := l.store.WriteProposalIfAbsent(t.Context(), p.ID, b); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.store.AdvanceHead(t.Context(), head, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	return p
 }
 
-func TestOnlyStack_RefusesAnotherStackWhereverItIs(t *testing.T) {
-	addr := Address{Stack: "payments", Type: "x", Name: "y"}
-	for name, stacks := range map[string][]string{
-		"at the head":     {"payments", "payments", "billing"},
-		"in between":      {"payments", "billing", "payments"},
-		"at the genesis":  {"billing", "payments", "payments"},
-		"and nothing but": {"billing"},
-		"with no name":    {"payments", ""},
-	} {
+// recordOf is an entry of stack without a change in it, and settingsOf is one with
+// settings.
+func recordOf(stack, summary string) *Proposal {
+	return &Proposal{
+		SchemaVersion: SchemaVersion, Stack: stack, Kind: KindAdoption, Intent: Intent{Summary: summary},
+		Resolution: Resolution{ResolvedAt: "2026-12-20T00:00:00Z"},
+		CostDelta:  CostDelta{MonthlyUSD: json.RawMessage(`0`)}, Status: StatusDraft,
+	}
+}
+
+func settingsOf(stack string, before *StackSettings) *Proposal {
+	p := recordOf(stack, "what "+stack+" is")
+	p.Kind, p.Settings = KindSettings, &SettingsChange{Before: before}
+	return p
+}
+
+// misplacedEntries are the ledgers that no ubx makes. In each, the entry at index
+// at is not where it belongs, and says is what is wrong with it.
+var misplacedEntries = map[string]struct {
+	entries func() []*Proposal
+	at      int
+	says    string
+	old     bool // a ledger from before v0.1.0 looks like this
+}{
+	"another stack at the head": {func() []*Proposal {
+		return []*Proposal{settingsOf("payments", nil), recordOf("payments", "a"), recordOf("billing", "b")}
+	}, 2, "of another stack", false},
+	"another stack in between": {func() []*Proposal {
+		return []*Proposal{settingsOf("payments", nil), recordOf("billing", "b"), recordOf("payments", "a")}
+	}, 1, "of another stack", false},
+	"the settings of another stack": {func() []*Proposal {
+		return []*Proposal{settingsOf("payments", nil), settingsOf("billing", nil)}
+	}, 1, "of another stack", false},
+	"no stack": {func() []*Proposal {
+		return []*Proposal{settingsOf("payments", nil), recordOf("", "a")}
+	}, 1, "of another stack", false},
+	"first settings twice": {func() []*Proposal {
+		return []*Proposal{settingsOf("payments", nil), recordOf("payments", "a"), settingsOf("payments", nil)}
+	}, 2, "it is not the first entry", false},
+	"later settings first": {func() []*Proposal {
+		return []*Proposal{settingsOf("payments", &StackSettings{}), recordOf("payments", "a")}
+	}, 0, "there were settings before it", false},
+	"settings that have none": {func() []*Proposal {
+		p := settingsOf("payments", nil)
+		p.Settings = nil
+		return []*Proposal{p, recordOf("payments", "a")}
+	}, 0, "without settings", false},
+	"no settings at the start": {func() []*Proposal {
+		return []*Proposal{recordOf("payments", "a"), settingsOf("payments", nil), recordOf("payments", "b")}
+	}, 0, "a ledger begins with the settings", true},
+	"no settings at all": {func() []*Proposal {
+		return []*Proposal{recordOf("payments", "a"), recordOf("payments", "b")}
+	}, 0, "a ledger begins with the settings", true},
+}
+
+// TestAppend_MisplacedEntry: Append takes each entry up to the misplaced one, and
+// not that one.
+func TestAppend_MisplacedEntry(t *testing.T) {
+	for name, c := range misplacedEntries {
 		t.Run(name, func(t *testing.T) {
-			l, _, ids := stackChain(t, stacks...)
-			view := l.OnlyStack("payments", errShared)
-			for what, walk := range map[string]func(*Ledger) error{
-				"CheckOnlyStack":      func(l *Ledger) error { return l.CheckOnlyStack() },
-				"Chain":               func(l *Ledger) error { _, err := l.Chain(); return err },
-				"Fleet":               func(l *Ledger) error { _, err := l.Fleet("payments"); return err },
-				"FoldState":           func(l *Ledger) error { _, _, err := l.FoldState(addr); return err },
-				"ProposalsForAddress": func(l *Ledger) error { _, err := l.ProposalsForAddress(addr); return err },
-				"VerifyChain":         func(l *Ledger) error { _, err := VerifyChain(l); return err },
-			} {
-				if err := walk(view); !errors.Is(err, errShared) {
-					t.Errorf("%s: %v, want the refusal", what, err)
+			l := Open(t.TempDir())
+			for i, p := range c.entries()[:c.at+1] {
+				head, err := l.Head()
+				if err != nil {
+					t.Fatal(err)
 				}
-				if err := walk(view.Operation()); !errors.Is(err, errShared) {
-					t.Errorf("%s in an Operation: %v, want the refusal", what, err)
+				p.Parent = head
+				if p.ID, err = Hash(p); err != nil {
+					t.Fatal(err)
 				}
-				if err := walk(l); err != nil {
-					t.Errorf("%s on the ledger itself: %v", what, err)
+				err = l.Append(p)
+				if i < c.at {
+					if err != nil {
+						t.Fatalf("entry %d: %v", i, err)
+					}
+					continue
 				}
-			}
-			// One entry by id is not a walk: the caller holds it to its
-			// stack itself.
-			if _, err := view.Read(ids[0]); err != nil {
-				t.Errorf("Read: %v", err)
+				if c.old && !errors.Is(err, ErrFirstEntry) || !c.old && (err == nil || !strings.Contains(err.Error(), c.says)) {
+					t.Errorf("Append: %v", err)
+				}
+				if now, err := l.Head(); err != nil || now != head {
+					t.Errorf("the head was %q and is %q now (%v)", head, now, err)
+				}
+				if _, err := l.Read(p.ID); !errors.Is(err, ErrProposalNotFound) {
+					t.Errorf("the refused entry is there: %v", err)
+				}
 			}
 		})
 	}
 }
 
-func TestOnlyStack_AllowsItsOwnStack(t *testing.T) {
-	for _, stacks := range [][]string{nil, {"payments"}, {"payments", "payments", "payments"}} {
-		l, _, _ := stackChain(t, stacks...)
-		view := l.OnlyStack("payments", errShared)
-		if err := view.CheckOnlyStack(); err != nil {
-			t.Errorf("%v: CheckOnlyStack: %v", stacks, err)
-		}
-		if chain, err := view.Chain(); err != nil || len(chain) != len(stacks) {
-			t.Errorf("%v: Chain: %d, %v", stacks, len(chain), err)
-		}
-		if res, err := VerifyChain(view); err != nil || !res.ChainIntact {
-			t.Errorf("%v: VerifyChain: %+v, %v", stacks, res, err)
-		}
+// TestChain_MisplacedEntry: every walk of a chain refuses the whole ledger, and
+// VerifyChain says which entry it is.
+func TestChain_MisplacedEntry(t *testing.T) {
+	addr := Address{Stack: "payments", Type: "x", Name: "y"}
+	for name, c := range misplacedEntries {
+		t.Run(name, func(t *testing.T) {
+			l := Open(t.TempDir())
+			entries := c.entries()
+			for _, p := range entries {
+				putIn(t, l, p)
+			}
+			want := ErrMisplacedEntry
+			if c.old {
+				want = ErrLedgerFromBefore
+			}
+			for what, walk := range map[string]func(*Ledger) error{
+				"Chain":               func(l *Ledger) error { _, err := l.Chain(); return err },
+				"Fleet":               func(l *Ledger) error { _, err := l.Fleet(); return err },
+				"FoldState":           func(l *Ledger) error { _, _, err := l.FoldState(addr); return err },
+				"ProposalsForAddress": func(l *Ledger) error { _, err := l.ProposalsForAddress(addr); return err },
+				"Settings":            func(l *Ledger) error { _, err := l.Settings(); return err },
+				"VerifyPlan": func(l *Ledger) error {
+					next := recordOf("payments", "next")
+					next.Parent = entries[len(entries)-1].ID
+					return l.VerifyPlan(next, nil)
+				},
+			} {
+				for _, l := range []*Ledger{l, l.Operation()} {
+					if err := walk(l); !errors.Is(err, want) || !strings.Contains(err.Error(), entries[c.at].ID) {
+						t.Errorf("%s: %v, want %v about %s", what, err, want, entries[c.at].ID)
+					}
+				}
+			}
+			if err := l.CheckVersion(); c.old != errors.Is(err, ErrLedgerFromBefore) || !c.old && err != nil {
+				t.Errorf("CheckVersion: %v", err)
+			}
+
+			res, err := VerifyChain(l)
+			if err != nil {
+				t.Fatal(err)
+			}
+			found := false
+			for _, f := range res.Findings {
+				if f.Kind != FindingMisplacedEntry || f.ProposalID != entries[c.at].ID {
+					continue
+				}
+				found = true
+				if !strings.Contains(f.Detail, c.says) || c.old != strings.Contains(f.Detail, ErrLedgerFromBefore.Error()) {
+					t.Errorf("VerifyChain: %s", f.Detail)
+				}
+			}
+			if !found || res.ChainIntact {
+				t.Errorf("VerifyChain: %+v", res)
+			}
+		})
 	}
 }
 
-// TestOnlyStack_AlteredOrUnreadableEntryKeepsItsError: an entry that no
-// longer hashes to its id, does not parse or is gone is not called another
-// stack's, even when what is left of it names one.
-func TestOnlyStack_AlteredOrUnreadableEntryKeepsItsError(t *testing.T) {
+// TestChain_AlteredEntryKeepsItsError: an entry that no longer hashes to its id,
+// does not parse or is gone is not called misplaced, even when what is left of it
+// names another stack.
+func TestChain_AlteredEntryKeepsItsError(t *testing.T) {
 	toBilling := func(s string) string { return strings.Replace(s, `"stack": "payments"`, `"stack": "billing"`, 1) }
 	for name, c := range map[string]struct {
 		edit func(string) string
 		want error
 	}{
-		"stack rewritten":  {toBilling, ErrLedgerEntryAltered},
-		"summary changed":  {func(s string) string { return strings.Replace(s, "payments b", "payments z", 1) }, ErrLedgerEntryAltered},
-		"truncated":        {func(s string) string { return toBilling(s)[:len(s)/2] }, ErrCorruptLedgerEntry},
-		"newer format":     {func(s string) string { return strings.Replace(toBilling(s), "{", `{"from_the_future": 1,`, 1) }, ErrLedgerEntryNewerFormat},
-		"its own ancestor": {nil, ErrLedgerEntryAltered}, // parent rewritten to itself
+		"stack rewritten": {toBilling, ErrLedgerEntryAltered},
+		"truncated":       {func(s string) string { return toBilling(s)[:len(s)/2] }, ErrCorruptLedgerEntry},
+		"newer format":    {func(s string) string { return strings.Replace(toBilling(s), "{", `{"from_the_future": 1,`, 1) }, ErrLedgerEntryNewerFormat},
+		"missing":         {nil, ErrProposalNotFound},
 	} {
 		t.Run(name, func(t *testing.T) {
-			l, dir, ids := stackChain(t, "payments", "payments", "payments")
-			edit := c.edit
-			if edit == nil {
-				edit = func(s string) string { return strings.Replace(s, ids[0], ids[1], 1) }
+			dir := t.TempDir()
+			l := Open(dir)
+			var ids []string
+			for _, p := range []*Proposal{settingsOf("payments", nil), recordOf("payments", "a"), recordOf("payments", "b")} {
+				ids = append(ids, putIn(t, l, p).ID)
 			}
-			rewriteEntry(t, dir, ids[1], edit)
-			view := l.OnlyStack("payments", errShared)
-			if err := view.CheckOnlyStack(); err != nil {
-				t.Errorf("CheckOnlyStack: %v, want it left to the read that needs the entry", err)
+			path := filepath.Join(dir, "ledger", "proposals", ids[1]+".prop.json")
+			if c.edit == nil {
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				b, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(c.edit(string(b))), 0o600); err != nil {
+					t.Fatal(err)
+				}
 			}
-			_, plain := l.Chain()
-			_, err := view.Chain()
-			if !errors.Is(err, c.want) || err.Error() != plain.Error() {
-				t.Errorf("Chain: %v\nwithout the view: %v", err, plain)
+			if _, err := l.Chain(); !errors.Is(err, c.want) || errors.Is(err, ErrMisplacedEntry) {
+				t.Errorf("Chain: %v, want %v", err, c.want)
 			}
-			was, wasErr := VerifyChain(l)
-			res, err := VerifyChain(view)
-			if c.want == ErrLedgerEntryNewerFormat {
-				if !errors.Is(err, c.want) || err.Error() != wasErr.Error() {
-					t.Errorf("VerifyChain: %v; without the view %v", err, wasErr)
+			res, err := VerifyChain(l)
+			if errors.Is(c.want, ErrLedgerEntryNewerFormat) {
+				if !errors.Is(err, c.want) {
+					t.Errorf("VerifyChain: %v", err)
 				}
 				return
 			}
-			if err != nil || res.ChainIntact || len(res.Findings) != len(was.Findings) {
-				t.Errorf("VerifyChain: %+v, %v; without the view %+v", res, err, was)
+			if err != nil || res.ChainIntact || len(res.Findings) == 0 {
+				t.Fatalf("VerifyChain: %+v, %v", res, err)
+			}
+			for _, f := range res.Findings {
+				if f.Kind == FindingMisplacedEntry {
+					t.Errorf("VerifyChain: %+v", f)
+				}
 			}
 		})
-	}
-
-	t.Run("missing", func(t *testing.T) {
-		l, dir, ids := stackChain(t, "payments", "payments", "payments")
-		if err := os.Remove(entryPath(dir, ids[1])); err != nil {
-			t.Fatal(err)
-		}
-		view := l.OnlyStack("payments", errShared)
-		if err := view.CheckOnlyStack(); err != nil {
-			t.Errorf("CheckOnlyStack: %v", err)
-		}
-		if _, err := view.Chain(); !errors.Is(err, ErrProposalNotFound) {
-			t.Errorf("Chain: %v", err)
-		}
-	})
-}
-
-// TestCheckOnlyStack_LooksPastAnAlteredEntry: an altered entry says
-// nothing, but one below it that still hashes to its id does.
-func TestCheckOnlyStack_LooksPastAnAlteredEntry(t *testing.T) {
-	l, dir, ids := stackChain(t, "billing", "payments", "payments")
-	rewriteEntry(t, dir, ids[1], func(s string) string { return strings.Replace(s, `"stack": "payments"`, `"stack": "audit"`, 1) })
-	if err := l.OnlyStack("payments", errShared).CheckOnlyStack(); !errors.Is(err, errShared) {
-		t.Errorf("CheckOnlyStack: %v, want the refusal", err)
-	}
-}
-
-// TestCheckOnlyStack_StoreFailureIsNotAPass: a store that does not answer
-// has shown nothing about the chain.
-func TestCheckOnlyStack_StoreFailureIsNotAPass(t *testing.T) {
-	l, _, ids := stackChain(t, "payments", "payments")
-	broken := OpenStore(&countingStore{LedgerStore: l.store, failID: ids[0]}).OnlyStack("payments", errShared)
-	err := broken.CheckOnlyStack()
-	_, chainErr := broken.Chain()
-	if err == nil || chainErr == nil || errors.Is(err, errShared) || !strings.HasSuffix(chainErr.Error(), err.Error()) {
-		t.Errorf("CheckOnlyStack: %v, Chain: %v; want the same store error", err, chainErr)
-	}
-}
-
-// TestOnlyStack_FoldChecksInItsOwnWalk: a fold through the view reads each
-// entry as often as one without it, so a caller that folds pays nothing
-// for the check, and hashes nothing twice.
-func TestOnlyStack_FoldChecksInItsOwnWalk(t *testing.T) {
-	l, _, ids := stackChain(t, "payments", "payments", "payments")
-	store := &countingStore{LedgerStore: l.store}
-	hashed := 0
-	onContentVerified = func(string) { hashed++ }
-	t.Cleanup(func() { onContentVerified = nil })
-
-	view := OpenStore(store).OnlyStack("payments", errShared)
-	if _, err := view.Chain(); err != nil {
-		t.Fatal(err)
-	}
-	if store.reads != len(ids) || hashed != len(ids) {
-		t.Errorf("Chain read %d and hashed %d of %d entries", store.reads, hashed, len(ids))
-	}
-	store.reads, hashed = 0, 0
-	if err := view.CheckOnlyStack(); err != nil {
-		t.Fatal(err)
-	}
-	if store.reads != len(ids) || hashed != 0 {
-		t.Errorf("CheckOnlyStack read %d and hashed %d of %d entries, want each read once and none hashed", store.reads, hashed, len(ids))
 	}
 }

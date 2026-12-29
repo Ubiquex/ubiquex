@@ -2,26 +2,7 @@ package cli
 
 import (
 	"context"
-
-	"github.com/ubiquex/ubiquex/core"
 )
-
-// stackProposalCount is how many proposals in chain belong to stack, or
-// all of them when stack is empty. One git-local ledger can hold more than
-// one stack's proposals, and a count for a named stack that included the
-// others is the number state tells an agent to rely on (UBI-322).
-func stackProposalCount(chain []*core.Proposal, stack string) int {
-	if stack == "" {
-		return len(chain)
-	}
-	n := 0
-	for _, p := range chain {
-		if p.Stack == stack {
-			n++
-		}
-	}
-	return n
-}
 
 // statusJSON is what the state tool says of a whole stack. Comparing with
 // live state is scan's job, so DriftChecked is always false, and Drifted and
@@ -44,8 +25,7 @@ type statusSummaryJSON struct {
 	Total      int `json:"total"`
 	Drifted    int `json:"drifted"`
 	Unreadable int `json:"unreadable"`
-	// ProposalsTotal is how many proposals the ledger holds of this stack,
-	// which is NOT Total.
+	// ProposalsTotal is how many proposals the ledger holds, which is NOT Total.
 	//
 	// Total is a fold, and a fold can legitimately be empty while the
 	// ledger holds real history: a resource created and later destroyed
@@ -60,13 +40,13 @@ type statusSummaryJSON struct {
 // computeStatusJSON is what st holds: its fold, from the ledger only, and
 // its settings if the ledger has any.
 func computeStatusJSON(ctx context.Context, st *servedStack) (*statusJSON, *settingsJSON, error) {
-	ledger, closeLedger, err := st.openLedgerToFold(ctx)
+	ledger, closeLedger, err := st.openLedger(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
 	defer closeLedger()
 
-	fleet, err := ledger.Fleet(st.Name)
+	fleet, err := ledger.Fleet()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -77,7 +57,7 @@ func computeStatusJSON(ctx context.Context, st *servedStack) (*statusJSON, *sett
 		return nil, nil, err
 	}
 
-	settings, err := ledger.SettingsOfLedger()
+	settings, err := ledger.Settings()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -95,6 +75,6 @@ func computeStatusJSON(ctx context.Context, st *servedStack) (*statusJSON, *sett
 		Format:       jsonFormatVersion,
 		DriftChecked: false,
 		Resources:    resources,
-		Summary:      statusSummaryJSON{Total: len(fleet), ProposalsTotal: stackProposalCount(chain, st.Name)},
+		Summary:      statusSummaryJSON{Total: len(fleet), ProposalsTotal: len(chain)},
 	}, settingsOf(settings), nil
 }

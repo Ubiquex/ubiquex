@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ubiquex/ubiquex/core"
+	"github.com/ubiquex/ubiquex/internal/ledgertest"
 )
 
 // --- fake Applier -----------------------------------------------------
@@ -559,7 +560,7 @@ func adoptFake(t *testing.T, l *core.Ledger, fake *fakeApplier, addr core.Addres
 	if err != nil {
 		t.Fatalf("adopt %s: generate: %v", addr, err)
 	}
-	if _, err := core.Accept(l, p); err != nil {
+	if _, err := ledgertest.Accept(l, p); err != nil {
 		t.Fatalf("adopt %s: accept: %v", addr, err)
 	}
 }
@@ -617,7 +618,7 @@ func acceptRevertOf(t *testing.T, l *core.Ledger, stack string, modifies []core.
 		BlastRadius:   core.BlastRadius{Modifies: int64(len(modifies))},
 		Status:        core.StatusDraft,
 	}
-	accepted, err := core.Accept(l, combined)
+	accepted, err := ledgertest.Accept(l, combined)
 	if err != nil {
 		t.Fatalf("accept revert: %v", err)
 	}
@@ -668,7 +669,7 @@ func acceptChange(t *testing.T, l *core.Ledger, stack string, creates []json.Raw
 		BlastRadius:   core.BlastRadius{Creates: int64(len(creates))},
 		Status:        core.StatusDraft,
 	}
-	accepted, err := core.Accept(l, p)
+	accepted, err := ledgertest.Accept(l, p)
 	if err != nil {
 		t.Fatalf("accept change: %v", err)
 	}
@@ -713,7 +714,7 @@ func acceptDestroy(t *testing.T, l *core.Ledger, stack string, destroys []core.D
 		BlastRadius:   core.BlastRadius{Destroys: int64(len(destroys))},
 		Status:        core.StatusDraft,
 	}
-	accepted, err := core.Accept(l, p)
+	accepted, err := ledgertest.Accept(l, p)
 	if err != nil {
 		t.Fatalf("accept destroy: %v", err)
 	}
@@ -770,7 +771,7 @@ func redactedRevert(t *testing.T) (*core.Ledger, *fakeApplier, core.Address, *co
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := core.Accept(l, p); err != nil {
+	if _, err := ledgertest.Accept(l, p); err != nil {
 		t.Fatal(err)
 	}
 	// Made by hand: this ubx makes no such revert, and an older one did.
@@ -843,7 +844,7 @@ func TestShip_RevertRemovesAttributeAddedOutOfBand(t *testing.T) {
 	if err != nil {
 		t.Fatalf("adopt generate: %v", err)
 	}
-	if _, err := core.Accept(l, adoptProp); err != nil {
+	if _, err := ledgertest.Accept(l, adoptProp); err != nil {
 		t.Fatalf("adopt accept: %v", err)
 	}
 
@@ -933,7 +934,7 @@ func TestShip_RejectsUnsupportedKind(t *testing.T) {
 	if err != nil {
 		t.Fatalf("generate: %v", err)
 	}
-	accepted, err := core.Accept(l, p)
+	accepted, err := ledgertest.Accept(l, p)
 	if err != nil {
 		t.Fatalf("accept: %v", err)
 	}
@@ -1295,7 +1296,7 @@ func TestShip_CrashAfterApplyLanded_PureDeletionRevert_ReconciliationResolvesApp
 	if err != nil {
 		t.Fatalf("adopt generate: %v", err)
 	}
-	if _, err := core.Accept(l, adoptProp); err != nil {
+	if _, err := ledgertest.Accept(l, adoptProp); err != nil {
 		t.Fatalf("adopt accept: %v", err)
 	}
 

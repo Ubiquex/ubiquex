@@ -54,11 +54,36 @@ func runInstead(t *testing.T, path string) {
 func withSettings(t *testing.T, dir, stack string, change ...func(*core.StackSettings)) {
 	t.Helper()
 	l := ledgerAt(t, dir)
-	if has, err := l.SettingsOfLedger(); err != nil {
+	if has, err := l.Settings(); err != nil {
 		t.Fatal(err)
 	} else if has == nil {
 		recordSettings(t, l, stack, change...)
 	}
+}
+
+// begun gives l settings of stack if there is nothing in it, and returns its head.
+func begun(t *testing.T, l *core.Ledger, stack string) string {
+	t.Helper()
+	head, err := l.Head()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if head == "" {
+		recordSettings(t, l, stack)
+		if head, err = l.Head(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return head
+}
+
+// acceptAfter is core.Accept, after begun if p has no parent.
+func acceptAfter(t *testing.T, l *core.Ledger, p *core.Proposal) (*core.Proposal, error) {
+	t.Helper()
+	if p.Parent == "" {
+		p.Parent = begun(t, l, p.Stack)
+	}
+	return core.Accept(l, p)
 }
 
 // recordSettings has a person approve settings of stack with the fake provider,

@@ -58,7 +58,7 @@ func onLedger(t *testing.T, l *core.Ledger, proposal string) string {
 	if err := json.Unmarshal([]byte(proposal), &p); err != nil {
 		t.Fatal(err)
 	}
-	if has, err := l.SettingsOfLedger(); err != nil {
+	if has, err := l.Settings(); err != nil {
 		t.Fatal(err)
 	} else if has == nil {
 		recordSettings(t, l, p.Stack)

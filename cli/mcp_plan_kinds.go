@@ -150,9 +150,7 @@ func planRestore(l *core.Ledger, st *stackInCall, providers []resolver.DeclaredP
 	return p, nil
 }
 
-// restoreTarget is the proposal of stack that to names. One that is another
-// stack's and one that is nobody's get the same answer. A name
-// that somebody gave a proposal, as an older ubx let them, is never looked up.
+// restoreTarget is the proposal of stack that to names.
 func restoreTarget(l *core.Ledger, stack, to string) (*core.Proposal, error) {
 	ref := strings.ToLower(strings.TrimSpace(to))
 	const takes = "restore.to is the id of a proposal in this stack's ledger, or a unique prefix of one, as history lists them. Aliases are not accepted"
@@ -164,7 +162,7 @@ func restoreTarget(l *core.Ledger, stack, to string) (*core.Proposal, error) {
 		return nil, err
 	}
 	var found []*core.Proposal
-	for _, p := range ownProposals(chain, stack) {
+	for _, p := range chain {
 		if strings.HasPrefix(p.ID, ref) {
 			found = append(found, p)
 		}

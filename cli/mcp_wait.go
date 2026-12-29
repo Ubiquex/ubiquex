@@ -137,7 +137,7 @@ func (st *servedStack) holds(ctx context.Context, hash string) (bool, error) {
 		return false, err
 	}
 	defer closeLedger()
-	_, err = readStackProposal(ledger, st.Name, hash)
+	_, err = ledger.Read(hash)
 	return !errors.Is(err, core.ErrProposalNotFound), nil
 }
 
@@ -149,7 +149,7 @@ func (st *servedStack) approvable(ctx context.Context, hash string) (inLedger bo
 		return false, err
 	}
 	defer closeLedger()
-	if _, err := readStackProposal(ledger, st.Name, hash); !errors.Is(err, core.ErrProposalNotFound) {
+	if _, err := ledger.Read(hash); !errors.Is(err, core.ErrProposalNotFound) {
 		return true, nil
 	}
 	if _, err := st.inCall(ledger); err != nil {

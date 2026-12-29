@@ -90,7 +90,7 @@ func TestLockApply_OneAtATime(t *testing.T) {
 		},
 	}
 	for name, p := range asRead {
-		if _, err := Accept(l, p()); !errors.Is(err, ErrApplyRunning) || !strings.Contains(err.Error(), "Try again when it has ended") {
+		if _, err := acceptIn(l, p()); !errors.Is(err, ErrApplyRunning) || !strings.Contains(err.Error(), "Try again when it has ended") {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -100,7 +100,7 @@ func TestLockApply_OneAtATime(t *testing.T) {
 
 	release()
 	for name, p := range asRead {
-		if _, err := Accept(l, p()); err != nil {
+		if _, err := acceptIn(l, p()); err != nil {
 			t.Errorf("%s, after the apply: %v", name, err)
 		}
 	}

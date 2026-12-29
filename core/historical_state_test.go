@@ -52,11 +52,11 @@ func TestChainFrom_StopsAtTheGivenHead(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ChainFrom(p1): %v", err)
 	}
-	if len(chain) != 1 {
-		t.Fatalf("ChainFrom(p1) returned %d proposals, want exactly 1 (up to and including p1, never the later create)", len(chain))
+	if len(chain) != 2 {
+		t.Fatalf("ChainFrom(p1) returned %d proposals, want exactly 2 (the settings and p1, never the later create)", len(chain))
 	}
-	if chain[0].ID != p1.ID {
-		t.Fatalf("ChainFrom(p1)[0].ID = %s, want %s", chain[0].ID, p1.ID)
+	if chain[1].ID != p1.ID {
+		t.Fatalf("ChainFrom(p1)[1].ID = %s, want %s", chain[1].ID, p1.ID)
 	}
 }
 
@@ -130,7 +130,7 @@ func TestAddressesAt_ReflectsTheStackShapeAtAnEarlierHead(t *testing.T) {
 	shipChangeCreateForTest(t, l, addrB, json.RawMessage(`{"id":"b1","name":"ubx-logs"}`), true, true)
 	shipChangeDestroyForTest(t, l, addrA, json.RawMessage(`{"id":"a1","name":"ubx-states"}`), "applied", true, true)
 
-	entries, err := l.AddressesAt(targetHead, "payments", false)
+	entries, err := l.AddressesAt(targetHead, false)
 	if err != nil {
 		t.Fatalf("AddressesAt: %v", err)
 	}
@@ -144,7 +144,7 @@ func TestAddressesAt_ReflectsTheStackShapeAtAnEarlierHead(t *testing.T) {
 	// Current shape: A is gone (destroyed), B exists -- the opposite of
 	// the target head's own shape, proving AddressesAt and Addresses
 	// genuinely disagree when the stack has actually changed.
-	current, err := l.Addresses("payments", false)
+	current, err := l.Addresses(false)
 	if err != nil {
 		t.Fatalf("Addresses: %v", err)
 	}

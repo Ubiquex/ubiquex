@@ -106,8 +106,7 @@ func TestLedgerName(t *testing.T) {
 }
 
 // TestAccept_RefusesCredentials: a proposal that a person wrote can have
-// credentials in it, and accepting it would record them. One already
-// recorded is read back as it is.
+// credentials in it, and accepting it would record them.
 func TestAccept_RefusesCredentials(t *testing.T) {
 	const address = "s3://u:secret@acme/billing/"
 	proposals := map[string]func(*Proposal){
@@ -126,34 +125,21 @@ func TestAccept_RefusesCredentials(t *testing.T) {
 	}
 	for name, with := range proposals {
 		l := Open(t.TempDir())
+		begins := begun(t, l, "payments")
 		p := inputForTest(t, l, KindChange, "2026-12-25T00:00:00Z", Delta{})
 		with(p)
-		_, err := Accept(l, p)
+		_, err := acceptIn(l, p)
 		if !errors.Is(err, ErrCredentialsInProposal) || strings.Contains(err.Error(), "secret") {
 			t.Errorf("%s: %v", name, err)
 		}
-		if head, _ := l.Head(); head != "" {
+		if head, _ := l.Head(); head != begins {
 			t.Errorf("%s: it was recorded", name)
 		}
 	}
 
 	l := Open(t.TempDir())
-	p := inputForTest(t, l, KindChange, "2026-12-25T00:00:00Z", Delta{})
-	proposals["a pin"](p)
-	hash, err := Hash(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := finalizeAndAppend(l, p, hash, &Acceptance{Method: MethodLocal, Approvers: []string{"x"}}); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := l.Read(hash); err != nil || got.Resolution.Inputs[0].LedgerDir != address {
-		t.Errorf("recorded before: %+v, %v", got, err)
-	}
-
-	l = Open(t.TempDir())
-	p = inputForTest(t, l, KindChange, "2026-12-25T00:00:00Z", Delta{}, ResolutionInput{Kind: "cross_stack_pin", Resource: "billing.t.n", LedgerDir: "s3://acme/billing/?region=r&profile=p"})
-	if _, err := Accept(l, p); err != nil {
+	p := inputForTest(t, l, KindChange, "2026-12-25T00:00:00Z", Delta{}, ResolutionInput{Kind: "cross_stack_pin", Resource: "billing.t.n", LedgerDir: "s3://acme/billing/?region=r&profile=p"})
+	if _, err := acceptIn(l, p); err != nil {
 		t.Errorf("without credentials: %v", err)
 	}
 }

@@ -46,14 +46,14 @@ func TestFleet_NamesTheLastProposalThatTookEffect(t *testing.T) {
 		if step.took {
 			last = p.ID
 		}
-		entries, err := l.Addresses("payments", true)
+		entries, err := l.Addresses(true)
 		if err != nil || len(entries) != 1 {
 			t.Fatalf("%s: Addresses %v, %v", step.what, entries, err)
 		}
 		if entries[0].ProposalID != last {
 			t.Errorf("%s: Addresses names %s, want %s", step.what, entries[0].ProposalID, last)
 		}
-		fleet, err := l.Fleet("payments")
+		fleet, err := l.Fleet()
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -3,7 +3,6 @@ package cli
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"maps"
 	"net/http"
 	"net/url"
@@ -346,42 +345,17 @@ func TestPlanRestore_ToIsAnIDOrAPrefix(t *testing.T) {
 	}
 }
 
-// TestRestoreTarget_SharedLedger: in a ledger that holds two stacks, another
-// one's proposals are not found, and don't make a prefix ambiguous. Two of
-// the stack's own do.
-func TestRestoreTarget_SharedLedger(t *testing.T) {
-	l := core.Open(t.TempDir())
-	parent := ""
-	// add appends a proposal of stack whose id begins with prefix.
-	add := func(stack, prefix string) string {
-		t.Helper()
-		for i := 0; ; i++ {
-			p := &core.Proposal{SchemaVersion: core.SchemaVersion, Stack: stack, Parent: parent, Kind: core.KindChange, Intent: core.Intent{Summary: fmt.Sprint(i)},
-				Resolution: core.Resolution{ResolvedAt: "2026-12-20T00:00:00Z"}, CostDelta: core.CostDelta{MonthlyUSD: json.RawMessage(`0`)}}
-			hash, err := core.Hash(p)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if strings.HasPrefix(hash, prefix) {
-				parent = acceptedUnchecked(t, l, p).ID
-				return parent
-			}
-		}
+// TestRestoreTarget_TwoWithOnePrefix: a prefix that two proposals share names
+// neither.
+func TestRestoreTarget_TwoWithOnePrefix(t *testing.T) {
+	dir := t.TempDir()
+	writeTwoProposalsSharingAPrefix(t, dir)
+	l := core.Open(dir)
+	if got, err := restoreTarget(l, "payments", "b2e39"); err != nil || !strings.HasPrefix(got.ID, "b2e39") {
+		t.Errorf("one: %v, %v", got, err)
 	}
-	own := add("payments", "")
-	others := add("billing", own[:minRefLen])
-	if got, err := restoreTarget(l, "payments", own[:minRefLen]); err != nil || got.ID != own {
-		t.Errorf("beside another stack's: %v, %v", got, err)
-	}
-	_, err := restoreTarget(l, "payments", others)
-	_, nobody := restoreTarget(l, "payments", strings.Repeat("0", 64))
-	if err == nil || nobody == nil || strings.ReplaceAll(err.Error(), others, "ID") != strings.ReplaceAll(nobody.Error(), strings.Repeat("0", 64), "ID") {
-		t.Errorf("another stack's: %v\none that does not exist: %v", err, nobody)
-	}
-	second := add("payments", own[:minRefLen])
-	_, err = restoreTarget(l, "payments", own[:minRefLen])
-	if !errors.Is(err, ErrRefAmbiguous) || !strings.Contains(err.Error(), own) || !strings.Contains(err.Error(), second) || strings.Contains(err.Error(), others) {
-		t.Errorf("two of its own: %v", err)
+	if _, err := restoreTarget(l, "payments", "b2e3"); !errors.Is(err, ErrRefAmbiguous) || !strings.Contains(err.Error(), "b2e39") || !strings.Contains(err.Error(), "b2e3c") {
+		t.Errorf("two: %v", err)
 	}
 }
 

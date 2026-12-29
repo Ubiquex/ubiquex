@@ -53,6 +53,7 @@ func TestScanFleet_MissingLookup_Unreadable_ExitTwo(t *testing.T) {
 	p := &core.Proposal{
 		SchemaVersion: core.SchemaVersion,
 		Stack:         "payments",
+		Parent:        begun(t, ledger, "payments"),
 		Kind:          core.KindAdoption,
 		Intent:        core.Intent{Summary: "x"},
 		Delta:         core.Delta{Creates: []json.RawMessage{adoptedNode("payments.fake_widget.widget-no-lookup")}},

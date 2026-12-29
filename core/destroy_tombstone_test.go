@@ -12,7 +12,7 @@ import (
 // resolve-time presence validation: a destroy target must already exist).
 func adoptForTest(t *testing.T, l *Ledger, addr Address, state json.RawMessage) *Proposal {
 	t.Helper()
-	accepted, err := Accept(l, adoptionForTest(t, l, addr, state))
+	accepted, err := acceptIn(l, adoptionForTest(t, l, addr, state))
 	if err != nil {
 		t.Fatalf("adopt %s: %v", addr, err)
 	}
@@ -94,7 +94,7 @@ func shipChangeDestroyForTest(t *testing.T, l *Ledger, addr Address, state json.
 		BlastRadius: BlastRadius{Destroys: 1},
 		Status:      StatusDraft,
 	}
-	accepted, err := Accept(l, p)
+	accepted, err := acceptIn(l, p)
 	if err != nil {
 		t.Fatalf("accept destroy: %v", err)
 	}
@@ -188,7 +188,7 @@ func TestFoldState_UnshippedDestroy_DoesNotTombstone(t *testing.T) {
 		}},
 		CostDelta: CostDelta{MonthlyUSD: json.RawMessage(`0`)}, BlastRadius: BlastRadius{Destroys: 1}, Status: StatusDraft,
 	}
-	if _, err := Accept(l, p); err != nil {
+	if _, err := acceptIn(l, p); err != nil {
 		t.Fatalf("accept: %v", err)
 	}
 
@@ -254,7 +254,7 @@ func TestFleet_ExcludesTombstonedAddress(t *testing.T) {
 	state := json.RawMessage(`{"id":"old-db"}`)
 	adoptForTest(t, l, addr, state)
 
-	entries, err := l.Fleet("")
+	entries, err := l.Fleet()
 	if err != nil {
 		t.Fatalf("fleet: %v", err)
 	}
@@ -264,7 +264,7 @@ func TestFleet_ExcludesTombstonedAddress(t *testing.T) {
 
 	shipChangeDestroyForTest(t, l, addr, state, "destroyed", true, true)
 
-	entries, err = l.Fleet("")
+	entries, err = l.Fleet()
 	if err != nil {
 		t.Fatalf("fleet: %v", err)
 	}
@@ -280,13 +280,13 @@ func TestFleet_RecreatedAddress_ReappearsAfterDestroy(t *testing.T) {
 	adoptForTest(t, l, addr, state)
 	shipChangeDestroyForTest(t, l, addr, state, "destroyed", true, true)
 
-	if entries, _ := l.Fleet(""); len(entries) != 0 {
+	if entries, _ := l.Fleet(); len(entries) != 0 {
 		t.Fatalf("expected fleet empty after destroy, got %+v", entries)
 	}
 
 	shipChangeCreateForTest(t, l, addr, json.RawMessage(`{"id":"old-db"}`), true, true)
 
-	entries, err := l.Fleet("")
+	entries, err := l.Fleet()
 	if err != nil {
 		t.Fatalf("fleet: %v", err)
 	}

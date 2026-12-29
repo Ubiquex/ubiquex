@@ -10,87 +10,60 @@ import (
 	"github.com/ubiquex/ubiquex/core/resolver"
 )
 
-// Every ledger `ubx mcp` opens is opened in this file, through
-// openOneStackLedger: a served stack's own, for a tool or the approval
-// page, and a neighbour's, for a $cross or a pin. MCP serves a stack only
-// from a ledger that holds that stack and no other
-// (ubiquex-knowledge/decisions/0011-mcp-serves-one-stack-per-ledger.md),
-// and the check has to run on each open, because the ledger can change
-// while the server runs.
+// Every ledger `ubx mcp` opens is opened in this file: a served stack's own, for a
+// tool or the approval page, and a neighbour's, for a $cross or a pin. A ledger is
+// one stack's (core.Ledger.Append, and every walk of a chain), but which one is in
+// the place that a stack is served from can change while the server runs. So each
+// open looks at whose it is.
 //
-// Two tests hold new code to that. TestMCP_LedgersAreOpenedInOnePlace
-// fails if any other MCP file, or the approval package, opens a ledger
-// itself. TestMCP_EveryToolRefusesASharedLedger fails if a registered tool
-// has no case there showing that it refuses.
+// TestMCP_LedgersAreOpenedInOnePlace fails if any other MCP file, or the approval
+// package, opens a ledger itself.
 //
 // The one ledger opened elsewhere on an MCP call is a known_dependents
 // one, ADR 0010's stated exception (knownDependentsFor).
 
-// errSharedLedger marks the refusal of a ledger that holds a stack other
-// than the one it is served as.
-var errSharedLedger = errors.New("ubx mcp serves only single-stack ledgers")
-
-// sharedLedgerRefusal is what a call gets when stack's ledger holds another
-// stack too. It says nothing about the other stack, not its name either:
-// that stack may not be served. There is no command that splits a ledger,
-// and this must not suggest one (ADR 0011).
-func sharedLedgerRefusal(stack string) error {
-	return fmt.Errorf("the ledger of stack %q holds proposals of another stack, and %w, so this call is refused. "+
-		"No tool can change that. Tell the person who runs this server: `ubx verify` and `ubx stats` still read this ledger, and each of its proposals is in it under ledger/proposals", stack, errSharedLedger)
-}
-
-// stackCheck is when a ledger is checked to hold one stack.
-type stackCheck int
-
-const (
-	// checkOnOpen walks the chain before the ledger is handed over.
-	checkOnOpen stackCheck = iota
-	// checkInFold leaves the check to the caller's own first fold of the
-	// chain, which refuses in the same words, so the chain is not walked
-	// twice. It is only for a caller that folds before it uses or writes
-	// anything.
-	checkInFold
-)
-
-// openOneStackLedger opens a ledger with open and holds it to stack. The
-// returned ledger refuses to fold a chain that holds another stack's
-// proposal whichever check is given, so a ledger that becomes shared after
-// it was opened is refused too.
-func openOneStackLedger(ctx context.Context, stack string, check stackCheck, open func(context.Context) (*core.Ledger, func() error, error)) (*core.Ledger, func() error, error) {
-	opened, closeLedger, err := open(ctx)
+// openAs opens a ledger with open, and refuses one that is not stack's. It says
+// nothing about the other stack, not its name either: that one may not be served.
+//
+// The newest entry says whose it is. If that one can't be used, the read that needs
+// it says why.
+func openAs(ctx context.Context, stack string, open func(context.Context) (*core.Ledger, func() error, error)) (*core.Ledger, func() error, error) {
+	ledger, closeLedger, err := open(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
-	ledger := opened.OnlyStack(stack, sharedLedgerRefusal(stack))
-	if check == checkOnOpen {
-		if err := ledger.CheckOnlyStack(); err != nil {
-			closeLedger()
-			return nil, nil, err
-		}
+	refuse := func(err error) (*core.Ledger, func() error, error) {
+		closeLedger()
+		return nil, nil, err
+	}
+	head, err := ledger.Head()
+	if err != nil {
+		return refuse(err)
+	}
+	if head == "" {
+		return ledger, closeLedger, nil
+	}
+	newest, err := ledger.Read(head)
+	switch {
+	case errors.Is(err, core.ErrProposalNotFound), errors.Is(err, core.ErrCorruptLedgerEntry), errors.Is(err, core.ErrLedgerEntryAltered):
+	case err != nil:
+		return refuse(err)
+	case newest.Stack != stack:
+		return refuse(fmt.Errorf("where stack %q is served from there is the ledger of another stack now, so this call is refused. No tool can change that. Tell the person who runs this server", stack))
 	}
 	return ledger, closeLedger, nil
 }
 
-// openLedger opens st's ledger, the one every CLI verb would open for it,
-// and refuses it if it holds another stack. A tool uses this one unless
-// openLedgerToFold's condition holds.
+// openLedger opens st's ledger, the one that every command would open for it.
 func (st *servedStack) openLedger(ctx context.Context) (*core.Ledger, func() error, error) {
-	return st.open(ctx, checkOnOpen)
+	return openAs(ctx, st.Name, st.open)
 }
 
-// openLedgerToFold is openLedger for a tool that folds the whole chain
-// before it uses or writes anything: the fold makes the check (checkInFold).
-func (st *servedStack) openLedgerToFold(ctx context.Context) (*core.Ledger, func() error, error) {
-	return st.open(ctx, checkInFold)
-}
-
-func (st *servedStack) open(ctx context.Context, check stackCheck) (*core.Ledger, func() error, error) {
-	return openOneStackLedger(ctx, st.Name, check, func(ctx context.Context) (*core.Ledger, func() error, error) {
-		if st.set.parts.Ledger == nil {
-			return st.at.open(ctx)
-		}
+func (st *servedStack) open(ctx context.Context) (*core.Ledger, func() error, error) {
+	if st.set.parts.Ledger != nil {
 		return st.openGiven(ctx)
-	})
+	}
+	return st.at.open(ctx)
 }
 
 // openGiven opens st's ledger in the store that the program running this server
@@ -108,28 +81,15 @@ type servedScope struct{ *servedStacks }
 
 func (s *servedStacks) ledgerScope() resolver.LedgerScope { return servedScope{s} }
 
-// OpenNeighbour opens a ledger Allow has allowed: it is a served stack's
-// own, and is held to that stack like any other.
-func (s servedScope) OpenNeighbour(ctx context.Context, stack, ref string, folds bool) (*core.Ledger, func() error, error) {
-	check := checkOnOpen
-	if folds {
-		check = checkInFold
-	}
-	return openOneStackLedger(ctx, stack, check, func(ctx context.Context) (*core.Ledger, func() error, error) {
-		// Allow found ref to be this served stack's own ledger. ref may
-		// lack the login that --serve has, as every pin does (UBI-340), so
-		// the served one is opened.
-		st := s.named(stack)
-		if s.parts.Ledger != nil {
-			return st.openGiven(ctx)
-		}
-		return st.at.open(ctx)
-	})
+// OpenNeighbour opens a ledger Allow has allowed, which is a served stack's own.
+// ref may lack the login that --serve has, as every pin does (UBI-340), so the
+// served one is opened.
+func (s servedScope) OpenNeighbour(ctx context.Context, stack, ref string) (*core.Ledger, func() error, error) {
+	return s.named(stack).openLedger(ctx)
 }
 
-// nameFromLedger is the name of the stack whose ledger is at at: the one that its
-// settings give it, or else the one that its proposals are of. It is "" if
-// nothing says. The store of another program (serverParts) can't be asked,
+// nameFromLedger is the name of the stack whose ledger is at at, or "" if that has
+// nothing in it. The store of another program (serverParts) can't be asked,
 // because it takes the name.
 func nameFromLedger(ctx context.Context, at ledgerPlace, parts serverParts) (string, error) {
 	if parts.Ledger != nil {
@@ -140,57 +100,38 @@ func nameFromLedger(ctx context.Context, at ledgerPlace, parts serverParts) (str
 		return "", err
 	}
 	defer closeLedger()
-	settings, err := ledger.SettingsOfLedger()
-	if err != nil {
+	settings, err := ledger.Settings()
+	if err != nil || settings == nil {
 		return "", err
 	}
-	if settings != nil {
-		return settings.Stack, nil
-	}
-	names, err := stacksIn(ledger)
-	if err != nil || len(names) == 0 {
-		return "", err
-	}
-	return names[0], nil // checkServedLedgers refuses a ledger that has others
+	return settings.Stack, nil
 }
 
-// checkServedLedgers is the startup half of ADR 0011: no two served stacks
-// may be served from one ledger, and no served ledger may hold another
-// stack's proposal. The error names the root, for the person starting the
-// server.
-//
-// A ledger that cannot be read at all does not stop the server, as before:
-// it is reported on warnOut, and every call that opens it checks again and
-// gives the error.
+// checkServedLedgers refuses two served stacks with one ledger, which can be new
+// and have no name of its own yet. A ledger that cannot be read does not stop the
+// server: it is reported on warnOut, and every call that opens it gives the error.
 func (s *servedStacks) checkServedLedgers(ctx context.Context, warnOut io.Writer) error {
 	names := s.names()
 	for i, name := range names {
 		for _, other := range names[i+1:] {
 			if a, b := s.byName[name], s.byName[other]; a.sameLedgerAs(b) {
-				return fmt.Errorf("%s (stack %q) and %s (stack %q) have one ledger, and %w. "+
-					"`ubx verify` and `ubx stats` still read it", a.at, a.Name, b.at, b.Name, errSharedLedger)
+				return fmt.Errorf("%s (stack %q) and %s (stack %q) have one ledger, and a ledger is one stack's", a.at, a.Name, b.at, b.Name)
 			}
 		}
 	}
 	for _, name := range names {
 		st := s.byName[name]
 		if s.unnamed != nil && st.sameLedgerAs(&servedStack{at: s.unnamed.at, set: s}) {
-			return fmt.Errorf("%s (stack %q) and %s have one ledger, and %w", st.at, name, s.unnamed.at, errSharedLedger)
+			return fmt.Errorf("%s (stack %q) and %s have one ledger, and a ledger is one stack's", st.at, name, s.unnamed.at)
 		}
 		ledger, closeLedger, err := st.openLedger(ctx)
-		if errors.Is(err, errSharedLedger) {
-			return fmt.Errorf("%s: its ledger holds proposals of a stack other than %q, which it is served as, and %w. "+
-				"`ubx verify` and `ubx stats` still read it", st.at, st.Name, errSharedLedger)
+		if err == nil {
+			_, err = st.inCall(ledger)
+			closeLedger()
 		}
 		if err != nil {
-			fmt.Fprintf(warnOut, "ubx mcp: %s: could not check that its ledger holds only stack %q, so every call that opens it will check: %v\n", st.at, st.Name, err)
-			continue
-		}
-		// The tools that use the settings say it too, until it is corrected.
-		if _, err := st.inCall(ledger); err != nil {
 			fmt.Fprintf(warnOut, "ubx mcp: %s: %v\n", st.at, err)
 		}
-		closeLedger()
 	}
 	return nil
 }

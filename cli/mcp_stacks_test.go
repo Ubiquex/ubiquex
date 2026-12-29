@@ -252,7 +252,7 @@ func TestMCP_ListsWhatStateFinds(t *testing.T) {
 	readsDataSource := func(name string) string {
 		p := stackChange("payments", ledgerHead(t, root), "reader-of-"+name)
 		p.Resolution.Inputs = []core.ResolutionInput{{Kind: "data_source", Resource: "payments.fake_ami." + name, ObservedHash: "sha256:01", Lookup: json.RawMessage(`{"id":"ami"}`)}}
-		if _, err := core.Accept(core.Open(root), p); err != nil {
+		if _, err := acceptAfter(t, core.Open(root), p); err != nil {
 			t.Fatal(err)
 		}
 		return ledgerHead(t, root)
@@ -275,7 +275,7 @@ func TestMCP_ListsWhatStateFinds(t *testing.T) {
 	// Named again by an input after it was destroyed.
 	p := stackChange("payments", ledgerHead(t, root), "unrelated")
 	p.Resolution.Inputs = []core.ResolutionInput{{Kind: "cross_stack_orphan_check", Resource: "payments.fake_widget.destroyed"}}
-	if _, err := core.Accept(core.Open(root), p); err != nil {
+	if _, err := acceptAfter(t, core.Open(root), p); err != nil {
 		t.Fatal(err)
 	}
 

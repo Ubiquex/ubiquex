@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -200,21 +199,6 @@ func mustExist(at ledgerPlace, ledger *core.Ledger) error {
 	return fmt.Errorf("there is no ledger at %s. %s", at, howStacksBegin)
 }
 
-// stacksIn is the names of the stacks that ledger has proposals of, sorted. It
-// is one for every ledger but an old one.
-func stacksIn(ledger *core.Ledger) ([]string, error) {
-	chain, err := ledger.Chain()
-	if err != nil {
-		return nil, err
-	}
-	var names []string
-	for _, p := range chain {
-		names = append(names, p.Stack)
-	}
-	slices.Sort(names)
-	return slices.Compact(names), nil
-}
-
 // errNoPlansKept is that a ledger in a remote store has no directory for plans.
 var errNoPlansKept = errors.New("no plan is kept for a ledger in a remote store, so it can't be found by its hash. `ubx plan --out <file>` writes one to a file, and `ubx accept <file>` accepts it from there")
 
@@ -253,7 +237,7 @@ type allowAllLedgers struct{ own *core.Ledger }
 
 func (allowAllLedgers) Allow(stack, ref string) error { return nil }
 
-func (c allowAllLedgers) OpenNeighbour(ctx context.Context, stack, ref string, folds bool) (*core.Ledger, func() error, error) {
+func (c allowAllLedgers) OpenNeighbour(ctx context.Context, stack, ref string) (*core.Ledger, func() error, error) {
 	return core.OpenRef(ctx, c.own.WithLogin(ref))
 }
 
@@ -299,10 +283,10 @@ func openStack(ctx context.Context, cmd *cobra.Command, v, stack string) (ledger
 }
 
 func openStackAt(ctx context.Context, at ledgerPlace, stack string) (*core.Ledger, func() error, *Config, error) {
-	ledger, closeLedger, cfg, noSettings, err := openStackAnyway(ctx, at, stack)
-	if err == nil && noSettings != nil {
+	ledger, closeLedger, cfg, err := openStackAnyway(ctx, at, stack)
+	if err == nil && cfg.settingsFrom == "" {
 		closeLedger()
-		err = noSettings
+		err = &noSettingsError{at, cfg.Stack}
 	}
 	if err != nil {
 		return nil, nil, nil, err
@@ -311,31 +295,18 @@ func openStackAt(ctx context.Context, at ledgerPlace, stack string) (*core.Ledge
 }
 
 // openStackAnyway is openStackAt for a command that can also be what gives the
-// ledger its first settings. noSettings refuses everything else.
-func openStackAnyway(ctx context.Context, at ledgerPlace, stack string) (_ *core.Ledger, closeLedger func() error, cfg *Config, noSettings, err error) {
+// ledger its first settings.
+func openStackAnyway(ctx context.Context, at ledgerPlace, stack string) (*core.Ledger, func() error, *Config, error) {
 	ledger, closeLedger, err := at.open(ctx)
 	if err != nil {
-		return nil, nil, nil, nil, err
+		return nil, nil, nil, err
 	}
-	if cfg, err = goBy(ledger, stack); err != nil {
-		closeLedger()
-		return nil, nil, nil, nil, err
-	}
-	if cfg.settingsFrom != "" {
-		return ledger, closeLedger, cfg, nil, nil
-	}
-	names, err := stacksIn(ledger)
+	cfg, err := goBy(ledger, stack)
 	if err != nil {
 		closeLedger()
-		return nil, nil, nil, nil, err
+		return nil, nil, nil, err
 	}
-	if len(names) > 1 {
-		return ledger, closeLedger, cfg, fmt.Errorf("the ledger at %s has proposals of several stacks (%s), and this works on a ledger that has one. `ubx verify` and `ubx stats` read it", at, strings.Join(names, ", ")), nil
-	}
-	if stack == "" && len(names) == 1 {
-		cfg.Stack = names[0]
-	}
-	return ledger, closeLedger, cfg, &noSettingsError{at, cfg.Stack}, nil
+	return ledger, closeLedger, cfg, nil
 }
 
 // openStackFor is openStackAt for the approval of p.
@@ -343,6 +314,5 @@ func openStackFor(ctx context.Context, at ledgerPlace, p *core.Proposal) (*core.
 	if p.Kind != core.KindSettings {
 		return openStackAt(ctx, at, p.Stack)
 	}
-	ledger, closeLedger, cfg, _, err := openStackAnyway(ctx, at, p.Stack)
-	return ledger, closeLedger, cfg, err
+	return openStackAnyway(ctx, at, p.Stack)
 }

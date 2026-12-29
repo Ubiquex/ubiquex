@@ -5,16 +5,12 @@ import (
 	"time"
 )
 
-// StatsOptions filters Stats' own walk of the ledger. Stack narrows
-// reporting to one stack (required for a remote per-stack store, the
-// same convention every other read-only projection in this arc already
-// holds); Since/Until window by Acceptance.AcceptedAt -- "give me stats
+// StatsOptions filters Stats' own walk of the ledger. Since/Until window by Acceptance.AcceptedAt -- "give me stats
 // for proposals that entered the ledger in this window," the natural
 // reading of a ledger-history query, distinct from Resolution.ResolvedAt
 // (when the proposal's own content was resolved, which TimeToDecision
 // itself measures the gap from).
 type StatsOptions struct {
-	Stack string
 	Since *time.Time
 	Until *time.Time
 }
@@ -41,7 +37,6 @@ type StatsResult struct {
 	TotalProposals   int
 	ByKind           map[ProposalKind]int
 	AcceptanceMethod map[string]int // recorded method -> count, every proposal kind
-	DriftByStack     map[string]int // drift_adopt + drift_revert count, per stack
 
 	// DriftEvents is the count of drift_adopt proposals only -- see
 	// Stats' own doc comment for why drift_revert is deliberately NOT a
@@ -159,7 +154,6 @@ func Stats(l *Ledger, opts StatsOptions) (*StatsResult, error) {
 	result := &StatsResult{
 		ByKind:           map[ProposalKind]int{},
 		AcceptanceMethod: map[string]int{},
-		DriftByStack:     map[string]int{},
 	}
 
 	type driftTouch struct {
@@ -171,9 +165,6 @@ func Stats(l *Ledger, opts StatsOptions) (*StatsResult, error) {
 	var timeToDecisionSum time.Duration
 
 	for i, p := range chain {
-		if opts.Stack != "" && p.Stack != opts.Stack {
-			continue
-		}
 		if p.Acceptance == nil {
 			// Every ledger entry is accepted by construction (Append
 			// requires an id, which only the accept path assigns) --
@@ -219,7 +210,6 @@ func Stats(l *Ledger, opts StatsOptions) (*StatsResult, error) {
 		if p.Kind != KindDriftAdopt && p.Kind != KindDriftRevert {
 			continue
 		}
-		result.DriftByStack[p.Stack]++
 
 		if dur, ok := decisionLatency(p); ok {
 			timeToDecisionSum += dur

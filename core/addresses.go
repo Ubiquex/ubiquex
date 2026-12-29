@@ -25,30 +25,30 @@ type AddressEntry struct {
 
 // Addresses returns one AddressEntry per resource l holds, sorted by
 // canonical address string. With includeTombstoned false this is exactly
-// Fleet(stack)'s own address set: both read resourcesOverChain. true also
+// Fleet's own address set: both read resourcesOverChain. true also
 // returns every resource that was destroyed and not created again, each
 // annotated Tombstoned/TombstonedBy.
-func (l *Ledger) Addresses(stack string, includeTombstoned bool) ([]AddressEntry, error) {
+func (l *Ledger) Addresses(includeTombstoned bool) ([]AddressEntry, error) {
 	chain, err := l.Chain()
 	if err != nil {
 		return nil, fmt.Errorf("addresses: %w", err)
 	}
-	return l.addressesOverChain(chain, stack, includeTombstoned)
+	return l.addressesOverChain(chain, includeTombstoned)
 }
 
 // AddressesAt is Addresses as of an earlier head, standing in the same
 // relation to it that FoldStateAt does to FoldState: a restore needs
 // every resource that was live then (UBI-227).
-func (l *Ledger) AddressesAt(headID string, stack string, includeTombstoned bool) ([]AddressEntry, error) {
+func (l *Ledger) AddressesAt(headID string, includeTombstoned bool) ([]AddressEntry, error) {
 	chain, err := l.ChainFrom(headID)
 	if err != nil {
 		return nil, fmt.Errorf("addresses: %w", err)
 	}
-	return l.addressesOverChain(chain, stack, includeTombstoned)
+	return l.addressesOverChain(chain, includeTombstoned)
 }
 
-func (l *Ledger) addressesOverChain(chain []*Proposal, stack string, includeTombstoned bool) ([]AddressEntry, error) {
-	resources, err := l.resourcesOverChain(chain, stack)
+func (l *Ledger) addressesOverChain(chain []*Proposal, includeTombstoned bool) ([]AddressEntry, error) {
+	resources, err := l.resourcesOverChain(chain)
 	if err != nil {
 		return nil, fmt.Errorf("addresses: %w", err)
 	}

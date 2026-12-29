@@ -78,7 +78,7 @@ func runRenderOverrideGeneration(
 	stack, fromDrift string,
 	timeout time.Duration,
 ) error {
-	fleet, err := ledger.Fleet(stack)
+	fleet, err := ledger.Fleet()
 	if err != nil {
 		return &ExitCodeError{Code: 2, Err: fmt.Errorf("render: %w", err)}
 	}

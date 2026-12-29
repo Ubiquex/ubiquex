@@ -203,7 +203,6 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"why", "records_omitted lists the ids of an address's older records that were left out", "TestMCPWhy_OmittedRecordsAreNamed"},
 		{"why", "On a broken chain the verdict is failed and there are no records", "TestMCPWhy_BrokenChainIsFailed"},
 		{"history", "what the proposal changed, with the values before and after", "TestMCPWhy_ChangesCreateModifyDestroy"},
-		{"history", "Returns only the named stack's proposals, and total counts only those", "TestServedHistory_OnlyTheNamedStacksProposals"},
 		{"history", "Reads the stack's ledger only; it never contacts a provider", "TestMCPHistory_NeverContactsAProvider"},
 		{"history", "writes nothing", "TestMCPHistory_WritesNothing"},
 		{"apply", "A proposal_hash that is another stack's is refused before any provider is started", "TestMCPApply_AnotherStacksProposalIsRefused"},
@@ -348,9 +347,9 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"stacks", "each from its own ledger", "TestMCPPlan_CrossReadsAStackOnlyFromItsOwnLedger"},
 		{"stacks", "a pending plan whose cross-stack pin names any other stack or ledger cannot be approved", "TestMCPApproval_PlanWithAForeignPinIsRefused"},
 		{"stacks", "a pending plan whose cross-stack pin names any other stack or ledger cannot be approved", "TestMCP_PinReadsAStackOnlyFromItsOwnLedger"},
-		{"stacks", "A stack is served only from a ledger that holds that stack and no other", "TestMCPStartup_SharedLedgerIsRefusedBeforeTheHandshake"},
-		{"stacks", "If a stack's ledger comes to hold another stack's proposals, every call that opens it is refused", "TestMCP_EveryToolRefusesASharedLedger"},
-		{"stacks", "and so is a $cross or pin that reads it", "TestMCP_NeighbourWithASharedLedgerIsRefused"},
+		{"stacks", "A ledger is one stack's", "TestAppend_MisplacedEntry"},
+		{"stacks", "If another stack's ledger comes to be where one of these is served from, every call that opens it is refused", "TestMCP_EveryToolRefusesAnotherStacksLedger"},
+		{"stacks", "and so is a $cross or pin that reads it", "TestMCP_NeighbourWithAnotherStacksLedgerIsRefused"},
 		{"plan", "A sensitive attribute is set by naming a secret that the stack's settings declare", "TestResolve_SecretReferences"},
 		{"plan", "The schema tool lists the names. To have another one, propose it with settings", "TestPlanSettings_OneAfterTheOther"},
 		{"plan", "its value comes from the environment of this server, from UBX_SECRET_<NAME>", "TestMCPSettings_ASecretOfAProvider"},
@@ -416,10 +415,8 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"--serve", "none takes a path", "TestMCP_LedgerDirIsNeverHonoured"},
 		{"--serve", "a $cross or cross-stack pin outside them is refused", "TestMCPPlan_CrossToAnUnservedStackIsRefused"},
 		{"--serve", "a $cross or cross-stack pin outside them is refused", "TestMCPApproval_PlanWithAForeignPinIsRefused"},
-		{"--serve", "the server does not start on a ledger several stacks share", "TestMCPStartup_SharedLedgerIsRefusedBeforeTheHandshake"},
-		{"--serve", "or if two stacks named have one ledger", "TestMCPStartup_TwoRootsWithOneLedgerAreRefused"},
-		{"--serve", "refuses a call if a ledger becomes shared later", "TestMCP_EveryToolRefusesASharedLedger"},
-		{"--serve", "ubx verify and ubx stats read such a ledger", "TestCLI_ReadsASharedLedger"},
+		{"--serve", "the server does not start if two names are for one", "TestMCPStartup_TwoRootsWithOneLedgerAreRefused"},
+		{"--serve", "refuses a call if another stack's ledger is there later", "TestMCP_EveryToolRefusesAnotherStacksLedger"},
 		{"--serve", "a destroy's known_dependents check", "TestMCPPlan_KnownDependentsExceptionOnlyRefusesAnOrphaningDestroy"},
 	}
 
@@ -604,11 +601,11 @@ func TestMCPState_NeverContactsAProvider(t *testing.T) {
 func TestMCPState_RecordedProvider(t *testing.T) {
 	root := t.TempDir()
 	l := core.Open(root)
+	recordSettings(t, l, "payments", with(terraform("fake/widget", "0.3.0")))
 	created := core.Address{Stack: "payments", Type: "fake_widget", Name: "created"}
 	adopted := core.Address{Stack: "payments", Type: "fake_widget", Name: "adopted"}
 	shipFakeWidgetCreate(t, l, created, "w-1")
 	adoptForTestCLI(t, l, adopted, json.RawMessage(`{"id":"w-2","name":"b"}`))
-	withSettings(t, root, "payments", with(terraform("fake/widget", "0.3.0")))
 	h := newChangeHarnessFor(t, root, "")
 	recorded := func(args map[string]any, want *core.ProviderRef) {
 		t.Helper()
@@ -628,7 +625,7 @@ func TestMCPState_RecordedProvider(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := core.Accept(l, &core.Proposal{
+		if _, err := acceptAfter(t, l, &core.Proposal{
 			SchemaVersion: core.SchemaVersion, Stack: "payments", Parent: head, Kind: core.KindChange,
 			Intent: core.Intent{Summary: "with a newer provider"},
 			Delta: core.Delta{Modifies: []core.Modification{{
@@ -730,28 +727,6 @@ const billingEntry = `{
   "acceptance": {"method": "local", "approvers": ["roozbeh"], "accepted_at": "2026-08-01T09:05:00Z"},
   "status": "accepted"
 }`
-
-// TestStackProposalCount_CountsOnlyTheStack: on a ledger holding two
-// stacks, the count behind state's proposals_total is the named stack's.
-// MCP refuses such a ledger (ADR 0011), so the filter is tested directly.
-func TestStackProposalCount_CountsOnlyTheStack(t *testing.T) {
-	root, _ := servedFixtureStack(t)
-	h := newChangeHarnessFor(t, root, "")
-	var st stateJSON
-	callToolJSON(t, h.session, "state", map[string]any{"stack": "payments"}, &st)
-	if st.Summary.ProposalsTotal != 2 {
-		t.Errorf("proposals_total: state %d, want 2", st.Summary.ProposalsTotal)
-	}
-
-	writeHandWrittenEntry(t, root, strings.Replace(billingEntry, "PARENT", ledgerHead(t, root), 1), "2026-08-01T09:06:00Z", "invoice")
-	chain, err := core.Open(root).Chain()
-	if err != nil || len(chain) != 3 {
-		t.Fatalf("fixture: want a three-proposal, two-stack chain, got %d (%v)", len(chain), err)
-	}
-	if got := stackProposalCount(chain, "payments"); got != 2 {
-		t.Errorf("payments' count is %d, want 2: the billing proposal is not payments'", got)
-	}
-}
 
 // UBI-328, ADR 0010's 2026-12-20 amendment: an agent never names an
 // executable. No tool takes a provider_path, source, provider_version or
@@ -857,12 +832,12 @@ func TestMCP_ProviderComesFromTheSettings(t *testing.T) {
 // one, and nothing is written, not even the salt.
 func TestMCP_StackWithNoProviderIsRefused(t *testing.T) {
 	for says, prepare := range map[string]func(root string){
-		"Call plan with settings first":         func(root string) { copyLedgerFromBefore(t, root) },
+		"its settings come first":               func(root string) {},
 		"the stack's settings have no provider": func(root string) { recordSettings(t, core.Open(root), "payments", with()) },
 	} {
 		root := t.TempDir()
 		prepare(root)
-		session := connectMCPTestClientServing(t, root)
+		session := connectMCPTestClientServing(t, "payments="+root)
 		before := snapshot(t, root)
 		for _, args := range []map[string]any{
 			{"stack": "payments", "type": "fake_widget", "name": "no-provider", "lookup": `{"name":"no-provider"}`},

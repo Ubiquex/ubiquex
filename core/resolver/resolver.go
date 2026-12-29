@@ -731,7 +731,7 @@ func verifyPins(ctx context.Context, p *core.Proposal, scope LedgerScope) error 
 		from := neighbour{addr.Stack, in.LedgerDir}
 		head, read := heads[from]
 		if !read {
-			neighbor, closeNeighbor, err := scope.OpenNeighbour(ctx, from.stack, from.ref, false)
+			neighbor, closeNeighbor, err := scope.OpenNeighbour(ctx, from.stack, from.ref)
 			if err != nil {
 				return fmt.Errorf("verify pin for %s: %w", in.Resource, err)
 			}

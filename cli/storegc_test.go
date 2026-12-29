@@ -26,7 +26,7 @@ func storeGCFixtureAppend(t *testing.T, l *core.Ledger, parent, label string) *c
 		Resolution:    core.Resolution{ResolvedAt: "2026-08-12T00:00:00Z"},
 		Status:        core.StatusDraft,
 	}
-	accepted, err := core.Accept(l, p)
+	accepted, err := acceptAfter(t, l, p)
 	if err != nil {
 		t.Fatalf("Accept: %v", err)
 	}

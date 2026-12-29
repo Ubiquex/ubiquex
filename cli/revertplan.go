@@ -45,6 +45,10 @@ that one yourself.`,
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("revert-plan: %w", err)}
 			}
 			defer closeLedger()
+			// The proposal is read alone. What it is in has to be sound too.
+			if _, err := ledger.Chain(); err != nil {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("revert-plan: %w", err)}
+			}
 
 			p, err := readProposal(ledger, args[0])
 			if err != nil {

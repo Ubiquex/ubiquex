@@ -201,7 +201,7 @@ func scanTargets(ledger *core.Ledger, fleet []core.FleetEntry, addr core.Address
 	if addr == (core.Address{}) || len(targets) > 0 {
 		return targets, nil
 	}
-	addresses, err := ledger.Addresses(addr.Stack, true)
+	addresses, err := ledger.Addresses(true)
 	if err != nil {
 		return nil, err
 	}
@@ -229,7 +229,7 @@ func computeServedScan(ctx context.Context, served *servedStack, in scanServedIn
 	if err != nil {
 		return nil, err
 	}
-	opened, closeLedger, err := served.openLedgerToFold(ctx)
+	opened, closeLedger, err := served.openLedger(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -240,7 +240,7 @@ func computeServedScan(ctx context.Context, served *servedStack, in scanServedIn
 
 	// The fold comes before anything else, the salt above all: it is what
 	// refuses a ledger that holds another stack (openLedgerToFold).
-	fleet, err := ledger.Fleet(served.Name)
+	fleet, err := ledger.Fleet()
 	if err != nil {
 		return nil, err
 	}

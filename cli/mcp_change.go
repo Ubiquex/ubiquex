@@ -38,8 +38,7 @@ var noChannelError = errors.New("this server serves no stacks, so nothing can be
 // hash this server did not make is not pending whether or not a file is
 // there for it (ADR 0012). Every check `ubx ship` runs on a plan before its
 // approval runs here before a human is asked to approve, so a page can
-// never offer something that could not then ship. A hash that is another
-// stack's is not pending here, exactly as one that is nobody's (UBI-332).
+// never offer something that could not then ship.
 func pendingLookup(served *servedStacks) approval.Lookup {
 	return func(ctx context.Context, stack, hash string) (*approval.Pending, error) {
 		st, err := served.find(ctx, stack)
@@ -53,9 +52,9 @@ func pendingLookup(served *servedStacks) approval.Lookup {
 		if err != nil {
 			return nil, err
 		}
-		if p, err := readStackProposal(ledger, st.Name, hash); err == nil {
+		if p, err := ledger.Read(hash); err == nil {
 			pending := &approval.Pending{Ledger: ledger, Close: closeLedger, Accepted: p, Awaited: st.waits.awaited(hash)}
-			if p.Kind == core.KindSettings && p.Settings != nil {
+			if p.Kind == core.KindSettings {
 				if pending.Effect, err = settingsInEffect(ledger, p); err != nil {
 					closeLedger()
 					return nil, err
@@ -399,7 +398,7 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 
 		unapplied, err := ledger.UnappliedChanges(p, st.providers())
 		if p.Settings != nil {
-			unapplied, err = ledger.StoppedChanges(st.Name, st.providers(), declaredProviders(after))
+			unapplied, err = ledger.StoppedChanges(st.providers(), declaredProviders(after))
 		}
 		if err != nil {
 			return nil, nil, fmt.Errorf("plan: %w", err)
@@ -615,7 +614,7 @@ func registerApplyTool(server *mcp.Server, served *servedStacks, channel approva
 		// walk. The view lives for this call only.
 		ledger := opened.Operation()
 
-		p, err := readStackProposal(ledger, st.Name, in.ProposalHash)
+		p, err := ledger.Read(in.ProposalHash)
 		if errors.Is(err, core.ErrProposalNotFound) {
 			return nil, nil, notApprovedError(ctx, st, channel, in.ProposalHash)
 		}
@@ -666,6 +665,10 @@ func registerApplyTool(server *mcp.Server, served *servedStacks, channel approva
 
 // applyProposal applies p, whose turn it is, and returns what the call does.
 func applyProposal(ctx context.Context, served *servedStack, ledger *core.Ledger, p *core.Proposal, out applyJSON, running *runningApply) (any, error) {
+	// Before the lock, which makes files.
+	if err := ledger.CheckVersion(); err != nil {
+		return nil, fmt.Errorf("not applied: %w", err)
+	}
 	// One apply of a stack at a time (UBI-353), and what follows is read
 	// with the lock held.
 	ledger, release, err := ledger.LockApply()
@@ -912,7 +915,7 @@ func servedPlanDeclined(served *servedStacks) approval.Decline {
 			return err
 		}
 		defer closeLedger()
-		if _, err := readStackProposal(ledger, st.Name, hash); err == nil {
+		if _, err := ledger.Read(hash); err == nil {
 			return approval.ErrAlreadyApproved
 		} else if !errors.Is(err, core.ErrProposalNotFound) {
 			return err

@@ -62,7 +62,7 @@ func planSettings(ctx context.Context, l *core.Ledger, stack string, within time
 	if err != nil {
 		return nil, nil, err
 	}
-	from, err := l.SettingsOfLedger()
+	from, err := l.Settings()
 	if err != nil {
 		return nil, nil, err
 	}

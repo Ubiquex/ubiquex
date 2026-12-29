@@ -34,7 +34,7 @@ func (r *reconcileRead) gone() bool { return r.found.Status == scanNotFound }
 // through the provider the ledger recorded for it. use is called while the
 // provider is still there.
 func readLive(ctx context.Context, l *core.Ledger, cfg *Config, secrets *stackSecrets, addr core.Address, use func(*reconcileRead) error) error {
-	fleet, err := l.Fleet(addr.Stack)
+	fleet, err := l.Fleet()
 	if err != nil {
 		return err
 	}

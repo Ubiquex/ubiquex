@@ -357,7 +357,7 @@ func editedPlan(t *testing.T, h *changeHarness, intent map[string]any, edit func
 
 func accepted(t *testing.T, h *changeHarness, p *core.Proposal) string {
 	t.Helper()
-	a, err := core.Accept(core.Open(h.root), p)
+	a, err := acceptAfter(t, core.Open(h.root), p)
 	if err != nil {
 		t.Fatal(err)
 	}

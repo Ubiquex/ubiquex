@@ -9,6 +9,7 @@ import (
 
 	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/core/resolver"
+	"github.com/ubiquex/ubiquex/internal/ledgertest"
 )
 
 // A data source and a resource can share an address (UBI-339). These plan
@@ -72,7 +73,7 @@ func (w *sharedAddress) resolve(in resolver.IntentFile) *core.Proposal {
 
 func (w *sharedAddress) accept(p *core.Proposal) *core.Proposal {
 	w.Helper()
-	p, err := core.Accept(w.l, p)
+	p, err := ledgertest.Accept(w.l, p)
 	if err != nil {
 		w.Fatal(err)
 	}

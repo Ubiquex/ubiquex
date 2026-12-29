@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ubiquex/ubiquex/core"
+	"github.com/ubiquex/ubiquex/internal/ledgertest"
 	"github.com/ubiquex/ubiquex/provider"
 )
 
@@ -354,7 +355,7 @@ func TestConformance_HelmReleaseSensitiveOverride(t *testing.T) {
 		if err := os.WriteFile(path, b, 0o644); err != nil {
 			t.Fatalf("%s: write: %v", step, err)
 		}
-		if _, err := core.Accept(ledger, proposal); err != nil {
+		if _, err := ledgertest.Accept(ledger, proposal); err != nil {
 			t.Fatalf("%s: Accept: %v", step, err)
 		}
 		return path
