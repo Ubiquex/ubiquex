@@ -93,8 +93,24 @@ func (p *Pending) Accept(ctx context.Context, renderedHash string) error {
 			return err
 		}
 	}
+	if p.Draft.FirstSettings() { // render did not
+		if _, _, err := ledger.StageRender(p.Draft); err != nil {
+			return err
+		}
+	}
 	_, err = core.AcceptFromLoopback(ledger, p.Draft, renderedHash)
 	return err
+}
+
+// render is what the page shows of Draft, stored in the ledger first. A stack
+// that begins with Draft has no ledger yet, and nothing is written to its
+// directory for a page that somebody only looks at: then Accept stores it.
+func (p *Pending) render() (renderedHash string, shown []byte, err error) {
+	if !p.Draft.FirstSettings() {
+		return p.Ledger.StageRender(p.Draft)
+	}
+	shown, err = core.RenderProposal(p.Draft)
+	return core.HashRendered(shown), shown, err
 }
 
 // ErrNotPending means no proposal with that hash is waiting in that stack.

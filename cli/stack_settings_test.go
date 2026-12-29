@@ -3,8 +3,10 @@ package cli
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"maps"
 	"os"
@@ -33,6 +35,9 @@ type recordedStack struct {
 
 	// gate is a file. A provider that is started while it is there waits.
 	gate string
+
+	// published is what plan is told if it asks which versions there are.
+	published *published
 }
 
 func newRecordedStack(t *testing.T) *recordedStack {
@@ -70,6 +75,7 @@ func newRecordedStack(t *testing.T) *recordedStack {
 	t.Setenv("UBX_PROVIDER_MIRROR", providers)
 	t.Setenv("FAKEPROVIDER_STATE_DIR", t.TempDir())
 	t.Setenv("FAKEPROVIDER_CONFIGURED", s.configuredLog)
+	s.published = newPublished(t)
 	return s
 }
 
@@ -889,5 +895,67 @@ func TestProviderPool_WhatTheSettingsDoNotHave(t *testing.T) {
 	}
 	if _, _, err := pool.Get(context.Background(), "acme/widgets", "1.4.0"); err == nil || err.Error() != `provider "acme/widgets" is not in the stack's settings` {
 		t.Errorf("%v", err)
+	}
+}
+
+// TestCommands_SettingsApprovedWhilePlanning: a plan that was made with the
+// settings from before, on a ledger that has the new ones, could be approved. So
+// none is made.
+func TestCommands_SettingsApprovedWhilePlanning(t *testing.T) {
+	for _, command := range []string{"plan", "resolve", "promote"} {
+		t.Run(command, func(t *testing.T) {
+			s := newRecordedStack(t)
+			s.approve(t, s.settings("1.4.0", "1.4.0", nil))
+			args := []string{command, intentOf(t, "payments", widgetAs("create", "a", "prod")), "--ledger-dir", s.root}
+			if command == "promote" {
+				requireDeno(t)
+				program, err := filepath.Abs(filepath.Join("testdata", "sdk_resolve", "secret_widget.ts"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				b, err := os.ReadFile(program)
+				if err != nil {
+					t.Fatal(err)
+				}
+				from := t.TempDir()
+				id := appendAcceptedProposal(t, from, "payments", []core.IntentSource{{Kind: "document", Ref: program, ContentHash: fmt.Sprintf("sha256:%x", sha256.Sum256(b))}}).ID
+				args = []string{command, id, "--ledger-dir", from, "--to", s.root}
+			}
+			newer := s.proposed(t, s.settings("1.5.0", "1.4.0", nil))
+			before := snapshot(t, s.root)
+
+			writeFile(t, s.gate, "")
+			type answer struct {
+				out string
+				err error
+			}
+			done := make(chan answer, 1)
+			go func() {
+				out, err := runUbx(t, nil, args...)
+				done <- answer{out, err}
+			}()
+			s.waitUntilStarted(t)
+			if out, err := runUbx(t, nil, "accept", newer, "--ledger-dir", s.root); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			if err := os.Remove(s.gate); err != nil {
+				t.Fatal(err)
+			}
+			got := <-done
+			if got.err == nil || exitCode(got.err) != 2 || !strings.Contains(got.err.Error(), errSettingsChanged.Error()) {
+				t.Errorf("%v\n%s", got.err, got.out)
+			}
+			for _, path := range changed(before, snapshot(t, s.root)) {
+				if strings.Contains(path, "plans") {
+					t.Errorf("it left %s", path)
+				}
+			}
+			if command == "promote" {
+				return
+			}
+			if out, err := runUbx(t, nil, args...); err != nil {
+				t.Errorf("planned again: %v\n%s", err, out)
+			}
+		})
 	}
 }

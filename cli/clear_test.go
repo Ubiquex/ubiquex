@@ -185,41 +185,45 @@ func TestClear_NothingShowsWhatTheLedgerHoldsInClear(t *testing.T) {
 	}
 }
 
-// TestClear_AListFromANewerUbx is not written without what this ubx does not
-// know of it. It is used as it is, as long as there is nothing to add.
+// TestClear_AListFromANewerUbx: the list can hide something by a field that this
+// ubx does not know. So nothing of the ledger is shown, and the list stays.
 func TestClear_AListFromANewerUbx(t *testing.T) {
-	h, _, _ := clearStack(t)
+	h, created, _ := clearStack(t)
 	path := filepath.Join(h.root, ".ubx", "sensitive.json")
-	const some = `{"comment": "made up", "later": {"fake_vault": ["note"]}, "types": {"fake_vault": ["password"]}}`
-	writeFile(t, path, some)
+	writeFile(t, path, `{"comment": "made up", "later": {"fake_vault": ["note"]}, "types": {"fake_vault": ["password", "one.token"]}}`)
 	before := snapshot(t, h.root)
-	says := []string{"newer ubx", `"later"`, "Upgrade ubx", vaultAddr}
 	refused := func(what, msg string) {
 		t.Helper()
-		saysAll(t, what, msg, says)
-		if strings.Contains(msg, "Clear-") {
-			t.Errorf("%s shows a value: %s", what, msg)
+		saysAll(t, what, msg, []string{"sensitive.json", "newer ubx", `"later"`, "Upgrade ubx"})
+		if strings.Contains(msg, "Clear-") || strings.Contains(msg, "Restore it") {
+			t.Errorf("%s: %s", what, msg)
 		}
 	}
-	refused("the scan tool", fmt.Sprint(scanned(t, h)))
-	refused("the plan tool", callToolError(t, h.session, "plan", planArgs("payments", change("the note", vault("modify", map[string]any{"note": "two"})))))
-	out, err := runUbx(t, nil, "scan", "--provider", fakeProviderBinary, "--stack", "payments", "--ledger-dir", h.root)
-	if err == nil {
-		t.Errorf("ubx scan went through:\n%s", out)
+	for tool, args := range map[string]map[string]any{
+		"stacks":  {},
+		"state":   {"stack": "payments", "address": vaultAddr},
+		"schema":  {"stack": "payments"},
+		"why":     {"stack": "payments", "subject": created},
+		"history": {"stack": "payments"},
+		"scan":    {"stack": "payments"},
+		"plan":    planArgs("payments", change("the note", vault("modify", map[string]any{"note": "two"}))),
+		"apply":   {"stack": "payments", "proposal_hash": created},
+	} {
+		refused(tool, callToolError(t, h.session, tool, args))
 	}
-	refused("ubx scan", out+errText(err))
+	for _, args := range [][]string{
+		{"scan", "--provider", fakeProviderBinary, "--stack", "payments"},
+		{"stats", "--stack", "payments"},
+		{"verify"},
+	} {
+		out, err := runUbx(t, nil, append(args, "--ledger-dir", h.root)...)
+		if err == nil {
+			t.Errorf("ubx %s went through:\n%s", args[0], out)
+		}
+		refused("ubx "+args[0], out+errText(err))
+	}
 	if got := changed(before, snapshot(t, h.root)); len(got) > 0 {
 		t.Errorf("a refused call left %v", got)
-	}
-
-	all := strings.Replace(some, `["password"]`, `["password", "one.token"]`, 1)
-	writeFile(t, path, all)
-	places := core.Open(h.root)
-	if err := places.LearnSensitive(map[string][]string{"fake_vault": {"password", "one.token"}}); err != nil {
-		t.Error(err)
-	}
-	if held := snapshot(t, h.root)[filepath.Join(".ubx", "sensitive.json")]; held != all {
-		t.Errorf("the list is now %s", held)
 	}
 }
 

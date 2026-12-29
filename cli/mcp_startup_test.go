@@ -48,7 +48,8 @@ func TestMCPStartup_NoWalkUpwardFromASubdirectory(t *testing.T) {
 }
 
 func TestMCPStartup_RootWithNoStackNameIsRefusedTheSameInBothModes(t *testing.T) {
-	noStack, _, _ := buildFixtureLedger(t)
+	noStack := t.TempDir()
+	writeConfig(t, noStack, "[ledger]\nstore = \"file://"+t.TempDir()+"\"\n")
 
 	_, _, serveErr := startServing([]string{noStack}, "127.0.0.1:0", &bytes.Buffer{})
 	if serveErr == nil || !strings.Contains(serveErr.Error(), "names no stack") {

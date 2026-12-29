@@ -272,7 +272,7 @@ func registerServedWhyTool(server *mcp.Server, served *servedStacks, channel app
 		Name:        "why",
 		Description: whyServedToolDescription,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in whyServedInput) (*mcp.CallToolResult, any, error) {
-		st, err := served.get(in.Stack)
+		st, err := served.get(ctx, in.Stack)
 		if err != nil {
 			return nil, nil, err
 		}

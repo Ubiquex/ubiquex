@@ -27,7 +27,7 @@ import (
 func newProvidersCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "providers",
-		Short: "Check this stack's pinned Terraform providers for newer versions in the real Terraform Registry",
+		Short: "Check this stack's pinned Terraform providers for newer versions where ubx downloads them from",
 	}
 	cmd.AddCommand(newProvidersCheckCmd())
 	return cmd
@@ -88,11 +88,10 @@ func newProvidersCheckCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "check",
-		Short: "Query the real Terraform Registry for a newer version of every Terraform provider that the stack has",
+		Short: "Ask for a newer version of every Terraform provider that the stack has",
 		Long: `Takes the providers of the stack from where "ubx resolve"/"ubx ship" take them, which is the settings in its ledger,
-or .ubx/config's own [thirdparty_providers] table if the ledger has none. It queries the real, unauthenticated Terraform Registry "list versions" endpoint
-(https://registry.terraform.io/v1/providers/:namespace/:type/versions -- UBI-99's own proven, live-verified call
-shape) for each declared provider's own latest real release, excluding pre-releases.
+or .ubx/config's own [thirdparty_providers] table if the ledger has none. It asks the registry that ubx downloads
+providers from (registry.opentofu.org) for the newest release of each. A pre-release counts only if there is nothing else.
 
 Exit code as for "ubx scan" (UBI-20): 0 if every pin is already current,
 1 if a newer version is available for at least one provider (a real, actionable signal a CI workflow can branch
@@ -118,7 +117,7 @@ well-scoped thing, the caller owns the surrounding workflow" posture.`,
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("providers check: %w", err)}
 			}
 			if cfg.recorded && write {
-				return &ExitCodeError{Code: 2, Err: errors.New("providers check: --write changes a config file, and the settings of this stack are in its ledger. Propose settings with the new version and have them approved")}
+				return &ExitCodeError{Code: 2, Err: errors.New("providers check: --write changes a config file, and the settings of this stack are in its ledger. Propose settings with the new version, with the plan tool of ubx mcp, and have them approved")}
 			}
 			if cfg.recorded && len(cfg.ThirdpartyProviders) == 0 {
 				return &ExitCodeError{Code: 2, Err: errors.New("providers check: the stack's settings have no Terraform provider, so there is none to check")}
@@ -128,15 +127,6 @@ well-scoped thing, the caller owns the surrounding workflow" posture.`,
 			}
 			if len(cfg.ThirdpartyProviders) == 0 {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("providers check: no [thirdparty_providers] declared in .ubx/config -- declare at least one source to check")}
-			}
-
-			var versionsOpts []provider.VersionsOption
-			if base := os.Getenv("UBX_REGISTRY_VERSIONS_API_BASE"); base != "" {
-				// Test-only seam (same convention as UBX_PROVIDER_MIRROR/
-				// UBX_GITHUB_API_BASE_URL): points the registry query at
-				// something other than the real registry.terraform.io, so
-				// tests never make a real network call.
-				versionsOpts = append(versionsOpts, provider.WithVersionsAPIBase(base))
 			}
 
 			var anyNewer bool
@@ -149,7 +139,7 @@ well-scoped thing, the caller owns the surrounding workflow" posture.`,
 				}
 
 				ctx, cancel := context.WithTimeout(cmd.Context(), timeout)
-				latest, err := provider.LatestVersion(ctx, parsed, versionsOpts...)
+				latest, err := provider.LatestVersion(ctx, parsed, askForVersionsAt()...)
 				cancel()
 				if err != nil {
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("providers check: %s: %w", source, err)}
@@ -240,4 +230,16 @@ func bumpProviderVersion(file, source, currentVersion, newVersion string) error 
 		return fmt.Errorf("write %s: %w", file, err)
 	}
 	return nil
+}
+
+// askForVersionsAt is where a test has its own server for what versions there
+// are. Neither variable changes where anything is downloaded from.
+func askForVersionsAt() (opts []provider.VersionsOption) {
+	if base := os.Getenv("UBX_REGISTRY_VERSIONS_API_BASE"); base != "" {
+		opts = append(opts, provider.WithVersionsAPIBase(base))
+	}
+	if base := os.Getenv("UBX_SCHEMA_RELEASES_API_BASE"); base != "" {
+		opts = append(opts, provider.WithReleasesAPIBase(base))
+	}
+	return opts
 }

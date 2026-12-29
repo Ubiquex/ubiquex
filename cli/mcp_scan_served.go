@@ -130,7 +130,7 @@ func registerServedScanTool(server *mcp.Server, served *servedStacks) {
 		Name:        "scan",
 		Description: scanToolDescription,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in scanServedInput) (*mcp.CallToolResult, any, error) {
-		st, err := served.get(in.Stack)
+		st, err := served.get(ctx, in.Stack)
 		if err != nil {
 			return nil, nil, err
 		}

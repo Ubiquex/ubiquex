@@ -259,7 +259,7 @@ func (l *Loopback) show(w http.ResponseWriter, r *http.Request, status int, stac
 		return
 	}
 
-	renderedHash, stored, err := pend.Ledger.StageRender(pend.Draft)
+	renderedHash, stored, err := pend.render()
 	if err != nil {
 		l.fail(w, http.StatusInternalServerError, "This plan could not be rendered", err.Error())
 		return

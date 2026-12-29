@@ -57,23 +57,29 @@ type statusSummaryJSON struct {
 	ProposalsTotal int `json:"proposals_total"`
 }
 
-// computeStatusJSON is what st holds: its fold, from the ledger only.
-func computeStatusJSON(ctx context.Context, st *servedStack) (*statusJSON, error) {
+// computeStatusJSON is what st holds: its fold, from the ledger only, and
+// its settings if the ledger has any.
+func computeStatusJSON(ctx context.Context, st *servedStack) (*statusJSON, *settingsJSON, error) {
 	ledger, closeLedger, err := st.openLedgerToFold(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer closeLedger()
 
 	fleet, err := ledger.Fleet(st.Name)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// See statusSummaryJSON.ProposalsTotal for why this
 	// second pass exists and what it costs.
 	chain, err := ledger.Chain()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+
+	settings, err := ledger.SettingsOfLedger()
+	if err != nil {
+		return nil, nil, err
 	}
 
 	resources := make([]statusResourceJSON, 0, len(fleet))
@@ -90,5 +96,5 @@ func computeStatusJSON(ctx context.Context, st *servedStack) (*statusJSON, error
 		DriftChecked: false,
 		Resources:    resources,
 		Summary:      statusSummaryJSON{Total: len(fleet), ProposalsTotal: stackProposalCount(chain, st.Name)},
-	}, nil
+	}, settingsOf(settings), nil
 }

@@ -120,7 +120,7 @@ func (s servedScope) OpenNeighbour(ctx context.Context, stack, ref string, folds
 		// Allow found ref to be this served stack's own ledger. ref may
 		// lack the credentials the stack's config has, as every pin does
 		// (UBI-340), so the configured address is the one opened.
-		st := s.byName[stack]
+		st := s.named(stack)
 		if s.parts.Ledger != nil {
 			return st.openGiven(ctx)
 		}
@@ -135,23 +135,35 @@ func (s servedScope) OpenNeighbour(ctx context.Context, stack, ref string, folds
 	})
 }
 
-// nameFromLedger is the name that the settings in a ledger at root give its
-// stack, or "". A remote store can't be asked, because the name is what its
-// ledger is opened with, and so is the store of another program (serverParts).
+// nameFromLedger is the name of the stack at root: the one that the settings in
+// its ledger give it, or else file's, or else the one that the entries of the
+// ledger are of. It is "" if nothing says. A remote store can't be asked, because
+// the name is what its ledger is opened with, and neither can the store of
+// another program (serverParts). There it is file's, and also after an error.
 func nameFromLedger(ctx context.Context, root string, file *Config, parts serverParts) (string, error) {
 	if parts.Ledger != nil || file.Ledger.remote() {
-		return "", nil
+		return file.Stack, nil
 	}
 	ledger, closeLedger, err := openLedgerForStack(ctx, root, "", file)
 	if err != nil {
-		return "", err
+		return file.Stack, err
 	}
 	defer closeLedger()
 	settings, err := ledger.SettingsOfLedger()
-	if err != nil || settings == nil {
+	if err != nil {
+		return file.Stack, err
+	}
+	if settings != nil {
+		return settings.Stack, nil
+	}
+	if file.Stack != "" {
+		return file.Stack, nil
+	}
+	chain, err := ledger.Chain()
+	if err != nil || len(chain) == 0 {
 		return "", err
 	}
-	return settings.Stack, nil
+	return chain[0].Stack, nil
 }
 
 // checkServedLedgers is the startup half of ADR 0011: no two served stacks
@@ -175,6 +187,9 @@ func (s *servedStacks) checkServedLedgers(ctx context.Context, warnOut io.Writer
 	}
 	for _, name := range names {
 		st := s.byName[name]
+		if s.unnamed != nil && st.sameLedgerAs(&servedStack{Root: s.unnamed.root, file: s.unnamed.file, set: s}) {
+			return fmt.Errorf("stack roots %s (stack %q) and %s have the same ledger, and %w", st.Root, name, s.unnamed.root, errSharedLedger)
+		}
 		ledger, closeLedger, err := st.openLedger(ctx)
 		if errors.Is(err, errSharedLedger) {
 			return fmt.Errorf("stack root %s: its ledger holds proposals of a stack other than %q, which it is served as, and %w. "+

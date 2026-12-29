@@ -17,11 +17,18 @@ func saysSettings(version string) bool {
 // from a config.
 func saysSettingsAlone(version string) bool { return saysSettings(version) && version != rendererV13 }
 
+// saysPublishers is that the page says which publishers ubx does not know.
+func saysPublishers(version string) bool {
+	return saysSettingsAlone(version) && version != rendererV14
+}
+
 // settingsPage is a change of settings as an approver reads it.
 type settingsPage struct {
 	first bool
 	letIn []letIn
 	diffs []SettingDiff
+
+	publishers bool // whether to say which are not known
 }
 
 // letIn is a provider that the change adds, or takes from somewhere else or in
@@ -33,12 +40,12 @@ type letIn struct {
 	replaces string
 }
 
-func newSettingsPage(c *SettingsChange) (*settingsPage, error) {
+func newSettingsPage(c *SettingsChange, version string) (*settingsPage, error) {
 	diffs, err := c.Diffs()
 	if err != nil {
 		return nil, err
 	}
-	page := &settingsPage{first: c.Before == nil, diffs: diffs}
+	page := &settingsPage{first: c.Before == nil, diffs: diffs, publishers: saysPublishers(version)}
 	for _, p := range c.After.Providers {
 		in := letIn{SettingsProvider: p}
 		if c.Before != nil {
@@ -64,7 +71,7 @@ func takeSettings(p *Proposal, doc map[string]interface{}, version string) (*set
 		return nil, nil
 	}
 	delete(doc, "settings")
-	return newSettingsPage(p.Settings)
+	return newSettingsPage(p.Settings, version)
 }
 
 // renderHead says what approving is. It says nothing about when ubx uses the
@@ -89,6 +96,9 @@ func (s *settingsPage) render(r *renderBuf) {
 		for _, p := range s.letIn {
 			r.blank()
 			p.render(r)
+			if s.publishers {
+				p.renderPublisher(r)
+			}
 		}
 	}
 	var stay []SettingDiff
@@ -160,6 +170,24 @@ func (p letIn) render(r *renderBuf) {
 	}
 }
 
+// renderPublisher says so if ubx does not know who p is from. It knows that by
+// the name alone, and has asked nobody.
+func (p letIn) renderPublisher(r *renderBuf) {
+	known, like := p.known()
+	if known {
+		return
+	}
+	from, name := p.publisher()
+	if like != "" {
+		r.line("    CAREFUL: this is not from " + like + ". The name " + renderHeaderValue(from) + " only looks like it, and is somebody else's. If you want " + renderHeaderValue(like+"/"+name) + ", decline this.")
+	} else {
+		r.line("    ubx does not know the publisher " + renderHeaderValue(from) + ". That is so for most of them. Make sure that this is the one you want.")
+	}
+	if p.Kind == ProviderUbx {
+		r.line("    So this schema is not one of ubx's. It says where the program sends requests, and what it sends.")
+	}
+}
+
 func renderSetting(raw []byte) string {
 	if raw == nil {
 		return "(not set)"
@@ -170,7 +198,7 @@ func renderSetting(raw []byte) string {
 // SettingsText is what the approval page says about c, for a command that
 // asks a person about it.
 func SettingsText(c *SettingsChange, stack string) ([]string, error) {
-	page, err := newSettingsPage(c)
+	page, err := newSettingsPage(c, RendererVersion)
 	if err != nil {
 		return nil, err
 	}

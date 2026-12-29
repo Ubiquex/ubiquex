@@ -114,7 +114,7 @@ type hidingScope struct {
 func DeclaredSecrets(names []string, inSettings bool) string {
 	switch {
 	case inSettings && len(names) == 0:
-		return "The stack's settings name none. Propose settings that name it and have them approved"
+		return "The stack's settings name none. Propose settings that name it, with the plan tool of ubx mcp, and have them approved"
 	case inSettings:
 		return "The stack's settings name: " + strings.Join(names, ", ")
 	case len(names) == 0:

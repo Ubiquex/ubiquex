@@ -114,7 +114,7 @@ func TestPlan_ExactlyOneKind(t *testing.T) {
 		args  obj
 		wants []string
 	}{
-		"neither":             {obj{"summary": "s"}, []string{"exactly one of change, restore and reconcile"}},
+		"neither":             {obj{"summary": "s"}, []string{"exactly one of change, restore, reconcile and settings"}},
 		"both":                {obj{"summary": "s", "change": obj{"resources": resources}, "restore": obj{"to": "abcd"}}, []string{"change and restore were given", "only one"}},
 		"null":                {obj{"summary": "s", "change": nil}, []string{"change"}},
 		"no summary":          {obj{"change": obj{"resources": resources}}, []string{"summary"}},
