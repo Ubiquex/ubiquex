@@ -134,7 +134,7 @@ func (p *Proposal) providers() []*ProviderRef {
 // refusesPlan tells what VerifyPlan says of a proposal from a ledger it
 // could not read.
 func refusesPlan(err error) bool {
-	for _, refusal := range []error{ErrDisagreesWithLedger, ErrAlreadyManaged, ErrOutsideStack, ErrTwoEntries, ErrAmbiguousKeys, ErrMisspelledKey, ErrOtherProviderVersion, ErrUnnamedProvider} {
+	for _, refusal := range []error{ErrDisagreesWithLedger, ErrAlreadyManaged, ErrOutsideStack, ErrTwoEntries, ErrAmbiguousKeys, ErrMisspelledKey, ErrOtherProviderVersion, ErrNoProviderNamed} {
 		if errors.Is(err, refusal) {
 			return true
 		}

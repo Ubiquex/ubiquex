@@ -71,11 +71,6 @@ func (r *stackReaders) learnTypes(ctx context.Context) error {
 // forRecorded returns the provider that addr is read through, given the one the
 // ledger recorded for it, at the version the stack has now (atPinnedVersion).
 func (r *stackReaders) forRecorded(ctx context.Context, addr core.Address, recorded *core.ProviderRef) (*stackProvider, error) {
-	if recorded != nil && recorded.Source == "" {
-		// An older ubx made it with a program that it was given by path,
-		// which has no name: the same as nothing recorded.
-		recorded = nil
-	}
 	through, err := r.atPinnedVersion(recorded)
 	if err != nil {
 		return nil, err

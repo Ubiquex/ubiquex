@@ -538,7 +538,7 @@ func (l *Ledger) checkProvidersNeeded(p *Proposal) error {
 	}
 	needed, unknown := map[string][]string{}, []string{}
 	for _, r := range fleet {
-		if r.Provider == nil || r.Provider.Source == "" {
+		if r.Provider == nil {
 			unknown = append(unknown, r.Address.String())
 			continue
 		}

@@ -265,7 +265,7 @@ var fetchDynamicSchema = loadDynamicProviderSchema
 //
 // Real, deliberate choice, not declaredProvidersForInference (the
 // mechanism status/scanall/scanfleet/drift already share for their own
-// legacy/adopted-Fleet-entry inference), flagged here rather than
+// adopted-Fleet-entry inference), flagged here rather than
 // silently reused: that function's own resourceTypeSchemaInspector
 // wraps StateReader.Schema's opaque map[string]any, a real, deliberate
 // stub whose own doc comment says IsComputed/IsSensitive are "always-

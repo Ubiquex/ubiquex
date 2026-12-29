@@ -77,7 +77,7 @@ type destroyCheck struct {
 // A target already destroyed is not read again. Nor is one whose last
 // attempt is unresolved: its step only finds out what happened to that
 // attempt, and issues no new destroy.
-func checkDestroyTargets(ctx context.Context, l *core.Ledger, pool ApplierPool, providerSource string, p *core.Proposal, nodes []*changeNode, attempts []*core.ApplyRecord, hists map[string]resourceHistory) map[string]destroyCheck {
+func checkDestroyTargets(ctx context.Context, l *core.Ledger, pool ApplierPool, p *core.Proposal, nodes []*changeNode, attempts []*core.ApplyRecord, hists map[string]resourceHistory) map[string]destroyCheck {
 	var (
 		mu     sync.Mutex
 		wg     sync.WaitGroup
@@ -97,7 +97,7 @@ func checkDestroyTargets(ctx context.Context, l *core.Ledger, pool ApplierPool, 
 			defer func() { <-sem }()
 			ready, done := GettingReady(ctx)
 			defer done()
-			c := checkDestroyTarget(ready, l, pool, providerSource, p, n)
+			c := checkDestroyTarget(ready, l, pool, p, n)
 			if ready.Err() != nil { // then what it found is only that
 				c = destroyCheck{found: firstReadUnusable, err: errors.New(whyEnded(ready)), class: core.ErrorRetryable}
 			}
@@ -113,12 +113,12 @@ func checkDestroyTargets(ctx context.Context, l *core.Ledger, pool ApplierPool, 
 	return checks
 }
 
-func checkDestroyTarget(ctx context.Context, l *core.Ledger, pool ApplierPool, providerSource string, p *core.Proposal, n *changeNode) destroyCheck {
+func checkDestroyTarget(ctx context.Context, l *core.Ledger, pool ApplierPool, p *core.Proposal, n *changeNode) destroyCheck {
 	lookup, expected, ok := destroyTargetFor(p, n.addr)
 	if !ok {
 		return destroyCheck{found: firstReadUnusable, err: errNoDestroyLookup, class: core.ErrorTerminal}
 	}
-	source, version := n.providerOr(providerSource)
+	source, version := named(n.provider)
 	app, providerConfig, err := pool.Get(ctx, source, version)
 	if err != nil {
 		return destroyCheck{found: firstReadUnusable, err: fmt.Errorf("provider unavailable: %w", err), class: core.ErrorRetryable}

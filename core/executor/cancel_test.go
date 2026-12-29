@@ -121,7 +121,7 @@ func newCancelled(t *testing.T) *cancelled {
 
 func (c *cancelled) ship(ctx context.Context, p *core.Proposal) *core.ApplyRecord {
 	c.Helper()
-	rec, err := Ship(ctx, c.l, SingleApplierPool(c.o, nil), "", p)
+	rec, err := Ship(ctx, c.l, SingleApplierPool(c.o, nil), p)
 	if err != nil {
 		c.Fatal(err)
 	}
@@ -194,7 +194,7 @@ func TestCancelledShip_FinishesWhatItHasSent(t *testing.T) {
 			if n := c.o.sent.Load(); n != 2 {
 				t.Errorf("%d changes sent", n)
 			}
-			if _, err := Ship(context.Background(), c.l, SingleApplierPool(c.o, nil), "", p); !errors.Is(err, ErrAlreadyApplied) {
+			if _, err := Ship(context.Background(), c.l, SingleApplierPool(c.o, nil), p); !errors.Is(err, ErrAlreadyApplied) {
 				t.Errorf("the change is not finished: %v", err)
 			}
 		})
@@ -250,7 +250,7 @@ func TestCancelledShip_BeforeAnythingIsSent(t *testing.T) {
 		p := acceptChange(t, c.l, "payments", []json.RawMessage{changeCreateJSON(t, widget("a"), `{"value":"a","pw":{"$secret":{"name":"one"}}}`)})
 		c.cancel(nil)
 		read := false
-		_, err := Ship(c.ctx, c.l, SingleApplierPool(c.o, nil), "", p, ReadSecrets(func([]string) error { read = true; return nil }))
+		_, err := Ship(c.ctx, c.l, SingleApplierPool(c.o, nil), p, ReadSecrets(func([]string) error { read = true; return nil }))
 		if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "nothing was applied: this apply was cancelled before it began") {
 			t.Errorf("%v", err)
 		}
@@ -261,7 +261,7 @@ func TestCancelledShip_BeforeAnythingIsSent(t *testing.T) {
 	t.Run("while the secrets are read", func(t *testing.T) {
 		c := newCancelled(t)
 		p := acceptChange(t, c.l, "payments", []json.RawMessage{changeCreateJSON(t, widget("a"), `{"value":"a","pw":{"$secret":{"name":"one"}}}`)})
-		_, err := Ship(c.ctx, c.l, SingleApplierPool(c.o, nil), "", p, ReadSecrets(func([]string) error { c.cancel(nil); return nil }))
+		_, err := Ship(c.ctx, c.l, SingleApplierPool(c.o, nil), p, ReadSecrets(func([]string) error { c.cancel(nil); return nil }))
 		if attempts, _ := c.l.ApplyAttempts(p.ID); !errors.Is(err, context.Canceled) || len(attempts) != 0 {
 			t.Errorf("%d attempts, %v", len(attempts), err)
 		}
@@ -460,7 +460,7 @@ func TestCancelledShip_DoesNotWaitOut(t *testing.T) {
 		time.AfterFunc(20*time.Millisecond, cancel)
 		return errors.New("throttled")
 	}
-	rec, err := Ship(ctx, d.l, d.pool, "", d.p)
+	rec, err := Ship(ctx, d.l, d.pool, d.p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -482,7 +482,7 @@ func TestCancelledShip_KeepsAnEarlierUnknown(t *testing.T) {
 	c.interrupted()
 	ctx, cancel := context.WithCancel(context.Background())
 	c.pool.ApplierPool = &cancellingPool{ApplierPool: c.pool.ApplierPool, cancel: cancel}
-	rec, err := Ship(ctx, c.l, c.pool, "", c.p)
+	rec, err := Ship(ctx, c.l, c.pool, c.p)
 	if err != nil {
 		t.Fatal(err)
 	}

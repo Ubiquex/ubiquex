@@ -34,7 +34,7 @@ func TestShip_ReconcileSameBatchEffects_AttachmentMutatesRole(t *testing.T) {
 
 	p := acceptChange(t, l, "payments", []json.RawMessage{roleCreate, attachCreate})
 
-	sealed, err := Ship(context.Background(), l, SingleApplierPool(fake, nil), "", p)
+	sealed, err := Ship(context.Background(), l, SingleApplierPool(fake, nil), p)
 	if err != nil {
 		t.Fatalf("ship: %v", err)
 	}
@@ -115,7 +115,7 @@ func TestShipDestroy_SameBatchDependentDestroyed_NotRefused(t *testing.T) {
 		`{"value":"attach","role_id":{"$computed":{"from":"payments.fake_widget.role.id"}},"policy_id":{"$computed":{"from":"payments.fake_widget.policy.id"}}}`,
 		roleAddr.String(), policyAddr.String())
 
-	createSealed, err := Ship(context.Background(), l, SingleApplierPool(fake, nil), "",
+	createSealed, err := Ship(context.Background(), l, SingleApplierPool(fake, nil),
 		acceptChange(t, l, "payments", []json.RawMessage{roleCreate, policyCreate, attachCreate}))
 	if err != nil {
 		t.Fatalf("ship create: %v", err)
@@ -183,7 +183,7 @@ func TestShipDestroy_SameBatchDependentDestroyed_NotRefused(t *testing.T) {
 	}
 	destroyProposal := acceptDestroy(t, l, "payments", destroys, inputs)
 
-	sealed, err := Ship(context.Background(), l, SingleApplierPool(fake, nil), "", destroyProposal)
+	sealed, err := Ship(context.Background(), l, SingleApplierPool(fake, nil), destroyProposal)
 	if err != nil {
 		t.Fatalf("ship destroy: %v", err)
 	}
@@ -240,7 +240,7 @@ func TestShipDestroy_FiveResourcePlatformShape_NotRefused(t *testing.T) {
 	repoCreate := changeCreateJSON(t, repoAddr, `{"name":"ci-artifacts"}`)
 	queueCreate := changeCreateJSON(t, queueAddr, `{"name":"ci-notifications"}`)
 
-	createSealed, err := Ship(context.Background(), l, SingleApplierPool(fake, nil), "",
+	createSealed, err := Ship(context.Background(), l, SingleApplierPool(fake, nil),
 		acceptChange(t, l, "platform", []json.RawMessage{roleCreate, policyCreate, attachCreate, repoCreate, queueCreate}))
 	if err != nil {
 		t.Fatalf("ship create: %v", err)
@@ -283,7 +283,7 @@ func TestShipDestroy_FiveResourcePlatformShape_NotRefused(t *testing.T) {
 	}
 	destroyProposal := acceptDestroy(t, l, "platform", destroys, inputs)
 
-	sealed, err := Ship(context.Background(), l, SingleApplierPool(fake, nil), "", destroyProposal)
+	sealed, err := Ship(context.Background(), l, SingleApplierPool(fake, nil), destroyProposal)
 	if err != nil {
 		t.Fatalf("ship destroy: %v", err)
 	}

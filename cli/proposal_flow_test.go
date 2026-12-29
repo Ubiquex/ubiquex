@@ -31,7 +31,7 @@ func TestAcceptThenWhy(t *testing.T) {
 		},
 		"delta": {
 			"creates": [
-				{"stack": "payments", "type": "aws_db_instance", "name": "payments-db"}
+				{"stack": "payments", "type": "aws_db_instance", "name": "payments-db", "provider": {"source": "hashicorp/aws", "version": "6.60.0"}}
 			]
 		},
 		"resolution": {"resolved_at": "2026-07-10T00:00:00Z"},

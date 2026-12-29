@@ -81,7 +81,7 @@ func (w *sharedAddress) accept(p *core.Proposal) *core.Proposal {
 
 func (w *sharedAddress) applies(p *core.Proposal) {
 	w.Helper()
-	rec, err := Ship(context.Background(), w.l, SingleApplierPool(w.fake, nil), "", p)
+	rec, err := Ship(context.Background(), w.l, SingleApplierPool(w.fake, nil), p)
 	if err != nil {
 		w.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestShip_RefusesADataSourcesLookup(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			w := newSharedAddress(t)
 			p := w.accept(oldPlan(t, tc.plan(w)))
-			_, err := Ship(context.Background(), w.l, noProvider{t}, "", p)
+			_, err := Ship(context.Background(), w.l, noProvider{t}, p)
 			if !errors.Is(err, core.ErrDisagreesWithLedger) {
 				t.Fatalf("got %v, want ErrDisagreesWithLedger", err)
 			}
@@ -236,7 +236,7 @@ func TestShip_AppliedWithADataSourcesLookup_StaysApplied(t *testing.T) {
 		if err := w.l.SaveApplyProgress(rec); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := Ship(context.Background(), w.l, SingleApplierPool(w.fake, nil), "", p); !errors.Is(err, ErrAlreadyApplied) {
+		if _, err := Ship(context.Background(), w.l, SingleApplierPool(w.fake, nil), p); !errors.Is(err, ErrAlreadyApplied) {
 			t.Errorf("%s: got %v, want ErrAlreadyApplied", name, err)
 		}
 	}

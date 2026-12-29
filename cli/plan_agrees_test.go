@@ -507,7 +507,7 @@ func TestPlan_ProviderSourceIsTheLedgers(t *testing.T) {
 			}
 		}
 	}
-	for name, provider := range map[string]*core.ProviderRef{"its provider source differs": {Source: "other/gadget", Version: "0.1.0"}, "it names no provider": nil} {
+	for name, provider := range map[string]*core.ProviderRef{"its provider source differs": {Source: "other/gadget", Version: "0.1.0"}, "does not say which provider it was made with": nil} {
 		modify.Delta.Modifies[0].Provider, destroy.Delta.Destroys[0].Provider = provider, provider
 		refused("modify", modify, name)
 		refused("destroy", destroy, name)

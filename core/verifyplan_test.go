@@ -158,7 +158,7 @@ func TestVerifyPlan_ProviderSource(t *testing.T) {
 	only := func(sources ...string) StackProviders {
 		stack := StackProviders{}
 		for _, s := range sources {
-			stack[s] = ProviderRef{Source: s}
+			stack[s] = ProviderRef{Source: s, Version: "1"}
 		}
 		return stack
 	}
@@ -172,10 +172,10 @@ func TestVerifyPlan_ProviderSource(t *testing.T) {
 		{"the recorded one", created, &ProviderRef{Source: "one", Version: "1"}, nil, ""},
 		{"another version of it", created, &ProviderRef{Source: "one", Version: "2"}, nil, ""},
 		{"another one", created, &ProviderRef{Source: "two"}, nil, "its provider source differs"},
-		{"another one, the recorded one declared", created, &ProviderRef{Source: "two"}, only("one", "two"), "its provider source differs"},
-		{"another one, the recorded one gone", created, &ProviderRef{Source: "two"}, only("two"), ""},
-		{"none", created, nil, nil, "it names no provider"},
-		{"a provider given by path", created, &ProviderRef{}, nil, ""},
+		{"another one, the recorded one declared", created, &ProviderRef{Source: "two", Version: "1"}, only("one", "two"), "its provider source differs"},
+		{"another one, the recorded one gone", created, &ProviderRef{Source: "two", Version: "1"}, only("two"), ""},
+		{"none", created, nil, only("one"), "does not say which provider it was made with"},
+		{"one without a version", created, &ProviderRef{Source: "one"}, only("one"), "and which version of it"},
 		{"nothing recorded", adopted, &ProviderRef{Source: "two"}, nil, ""},
 	} {
 		for _, destroy := range []bool{false, true} {

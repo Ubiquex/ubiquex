@@ -73,7 +73,7 @@ func (p namedPool) Get(_ context.Context, source, _ string) (Applier, json.RawMe
 func (p namedPool) Providers() core.StackProviders {
 	stack := core.StackProviders{}
 	for source := range p {
-		stack[source] = core.ProviderRef{Source: source}
+		stack[source] = core.ProviderRef{Source: source, Version: "1.0.0"}
 	}
 	return stack
 }
@@ -90,10 +90,10 @@ func (p askedPool) Get(ctx context.Context, source, version string) (Applier, js
 }
 
 // TestShipRevert_ThroughTheRecordedProvider: a stack can declare several. A
-// drift_revert says which one it was read with, and its version. One from
-// before UBI-381 does not, and what the ledger recorded is used.
+// drift_revert says which one it was read with, and its version.
+// One that does not say it is refused, and nothing starts.
 func TestShipRevert_ThroughTheRecordedProvider(t *testing.T) {
-	for want, through := range map[string]*core.ProviderRef{"acme/fake@": nil, "acme/fake@1.4.0": {Source: "acme/fake", Version: "1.4.0"}} {
+	for want, through := range map[string]*core.ProviderRef{"": nil, "acme/fake@1.0.0": {Source: "acme/fake", Version: "1.0.0"}} {
 		w := newRoleStack(t) // made through acme/fake
 		queue := core.Address{Stack: "payments", Type: "fake_widget", Name: "queue"}
 		id := w.id(queue)
@@ -113,7 +113,13 @@ func TestShipRevert_ThroughTheRecordedProvider(t *testing.T) {
 		p = w.accept(p)
 		other := newFakeApplier()
 		pool := askedPool{namedPool{"acme/other": other, "acme/fake": w.fake}, map[string]bool{}}
-		rec, err := Ship(context.Background(), w.l, pool, "", p)
+		rec, err := Ship(context.Background(), w.l, pool, p)
+		if want == "" {
+			if !errors.Is(err, core.ErrNoProviderNamed) || len(pool.asked) != 0 {
+				t.Errorf("one that says none: %v, asked for %v", err, pool.asked)
+			}
+			continue
+		}
 		if err != nil {
 			t.Fatal(err)
 		}

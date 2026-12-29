@@ -51,13 +51,13 @@ func TestPlan_NamesAnEarlierCreateThatMayHaveGoneThrough(t *testing.T) {
 			t.Errorf("a create that does not say so: %v", err)
 		}
 	}
-	if _, err := Ship(context.Background(), c.l, c.pool, "", before); !errors.Is(err, core.ErrDisagreesWithLedger) {
+	if _, err := Ship(context.Background(), c.l, c.pool, before); !errors.Is(err, core.ErrDisagreesWithLedger) {
 		t.Errorf("ship: %v", err)
 	}
 
 	again = c.accept(again)
 	c.applies(again)
-	if _, err := Ship(context.Background(), c.l, c.pool, "", c.p, CreateAgain(c.addr)); !errors.Is(err, core.ErrDisagreesWithLedger) || !strings.Contains(err.Error(), again.ID) {
+	if _, err := Ship(context.Background(), c.l, c.pool, c.p, CreateAgain(c.addr)); !errors.Is(err, core.ErrDisagreesWithLedger) || !strings.Contains(err.Error(), again.ID) {
 		t.Errorf("the first one, after that: %v", err)
 	}
 	c.applies(c.accept(c.resolve(resolver.IntentFile{Destroys: []string{c.addr.String()}})))

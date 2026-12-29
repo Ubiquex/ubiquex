@@ -32,7 +32,7 @@ type AcquireResult struct {
 
 	// SHA256 is the hex SHA-256 digest of the file at Path — always
 	// computed, even for a mirror hit, so callers always have something
-	// concrete to attribute a read to (see core.ScanRequest.ProviderChecksum).
+	// concrete to attribute a read to.
 	SHA256 string
 }
 

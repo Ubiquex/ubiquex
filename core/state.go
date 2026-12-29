@@ -82,9 +82,9 @@ func createNodeAddress(raw json.RawMessage) (addr Address, ok bool) {
 
 // createNodeProvider decodes a change-proposal create node's own
 // "provider" key (ubiquex-knowledge/docs/engine/schema.md's "Amendment: the provider field
-// returns", UBI-43) -- nil, not an error, for a create node predating
-// that amendment (the field is additive) or a raw value that doesn't
-// decode into the expected {source, version} shape at all. Mirrors
+// returns", UBI-43) -- nil, not an error, for an adoption's node, which
+// has none, or a raw value that doesn't decode into the expected
+// {source, version} shape at all. Mirrors
 // createNodeAddress's own permissive, never-erroring decode style: a
 // node this can't make sense of contributes no provider information,
 // same as one that was never resolver-produced at all.
@@ -512,26 +512,6 @@ func (l *Ledger) FoldStateAt(headID string, addr Address) (state json.RawMessage
 // TestProviderDiscriminatesRestatement enumerates every producer so a new
 // one that breaks the correspondence fails a test rather than silently
 // mis-folding.
-//
-// # Why the pre-Provider gap is empty rather than merely unlikely
-//
-// Provider is itself additive (UBI-43), so a modify resolved before it
-// existed has nil Provider and reads here as record-only. That would be a
-// real hole if such a modify could ever appear where provenance exists to
-// clear, and it cannot: Provider was added 2026-07-18 and resource-level
-// Sources 2026-08-05, eighteen days later. A create can only carry sources
-// if it was written on or after the later date; the fold ignores every
-// modify preceding the create that seeds it (the current == nil guard
-// below); and the ledger is append-only, so chain order is write order.
-// Any modify this function's answer can actually change therefore sits
-// after a create written after 2026-08-05, hence after 2026-07-18, hence
-// carries Provider. Where the inference could be wrong there is no
-// provenance to get wrong.
-//
-// That reasoning is load-bearing and rests on the amendment ordering, so it
-// is stated here rather than left to be re-derived. If Sources is ever
-// back-filled onto older creates the argument lapses and this needs a real
-// field.
 func restatesDeclaration(mod *Modification) bool { return mod.Provider != nil }
 
 // createNodeSources pulls the provenance off a resolved create node.
@@ -698,7 +678,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 			if refs, err = l.modifiedRefs(refs, p, &mod, referred, markers, current); err != nil {
 				return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, err)
 			}
-			if p.Kind == KindChange && mod.Provider != nil && mod.Provider.Source != "" {
+			if p.Kind == KindChange && mod.Provider != nil {
 				provider = mod.Provider.Source
 			}
 			// Provenance follows the declaration, not the state change: a

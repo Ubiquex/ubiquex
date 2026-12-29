@@ -75,7 +75,7 @@ func TestShip_CreateFailsNotFoundReferencingShippedDependency_RetriesAndSucceeds
 
 	p := acceptChange(t, l, "playground", []json.RawMessage{roleCreate, attachCreate})
 
-	sealed, err := Ship(context.Background(), l, SingleApplierPool(fake, nil), "", p)
+	sealed, err := Ship(context.Background(), l, SingleApplierPool(fake, nil), p)
 	if err != nil {
 		t.Fatalf("ship: %v", err)
 	}
@@ -141,7 +141,7 @@ func TestShip_CreateFailsNotFoundReferencingShippedDependency_BudgetExhausted_Fa
 
 	p := acceptChange(t, l, "playground", []json.RawMessage{roleCreate, attachCreate})
 
-	sealed, err := Ship(context.Background(), l, SingleApplierPool(fake, nil), "", p)
+	sealed, err := Ship(context.Background(), l, SingleApplierPool(fake, nil), p)
 	if err != nil {
 		t.Fatalf("ship: %v", err)
 	}
@@ -185,7 +185,7 @@ func TestShip_CreateFailsNotFound_NoSameBatchDependency_FailsFastNoRetry(t *test
 	create := changeCreateJSON(t, addr, `{"value":"orphan","name":"orphan"}`)
 	p := acceptChange(t, l, "playground", []json.RawMessage{create})
 
-	sealed, err := Ship(context.Background(), l, SingleApplierPool(fake, nil), "", p)
+	sealed, err := Ship(context.Background(), l, SingleApplierPool(fake, nil), p)
 	if err != nil {
 		t.Fatalf("ship: %v", err)
 	}
@@ -222,7 +222,7 @@ func TestShip_CreateFailsPermanentError_WithShippedDependency_DoesNotRetry(t *te
 
 	p := acceptChange(t, l, "playground", []json.RawMessage{roleCreate, attachCreate})
 
-	sealed, err := Ship(context.Background(), l, SingleApplierPool(fake, nil), "", p)
+	sealed, err := Ship(context.Background(), l, SingleApplierPool(fake, nil), p)
 	if err != nil {
 		t.Fatalf("ship: %v", err)
 	}
@@ -272,7 +272,7 @@ func TestShip_CreateFailsNotFound_DifferentErrorSurfacesOnRetry_StopsEarly(t *te
 
 	p := acceptChange(t, l, "playground", []json.RawMessage{roleCreate, attachCreate})
 
-	sealed, err := Ship(context.Background(), l, SingleApplierPool(fake, nil), "", p)
+	sealed, err := Ship(context.Background(), l, SingleApplierPool(fake, nil), p)
 	if err != nil {
 		t.Fatalf("ship: %v", err)
 	}
@@ -346,7 +346,7 @@ func TestShip_CreateFailsNotFound_ZeroProgressPastThreshold_BailsEarlyHonestly(t
 
 	p := acceptChange(t, l, "playground", []json.RawMessage{roleCreate, attachCreate})
 
-	sealed, err := Ship(context.Background(), l, SingleApplierPool(fake, nil), "", p)
+	sealed, err := Ship(context.Background(), l, SingleApplierPool(fake, nil), p)
 	if err != nil {
 		t.Fatalf("ship: %v", err)
 	}

@@ -107,8 +107,7 @@ func newRealLaunchFunc(salt []byte, secrets *stackSecrets) launchFunc {
 }
 
 // Get satisfies executor.ApplierPool. version is what the proposal recorded for
-// source. Empty means that it recorded none, or that the caller has no
-// proposal. Another one than the stack has now is refused and not replaced
+// source. Another one than the stack has now is refused and not replaced
 // without a word: the proposal was approved for that version. executor.Ship has
 // refused it before that (core.Ledger.VerifyPlan), so this is the second check.
 func (p *providerPool) Get(ctx context.Context, source, version string) (executor.Applier, json.RawMessage, error) {
@@ -116,13 +115,10 @@ func (p *providerPool) Get(ctx context.Context, source, version string) (executo
 	defer p.mu.Unlock()
 
 	now, declared := declaredNow(p.tables(), source)
-	if source == "" {
-		return nil, nil, (core.StackProviders{}).Check(&core.ProviderRef{})
-	}
 	if !declared {
 		return nil, nil, fmt.Errorf("provider %q is not in the stack's settings", source)
 	}
-	if err := (core.StackProviders{source: now}).Check(&core.ProviderRef{Source: source, Version: version}); err != nil {
+	if err := (core.StackProviders{source: now}).Check(&core.ProviderRef{Source: source, Version: version, Schema: now.Schema}); err != nil {
 		return nil, nil, err
 	}
 
@@ -203,7 +199,7 @@ func (p *providerPool) Close() error {
 // explicitly-provider-tagged Fleet entry is never launched twice) and
 // wraps each into a resolver.DeclaredProvider backed by
 // resourceTypeSchemaInspector -- the set resolver.InferProvider needs to
-// answer "which declared provider owns this type" for a legacy/adopted
+// answer "which declared provider owns this type" for an adopted
 // Fleet entry with no recorded provider of its own (cli/scanfleet.go,
 // cli/scanall.go, UBI-43 session 5). Called lazily -- only once the walk
 // actually hits its first such entry -- so a stack where every resource

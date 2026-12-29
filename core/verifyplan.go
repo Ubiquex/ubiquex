@@ -529,16 +529,10 @@ func (l *Ledger) disagreements(chain []*Proposal, p *Proposal, t planTarget, sta
 		}
 	}
 
-	if fold.ProviderSource != "" && stack.Declares(fold.ProviderSource) {
-		switch {
-		case t.provider == nil:
-			if p.Kind == KindChange {
-				say("it names no provider")
-			}
-		// One with no source is StackProviders.Check's to refuse.
-		case t.provider.Source != "" && t.provider.Source != fold.ProviderSource:
-			say("its provider source differs")
-		}
+	// Nothing is recorded for one that was only adopted. A plan that names none
+	// is StackProviders.Check's to refuse.
+	if t.provider != nil && fold.ProviderSource != "" && fold.ProviderSource != t.provider.Source && stack.Declares(fold.ProviderSource) {
+		say("its provider source differs")
 	}
 	return says, nil
 }

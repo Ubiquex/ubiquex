@@ -365,14 +365,10 @@ func ParseAddress(s string) (addr Address, ok bool) {
 // position).
 // Provider was added 2026-07-18 (ubiquex-knowledge/docs/engine/schema.md — "Amendment: the
 // provider field returns", UBI-43): which provider binary owns this
-// resource. Nil for a drift_revert's own Modification entries (single-
-// provider by construction, core/scan.go never populates it) and for any
-// change proposal resolved before this amendment (schema_version 1/2) --
-// an absent field there is never ambiguous, since every proposal predating
-// this amendment was resolved against exactly one provider per invocation.
-// core/resolver populates it for every Modification a change proposal's
-// own resolveOnce produces, going forward, single-provider stacks
-// included -- see ubiquex-knowledge/docs/engine/resolver.md's own amendment.
+// resource. Nil for a drift_revert's or a drift_adopt's own Modification entries:
+// the live_state input has the provider that the resource was read through
+// (ResolutionInput.Provider). core/resolver populates it for every
+// Modification a change proposal's own resolveOnce produces -- see ubiquex-knowledge/docs/engine/resolver.md's own amendment.
 type Modification struct {
 	Target    Address                    `json:"target"`
 	Before    map[string]json.RawMessage `json:"before,omitempty"`
@@ -433,8 +429,7 @@ type Modification struct {
 // stack gives it, such as aws, because that is what the stack finds it by. The
 // name alone does not say what it was: a stack can point it at another source,
 // and two stacks can use it for different ones. Schema says it, and Version is
-// a version of that (UBI-381). In an entry from before that, Version is empty
-// and there is no Schema: what ran was not recorded.
+// a version of that (UBI-381).
 type ProviderRef struct {
 	Source  string `json:"source"`
 	Version string `json:"version"`
@@ -555,14 +550,6 @@ type Resolution struct {
 // core.VerifyFreshness) without the caller having to already know, or
 // re-supply, exactly what was used to look the resource up the first time.
 //
-// ProviderChecksum was added 2026-07-10 (ubiquex-knowledge/records/retired/architecture.md — provider
-// acquisition, UBI-8): "sha256:<hex>" of the exact provider binary that
-// produced this observation, once acquired/verified via provider.Acquire.
-// Attribution evidence — which build of which provider is responsible for
-// this reading — independent of ObservedHash, which fingerprints the
-// resource's state, not the tool that read it. Only older ledgers have it:
-// nothing writes it any more, and Provider says which version was used.
-//
 // PinnedHead was added 2026-07-17 (ubiquex-knowledge/docs/engine/schema.md — "Amendment: intent
 // files and resolved change proposals", UBI-27): populated only for
 // Kind == "cross_stack_pin" entries — the neighbor ledger's own Head() at
@@ -607,7 +594,8 @@ type Resolution struct {
 // schema_version bump" reasoning as PinnedHead/LedgerDir before it).
 //
 // Provider is the provider that the resource was read through, in the
-// live_state entry of a proposal that a scan or a reconcile made (UBI-381). It
+// live_state entry of a proposal that a scan or a reconcile made (UBI-381), and
+// in a data_source entry. It
 // is here and not on the modify, because a modify with a provider restates the
 // declaration (restatesDeclaration).
 type ResolutionInput struct {
@@ -616,7 +604,6 @@ type ResolutionInput struct {
 	From              string          `json:"from,omitempty"`
 	ObservedHash      string          `json:"observed_hash"`
 	Lookup            json.RawMessage `json:"lookup,omitempty"`
-	ProviderChecksum  string          `json:"provider_checksum,omitempty"`
 	Provider          *ProviderRef    `json:"provider,omitempty"`
 	PinnedHead        string          `json:"pinned_head,omitempty"`
 	LedgerDir         string          `json:"ledger_dir,omitempty"`

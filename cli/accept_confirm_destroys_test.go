@@ -23,7 +23,8 @@ const destroyProposalJSON = `{
 		"destroys": [
 			{
 				"address": {"stack": "payments", "type": "aws_db_instance", "name": "old-db"},
-				"state": {"id": "old-db"}
+				"state": {"id": "old-db"},
+				"provider": {"source": "hashicorp/aws", "version": "6.60.0"}
 			}
 		]
 	},
@@ -104,7 +105,7 @@ func TestAccept_NoDestroys_NeverNeedsConfirmFlag(t *testing.T) {
 		"intent": {"summary": "a plain create, no destroys"},
 		"delta": {
 			"creates": [
-				{"stack": "payments", "type": "aws_db_instance", "name": "payments-db"}
+				{"stack": "payments", "type": "aws_db_instance", "name": "payments-db", "provider": {"source": "hashicorp/aws", "version": "6.60.0"}}
 			]
 		},
 		"resolution": {"resolved_at": "2026-07-18T00:00:00Z"},

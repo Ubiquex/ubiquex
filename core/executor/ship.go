@@ -149,17 +149,14 @@ func SingleApplierPool(app Applier, config json.RawMessage) ApplierPool {
 
 // providersOf is the stack argument of core.Ledger.VerifyPlan for pool: what
 // pool itself says if it has a Providers method, as the CLI's pool of a
-// stack's declared providers does. The one provider of a SingleApplierPool
-// is source, and its version is not known here. Any other pool cannot say, so
-// nothing is assumed to be gone.
-func providersOf(pool ApplierPool, source string) core.StackProviders {
+// stack's declared providers does. Any other pool cannot say, so nothing is
+// assumed to be gone.
+func providersOf(pool ApplierPool) core.StackProviders {
 	switch p := pool.(type) {
 	case interface{ Providers() core.StackProviders }:
 		return p.Providers()
 	case notingPool:
-		return providersOf(p.ApplierPool, source)
-	case singleApplierPool:
-		return core.StackProviders{source: {Source: source}}
+		return providersOf(p.ApplierPool)
 	}
 	return nil
 }
@@ -505,7 +502,7 @@ func parseDebugDelay(envVar string) time.Duration {
 // A change that has been sent may take as long as the provider needs, up to
 // begunLimit. What comes before that has readyLimit, for each resource. One
 // that runs into it is recorded as not started, and the others go on.
-func Ship(ctx context.Context, l *core.Ledger, pool ApplierPool, providerSource string, p *core.Proposal, opts ...ShipOption) (*core.ApplyRecord, error) {
+func Ship(ctx context.Context, l *core.Ledger, pool ApplierPool, p *core.Proposal, opts ...ShipOption) (*core.ApplyRecord, error) {
 	switch p.Kind {
 	case core.KindDriftRevert, core.KindChange:
 	default:
@@ -524,7 +521,7 @@ func Ship(ctx context.Context, l *core.Ledger, pool ApplierPool, providerSource 
 	if err != nil {
 		return nil, err
 	}
-	if err := l.VerifyPlan(p, providersOf(pool, providerSource)); err != nil {
+	if err := l.VerifyPlan(p, providersOf(pool)); err != nil {
 		return nil, fmt.Errorf("ship: nothing was applied: %w", err)
 	}
 	if err := o.checkUnknownCreates(l, p); err != nil {
@@ -533,10 +530,10 @@ func Ship(ctx context.Context, l *core.Ledger, pool ApplierPool, providerSource 
 	// With the provider's schema at hand the ledger can turn out to hold a
 	// value in clear, which a plan made without that schema repeats. Such a
 	// plan no longer says what the ledger does.
-	if learned, err := learnSensitive(ctx, l, pool, providerSource, p); err != nil {
+	if learned, err := learnSensitive(ctx, l, pool, p); err != nil {
 		return nil, fmt.Errorf("ship: nothing was applied: %w", err)
 	} else if learned {
-		if err := l.VerifyPlan(p, providersOf(pool, providerSource)); err != nil {
+		if err := l.VerifyPlan(p, providersOf(pool)); err != nil {
 			return nil, fmt.Errorf("ship: nothing was applied: %w", err)
 		}
 	}
@@ -552,9 +549,9 @@ func Ship(ctx context.Context, l *core.Ledger, pool ApplierPool, providerSource 
 	}
 	switch p.Kind {
 	case core.KindDriftRevert:
-		return shipDriftRevert(ctx, l, pool, providerSource, p, tier, o.readSecrets)
+		return shipDriftRevert(ctx, l, pool, p, tier, o.readSecrets)
 	case core.KindChange:
-		return shipChange(ctx, l, pool, providerSource, p, tier, o.readSecrets)
+		return shipChange(ctx, l, pool, p, tier, o.readSecrets)
 	default:
 		return nil, fmt.Errorf("%w: got %s", ErrUnsupportedKind, p.Kind)
 	}
@@ -563,7 +560,7 @@ func Ship(ctx context.Context, l *core.Ledger, pool ApplierPool, providerSource 
 // learnSensitive tells l what is sensitive in the resources p changes or
 // destroys, and reports whether l now hides more than before. A provider that
 // can't be started is left for the resources that need it to report.
-func learnSensitive(ctx context.Context, l *core.Ledger, pool ApplierPool, providerSource string, p *core.Proposal) (learned bool, err error) {
+func learnSensitive(ctx context.Context, l *core.Ledger, pool ApplierPool, p *core.Proposal) (learned bool, err error) {
 	before, err := l.RecordedInClear()
 	if err != nil {
 		return false, err
@@ -571,7 +568,7 @@ func learnSensitive(ctx context.Context, l *core.Ledger, pool ApplierPool, provi
 	byType := map[string][]string{}
 	tooSlow := map[string]bool{} // by provider: the next resource would wait as long
 	learn := func(addr core.Address, ref *core.ProviderRef) {
-		source, version := (&changeNode{provider: ref}).providerOr(providerSource)
+		source, version := named(ref)
 		if byType[addr.Type] != nil || tooSlow[source] {
 			return
 		}
@@ -593,7 +590,7 @@ func learnSensitive(ctx context.Context, l *core.Ledger, pool ApplierPool, provi
 	for _, m := range p.Delta.Modifies {
 		ref := m.Provider
 		if p.Kind == core.KindDriftRevert {
-			ref = revertProvider(l, p, m, pool, providerSource)
+			ref = p.ReadWith(m.Target)
 		}
 		learn(m.Target, ref)
 	}
@@ -706,7 +703,7 @@ func checkExecutable(l *core.Ledger, p *core.Proposal) (string, error) {
 // own prior attempts (if any). Each is modified as any change does it
 // (shipModifyNode), its declared secrets included (UBI-352). What is its own
 // is the order, and that it stops at a resource that is not what was approved.
-func shipDriftRevert(ctx context.Context, l *core.Ledger, pool ApplierPool, providerSource string, p *core.Proposal, tier string, readSecrets func([]string) error) (_ *core.ApplyRecord, err error) {
+func shipDriftRevert(ctx context.Context, l *core.Ledger, pool ApplierPool, p *core.Proposal, tier string, readSecrets func([]string) error) (_ *core.ApplyRecord, err error) {
 	if p.Acceptance == nil {
 		return nil, ErrNotAccepted
 	}
@@ -767,16 +764,16 @@ func shipDriftRevert(ctx context.Context, l *core.Ledger, pool ApplierPool, prov
 			continue
 		}
 
-		through := revertProvider(l, p, m, pool, providerSource)
+		source, version := named(p.ReadWith(m.Target))
 		if err := func() error {
 			ready, done := GettingReady(ctx)
 			defer done()
-			app, providerConfig, err := pool.Get(ready, through.Source, through.Version)
+			app, providerConfig, err := pool.Get(ready, source, version)
 			if err != nil {
 				rcd.transition(ctx, ra, core.ResourcePending, "")
 				return rcd.stopped(ready, ra, hist, fmt.Sprintf("get provider: %v", err), core.ErrorRetryable)
 			}
-			return shipModifyNode(ctx, ready, app, through.Source, providerConfig, p, m, ra, nil, hist, rcd)
+			return shipModifyNode(ctx, ready, app, source, providerConfig, p, m, ra, nil, hist, rcd)
 		}(); err != nil {
 			return nil, err
 		}
@@ -785,25 +782,6 @@ func shipDriftRevert(ctx context.Context, l *core.Ledger, pool ApplierPool, prov
 
 	resourcesApplied, resourcesFailed, resourcesStillUnknown := rcd.counts()
 	return sealOutcome(l, rec, startedAt, resourcesApplied, resourcesFailed, resourcesStillUnknown, halted)
-}
-
-// revertProvider is the provider that m, of the drift_revert p, is put back
-// through: the one that it was read with. One from before UBI-381 has none. Then it is
-// the one that the ledger recorded, or that p was read through if there is
-// none, and which version of it is not known. fallback is the stack's own
-// single one.
-func revertProvider(l *core.Ledger, p *core.Proposal, m core.Modification, pool ApplierPool, fallback string) *core.ProviderRef {
-	if with := p.ReadWith(m.Target); with != nil {
-		return with
-	}
-	stack := providersOf(pool, fallback)
-	recorded, err := l.ProviderSource(m.Target)
-	for _, source := range []string{recorded, p.ReadThrough(m.Target)} {
-		if err == nil && source != "" && stack.Declares(source) {
-			return &core.ProviderRef{Source: source}
-		}
-	}
-	return &core.ProviderRef{Source: fallback}
 }
 
 // readPrior reads addr before a change to it, and returns the read and the
@@ -1216,13 +1194,7 @@ type createNode struct {
 // provider is ubiquex-knowledge/docs/engine/executor.md's own "Amendment (2026-07-18, UBI-43):
 // multi-provider stacks" input -- which pool entry this node's own Apply/
 // PlanResourceChange calls route through, copied from whichever of
-// create/modify/destroy is set. Nil for a proposal resolved before this
-// amendment (core/resolver always populates it going forward) -- nil is
-// never treated as an error, only as "this node's own provider is
-// whatever the invocation's own providerSource/providerConfig already
-// name" (ubiquex-knowledge/docs/engine/schema.md's own "no schema_version bump" reasoning,
-// applied here identically), resolved by shipChange's own loop, not
-// assumed by the caller.
+// create/modify/destroy is set.
 type changeNode struct {
 	addr      core.Address
 	dependsOn []string
@@ -1232,13 +1204,13 @@ type changeNode struct {
 	destroy   *core.DestroyEntry
 }
 
-// providerOr is the source and version of the provider recorded for n. A
-// proposal from before providers were recorded has none, and uses source.
-func (n *changeNode) providerOr(source string) (string, string) {
-	if n.provider != nil {
-		return n.provider.Source, n.provider.Version
+// named is the source and version that ref has. A proposal that names no
+// provider does not get here if the pool knows its stack: VerifyPlan refuses it.
+func named(ref *core.ProviderRef) (source, version string) {
+	if ref == nil {
+		return "", ""
 	}
-	return source, ""
+	return ref.Source, ref.Version
 }
 
 // changeNodesOf decodes p's own delta.creates/.modifies/.destroys into one
@@ -1587,7 +1559,7 @@ func splitComputedFrom(s string) (addr, path string, err error) {
 // order matching this document's pre-UBI-67 topo order byte-for-byte,
 // even though the underlying provider work below is genuinely
 // concurrent.
-func shipChange(ctx context.Context, l *core.Ledger, pool ApplierPool, providerSource string, p *core.Proposal, tier string, readSecrets func([]string) error) (_ *core.ApplyRecord, err error) {
+func shipChange(ctx context.Context, l *core.Ledger, pool ApplierPool, p *core.Proposal, tier string, readSecrets func([]string) error) (_ *core.ApplyRecord, err error) {
 	if p.Acceptance == nil {
 		return nil, ErrNotAccepted
 	}
@@ -1602,20 +1574,17 @@ func shipChange(ctx context.Context, l *core.Ledger, pool ApplierPool, providerS
 	// today, since no real caller produces this Kind yet) -- same
 	// "don't spend an unneeded pool.Get/ReadResource round trip"
 	// discipline this file already applies elsewhere.
-	hasDataSource := false
 	for _, in := range p.Resolution.Inputs {
-		if in.IsDataSource() {
-			hasDataSource = true
-			break
+		if !in.IsDataSource() {
+			continue
 		}
-	}
-	if hasDataSource {
 		if err := func() error {
 			ready, done := GettingReady(ctx)
 			defer done()
-			app, providerConfig, err := pool.Get(ready, providerSource, "")
+			source, version := named(in.Provider)
+			app, providerConfig, err := pool.Get(ready, source, version)
 			if err == nil {
-				err = core.VerifyDataSourceFreshness(ready, app, providerSource, providerConfig, p)
+				err = core.VerifyDataSourceFreshness(ready, app, source, providerConfig, in)
 			}
 			if err != nil && ready.Err() != nil {
 				return notBegun(ready)
@@ -1746,7 +1715,7 @@ func shipChange(ctx context.Context, l *core.Ledger, pool ApplierPool, providerS
 
 	// Before anything is applied: is everything this change destroys still
 	// what was approved (UBI-341)?
-	checks := checkDestroyTargets(ctx, l, pool, providerSource, p, nodes, attempts, hists)
+	checks := checkDestroyTargets(ctx, l, pool, p, nodes, attempts, hists)
 	refused := false
 	if ctx.Err() == nil { // otherwise the walk below starts nothing, and says so
 		if refused, err = refuseAttempt(ctx, rcd, nodes, hists, raByAddr, checks); err != nil {
@@ -1831,15 +1800,11 @@ func shipChange(ctx context.Context, l *core.Ledger, pool ApplierPool, providerS
 
 			// Route this node to its own recorded provider's pool entry
 			// (ubiquex-knowledge/docs/engine/executor.md's own "Amendment (UBI-43): multi-provider
-			// stacks" client pool) -- nil (a proposal resolved before that
-			// amendment) falls back to this invocation's own
-			// providerSource, version "", exactly what SingleApplierPool's
-			// single entry already answers regardless of the pair asked
-			// for. providerPool.Get (cli/providerpool.go) is already
+			// stacks" client pool). providerPool.Get (cli/providerpool.go) is already
 			// mutex-protected end to end (ubiquex-knowledge/docs/engine/executor.md's own UBI-67
 			// session 1 finding) -- safe to call from many concurrent
 			// goroutines without any locking of our own.
-			provSource, provVersion := n.providerOr(providerSource)
+			provSource, provVersion := named(n.provider)
 			ready, done := GettingReady(ctx) // not before it has a slot
 			defer done()
 			app, providerConfig, err := pool.Get(ready, provSource, provVersion)
@@ -1928,7 +1893,7 @@ func shipChange(ctx context.Context, l *core.Ledger, pool ApplierPool, providerS
 		// What this attempt changed belongs to it, also if it was cancelled.
 		ctx = context.WithoutCancel(ctx)
 	}
-	reconcileSameBatchEffects(ctx, l, pool, providerSource, p, nodes, sealed)
+	reconcileSameBatchEffects(ctx, l, pool, p, nodes, sealed)
 	return sealed, nil
 }
 
@@ -1967,7 +1932,7 @@ func shipChange(ctx context.Context, l *core.Ledger, pool ApplierPool, providerS
 // resource here never fails (or even surfaces from) the ship itself --
 // this is a self-healing addition to an already-correct, already-durable
 // outcome, not a correctness-critical step.
-func reconcileSameBatchEffects(ctx context.Context, l *core.Ledger, pool ApplierPool, providerSource string, p *core.Proposal, nodes []*changeNode, rec *core.ApplyRecord) {
+func reconcileSameBatchEffects(ctx context.Context, l *core.Ledger, pool ApplierPool, p *core.Proposal, nodes []*changeNode, rec *core.ApplyRecord) {
 	byAddr := make(map[string]*core.ResourceApply, len(rec.Resources))
 	for _, ra := range rec.Resources {
 		byAddr[ra.Address.String()] = ra
@@ -2006,7 +1971,7 @@ func reconcileSameBatchEffects(ctx context.Context, l *core.Ledger, pool Applier
 		if len(lookup) == 0 {
 			continue // nothing to re-read this resource by
 		}
-		provSource, provVersion := n.providerOr(providerSource)
+		provSource, provVersion := named(n.provider)
 		ready, done := GettingReady(ctx)
 		app, providerConfig, err := pool.Get(ready, provSource, provVersion)
 		var res *core.ScanResult

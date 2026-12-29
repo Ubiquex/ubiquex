@@ -125,7 +125,7 @@ func TestShip_ProviderLaunchFailureMidWalk_PerNodeTerminal_OtherProviderProceeds
 	pool.register(awsSource, awsVersion, newFakeApplier())
 	pool.failLaunch(helmSource, helmVersion, fmt.Errorf("dial tcp: connection refused"))
 
-	sealed, err := Ship(context.Background(), l, pool, "", p)
+	sealed, err := Ship(context.Background(), l, pool, p)
 	if err != nil {
 		t.Fatalf("ship: %v", err)
 	}
@@ -166,7 +166,7 @@ func TestShip_ProviderLaunchFailureMidWalk_PerNodeTerminal_OtherProviderProceeds
 	pool2 := newFakeApplierPool()
 	pool2.register(awsSource, awsVersion, newFakeApplier()) // a fresh instance -- must never be asked to do anything for "main"
 	pool2.register(helmSource, helmVersion, newFakeApplier())
-	sealed2, err := Ship(context.Background(), l, pool2, "", p)
+	sealed2, err := Ship(context.Background(), l, pool2, p)
 	if err != nil {
 		t.Fatalf("re-ship: %v", err)
 	}
@@ -203,7 +203,7 @@ func TestShip_KillBetweenProviders_RerunLaunchesSecondProviderFresh(t *testing.T
 	poolAttempt1.register(awsSource, awsVersion, awsFake)
 	poolAttempt1.failLaunch(helmSource, helmVersion, fmt.Errorf("killed before launch"))
 
-	sealed1, err := Ship(context.Background(), l, poolAttempt1, "", p)
+	sealed1, err := Ship(context.Background(), l, poolAttempt1, p)
 	if err != nil {
 		t.Fatalf("ship attempt 1: %v", err)
 	}
@@ -225,7 +225,7 @@ func TestShip_KillBetweenProviders_RerunLaunchesSecondProviderFresh(t *testing.T
 	helmFake := newFakeApplier()
 	poolAttempt2.register(helmSource, helmVersion, helmFake)
 
-	sealed2, err := Ship(context.Background(), l, poolAttempt2, "", p)
+	sealed2, err := Ship(context.Background(), l, poolAttempt2, p)
 	if err != nil {
 		t.Fatalf("ship attempt 2: %v", err)
 	}
@@ -344,7 +344,7 @@ func TestShip_PerProviderFreshness_OneProviderDriftsOtherDoesNot(t *testing.T) {
 	pool.register(awsSource, awsVersion, awsFake)
 	pool.register(helmSource, helmVersion, helmFake)
 
-	sealed, err := Ship(context.Background(), l, pool, "", p)
+	sealed, err := Ship(context.Background(), l, pool, p)
 	if err != nil {
 		t.Fatalf("ship: %v", err)
 	}

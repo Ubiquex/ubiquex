@@ -125,7 +125,7 @@ func (w *roleStack) edit(id, attr string, value any) {
 
 func (w *roleStack) ship(p *core.Proposal) *core.ApplyRecord {
 	w.Helper()
-	rec, err := Ship(context.Background(), w.l, SingleApplierPool(w.h, nil), "", p)
+	rec, err := Ship(context.Background(), w.l, SingleApplierPool(w.h, nil), p)
 	if err != nil {
 		w.Fatal(err)
 	}
@@ -372,7 +372,7 @@ func TestShipDestroy_UnreadableTargetStopsTheChange(t *testing.T) {
 	t.Run("the provider does not start", func(t *testing.T) {
 		w := newRoleStack(t)
 		p := w.accept(w.resolve(destroyAll))
-		rec, err := Ship(context.Background(), w.l, brokenPool{errors.New("no such binary")}, "", p)
+		rec, err := Ship(context.Background(), w.l, brokenPool{errors.New("no such binary")}, p)
 		if err != nil {
 			t.Fatal(err)
 		}

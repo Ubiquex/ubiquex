@@ -82,20 +82,8 @@ func (p *Proposal) RecordsGone(addr Address) bool {
 	return ok && action == ReconcileGone && at == addr
 }
 
-// ReadThrough is the source of the provider that p, a reconcile, read addr
-// through, or "".
-func (p *Proposal) ReadThrough(addr Address) string {
-	for _, in := range p.Resolution.Inputs {
-		if in.Kind == inputKindReconcile && in.Resource == addr.String() {
-			return in.From
-		}
-	}
-	return ""
-}
-
 // ReadWith is the provider, with its version, that the read of addr that p was
-// made from went through. It is nil if p says none, as one from before UBI-381
-// does.
+// made from went through. It is nil if p says none.
 func (p *Proposal) ReadWith(addr Address) *ProviderRef {
 	for i := range p.Resolution.Inputs {
 		if in := &p.Resolution.Inputs[i]; in.Provider != nil && in.Resource == addr.String() {

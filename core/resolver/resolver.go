@@ -203,7 +203,7 @@ type ProviderHint struct {
 //
 // Exported (2026-07-18, UBI-43 session 5) for `ubx scan`'s and
 // `ubx scan --all`'s own multi-provider fleet-grouping (cli/scanfleet.go,
-// cli/scanall.go): a legacy/adopted Fleet entry with no recorded provider
+// cli/scanall.go): an adopted Fleet entry with no recorded provider
 // of its own needs its provider inferred fresh by type, the identical
 // mechanism a brand-new resource's own resolve already uses -- one
 // mechanism, reused, not a second one invented in cli/.
@@ -1025,7 +1025,7 @@ func keepsProvider(l *core.Ledger, providers []DeclaredProvider, addr core.Addre
 	if err != nil {
 		return fmt.Errorf("resolve %s: %w", addr, err)
 	}
-	if recorded == "" || chosen.Source == "" || recorded == chosen.Source {
+	if recorded == "" || recorded == chosen.Source {
 		return nil
 	}
 	for _, p := range providers {
@@ -1279,6 +1279,7 @@ func resolveOnce(l *core.Ledger, providers []DeclaredProvider, intent *IntentFil
 			Resource:     e.addr.String(),
 			ObservedHash: hash,
 			Lookup:       resolvedLookupBytes,
+			Provider:     e.provider.Ref(),
 		})
 	}
 

@@ -7,23 +7,18 @@ import (
 )
 
 // TestStackProviders_Check: what a plan names is compared with what the stack
-// has now. What either of them does not know is not, and neither is a provider
-// that the stack does not have.
+// has now. A provider that the stack does not have is not. One that names none is
+// refused.
 func TestStackProviders_Check(t *testing.T) {
 	stack := StackProviders{
 		"aws":           {Source: "aws", Version: "1.5.0", Schema: "ubiquex/aws"},
 		"hashicorp/aws": {Source: "hashicorp/aws", Version: "6.61.0"},
-		"unpinned":      {Source: "unpinned"},
 	}
 	for _, c := range []struct {
 		planned *ProviderRef
 		says    string // "" if it is fine
 	}{
-		{nil, ""},
 		{&ProviderRef{Source: "aws", Version: "1.5.0", Schema: "ubiquex/aws"}, ""},
-		{&ProviderRef{Source: "aws"}, ""},
-		{&ProviderRef{Source: "aws", Version: "1.5.0"}, ""},
-		{&ProviderRef{Source: "unpinned", Version: "1.0.0"}, ""},
 		{&ProviderRef{Source: "other", Version: "1.0.0"}, ""},
 		{&ProviderRef{Source: "aws", Version: "1.4.0", Schema: "ubiquex/aws"}, `provider "aws" is pinned to ubiquex/aws 1.5.0 now, and was pinned to ubiquex/aws 1.4.0 then`},
 		{&ProviderRef{Source: "aws", Version: "1.5.0", Schema: "acme/aws"}, `provider "aws" is pinned to ubiquex/aws 1.5.0 now, and was pinned to acme/aws 1.5.0 then`},
@@ -37,11 +32,13 @@ func TestStackProviders_Check(t *testing.T) {
 			t.Errorf("nothing is known of the stack, %+v: %v", c.planned, err)
 		}
 	}
-	if err := stack.Check(&ProviderRef{}); !errors.Is(err, ErrUnnamedProvider) {
-		t.Errorf("one with no name: %v", err)
-	}
-	if err := (StackProviders{"": {}}).Check(&ProviderRef{}); err != nil {
-		t.Errorf("the only provider there is has no name either: %v", err)
+	for _, unnamed := range []*ProviderRef{nil, {}, {Version: "1.5.0"}, {Source: "aws"}, {Source: "other"}} {
+		if err := stack.Check(unnamed); !errors.Is(err, ErrNoProviderNamed) {
+			t.Errorf("%+v: %v", unnamed, err)
+		}
+		if err := StackProviders(nil).Check(unnamed); err != nil {
+			t.Errorf("nothing is known of the stack, %+v: %v", unnamed, err)
+		}
 	}
 	if !stack.Declares("aws") || stack.Declares("other") || !StackProviders(nil).Declares("other") || (StackProviders{}).Declares("aws") {
 		t.Error("Declares")

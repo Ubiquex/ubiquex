@@ -127,7 +127,7 @@ func TestDeclaredProvidersForInference_LaunchFailure_Propagates(t *testing.T) {
 
 // TestDeclaredProvidersForInference_ResolvedVersions_PrecedenceReachesInferProvider
 // proves the same real precedence rule loadResolveProviders enforces for
-// `ubx resolve` also reaches the legacy/adopted-Fleet-entry inference
+// `ubx resolve` also reaches the adopted-Fleet-entry inference
 // path scanall.go/scanfleet.go/drift.go/scandiscover.go share
 // (declaredProviders feeding declaredProvidersForInference): a
 // stack declaring "aws" as one of ubx's own and as one of Terraform's
@@ -136,7 +136,7 @@ func TestDeclaredProvidersForInference_LaunchFailure_Propagates(t *testing.T) {
 func TestDeclaredProvidersForInference_ResolvedVersions_PrecedenceReachesInferProvider(t *testing.T) {
 	cfg := &Config{
 		Providers: map[string]map[string]any{
-			"aws": {"schema_source": "cloudformation"},
+			"aws": {"source": "ubiquex/aws", "version": "1.0.0"},
 		},
 		ThirdpartyProviders: map[string]string{
 			"hashicorp/aws": "6.60.0",

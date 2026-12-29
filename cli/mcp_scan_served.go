@@ -419,8 +419,7 @@ func readTarget(ctx context.Context, ledger *core.Ledger, readers *stackReaders,
 // stack's settings pin now, so that a version bump does not hide every
 // resource until each is modified (UBI-335). A source the settings do not
 // have is refused, and so is one of ubx's own providers that has another
-// schema source under the same name now: that is another provider. One
-// recorded before UBI-381 can have no version to compare.
+// schema source under the same name now: that is another provider.
 //
 // Only scan reads this way. apply ships through the exact version a
 // proposal was approved with, and providerPool.Get refuses any other.
@@ -434,9 +433,6 @@ func (r *stackReaders) atPinnedVersion(recorded *core.ProviderRef) (*core.Provid
 	}
 	if recorded.Schema != "" && now.Schema != "" && recorded.Schema != now.Schema {
 		return nil, fmt.Errorf("the ledger recorded %s as provider %s for this resource, and the stack has %s under that name now", recorded.Schema, recorded.Source, now.Schema)
-	}
-	if recorded.Version == "" {
-		return recorded, nil
 	}
 	return &now, nil
 }

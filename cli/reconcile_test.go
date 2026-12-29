@@ -747,8 +747,8 @@ func TestReconcile_ReadsWithTheRecordedLookup(t *testing.T) {
 	if reads := l.take(); !strings.HasPrefix(reads, "two fake_widget ") || !strings.Contains(reads, `"id":"made-id"`) || strings.Contains(reads, "one ") {
 		t.Errorf("read by %q", reads)
 	}
-	if got := p.ReadThrough(paymentsAddr("fake_widget", "made")); !strings.Contains(got, "two") {
-		t.Errorf("it records that it was read through %q", got)
+	if got := p.ReadWith(paymentsAddr("fake_widget", "made")); got == nil || !strings.Contains(got.Source, "two") {
+		t.Errorf("it records that it was read through %+v", got)
 	}
 
 	// The check at the approval reads it in the same way.

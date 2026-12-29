@@ -255,7 +255,7 @@ func TestLimits_AProviderThatDoesNotStart(t *testing.T) {
 			pool := &slowPool{SingleApplierPool(c.o, nil), 0, func(int) { c.clock.Move(5 * time.Minute) }}
 			maxParallelShipNodes = 1
 			t.Cleanup(func() { maxParallelShipNodes = maxParallelFromEnv() })
-			rec, err := Ship(c.ctx, c.l, pool, "", p)
+			rec, err := Ship(c.ctx, c.l, pool, p)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -316,7 +316,7 @@ func TestLimits_LooksIntoAnEarlierChange(t *testing.T) {
 			c.interrupted()
 			clock := testclock.New()
 			c.h.readErr = func(string) error { clock.Move(5 * time.Minute); return context.Canceled }
-			rec, err := Ship(WithClock(context.Background(), clock), c.l, c.pool, "", c.p)
+			rec, err := Ship(WithClock(context.Background(), clock), c.l, c.pool, c.p)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -338,7 +338,7 @@ func TestLimits_ADataSourceThatHangs(t *testing.T) {
 	in.DataSources = readLogs.DataSources
 	p := c.accept(c.resolve(in))
 	c.o.onRead = func(string) { c.clock.Move(5 * time.Minute) }
-	_, err := Ship(c.ctx, c.l, SingleApplierPool(c.o, nil), "", p)
+	_, err := Ship(c.ctx, c.l, SingleApplierPool(c.o, nil), p)
 	if err == nil || err.Error() != "ship: nothing was applied: starting the provider, reading and planning took longer than 5 minutes" {
 		t.Errorf("%v", err)
 	}
@@ -466,7 +466,7 @@ func TestLedgerCannotBeWritten(t *testing.T) {
 			c.l = core.OpenStore(store)
 			p := c.accept(c.resolve(widgets("create", "a")))
 			store.left = tt.writes
-			_, err := Ship(c.ctx, c.l, SingleApplierPool(c.o, nil), "", p)
+			_, err := Ship(c.ctx, c.l, SingleApplierPool(c.o, nil), p)
 			if err == nil || !strings.HasPrefix(err.Error(), tt.want) || c.o.sent.Load() != tt.sent {
 				t.Fatalf("%d sent: %v", c.o.sent.Load(), err)
 			}
@@ -474,7 +474,7 @@ func TestLedgerCannotBeWritten(t *testing.T) {
 				t.Errorf("%v", err)
 			}
 			store.left = 1000
-			_, err = Ship(c.ctx, c.l, SingleApplierPool(c.o, nil), "", p)
+			_, err = Ship(c.ctx, c.l, SingleApplierPool(c.o, nil), p)
 			if again := errors.Is(err, ErrCreateResultUnknown); again != (tt.sent == 1) {
 				t.Errorf("the next one: %v", err)
 			}
@@ -502,7 +502,7 @@ func TestLedgerCannotBeWritten_NothingIsSent(t *testing.T) {
 					}
 				}
 				store.left = writes
-				_, err := Ship(c.ctx, c.l, SingleApplierPool(c.o, nil), "", p)
+				_, err := Ship(c.ctx, c.l, SingleApplierPool(c.o, nil), p)
 				if err == nil {
 					break
 				}

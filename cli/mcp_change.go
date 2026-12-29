@@ -557,7 +557,7 @@ const applyToolDescription = "Apply a planned change once a human has approved i
 	"That goes only for what this change has not applied yet, and a change to another attribute does not matter. " +
 	"The stack's settings are read again once no other apply of the stack can run, and stay as they are until this one ends. They still have to have each provider in the version that the change was planned with, and one of ubx's own with the same source. If not, the refusal names both versions, and says to plan again or to go back to the old one. " +
 	"A settings proposal took effect when it was approved: apply does nothing for it, and note says whether its settings are in effect. " +
-	"A change that an older ubx planned without a version is not refused for that. " +
+	"A change that names no provider or no version is refused too. " +
 	"For a drift_revert, a change that puts back what the ledger recorded, it is the lookup and the values it puts back; its before values are what a scan read, and are not checked against the ledger. " +
 	"That one is refused if the resource has changed again since it was planned, and the refusal says to plan again. " +
 	"A drift_adopt, which reconcile makes for keep, took effect when it was approved: apply does nothing for it and says so. One that records a resource as gone is refused if the resource is there. " +
@@ -731,7 +731,7 @@ func applyProposal(ctx context.Context, served *servedStack, ledger *core.Ledger
 	}
 	defer pool.Close()
 
-	sealed, err := executor.Ship(ctx, ledger, pool, "", p, secrets.option(ctx))
+	sealed, err := executor.Ship(ctx, ledger, pool, p, secrets.option(ctx))
 	if errors.Is(err, executor.ErrAlreadyApplied) {
 		attempts, aerr := ledger.ApplyAttempts(p.ID)
 		if aerr != nil {
