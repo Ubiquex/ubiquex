@@ -28,7 +28,7 @@ import (
 // hold bytes they made: VerifyLoopbackAcceptance re-renders a recorded
 // approval by the rules its own bytes name, so an approval does not stop
 // checking out because the page was improved after it.
-const RendererVersion = rendererV14
+const RendererVersion = rendererV15
 
 const (
 	rendererV1 = "ubx-render proposal/v1"
@@ -75,11 +75,14 @@ const (
 	// rendererV14 says that the stack's settings name its secrets, and don't
 	// say where an audit log is, and not that a config does (UBI-390).
 	rendererV14 = "ubx-render proposal/v14"
+	// rendererV15 says of a provider that ubx does not know its publisher, and
+	// which known one the name looks like (UBI-383).
+	rendererV15 = "ubx-render proposal/v15"
 )
 
 func knownRenderer(version string) bool {
 	switch version {
-	case rendererV1, rendererV2, rendererV3, rendererV4, rendererV5, rendererV6, rendererV7, rendererV8, rendererV9, rendererV10, rendererV11, rendererV12, rendererV13, rendererV14:
+	case rendererV1, rendererV2, rendererV3, rendererV4, rendererV5, rendererV6, rendererV7, rendererV8, rendererV9, rendererV10, rendererV11, rendererV12, rendererV13, rendererV14, rendererV15:
 		return true
 	}
 	return false

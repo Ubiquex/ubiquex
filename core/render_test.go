@@ -191,12 +191,17 @@ func TestRenderProposal_Golden(t *testing.T) {
 	if err != nil || !strings.Contains(string(then), "because the config does not say where it is") {
 		t.Errorf("version 13 does not say what it did: %v\n%s", err, then)
 	}
+	then, err = renderProposalAs(notConfigured, rendererV14)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantGolden(t, filepath.Join("testdata", "render", "proposal.v14.golden"), append(withSettings(rendererV14, goneFixture()), then...))
 	today, err := RenderProposal(notConfigured)
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := append(withSettings(RendererVersion, goneFixture()), today...)
-	path := filepath.Join("testdata", "render", "proposal.v14.golden")
+	path := filepath.Join("testdata", "render", "proposal.v15.golden")
 	if os.Getenv("UBX_UPDATE_GOLDEN") == "1" {
 		if err := os.WriteFile(path, got, 0o644); err != nil {
 			t.Fatal(err)
