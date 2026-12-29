@@ -182,7 +182,7 @@ directory for plans, so --out says where the plan goes.`,
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}
 			}
-			if err := checkMadeWith(targetCfg, targetLedger, np); err != nil {
+			if err := checkPlanned(targetCfg, targetLedger, np); err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}
 			}
 

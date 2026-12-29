@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -109,6 +110,7 @@ func TestLedgerName(t *testing.T) {
 // credentials in it, and accepting it would record them.
 func TestAccept_RefusesCredentials(t *testing.T) {
 	const address = "s3://u:secret@acme/billing/"
+	resource := Address{Stack: "payments", Type: "fake_widget", Name: "a"}
 	proposals := map[string]func(*Proposal){
 		"a pin": func(p *Proposal) {
 			p.Resolution.Inputs = []ResolutionInput{{Kind: "cross_stack_pin", Resource: "billing.t.n", LedgerDir: address}}
@@ -118,6 +120,18 @@ func TestAccept_RefusesCredentials(t *testing.T) {
 		},
 		"a promotion": func(p *Proposal) {
 			p.Intent.Sources = append(p.Intent.Sources, IntentSource{Kind: "promotion", Ref: "x", Base: address})
+		},
+		"a create": func(p *Proposal) {
+			p.Delta.Creates = []json.RawMessage{json.RawMessage(`{"stack":"payments","type":"fake_widget","name":"a","config":{"name":"a"},"sources":[{"kind":"document","ref":"a.md"},{"kind":"promotion","base":"` + address + `"}]}`)}
+			p.BlastRadius.Creates = 1
+		},
+		"a modify": func(p *Proposal) {
+			p.Delta.Modifies = []Modification{{Target: resource, Sources: []IntentSource{{Kind: "promotion", Base: address}}}}
+			p.BlastRadius.Modifies, p.Resolution.Inputs = 1, []ResolutionInput{{Kind: "live_state", Resource: resource.String(), ObservedHash: "x", Lookup: json.RawMessage(`{"id":"1"}`)}}
+		},
+		"a destroy": func(p *Proposal) {
+			p.Delta.Destroys = []DestroyEntry{{Address: resource, State: json.RawMessage(`{}`), Sources: []IntentSource{{Kind: "promotion", Base: address}}}}
+			p.BlastRadius.Destroys, p.Resolution.Inputs = 1, []ResolutionInput{{Kind: "destroy_target", Resource: resource.String(), ObservedHash: "x", Lookup: json.RawMessage(`{"id":"1"}`)}}
 		},
 		"an address that does not parse": func(p *Proposal) {
 			p.Resolution.Inputs = []ResolutionInput{{Kind: "cross_stack_pin", Resource: "billing.t.n", LedgerDir: "s3://u:%zzsecret@acme"}}

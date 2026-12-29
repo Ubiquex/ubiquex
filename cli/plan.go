@@ -226,7 +226,7 @@ record the approval on its own and "ubx ship <hash>" later.`,
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: %w", err)}
 			}
-			if err := checkMadeWith(cfg, ledger, p); err != nil {
+			if err := checkPlanned(cfg, ledger, p); err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: %w", err)}
 			}
 

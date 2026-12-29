@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"maps"
 	"net/url"
 	"path/filepath"
 	"slices"
@@ -443,4 +444,40 @@ func TestKnownDependents_NoCredentials(t *testing.T) {
 		t.Fatalf("it was planned:\n%s", out)
 	}
 	requireNoCredentials(t, "ubx plan", out+err.Error())
+}
+
+// TestPlan_RefusesALoginInASource: an author can write a ledger's address with its
+// login into a source, of the change or of one resource. Nothing is planned then,
+// and no file and no answer has the login.
+func TestPlan_RefusesALoginInASource(t *testing.T) {
+	root, addr := servedFixtureStack(t)
+	h := newChangeHarnessFor(t, root, addr)
+	source := []any{obj{"kind": "promotion", "ref": nobodysID, "base": billingOpened}}
+	widget := func(name, op string) obj {
+		return obj{"type": "fake_widget", "name": name, "op": op, "config": obj{"name": name + "-2"}, "sources": source}
+	}
+	for what, c := range map[string]obj{
+		"the change": {"intent": obj{"summary": "add b", "sources": source}, "resources": []any{obj{"type": "fake_widget", "name": "b", "op": "create", "config": obj{"name": "b"}}}},
+		"a create":   {"intent": obj{"summary": "add b"}, "resources": []any{widget("b", "create")}},
+		"a modify":   {"intent": obj{"summary": "change it"}, "resources": []any{widget(addr[strings.LastIndex(addr, ".")+1:], "modify")}},
+	} {
+		t.Run(what, func(t *testing.T) {
+			before := snapshot(t, root)
+			said := callToolError(t, h.session, "plan", planArgs("payments", c))
+			saysAll(t, "plan", said, []string{"the source promotion", "has credentials in a ledger address"})
+			requireNoCredentials(t, "plan", said)
+
+			c["stack"], c["kind"], c["schema_version"] = "payments", "ubx:intent/v1", 1
+			for _, verb := range []string{"plan", "resolve"} {
+				out, err := runUbx(t, nil, verb, jsonFile(t, c), "--ledger", root)
+				if exitCode(err) != 2 || !strings.Contains(errText(err), "has credentials in a ledger address") {
+					t.Errorf("ubx %s: %v\n%s", verb, err, out)
+				}
+				requireNoCredentials(t, "ubx "+verb, out+errText(err))
+			}
+			if after := snapshot(t, root); !maps.Equal(after, before) {
+				t.Errorf("files before %q, and after %q", slices.Sorted(maps.Keys(before)), slices.Sorted(maps.Keys(after)))
+			}
+		})
+	}
 }

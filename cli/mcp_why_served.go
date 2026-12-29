@@ -758,8 +758,8 @@ func weakestVerdict(records []whyServedRecord, decided map[int]bool) (string, st
 	return verdict, detail
 }
 
-// withoutCredentials is s as why returns it. The author of a
-// change can write a source of a resource with a login in base.
+// withoutCredentials is s as why returns it. No plan and no entry of a ledger has
+// a login there (core.Proposal.CheckNoCredentials), so this is a second line.
 func withoutCredentials(s core.IntentSource) core.IntentSource {
 	s.Base = core.LedgerName(s.Base)
 	return s
