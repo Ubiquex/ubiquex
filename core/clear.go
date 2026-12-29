@@ -43,7 +43,6 @@ type clearPlaces struct {
 	learned map[string]bool     // what LearnSensitive has looked for
 	salt    []byte
 	unsaved []byte // SaltToLook's, if the store has none
-	newer   string // a field in clearPlacesFile that this ubx does not know, or ""
 }
 
 // clearPlacesFile is what is kept beside the ledger. It has names only.
@@ -53,8 +52,9 @@ type clearPlacesFile struct {
 }
 
 // ErrClearPlacesNewerFormat means that a clearPlacesFile has something that this
-// ubx does not know, and was not written for that.
-var ErrClearPlacesNewerFormat = errors.New("it was made by a newer ubx")
+// ubx does not know. What it hides is not known then, so nothing of the ledger
+// that it could be about is shown, and the file is not written.
+var ErrClearPlacesNewerFormat = errors.New("was made by a newer ubx")
 
 const clearPlacesComment = "This ledger holds values of sensitive attributes in clear. ubx hides them wherever it shows the ledger, by this list of the attributes of each type. They have to be rotated. Keep this file with the ledger."
 
@@ -68,11 +68,14 @@ func (l *Ledger) loadClearPlaces() error {
 	}
 	var f clearPlacesFile
 	if found {
+		if field, ok := unknownField(raw, new(clearPlacesFile)); ok {
+			return fmt.Errorf("the list of the sensitive attributes this ledger holds in clear (.ubx/sensitive.json) %w: it has the field %s, which this ubx does not know. "+
+				"It could show values that the newer one hides, so nothing is shown and the list is left as it is. This does not mean that somebody changed the ledger. Upgrade ubx and run the command again", ErrClearPlacesNewerFormat, field)
+		}
 		if err := json.Unmarshal(raw, &f); err != nil {
 			return fmt.Errorf("the list of the sensitive attributes this ledger holds in clear (.ubx/sensitive.json) can't be read, so nothing is shown: %w. Restore it from version control, or delete it and run `ubx scan` on the stack", err)
 		}
 	}
-	l.clear.newer, _ = unknownField(raw, new(clearPlacesFile))
 	l.clear.types, l.clear.loaded = f.Types, true
 	if l.clear.types == nil {
 		l.clear.types = map[string][]string{}
@@ -122,10 +125,6 @@ type SensitivePlacer interface {
 // as SensitivePlacer does. If the ledger holds the value of one of them,
 // every reader of this ledger gets a fingerprint in its place from now on. A
 // ledger that holds none is not written to.
-//
-// Nor is a list that a newer ubx wrote with a field that this one does not know
-// (ErrClearPlacesNewerFormat). Writing it without the field could show what that
-// ubx hides, and what the field means for the rest of the list is not known here.
 func (l *Ledger) LearnSensitive(byType map[string][]string) error {
 	if l == nil || l.clear == nil {
 		return nil
@@ -168,10 +167,6 @@ func (l *Ledger) LearnSensitive(byType map[string][]string) error {
 	}
 	if !changed {
 		return nil
-	}
-	if l.clear.newer != "" {
-		return fmt.Errorf("this ledger holds values of sensitive attributes in clear (%s), and the list that hides them has to be written, but was not: %w. .ubx/sensitive.json has the field %s, which this ubx does not know and would leave out, and then values that the newer one hides could be shown. Upgrade ubx and run the command again",
-			found[0].Address, ErrClearPlacesNewerFormat, l.clear.newer)
 	}
 	raw, err := json.MarshalIndent(clearPlacesFile{Comment: clearPlacesComment, Types: l.clear.types}, "", "  ")
 	if err != nil {
