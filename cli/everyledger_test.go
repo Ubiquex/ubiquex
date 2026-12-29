@@ -406,7 +406,7 @@ func TestShip_AHandMadePlanOnANewLedger(t *testing.T) {
 	if exitCode(err) != 2 {
 		t.Errorf("%v\n%s", err, out)
 	}
-	saysAll(t, "ship", errText(err), []string{"nothing was accepted or applied", "has nothing in it"})
+	saysAll(t, "ship", errText(err), []string{"nothing was accepted or applied", "has nothing in it", "ubx init --ledger"})
 	if got := s.entries(t); len(got) > 0 {
 		t.Errorf("the ledger has %q", got)
 	}

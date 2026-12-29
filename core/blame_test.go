@@ -259,7 +259,18 @@ func TestBlame_ShippedCreateGenesis_UsesApplyRecordNotConfig(t *testing.T) {
 	addr := Address{Stack: "payments", Type: "fake_widget", Name: "main"}
 	result := json.RawMessage(`{"id":"computed-id","name":"main","tags":{"team":"payments"}}`)
 
-	accepted := shipChangeCreateForTest(t, l, addr, result, true, true)
+	accepted := shipChangeCreateForTest(t, l, addr, result, false, true)
+	// It was applied a while after it was planned.
+	const appliedAt = "2031-02-03T04:05:06Z"
+	attempts, err := l.ApplyAttempts(accepted.ID)
+	if err != nil || len(attempts) != 1 {
+		t.Fatal(attempts, err)
+	}
+	done := attempts[0].Resources[0].Transitions
+	done[len(done)-1].At = appliedAt
+	if _, err := l.SealApply(attempts[0], ApplySummary{Outcome: "applied", StartedAt: appliedAt, FinishedAt: appliedAt, ResourcesApplied: 1}); err != nil {
+		t.Fatal(err)
+	}
 
 	blame, err := Blame(l, addr)
 	if err != nil {
@@ -280,8 +291,8 @@ func TestBlame_ShippedCreateGenesis_UsesApplyRecordNotConfig(t *testing.T) {
 		if e.Kind != KindChange {
 			t.Errorf("%s.Kind = %q, want %q", path, e.Kind, KindChange)
 		}
-		if e.SetAt == "" {
-			t.Errorf("%s.SetAt is empty, want the real apply timestamp", path)
+		if e.SetAt != appliedAt {
+			t.Errorf("%s.SetAt = %q, want the time it was applied", path, e.SetAt)
 		}
 	}
 	// "id" is computed -- shipChangeCreateForTest's own node config never

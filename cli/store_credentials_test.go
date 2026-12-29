@@ -3,9 +3,13 @@ package cli
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -444,6 +448,48 @@ func TestKnownDependents_NoCredentials(t *testing.T) {
 		t.Fatalf("it was planned:\n%s", out)
 	}
 	requireNoCredentials(t, "ubx plan", out+err.Error())
+}
+
+// TestPromote_RefusesALoginInASource: the program that promote runs again can
+// name sources too.
+func TestPromote_RefusesALoginInASource(t *testing.T) {
+	requireDeno(t)
+	dir := filepath.Dir(sdkResolveTSEntryPath)
+	program, err := os.ReadFile(sdkResolveTSEntryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bindings, err := os.ReadFile(filepath.Join(dir, "bindings.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const summary = `intent({ summary: "add widget1, authored in TypeScript" });`
+	if !strings.Contains(string(program), summary) {
+		t.Fatalf("no intent in\n%s", program)
+	}
+	at := t.TempDir()
+	entry := filepath.Join(at, "create_widget.ts")
+	text := strings.Replace(string(program), summary, fmt.Sprintf(`intent({ summary: "add widget1", sources: [{ kind: "issue", ref: "PAY-1", base: %q }] });`, billingOpened), 1)
+	for path, data := range map[string]string{entry: text, filepath.Join(at, "bindings.ts"): string(bindings)} {
+		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := newRecordedStack(t)
+	source := t.TempDir()
+	sum := sha256.Sum256([]byte(text))
+	id := appendAcceptedProposal(t, source, "payments", []core.IntentSource{{Kind: "document", Ref: entry, ContentHash: "sha256:" + hex.EncodeToString(sum[:])}}).ID
+	s.approve(t, s.settings("1.5.0", "1.4.0", nil))
+	before := snapshot(t, s.root)
+
+	out, err := runUbx(t, nil, "promote", id, "--from", source, "--to", s.root, "--timeout", "60s")
+	if exitCode(err) != 2 || !strings.Contains(errText(err), "has credentials in a ledger address") {
+		t.Errorf("%v\n%s", err, out)
+	}
+	requireNoCredentials(t, "ubx promote", out+errText(err))
+	if after := snapshot(t, s.root); !maps.Equal(after, before) {
+		t.Errorf("files before %q, and after %q", slices.Sorted(maps.Keys(before)), slices.Sorted(maps.Keys(after)))
+	}
 }
 
 // TestPlan_RefusesALoginInASource: an author can write a ledger's address with its

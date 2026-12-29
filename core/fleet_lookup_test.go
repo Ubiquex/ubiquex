@@ -86,6 +86,16 @@ func TestFleet_LookupIsLastLookup(t *testing.T) {
 	}
 	want["mentioned"] = planned("mentioned")
 
+	// An adoption that somebody wrote with two. The first counts, for both.
+	twice := adoptionForTest(t, l, addr("twice"), created)
+	second := twice.Resolution.Inputs[0]
+	second.Lookup = json.RawMessage(`{"id":"second"}`)
+	twice.Resolution.Inputs = append(twice.Resolution.Inputs, second)
+	if _, err := acceptIn(l, twice); err != nil {
+		t.Fatal(err)
+	}
+	want["twice"] = planned("twice")
+
 	compact := func(raw json.RawMessage) string {
 		var v any
 		if err := json.Unmarshal(raw, &v); err != nil {
