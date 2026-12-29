@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -262,6 +263,64 @@ func TestVerifyChain_TruncatedApplyRecord(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("findings = %+v, want a corrupt_apply finding for %s", result.Findings, first.ID)
+	}
+}
+
+// TestApplyRecord_NewerFormat: an apply record with a field that this ubx does
+// not know is refused by whatever reads it. Dropping the field made it look as
+// if somebody had changed the ledger, or, in an apply that did not finish, was
+// not said at all.
+func TestApplyRecord_NewerFormat(t *testing.T) {
+	for name, sealed := range map[string]bool{"finished": true, "not finished": false} {
+		for where, old := range map[string]string{"in the record": `"schema_version"`, "in a resource": `"address"`} {
+			t.Run(name+", "+where, func(t *testing.T) {
+				l := Open(t.TempDir())
+				p, err := Accept(l, sampleProposal())
+				if err != nil {
+					t.Fatal(err)
+				}
+				rec, err := l.BeginApply(p.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				rec.Resources = []*ResourceApply{{Address: Address{Stack: "payments", Type: "t", Name: "n"}}}
+				if err := l.SaveApplyProgress(rec); err != nil {
+					t.Fatal(err)
+				}
+				if sealed {
+					if _, err := l.SealApply(rec, ApplySummary{Outcome: "applied", StartedAt: "t0", FinishedAt: "t1"}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if result, err := VerifyChain(l); err != nil || !result.ChainIntact {
+					t.Fatalf("before the change: %v, %+v", err, result)
+				}
+				path := filepath.Join(l.Dir(), "ledger", "applies", p.ID+".attempt-1.apply.json")
+				raw, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				changed := strings.Replace(string(raw), old, `"later": 1, `+old, 1)
+				if changed == string(raw) {
+					t.Fatalf("no %s in %s", old, raw)
+				}
+				if err := os.WriteFile(path, []byte(changed), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				for what, read := range map[string]func() error{
+					"VerifyChain":   func() error { _, err := VerifyChain(l); return err },
+					"ApplyAttempts": func() error { _, err := l.ApplyAttempts(p.ID); return err },
+					"ReadApply":     func() error { _, err := l.ReadApply(p.ID, 1); return err },
+					"BeginApply":    func() error { _, err := l.BeginApply(p.ID); return err },
+				} {
+					err := read()
+					if !errors.Is(err, ErrApplyRecordNewerFormat) || errors.Is(err, ErrCorruptApplyRecord) ||
+						!strings.Contains(err.Error(), `"later"`) || !strings.Contains(err.Error(), "Upgrade ubx") {
+						t.Errorf("%s says %v", what, err)
+					}
+				}
+			})
+		}
 	}
 }
 

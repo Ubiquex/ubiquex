@@ -514,6 +514,28 @@ func TestNewerProposalFile(t *testing.T) {
 	}
 }
 
+// TestNewerApplyRecord: an apply record from a newer ubx is not taken for one
+// that somebody changed. ubx verify can't check the ledger then, and says so.
+func TestNewerApplyRecord(t *testing.T) {
+	h := vaultStack(t)
+	withConfigSearchDir(t, h.root)
+	hash := vaultApplied(t, h, change("add b", vault("create", obj{"note": "one"})))
+	path := filepath.Join(h.root, "ledger", "applies", hash+".attempt-1.apply.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, path, strings.Replace(string(raw), `"attempt": 1`, `"later": 1, "attempt": 1`, 1))
+	for _, args := range [][]string{{"verify"}, {"verify", "--json"}, {"ship", hash, "--yes"}} {
+		out, err := runUbx(t, nil, append(args, "--ledger-dir", h.root)...)
+		msg := out + errText(err)
+		saysAll(t, strings.Join(args[:1], " "), msg, []string{"newer ubx", `"later"`, "Upgrade ubx"})
+		if exitCode(err) != 2 || strings.Contains(msg, "BROKEN") || strings.Contains(msg, "mismatch") {
+			t.Errorf("ubx %v: %v\n%s", args, err, msg)
+		}
+	}
+}
+
 func TestCheckoutNote(t *testing.T) {
 	const repo = "/home/someone/ubx-provider-dynamic"
 	for want, note := range map[string]string{
