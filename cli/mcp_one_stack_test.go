@@ -28,12 +28,12 @@ import (
 // stack and no other. The check is made at startup and again on every
 // open, a neighbour's included.
 
-// requireSharedRefusal checks one refusal: it is stack's, it says the CLI
-// still works, it says nothing about the other stack, and it suggests no
+// requireSharedRefusal checks one refusal: it is stack's, it says what
+// still reads the ledger, it says nothing about the other stack, and it suggests no
 // way of separating the two, because there is none.
 func requireSharedRefusal(t *testing.T, what, msg, stack string, others ...string) {
 	t.Helper()
-	for _, want := range []string{`the ledger of stack "` + stack + `" holds proposals of another stack`, "ubx mcp serves only single-stack ledgers", "the ubx CLI still works on this ledger"} {
+	for _, want := range []string{`the ledger of stack "` + stack + `" holds proposals of another stack`, "ubx mcp serves only single-stack ledgers", "`ubx verify` and `ubx stats` still read this ledger"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("%s: the refusal does not say %q:\n%s", what, want, msg)
 		}
@@ -54,7 +54,7 @@ func TestMCPStartup_SharedLedgerIsRefusedBeforeTheHandshake(t *testing.T) {
 		t.Helper()
 		out, err := runUbx(t, nil, append([]string{"mcp"}, args...)...)
 		requireExitCode(t, err, 2, out)
-		for _, want := range []string{root, fmt.Sprintf("other than %q", stack), "ubx mcp serves only single-stack ledgers", "The ubx CLI still works on this one"} {
+		for _, want := range []string{root, fmt.Sprintf("other than %q", stack), "ubx mcp serves only single-stack ledgers", "`ubx verify` and `ubx stats` still read it"} {
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("%s: the error does not say %q:\n%s", what, want, err)
 			}
@@ -83,7 +83,7 @@ func TestMCPStartup_TwoRootsWithOneLedgerAreRefused(t *testing.T) {
 		t.Helper()
 		out, err := runUbx(t, nil, "mcp", "--serve", a, "--serve", b)
 		requireExitCode(t, err, 2, out)
-		for _, want := range []string{a, b, "have the same ledger", "ubx mcp serves only single-stack ledgers", "The ubx CLI still works"} {
+		for _, want := range []string{a, b, "have one ledger", "ubx mcp serves only single-stack ledgers", "`ubx verify` and `ubx stats` still read it"} {
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("%s: the error does not say %q:\n%s", what, want, err)
 			}
@@ -130,15 +130,7 @@ func TestMCPStartup_RemoteLedgerHoldingAnotherStackIsRefused(t *testing.T) {
 // remoteStacks set up.
 func putInRemote(t *testing.T, chain, stack string) {
 	t.Helper()
-	uri, err := ledgerstore.WithStack(remoteStoreName, chain)
-	if err != nil {
-		t.Fatal(err)
-	}
-	store, _, err := openRemoteLedgerStore(context.Background(), uri)
-	if err != nil {
-		t.Fatal(err)
-	}
-	l := core.OpenStore(store)
+	l := openAt(t, remoteBase+"/"+chain+"/")
 	head, err := l.Head()
 	if err != nil || head == "" {
 		t.Fatalf("fixture: %s has no remote ledger: %q, %v", chain, head, err)
@@ -149,8 +141,8 @@ func putInRemote(t *testing.T, chain, stack string) {
 }
 
 // TestMCPStartup_UnreadableLedgerStillStarts: a ledger that cannot be read
-// is not a shared one. The server starts as it did, says so, and the calls
-// give the error.
+// is not a shared one. The server starts if it is told the name, says so, and the
+// calls give the error. Without the name it does not know what it serves.
 func TestMCPStartup_UnreadableLedgerStillStarts(t *testing.T) {
 	roots, _ := remoteStacks(t, "payments")
 	open := openRemoteLedgerStore
@@ -158,7 +150,12 @@ func TestMCPStartup_UnreadableLedgerStillStarts(t *testing.T) {
 		return nil, nil, errors.New("the store is unreachable")
 	}
 	var warned bytes.Buffer
-	served, err := loadServedSet([]string{roots["payments"]}, ubxParts(), &warned)
+	if _, err := loadServedSet([]string{roots["payments"]}, ubxParts(), &warned); err == nil {
+		t.Error("it starts, and nothing says what it serves")
+	} else {
+		saysAll(t, "the refusal", err.Error(), []string{"the store is unreachable", "--serve <name>=" + roots["payments"]})
+	}
+	served, err := loadServedSet([]string{"payments=" + roots["payments"]}, ubxParts(), &warned)
 	if err != nil {
 		t.Fatalf("a store that does not answer stopped the server: %v", err)
 	}
@@ -448,16 +445,16 @@ func TestMCPApproval_ChangeOutsideTheStackIsRefused(t *testing.T) {
 func TestMCPApproval_ChangeOutsideTheStackOpensNoOtherLedger(t *testing.T) {
 	roots, opened := remoteStacks(t, "payments", "billing")
 	h := newChangeHarnessForRoots(t, roots["payments"], roots["billing"])
-	head, err := secretLedger(t, roots["payments"], "payments").Head()
+	head, err := openAt(t, roots["payments"]).Head()
 	if err != nil {
 		t.Fatal(err)
 	}
 	p := stackChange("billing", head, "invoice")
 	p.Stack = "payments"
-	p.Resolution.Inputs = []core.ResolutionInput{{Kind: "cross_stack_pin", Resource: "billing.fake_widget.main", ObservedHash: "sha256:01", PinnedHead: nobodysID, LedgerDir: remoteStoreName + "/billing/"}}
+	p.Resolution.Inputs = []core.ResolutionInput{{Kind: "cross_stack_pin", Resource: "billing.fake_widget.main", ObservedHash: "sha256:01", PinnedHead: nobodysID, LedgerDir: remoteBase + "/billing/"}}
 	*opened = nil
 	_, body := getPage(t, h.page.URL()+"/approve/payments/"+h.pending(t, p))
-	if !strings.Contains(body, "creates billing.fake_widget.invoice") || len(*opened) != 0 {
+	if !strings.Contains(body, "creates billing.fake_widget.invoice") || len(openedOf(opened, "billing")) != 0 {
 		t.Errorf("opened %v:\n%s", *opened, body)
 	}
 }
@@ -579,12 +576,12 @@ func TestCLI_StillWorksOnASharedLedger(t *testing.T) {
 	payments, _, _, billingAddr := sharedLedger(t)
 	for _, args := range [][]string{
 		{"verify"},
-		{"verify", "--stack", "payments"},
+		{"verify"},
 		{"stats"},
-		{"scan", "--stack", "payments", "--provider", fakeProviderBinary},
-		{"scan", "--stack", "billing", "--provider", fakeProviderBinary},
+		{"scan", "--provider", fakeProviderBinary},
+		{"scan", "--provider", fakeProviderBinary},
 	} {
-		if out, err := runUbx(t, nil, append(args, "--ledger-dir", payments)...); err != nil {
+		if out, err := runUbx(t, nil, append(args, "--ledger", payments)...); err != nil {
 			t.Errorf("ubx %v: %v\n%s", args, err, out)
 		}
 	}
@@ -597,7 +594,7 @@ func TestCLI_StillWorksOnASharedLedger(t *testing.T) {
 	intent := refExpr(billingAddr)
 	intent["schema_version"], intent["kind"], intent["stack"] = 1, "ubx:intent/v1", "payments"
 	writeIntentFile(t, path, intent)
-	if out, err := runUbx(t, nil, "plan", path, "--provider", fakeProviderBinary, "--ledger-dir", payments); err != nil {
+	if out, err := runUbx(t, nil, "plan", path, "--provider", fakeProviderBinary, "--ledger", payments); err != nil {
 		t.Errorf("ubx plan with a $ref to billing: %v\n%s", err, out)
 	}
 }
@@ -610,8 +607,8 @@ func TestCLI_StillWorksOnASharedLedger(t *testing.T) {
 func TestMCP_LedgersAreOpenedInOnePlace(t *testing.T) {
 	const place = "mcp_ledger.go"
 	openers := map[string]bool{
-		"openLedgerForStack": true, "openRemoteLedgerStore": true,
-		"core.Open": true, "core.OpenRef": true, "core.OpenStore": true, "core.OpenStoreForStack": true,
+		".open": true, "openLedgerNamed": true, "openStack": true, "openStackAt": true, "openStackAnyway": true, "openStackFor": true, "openRemoteLedgerStore": true,
+		"core.Open": true, "core.OpenRef": true, "core.OpenStore": true, "core.OpenStoreAt": true,
 		"ledgerstore.Open": true, "ledgerstore.New": true,
 		// The CLI's scope, which allows an agent any ledger (UBI-331).
 		"allowAllLedgers": true, "verifyPins": true,
@@ -641,6 +638,9 @@ func TestMCP_LedgersAreOpenedInOnePlace(t *testing.T) {
 				if pkg, ok := n.X.(*ast.Ident); ok {
 					name = pkg.Name + "." + n.Sel.Name
 				}
+				if n.Sel.Name == "open" { // ledgerPlace.open
+					name = ".open"
+				}
 			case *ast.Ident:
 				name = n.Name
 			}
@@ -655,8 +655,8 @@ func TestMCP_LedgersAreOpenedInOnePlace(t *testing.T) {
 			return true
 		})
 	}
-	if !seen["openLedgerForStack"] || !seen["core.OpenRef"] {
-		t.Errorf("%s no longer opens a served stack's ledger and a neighbour's (%v); this test is looking for the wrong names", place, seen)
+	if !seen[".open"] || !seen["core.OpenStoreAt"] {
+		t.Errorf("%s no longer opens a ledger (%v); this test is looking for the wrong names", place, seen)
 	}
 }
 

@@ -44,7 +44,7 @@ func TestAcceptThenWhy(t *testing.T) {
 	acceptCmd := NewRootCmd()
 	acceptCmd.SetOut(acceptOut)
 	acceptCmd.SetErr(acceptOut)
-	acceptCmd.SetArgs([]string{"accept", proposalPath, "--ledger-dir", ledgerDir})
+	acceptCmd.SetArgs([]string{"accept", proposalPath, "--ledger", ledgerDir})
 	if err := acceptCmd.Execute(); err != nil {
 		t.Fatalf("ubx accept: %v\noutput: %s", err, acceptOut.String())
 	}

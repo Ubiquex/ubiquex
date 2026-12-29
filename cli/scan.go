@@ -23,12 +23,11 @@ func newScanCmd() *cobra.Command {
 		providerPath    string
 		source          string
 		providerVersion string
-		stack           string
 		resourceType    string
 		resourceName    string
 		lookup          string
 		providerConfig  string
-		ledgerDir       string
+		ledgerFlag      string
 		out             string
 		timeout         time.Duration
 		noAttribution   bool
@@ -52,8 +51,7 @@ func newScanCmd() *cobra.Command {
 		Use:   "scan",
 		Short: "Compare live resources with the ledger, and with --propose make a plan that settles what differs",
 		Long: `Reads live infrastructure and compares it with the ledger. With --type and --name it reads one
-resource. With a stack alone (--stack, or the one that the ledger or the config names) it reads every resource the ledger
-holds for it.
+resource. Without them it reads every resource that the ledger holds.
 
 A scan only looks, unless you tell it to propose. It shows each resource that changed outside ubx, with
 the values before and after, and saves no plan. --propose adopt makes a plan for each, by which the ledger
@@ -107,16 +105,27 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan: %w", err)}
 			}
-			// Each kind of scan opens the ledger itself, later.
-			imported := ""
-			if tfstatePath != "" {
-				imported = stackFromStateFilename(tfstatePath)
+			if suggestStacks && discover {
+				// For somebody who has no stack yet: it needs neither a
+				// ledger nor a provider.
+				tags, err := parseTagFlags(tagFlags)
+				if err != nil {
+					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --discover: %w", err)}
+				}
+				ctx, cancel := context.WithTimeout(cmd.Context(), timeout)
+				defer cancel()
+				return runScanSuggestStacks(ctx, cmd.OutOrStdout(), scanDiscoverOptions{Tags: tags, Types: discoverTypes, Region: region}, stackTag)
 			}
-			cfg, err := goesByIfNamed(cmd, ledgerDir, stack, imported, file)
+
+			at, ledger, closeLedger, cfg, err := openStack(cmd.Context(), cmd, ledgerFlag, "", file)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan: %w", err)}
 			}
-			applyStackDefault(cmd, &stack, cfg)
+			defer closeLedger()
+			stack, err := stackOf(ledger, at, cfg)
+			if err != nil {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan: %w", err)}
+			}
 			applyProviderDefaults(cmd, &providerPath, &source, &providerVersion, cfg)
 			if err := applyProviderConfigDefault(cmd, &providerConfig, cfg); err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan: %w", err)}
@@ -140,7 +149,7 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 					Stack:           stack,
 					Propose:         propose,
 					OutDir:          outDir,
-					LedgerDir:       ledgerDir,
+					Ledger:          ledger,
 					Config:          cfg,
 					ProviderPath:    providerPath,
 					Source:          source,
@@ -175,7 +184,7 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 					Yes:             yes,
 					Stack:           stack,
 					OutDir:          outDir,
-					LedgerDir:       ledgerDir,
+					Ledger:          ledger,
 					Config:          cfg,
 					ProviderPath:    providerPath,
 					Source:          source,
@@ -186,17 +195,7 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 					Timeout:         timeout,
 					NoAttribution:   noAttribution,
 				}
-				if suggestStacks {
-					return runScanSuggestStacks(ctx, cmd.OutOrStdout(), opts, stackTag)
-				}
-				if stack == "" {
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --discover requires --stack (or --suggest-stacks for a read-only grouping preview first)")}
-				}
 				return runScanDiscover(ctx, cmd.OutOrStdout(), opts)
-			}
-
-			if stack == "" {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan requires --stack (or --all --tfstate <path> for bulk onboarding, or --discover for cloud-side discovery) -- pass --stack or set stack=\"...\" in .ubx/config.hcl. A ledger that has the settings of its stack says it itself")}
 			}
 
 			look := func(one core.Address, lookup json.RawMessage) scanLook {
@@ -213,18 +212,16 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 			// meant to narrow what?) and stays a hard error.
 			if resourceType == "" && resourceName == "" {
 				if jsonOut && !looks {
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --stack %s: --json with --propose is only supported for a single-resource scan -- pass --type and --name to narrow, or leave --propose out for a report on the whole stack", stack)}
+					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan stack %s: --json with --propose is only supported for a single-resource scan -- pass --type and --name to narrow, or leave --propose out for a report on the whole stack", stack)}
+				}
+				if !looks && at.remote() {
+					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan stack %s: --propose for the whole stack keeps its plans in .ubx/plans, and a ledger in a remote store has no directory for them. Scan without --propose, and then propose for one resource with --type, --name and --out <file>", stack)}
 				}
 				if out != "" || outDir != "" {
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --stack %s: --out/--out-dir are only supported for a single-resource scan (--type and --name) -- a scan of a whole stack saves its plans, if --propose asks for them, in .ubx/plans", stack)}
+					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan stack %s: --out/--out-dir are only supported for a single-resource scan (--type and --name) -- a scan of a whole stack saves its plans, if --propose asks for them, in .ubx/plans", stack)}
 				}
 				ctx, cancel := context.WithTimeout(cmd.Context(), timeout)
 				defer cancel()
-				ledger, closeLedger, err := openLedgerForStack(ctx, ledgerDir, stack, cfg)
-				if err != nil {
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --stack %s: %w", stack, err)}
-				}
-				defer closeLedger()
 				if len(cfg.ThirdpartyProviders) > 0 {
 					warnIfLegacyProviderFlagsGiven(cmd, cfg)
 				}
@@ -233,21 +230,15 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 					return look(core.Address{}, nil).run(cmd, st, ledger)
 				}
 				defer warnRecordedInClear(cmd.ErrOrStderr(), ledger)
-				return runScanFleet(ctx, cmd.OutOrStdout(), st, ledger, ledgerDir, stack, propose, noAttribution, cfg, providerPath, source, providerVersion, providerConfig)
+				return runScanFleet(ctx, cmd.OutOrStdout(), st, ledger, at, stack, propose, noAttribution, cfg, providerPath, source, providerVersion, providerConfig)
 			}
 			if resourceType == "" || resourceName == "" {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --stack %s: pass both --type and --name to scan one resource, or neither to scan every resource this stack's ledger already tracks", stack)}
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan stack %s: pass both --type and --name to scan one resource, or neither to scan every resource this stack's ledger already tracks", stack)}
 			}
 			addr := core.Address{Stack: stack, Type: resourceType, Name: resourceName}
 
 			ctx, cancel := context.WithTimeout(cmd.Context(), timeout)
 			defer cancel()
-
-			ledger, closeLedger, err := openLedgerForStack(ctx, ledgerDir, stack, cfg)
-			if err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan %s: %w", addr, err)}
-			}
-			defer closeLedger()
 
 			if looks {
 				adopts, err := scanAdopts(ledger, addr, cmd.Flags().Changed("lookup"))
@@ -531,7 +522,7 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 				if err != nil {
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan %s: %w", addr, err)}
 				}
-				if _, err := writePlanFile(ledgerDir, hash, b); err != nil {
+				if _, err := writePlanFile(at, hash, b); err != nil {
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan %s: %w", addr, err)}
 				}
 				if out != "" {
@@ -545,7 +536,11 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 				}
 				renderScanCard(out2, st, p, hash)
 			}
-			fmt.Fprintf(out2, "\n  saved to plan store            next: %s\n", nextShipHint(hashes, needsConfirm))
+			saved := "saved to plan store"
+			if at.remote() {
+				saved = "not saved          "
+			}
+			fmt.Fprintf(out2, "\n  %s            next: %s\n", saved, at.next(out, hashes, needsConfirm))
 			// A proposal was generated -- new resource or drift -- an
 			// actionable finding, not a failure (UBI-20 exit-code contract).
 			return &ExitCodeError{Code: 1, Err: fmt.Errorf("scan %s: %s, %q proposal(s) generated (see above)", addr, kindLabel, propose)}
@@ -555,12 +550,11 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 	cmd.Flags().StringVar(&providerPath, "provider", "", "path to the provider binary (mutually exclusive with --source)")
 	cmd.Flags().StringVar(&source, "source", "", "provider source address, e.g. hashicorp/aws (mutually exclusive with --provider; requires --provider-version)")
 	cmd.Flags().StringVar(&providerVersion, "provider-version", "", "explicit provider version to acquire, e.g. 6.54.0 (required with --source; no \"latest\" resolution)")
-	cmd.Flags().StringVar(&stack, "stack", "", "stack name the resource(s) belong to (required unless --all, where it defaults to the state file's own basename; falls back to the stack that the ledger's settings, or else .ubx/config, name)")
 	cmd.Flags().StringVar(&resourceType, "type", "", "resource type, e.g. aws_s3_bucket -- pass both --type and --name to scan one resource, or neither to walk every resource this stack's ledger already tracks")
 	cmd.Flags().StringVar(&resourceName, "name", "", "resource name within the stack -- pass both --type and --name to scan one resource, or neither to walk every resource this stack's ledger already tracks")
 	cmd.Flags().StringVar(&lookup, "lookup", "{}", "JSON object identifying the resource to the provider -- the attributes vary by resource type and are frequently not \"id\" (an aws_sqs_queue is identified by queue_url); if the shape is wrong, the error names what this provider expects")
 	cmd.Flags().StringVar(&providerConfig, "provider-config", "{}", "JSON object configuring the provider (e.g. {\"region\":\"us-east-1\"})")
-	cmd.Flags().StringVar(&ledgerDir, "ledger-dir", ".", "root directory containing ledger/ and .ubx/")
+	addLedgerFlag(cmd, &ledgerFlag)
 	cmd.Flags().StringVar(&out, "out", "", "write the generated proposal here too (a single resource only, with --propose or for one to adopt; use --out-dir with --all)")
 	cmd.Flags().DurationVar(&timeout, "timeout", 60*time.Second, "overall timeout for the scan (or the whole --all walk)")
 	cmd.Flags().BoolVar(&noAttribution, "no-attribution", false, "skip audit-log attribution: who changed what drifted, or genesis attribution (who created it) for --discover's own adoption proposals")

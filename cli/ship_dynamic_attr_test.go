@@ -88,14 +88,14 @@ func TestResolveAcceptShip_DynamicAttribute_SurvivesTheRealWire(t *testing.T) {
 	resolvedPath := filepath.Join(ledgerDir, "resolved.json")
 	resolveOut, err := runUbx(t, env, "resolve", intentPath,
 		"--provider", fakeProviderBinary,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--out", resolvedPath,
 	)
 	if err != nil {
 		t.Fatalf("ubx resolve: %v\noutput: %s", err, resolveOut)
 	}
 
-	acceptOut, err := runUbx(t, env, "accept", resolvedPath, "--ledger-dir", ledgerDir)
+	acceptOut, err := runUbx(t, env, "accept", resolvedPath, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx accept: %v\noutput: %s", err, acceptOut)
 	}
@@ -106,7 +106,7 @@ func TestResolveAcceptShip_DynamicAttribute_SurvivesTheRealWire(t *testing.T) {
 	// \"policy_document\": unsupported type dynamic".
 	shipOut, err := runUbx(t, env, "ship", changeID,
 		"--provider", fakeProviderBinary,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 	)
 	if err != nil {
 		t.Fatalf("ubx ship: %v\noutput: %s", err, shipOut)
@@ -122,8 +122,7 @@ func TestResolveAcceptShip_DynamicAttribute_SurvivesTheRealWire(t *testing.T) {
 	// catch that path's own regression on its own.
 	scanOut, _ := runUbx(t, env, "scan",
 		"--provider", fakeProviderBinary,
-		"--ledger-dir", ledgerDir,
-		"--stack", "payments",
+		"--ledger", ledgerDir,
 	)
 	// scan exits nonzero when it has something to report, which is not a
 	// failure of the path under test. An encode failure is, and it says
@@ -159,7 +158,7 @@ func TestResolveAcceptShip_DynamicAttribute_SurvivesTheRealWire(t *testing.T) {
 	reresolvedPath := filepath.Join(ledgerDir, "reresolved.json")
 	reresolveOut, err := runUbx(t, env, "resolve", modifyPath,
 		"--provider", fakeProviderBinary,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--out", reresolvedPath,
 	)
 	if err != nil {

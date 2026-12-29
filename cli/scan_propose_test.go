@@ -34,26 +34,24 @@ func adoptThenDrift(t *testing.T, extraArgs ...string) (ledgerDir, scanOut strin
 
 	_, err := runUbx(t, env, "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "payments",
 		"--type", "fake_widget",
 		"--name", "widget-propose",
 		"--lookup", `{"name":"widget-propose","tags":{"env":"prod"}}`,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--out", filepath.Join(ledgerDir, "adopt.json"),
 	)
 	requireExitCode(t, err, 1, "")
-	if _, err := runUbx(t, env, "accept", filepath.Join(ledgerDir, "adopt.json"), "--ledger-dir", ledgerDir); err != nil {
+	if _, err := runUbx(t, env, "accept", filepath.Join(ledgerDir, "adopt.json"), "--ledger", ledgerDir); err != nil {
 		t.Fatalf("ubx accept (adopt): %v", err)
 	}
 
 	args := append([]string{
 		"scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "payments",
 		"--type", "fake_widget",
 		"--name", "widget-propose",
 		"--lookup", `{"name":"widget-propose","tags":{"env":"prod"}}`,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--no-attribution",
 	}, extraArgs...)
 	scanOut, err = runUbx(t, append(env, "FAKEPROVIDER_EXTRA_TAG=env=staging"), args...)
@@ -92,7 +90,7 @@ func TestScan_ProposeAdopt_GeneratesDriftAdoptOnly(t *testing.T) {
 	// The card's own hash must be a real, ship-able plan-store entry
 	// (finding #6's whole point) -- not just a printed label.
 	hash := mustExtractShipHash(t, out)
-	if _, _, err := resolvePlanHash(ledgerDir, hash); err != nil {
+	if _, _, err := resolvePlanHash(inDir(ledgerDir), hash); err != nil {
 		t.Fatalf("expected the card's own hash %s to resolve in the plan store: %v", hash, err)
 	}
 }
@@ -110,7 +108,7 @@ func TestScan_ProposeRevert_GeneratesDriftRevertOnly(t *testing.T) {
 	}
 
 	hash := mustExtractShipHash(t, out)
-	_, p, err := resolvePlanHash(ledgerDir, hash)
+	_, p, err := resolvePlanHash(inDir(ledgerDir), hash)
 	if err != nil {
 		t.Fatalf("expected the card's own hash %s to resolve in the plan store: %v", hash, err)
 	}
@@ -173,26 +171,24 @@ func TestScan_ProposeBoth_WithOutFlag_Errors(t *testing.T) {
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 	if _, err := runUbx(t, env, "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "payments",
 		"--type", "fake_widget",
 		"--name", "widget-both-out",
 		"--lookup", `{"name":"widget-both-out","tags":{"env":"prod"}}`,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--out", filepath.Join(ledgerDir, "adopt.json"),
 	); exitCode(err) != 1 {
 		t.Fatalf("ubx scan (adopt): %v", err)
 	}
-	if _, err := runUbx(t, env, "accept", filepath.Join(ledgerDir, "adopt.json"), "--ledger-dir", ledgerDir); err != nil {
+	if _, err := runUbx(t, env, "accept", filepath.Join(ledgerDir, "adopt.json"), "--ledger", ledgerDir); err != nil {
 		t.Fatalf("ubx accept (adopt): %v", err)
 	}
 
 	_, err := runUbx(t, append(env, "FAKEPROVIDER_EXTRA_TAG=env=staging"), "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "payments",
 		"--type", "fake_widget",
 		"--name", "widget-both-out",
 		"--lookup", `{"name":"widget-both-out","tags":{"env":"prod"}}`,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--no-attribution",
 		"--propose", "both",
 		"--out", filepath.Join(ledgerDir, "drift.json"),
@@ -209,11 +205,10 @@ func TestScan_ProposeHasNoEffectOnNewResource(t *testing.T) {
 
 	out, err := runUbx(t, env, "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "payments",
 		"--type", "fake_widget",
 		"--name", "widget-new-propose",
 		"--lookup", `{"name":"widget-new-propose","tags":{"env":"prod"}}`,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--propose", "revert",
 	)
 	requireExitCode(t, err, 1, out)
@@ -235,27 +230,25 @@ func adoptThenDriftExpectErr(t *testing.T, extraArgs ...string) (scanOut string,
 
 	if _, err := runUbx(t, env, "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "payments",
 		"--type", "fake_widget",
 		"--name", "widget-propose-err",
 		"--lookup", `{"name":"widget-propose-err","tags":{"env":"prod"}}`,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--out", filepath.Join(ledgerDir, "adopt.json"),
 	); exitCode(err) != 1 {
 		t.Fatalf("ubx scan (adopt): %v", err)
 	}
-	if _, err := runUbx(t, env, "accept", filepath.Join(ledgerDir, "adopt.json"), "--ledger-dir", ledgerDir); err != nil {
+	if _, err := runUbx(t, env, "accept", filepath.Join(ledgerDir, "adopt.json"), "--ledger", ledgerDir); err != nil {
 		t.Fatalf("ubx accept (adopt): %v", err)
 	}
 
 	args := append([]string{
 		"scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "payments",
 		"--type", "fake_widget",
 		"--name", "widget-propose-err",
 		"--lookup", `{"name":"widget-propose-err","tags":{"env":"prod"}}`,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--no-attribution",
 	}, extraArgs...)
 	return runUbx(t, append(env, "FAKEPROVIDER_EXTRA_TAG=env=staging"), args...)

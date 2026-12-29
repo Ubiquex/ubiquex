@@ -19,10 +19,7 @@ import (
 // a file, never touches cloud, and has no --write flag at all. `ubx ship`
 // and the MCP apply tool make the change; this command only ever emits.
 func newRevertPlanCmd() *cobra.Command {
-	var (
-		ledgerDir string
-		stack     string
-	)
+	var ledgerFlag string
 
 	cmd := &cobra.Command{
 		Use:   "revert-plan <proposal-id>",
@@ -43,23 +40,13 @@ that one yourself.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, err := LoadConfig(cmd.ErrOrStderr())
-			if err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("revert-plan: %w", err)}
-			}
-			applyStackDefault(cmd, &stack, cfg)
-
-			// A bare proposal ID carries no stack of its own (ubiquex-knowledge/records/retired/architecture.md
-			// -- Addressing) -- --stack (or its config default) is what a
-			// remote store needs to know which chain to open at all, exactly
-			// like `ubx ship`.
-			ledger, closeLedger, err := openLedgerForStack(cmd.Context(), ledgerDir, stack, cfg)
+			_, ledger, closeLedger, err := openLedger(cmd, ledgerFlag)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("revert-plan: %w", err)}
 			}
 			defer closeLedger()
 
-			ref, refErr := resolveProposalPrefix(ledgerDir, args[0])
+			ref, refErr := resolveProposalPrefix(ledger, args[0])
 			if refErr != nil {
 				ref = args[0]
 			}
@@ -89,8 +76,7 @@ that one yourself.`,
 		},
 	}
 
-	cmd.Flags().StringVar(&ledgerDir, "ledger-dir", ".", "root directory containing ledger/ and .ubx/")
-	cmd.Flags().StringVar(&stack, "stack", "", "which stack's ledger to open -- required only when .ubx/config's [ledger] store is a remote store; unused for the default git store")
+	addLedgerFlag(cmd, &ledgerFlag)
 	return cmd
 }
 

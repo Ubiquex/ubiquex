@@ -25,19 +25,20 @@ import (
 // served stack and is served only where a test says so.
 func billingStack(t *testing.T) (root string) {
 	t.Helper()
+	defer named(t, "billing")()
 	root = t.TempDir()
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 	adopt := filepath.Join(t.TempDir(), "adopt.json")
 	if _, err := runUbx(t, env, "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "billing", "--type", "fake_widget", "--name", "invoice",
+		"--type", "fake_widget", "--name", "invoice",
 		"--lookup", `{"name":"invoice-secret-name","tags":{"env":"prod"}}`,
-		"--ledger-dir", root,
+		"--ledger", root,
 		"--out", adopt,
 	); exitCode(err) != 1 {
 		t.Fatalf("billing scan: %v", err)
 	}
-	if _, err := runUbx(t, env, "accept", adopt, "--ledger-dir", root); err != nil {
+	if _, err := runUbx(t, env, "accept", adopt, "--ledger", root); err != nil {
 		t.Fatalf("billing accept: %v", err)
 	}
 	writeConfig(t, root, "stack = \"billing\"\n\n[provider]\npath = \""+fakeProviderBinary+"\"\n")
@@ -114,7 +115,7 @@ func TestMCPPlan_CrossToAServedStackIsPlanned(t *testing.T) {
 
 	var out planJSON
 	callToolJSON(t, session, "plan", planArgs("payments", crossIntent(billing)), &out)
-	draft, err := readPlanFile(payments, out.ProposalHash)
+	draft, err := readPlanFile(inDir(payments), out.ProposalHash)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +139,7 @@ func TestMCPPlan_CrossToAServedStackIsPlanned(t *testing.T) {
 func foreignPinPlan(t *testing.T, h *changeHarness, billing string) string {
 	t.Helper()
 	planned := h.plan(t, createWidgetB)
-	draft, err := readPlanFile(h.root, planned.ProposalHash)
+	draft, err := readPlanFile(inDir(h.root), planned.ProposalHash)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,12 +214,12 @@ func TestMCP_HistoryWithAnUnservedCrossStillReadsAndVerifies(t *testing.T) {
 	intentPath := filepath.Join(t.TempDir(), "intent.json")
 	b, _ := json.Marshal(intent)
 	writeFile(t, intentPath, string(b))
-	planOut, err := runUbx(t, env, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger-dir", payments)
+	planOut, err := runUbx(t, env, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger", payments)
 	if err != nil {
 		t.Fatalf("ubx plan: %v\n%s", err, planOut)
 	}
 	hash := mustExtractPlanHash(t, payments, planOut)
-	if out, err := runUbx(t, env, "ship", hash, "--provider", fakeProviderBinary, "--ledger-dir", payments, "--yes"); err != nil {
+	if out, err := runUbx(t, env, "ship", hash, "--provider", fakeProviderBinary, "--ledger", payments, "--yes"); err != nil {
 		t.Fatalf("ubx ship: %v\n%s", err, out)
 	}
 	writeConfig(t, payments, "stack = \"payments\"\n\n[provider]\npath = \""+fakeProviderBinary+"\"\n")
@@ -238,7 +239,7 @@ func TestMCP_HistoryWithAnUnservedCrossStillReadsAndVerifies(t *testing.T) {
 	var st stateJSON
 	callToolJSON(t, h.session, "state", map[string]any{"stack": "payments", "address": "payments.fake_widget.reader"}, &st)
 
-	if out, err := runUbx(t, nil, "verify", "--ledger-dir", payments); err != nil {
+	if out, err := runUbx(t, nil, "verify", "--ledger", payments); err != nil {
 		t.Fatalf("ubx verify on a ledger holding the entry: %v\n%s", err, out)
 	}
 }
@@ -249,8 +250,8 @@ func TestMCP_HistoryWithAnUnservedCrossStillReadsAndVerifies(t *testing.T) {
 func TestServedStack_OwnsLedger(t *testing.T) {
 	gitRoot := t.TempDir()
 	writeConfig(t, gitRoot, "stack = \"payments\"\n")
-	remoteRoot := t.TempDir()
-	writeConfig(t, remoteRoot, "stack = \"orders\"\n\n[ledger]\nstore = \"mem://acme-ledger/prod\"\n")
+	remote, _ := remoteStacks(t, "orders")
+	remoteRoot := remote["orders"]
 	approveOnLoopback(t, gitRoot, "payments", "a")
 
 	// Two more roots holding payments' ledger/ by symlink. Only the one
@@ -276,24 +277,23 @@ func TestServedStack_OwnsLedger(t *testing.T) {
 	}
 
 	for ref, want := range map[string]string{
-		gitRoot:                                  "payments",
-		gitRoot + "/":                            "payments",
-		link:                                     "payments", // a symlink to a served root
-		rel:                                      "payments", // relative to the process cwd, as core.OpenRef reads it
-		shared:                                   "payments", // another root with the same ledger files
-		entriesOnly:                              "",         // the same entries under a different head
-		filepath.Join(gitRoot, "child"):          "",
-		remoteRoot:                               "", // a remote stack's ledger is not in its root
-		t.TempDir():                              "",
-		"mem://acme-ledger/prod/orders/":         "orders",
-		"mem://ACME-ledger/prod/orders":          "orders",
-		"MEM://acme-ledger/prod/orders/":         "orders",
-		"mem://acme-ledger/prod/orders/?prefix=": "orders",
-		"mem://acme-ledger/prod/payments/":       "", // payments is git-local
-		"mem://acme-ledger/prod/billing/":        "",
-		"mem://acme-ledger/prod/":                "",
-		"mem://other-ledger/prod/orders/":        "",
-		"mem://acme-ledger/prod/orders/x/":       "",
+		gitRoot:                             "payments",
+		gitRoot + "/":                       "payments",
+		link:                                "payments", // a symlink to a served root
+		rel:                                 "payments", // relative to the process cwd, as core.OpenRef reads it
+		shared:                              "payments", // another root with the same ledger files
+		entriesOnly:                         "",         // the same entries under a different head
+		filepath.Join(gitRoot, "child"):     "",
+		t.TempDir():                         "",
+		"mem://acme-ledger/orders/":         "orders",
+		"mem://ACME-ledger/orders":          "orders",
+		"MEM://acme-ledger/orders/":         "orders",
+		"mem://acme-ledger/orders/?prefix=": "orders",
+		"mem://acme-ledger/payments/":       "", // payments is git-local
+		"mem://acme-ledger/billing/":        "",
+		"mem://acme-ledger/":                "",
+		"mem://other-ledger/orders/":        "",
+		"mem://acme-ledger/orders/x/":       "",
 	} {
 		for _, stack := range []string{"payments", "orders"} {
 			if got := served.byName[stack].ownsLedger(ref); got != (stack == want) {
@@ -303,16 +303,17 @@ func TestServedStack_OwnsLedger(t *testing.T) {
 	}
 }
 
-// The address in the config has credentials. It and the one stacks returns
-// are both the stack's ledger; one with other credentials is not.
+// The address that the server was given has credentials. It and the one stacks returns
+// are both the stack's ledger, and so is one with other credentials. What is
+// opened is the one that the server was given.
 func TestServedStack_OwnsLedgerWithoutItsCredentials(t *testing.T) {
-	st := &servedStack{Name: "orders", file: &ResolvedConfig{Config: &Config{Ledger: LedgerConfig{Store: "s3://key:secret@acme-ledger/prod?region=eu-west-1"}}}}
+	st := &servedStack{Name: "orders", at: placeFor(t, "s3://key:secret@acme-ledger/prod/orders/?region=eu-west-1")}
 	for ref, want := range map[string]bool{
 		"s3://key:secret@acme-ledger/prod/orders/?region=eu-west-1": true,
 		"s3://acme-ledger/prod/orders/?region=eu-west-1":            true,
-		"s3://key:other@acme-ledger/prod/orders/?region=eu-west-1":  false,
+		"s3://key:other@acme-ledger/prod/orders/?region=eu-west-1":  true,
 		"s3://acme-ledger/prod/orders/":                             false,
-		"s3://acme-ledger/prod/orders/?region=eu-west-1&x=1":        false,
+		"s3://acme-ledger/prod/orders/?region=eu-west-1&x=1":        true,
 	} {
 		if got := st.ownsLedger(ref); got != want {
 			t.Errorf("ownsLedger(%q) = %v", ref, got)

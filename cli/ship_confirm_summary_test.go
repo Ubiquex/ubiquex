@@ -26,7 +26,7 @@ func TestShip_ConfirmSummary_DoesNotReRenderFullReceipt(t *testing.T) {
 			{"type": "fake_widget", "name": "widget1", "op": "create", "config": map[string]interface{}{"name": "widget1", "tags": map[string]string{"env": "prod"}}},
 		},
 	})
-	planOut, err := runUbx(t, env, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+	planOut, err := runUbx(t, env, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx plan: %v\noutput: %s", err, planOut)
 	}
@@ -36,7 +36,7 @@ func TestShip_ConfirmSummary_DoesNotReRenderFullReceipt(t *testing.T) {
 	}
 	hash := mustExtractPlanHash(t, ledgerDir, planOut)
 
-	shipOut, err := runUbxTTY(t, "yes\n", env, "ship", hash, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+	shipOut, err := runUbxTTY(t, "yes\n", env, "ship", hash, "--provider", fakeProviderBinary, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx ship: %v\noutput: %s", err, shipOut)
 	}

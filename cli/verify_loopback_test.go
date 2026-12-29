@@ -97,7 +97,7 @@ type loopbackVerifyJSON struct {
 
 func verifyLoopbackJSON(t *testing.T, ledgerDir string, wantExit int) loopbackVerifyJSON {
 	t.Helper()
-	out, err := runUbx(t, nil, "verify", "--ledger-dir", ledgerDir, "--json")
+	out, err := runUbx(t, nil, "verify", "--ledger", ledgerDir, "--json")
 	if wantExit == 0 {
 		if err != nil {
 			t.Fatalf("ubx verify --json: %v\noutput: %s", err, out)
@@ -119,7 +119,7 @@ func TestVerify_Loopback_Verified(t *testing.T) {
 	ledgerDir := t.TempDir()
 	id, _ := acceptViaLoopback(t, ledgerDir)
 
-	out, err := runUbx(t, nil, "verify", "--ledger-dir", ledgerDir)
+	out, err := runUbx(t, nil, "verify", "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx verify: %v\noutput: %s", err, out)
 	}
@@ -146,7 +146,7 @@ func TestVerify_Loopback_RenderedMissing_Fails(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	out, err := runUbx(t, nil, "verify", "--ledger-dir", ledgerDir)
+	out, err := runUbx(t, nil, "verify", "--ledger", ledgerDir)
 	requireExitCode(t, err, 1, out)
 	if !strings.Contains(out, "(loopback): FAILED") || !strings.Contains(out, "no render under rendered_hash") {
 		t.Fatalf("missing render not reported as a failure:\n%s", out)
@@ -185,7 +185,7 @@ func TestVerify_Loopback_RendererChanged_Inconclusive(t *testing.T) {
 	ledgerDir := t.TempDir()
 	appendLoopbackRecord(t, ledgerDir, []byte("ubx-render proposal/v0\n\nan older layout\n"))
 
-	out, err := runUbx(t, nil, "verify", "--ledger-dir", ledgerDir)
+	out, err := runUbx(t, nil, "verify", "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("an inconclusive check must not fail verify: %v\n%s", err, out)
 	}

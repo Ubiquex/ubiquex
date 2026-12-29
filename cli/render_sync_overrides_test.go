@@ -73,7 +73,7 @@ func TestRenderSyncOverrides_GoSyntax_CorrectStatement(t *testing.T) {
 	}
 
 	out, err := runUbx(t, driftEnvForName("v2"), "render", "--sync-overrides",
-		"--stack", "payments", "--ledger-dir", ledgerDir, "--provider", fakeProviderBinary)
+		"--ledger", ledgerDir, "--provider", fakeProviderBinary)
 	if err != nil {
 		t.Fatalf("ubx render --sync-overrides: %v\noutput: %s", err, out)
 	}
@@ -91,7 +91,7 @@ func TestRenderFromDrift_SingleAddress_GeneratesOneStatement(t *testing.T) {
 	}
 
 	out, err := runUbx(t, driftEnvForName("v2"), "render", "--from-drift", "payments.fake_widget.primary",
-		"--stack", "payments", "--ledger-dir", ledgerDir, "--provider", fakeProviderBinary)
+		"--ledger", ledgerDir, "--provider", fakeProviderBinary)
 	if err != nil {
 		t.Fatalf("ubx render --from-drift: %v\noutput: %s", err, out)
 	}
@@ -112,7 +112,7 @@ func TestRenderFromDrift_NotDrifted_ExitOne(t *testing.T) {
 	}
 
 	out, err := runUbx(t, conformanceWidgetEnv, "render", "--from-drift", "payments.fake_widget.primary",
-		"--stack", "payments", "--ledger-dir", ledgerDir, "--provider", fakeProviderBinary)
+		"--ledger", ledgerDir, "--provider", fakeProviderBinary)
 	requireExitCode(t, err, 1, out)
 	if !strings.Contains(err.Error(), "is not currently drifted") {
 		t.Fatalf("expected a not-currently-drifted refusal, got: %v", err)
@@ -139,7 +139,7 @@ func TestRenderFromDrift_UsesConfigFileProviderDefault(t *testing.T) {
 	withConfigSearchDir(t, ledgerDir)
 
 	out, err := runUbx(t, driftEnvForName("v2"), "render", "--from-drift", "payments.fake_widget.primary",
-		"--ledger-dir", ledgerDir)
+		"--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx render --from-drift (no --provider flag, config default only): %v\noutput: %s", err, out)
 	}
@@ -165,7 +165,7 @@ func TestRenderSyncOverrides_AmbiguousMedium_Refused(t *testing.T) {
 	}
 
 	out, err := runUbx(t, driftEnvForName("v2"), "render", "--sync-overrides",
-		"--stack", "payments", "--ledger-dir", ledgerDir, "--provider", fakeProviderBinary)
+		"--ledger", ledgerDir, "--provider", fakeProviderBinary)
 	requireExitCode(t, err, 2, out)
 	if !strings.Contains(err.Error(), "found 2") {
 		t.Fatalf("expected an ambiguous-medium refusal naming 2 candidates, got: %v", err)

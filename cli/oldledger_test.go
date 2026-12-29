@@ -131,7 +131,7 @@ func TestOldLedger_WhatItSays(t *testing.T) {
 		}
 	}
 
-	verify := ubx(t, "verify", "--ledger-dir", h.root)
+	verify := ubx(t, "verify", "--ledger", h.root)
 	saysAll(t, "ubx verify", verify, []string{"8 proposal(s) checked", "chain: intact", "acceptance: 8 re-derived", "wrong place: 4 change(s)"})
 	if got := changed(before, snapshot(t, h.root)); len(got) > 0 {
 		t.Errorf("reading it changed %q", got)
@@ -162,7 +162,7 @@ func TestOldLedger_WrongPlace(t *testing.T) {
 		}
 	}
 	var verified verifyJSON
-	if err := json.Unmarshal([]byte(ubx(t, "verify", "--json", "--ledger-dir", h.root)), &verified); err != nil {
+	if err := json.Unmarshal([]byte(ubx(t, "verify", "--json", "--ledger", h.root)), &verified); err != nil {
 		t.Fatal(err)
 	}
 	check("ubx verify", verified.WrongPlace, want)
@@ -194,7 +194,7 @@ func TestOldLedger_ApprovedThen(t *testing.T) {
 	if got := scannedOld(t, h, "waiting"); got.Status != scanClean {
 		t.Errorf("scan: %+v", got)
 	}
-	if verify := ubx(t, "verify", "--ledger-dir", h.root); !strings.Contains(verify, "wrong place: 4 change(s)") {
+	if verify := ubx(t, "verify", "--ledger", h.root); !strings.Contains(verify, "wrong place: 4 change(s)") {
 		t.Errorf("it counts as misplaced: %s", verify)
 	}
 }
@@ -205,7 +205,7 @@ func TestOldLedger_ApprovedThen(t *testing.T) {
 func TestOldLedger_Drafts(t *testing.T) {
 	h := oldStack(t)
 	before := snapshot(t, h.root)
-	out, err := runUbx(t, nil, "ship", oldDraft, "--yes", "--ledger-dir", h.root)
+	out, err := runUbx(t, nil, "ship", oldDraft, "--yes", "--ledger", h.root)
 	if err == nil {
 		t.Fatalf("it shipped: %s", out)
 	}
@@ -215,7 +215,7 @@ func TestOldLedger_Drafts(t *testing.T) {
 			t.Errorf("it left %s", path)
 		}
 	}
-	ubx(t, "ship", oldNoDot, "--yes", "--ledger-dir", h.root)
+	ubx(t, "ship", oldNoDot, "--yes", "--ledger", h.root)
 	if got := scannedOld(t, h, "draft"); got.Status != scanClean {
 		t.Errorf("scan: %+v", got)
 	}
@@ -225,7 +225,7 @@ func TestOldLedger_Drafts(t *testing.T) {
 func scanOld(t *testing.T, h *changeHarness, name, propose string) (*core.Proposal, string, error) {
 	t.Helper()
 	file := filepath.Join(t.TempDir(), "p.json")
-	out, err := runUbx(t, nil, "scan", "--type", "fake_vault", "--name", name, "--stack", "payments", "--ledger-dir", h.root, "--no-attribution", "--propose", propose, "--out", file)
+	out, err := runUbx(t, nil, "scan", "--type", "fake_vault", "--name", name, "--ledger", h.root, "--no-attribution", "--propose", propose, "--out", file)
 	raw, rerr := os.ReadFile(file)
 	if rerr != nil {
 		return nil, out, err
@@ -252,7 +252,7 @@ func TestOldLedger_Settled(t *testing.T) {
 				id := accepted(t, h, p)
 				want := held
 				if propose == "revert" {
-					ubx(t, "ship", id, "--provider", fakeProviderBinary, "--yes", "--ledger-dir", h.root)
+					ubx(t, "ship", id, "--provider", fakeProviderBinary, "--yes", "--ledger", h.root)
 					want = meant
 				}
 				if api, ledger := keyedOf(t, h, name); api != want || ledger != want {
@@ -299,7 +299,7 @@ func TestOldLedger_Unsettled(t *testing.T) {
 	if got := scannedOld(t, h, "beside"); got.Status != scanClean {
 		t.Errorf("scan: %+v", got)
 	}
-	if verify := ubx(t, "verify", "--ledger-dir", h.root); !strings.Contains(verify, "chain: intact") || !strings.Contains(verify, "wrong place: 4") {
+	if verify := ubx(t, "verify", "--ledger", h.root); !strings.Contains(verify, "chain: intact") || !strings.Contains(verify, "wrong place: 4") {
 		t.Errorf("%s", verify)
 	}
 }

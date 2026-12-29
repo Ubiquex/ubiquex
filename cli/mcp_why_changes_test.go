@@ -147,7 +147,7 @@ func TestMCPWhy_ChangesCreateModifyDestroy(t *testing.T) {
 	if err != nil {
 		t.Fatalf("plan the destroy: %v\n%s", err, out)
 	}
-	if out, err := runUbx(t, env, "ship", mustExtractPlanHash(t, root, out), "--provider", fakeProviderBinary, "--ledger-dir", root, "--confirm-destroys", "--yes"); err != nil {
+	if out, err := runUbx(t, env, "ship", mustExtractPlanHash(t, root, out), "--provider", fakeProviderBinary, "--ledger", root, "--confirm-destroys", "--yes"); err != nil {
 		t.Fatalf("ship destroy: %v\n%s", err, out)
 	}
 	w = h.why(t, map[string]any{"subject": addr})

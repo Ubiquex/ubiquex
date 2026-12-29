@@ -27,12 +27,12 @@ func TestScanAll_Basic(t *testing.T) {
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 
 	out, err := runUbx(t, env, "scan", "--all", "--tfstate", statePath,
-		"--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+		"--provider", fakeProviderBinary, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx scan --all: %v\noutput: %s", err, out)
 	}
 
-	stack := strings.TrimSuffix(filepath.Base(statePath), filepath.Ext(statePath))
+	const stack = "payments" // what the ledger is of, and not what the file is called
 	if !strings.Contains(out, stack+".fake_widget.api") {
 		t.Fatalf("expected the api resource adopted (stack %q), got: %s", stack, out)
 	}
@@ -66,7 +66,7 @@ func TestScanAll_AllGeneratedProposalsAcceptInSequence(t *testing.T) {
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 
 	out, err := runUbx(t, env, "scan", "--all", "--tfstate", statePath,
-		"--provider", fakeProviderBinary, "--ledger-dir", ledgerDir, "--out-dir", outDir)
+		"--provider", fakeProviderBinary, "--ledger", ledgerDir, "--out-dir", outDir)
 	if err != nil {
 		t.Fatalf("ubx scan --all: %v\noutput: %s", err, out)
 	}
@@ -78,7 +78,7 @@ func TestScanAll_AllGeneratedProposalsAcceptInSequence(t *testing.T) {
 		t.Fatalf("got %d proposal files, want 3", len(entries))
 	}
 	for _, e := range entries {
-		if _, err := runUbx(t, env, "accept", filepath.Join(outDir, e.Name()), "--ledger-dir", ledgerDir); err != nil {
+		if _, err := runUbx(t, env, "accept", filepath.Join(outDir, e.Name()), "--ledger", ledgerDir); err != nil {
 			t.Fatalf("ubx accept %s: %v -- every proposal from one --all batch must accept in sequence", e.Name(), err)
 		}
 	}
@@ -93,7 +93,7 @@ func TestScanAll_OutDirWritesOneFilePerResource(t *testing.T) {
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 
 	out, err := runUbx(t, env, "scan", "--all", "--tfstate", statePath,
-		"--provider", fakeProviderBinary, "--ledger-dir", ledgerDir, "--out-dir", outDir)
+		"--provider", fakeProviderBinary, "--ledger", ledgerDir, "--out-dir", outDir)
 	if err != nil {
 		t.Fatalf("ubx scan --all: %v\noutput: %s", err, out)
 	}
@@ -113,23 +113,6 @@ func TestScanAll_OutDirWritesOneFilePerResource(t *testing.T) {
 	}
 }
 
-func TestScanAll_StackFlagOverridesFilenameDefault(t *testing.T) {
-	statePath := writeState(t, `
-		{"mode": "managed", "type": "fake_widget", "name": "api", "instances": [{"attributes": {"id": "api"}}]}
-	`)
-	ledgerDir := t.TempDir()
-	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
-
-	out, err := runUbx(t, env, "scan", "--all", "--tfstate", statePath, "--stack", "payments",
-		"--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
-	if err != nil {
-		t.Fatalf("ubx scan --all: %v\noutput: %s", err, out)
-	}
-	if !strings.Contains(out, "payments.fake_widget.api") {
-		t.Fatalf("expected --stack to override the filename-derived default, got: %s", out)
-	}
-}
-
 func TestScanAll_AlreadyKnownToLedgerSkipped(t *testing.T) {
 	statePath := writeState(t, `
 		{"mode": "managed", "type": "fake_widget", "name": "api", "instances": [{"attributes": {"id": "api"}}]}
@@ -139,7 +122,7 @@ func TestScanAll_AlreadyKnownToLedgerSkipped(t *testing.T) {
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 
 	out, err := runUbx(t, env, "scan", "--all", "--tfstate", statePath,
-		"--provider", fakeProviderBinary, "--ledger-dir", ledgerDir, "--out-dir", outDir)
+		"--provider", fakeProviderBinary, "--ledger", ledgerDir, "--out-dir", outDir)
 	if err != nil {
 		t.Fatalf("ubx scan --all (1st): %v\noutput: %s", err, out)
 	}
@@ -147,12 +130,12 @@ func TestScanAll_AlreadyKnownToLedgerSkipped(t *testing.T) {
 	if err != nil || len(entries) != 1 {
 		t.Fatalf("expected exactly one proposal written, got %v (err=%v)", entries, err)
 	}
-	if _, err := runUbx(t, env, "accept", filepath.Join(outDir, entries[0].Name()), "--ledger-dir", ledgerDir); err != nil {
+	if _, err := runUbx(t, env, "accept", filepath.Join(outDir, entries[0].Name()), "--ledger", ledgerDir); err != nil {
 		t.Fatalf("ubx accept: %v", err)
 	}
 
 	out2, err := runUbx(t, env, "scan", "--all", "--tfstate", statePath,
-		"--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+		"--provider", fakeProviderBinary, "--ledger", ledgerDir)
 	requireExitCode(t, err, 1, out2)
 	if !strings.Contains(out2, "already known to the ledger") {
 		t.Fatalf("expected the already-accepted resource skipped, got: %s", out2)
@@ -171,7 +154,7 @@ func TestScanAll_UnknownTypeSkipped_WalkContinues(t *testing.T) {
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 
 	out, err := runUbx(t, env, "scan", "--all", "--tfstate", statePath,
-		"--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+		"--provider", fakeProviderBinary, "--ledger", ledgerDir)
 	requireExitCode(t, err, 1, out)
 	if !strings.Contains(out, "unknown resource type") {
 		t.Fatalf("expected the bad-type resource skipped with a reason, got: %s", out)
@@ -192,7 +175,7 @@ func TestScanAll_MissingIdentitySkipped(t *testing.T) {
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 
 	out, err := runUbx(t, env, "scan", "--all", "--tfstate", statePath,
-		"--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+		"--provider", fakeProviderBinary, "--ledger", ledgerDir)
 	requireExitCode(t, err, 1, out)
 	if !strings.Contains(out, "no id attribute") {
 		t.Fatalf("expected a missing-identity skip reason, got: %s", out)
@@ -211,7 +194,7 @@ func TestScanAll_ModulePathFoldedIntoNameAndSummary(t *testing.T) {
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 
 	out, err := runUbx(t, env, "scan", "--all", "--tfstate", statePath,
-		"--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+		"--provider", fakeProviderBinary, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx scan --all: %v\noutput: %s", err, out)
 	}
@@ -242,7 +225,7 @@ func TestScanAll_DuplicateAddressSkipped(t *testing.T) {
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 
 	out, err := runUbx(t, env, "scan", "--all", "--tfstate", statePath,
-		"--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+		"--provider", fakeProviderBinary, "--ledger", ledgerDir)
 	requireExitCode(t, err, 1, out)
 	if !strings.Contains(out, "duplicate address") {
 		t.Fatalf("expected the second entry skipped as a duplicate address, got: %s", out)
@@ -253,7 +236,7 @@ func TestScanAll_DuplicateAddressSkipped(t *testing.T) {
 }
 
 func TestScanAll_RequiresTFStateFlag(t *testing.T) {
-	_, err := runUbx(t, nil, "scan", "--all", "--ledger-dir", t.TempDir())
+	_, err := runUbx(t, nil, "scan", "--all", "--ledger", t.TempDir())
 	if err == nil {
 		t.Fatal("expected an error when --all is given without --tfstate")
 	}
@@ -264,7 +247,7 @@ func TestScanAll_RequiresTFStateFlag(t *testing.T) {
 
 func TestScanAll_RejectsSingleResourceFlags(t *testing.T) {
 	statePath := writeState(t, `{"mode": "managed", "type": "fake_widget", "name": "api", "instances": [{"attributes": {"id": "api"}}]}`)
-	_, err := runUbx(t, nil, "scan", "--all", "--tfstate", statePath, "--type", "fake_widget", "--ledger-dir", t.TempDir())
+	_, err := runUbx(t, nil, "scan", "--all", "--tfstate", statePath, "--type", "fake_widget", "--ledger", t.TempDir())
 	if err == nil {
 		t.Fatal("expected an error when --all is combined with --type")
 	}
@@ -275,7 +258,7 @@ func TestScanAll_RejectsSingleResourceFlags(t *testing.T) {
 
 func TestScanAll_RejectsNonAdoptPropose(t *testing.T) {
 	statePath := writeState(t, `{"mode": "managed", "type": "fake_widget", "name": "api", "instances": [{"attributes": {"id": "api"}}]}`)
-	_, err := runUbx(t, nil, "scan", "--all", "--tfstate", statePath, "--propose", "revert", "--ledger-dir", t.TempDir())
+	_, err := runUbx(t, nil, "scan", "--all", "--tfstate", statePath, "--propose", "revert", "--ledger", t.TempDir())
 	if err == nil {
 		t.Fatal("expected an error when --all is combined with --propose revert")
 	}
@@ -284,25 +267,13 @@ func TestScanAll_RejectsNonAdoptPropose(t *testing.T) {
 	}
 }
 
-func TestScanAll_SingleResourceModeStillRequiresStackTypeName(t *testing.T) {
-	_, err := runUbx(t, nil, "scan", "--ledger-dir", t.TempDir())
-	if err == nil {
-		t.Fatal("expected an error when neither --all nor --stack are given")
-	}
-	if !strings.Contains(err.Error(), "scan requires --stack") {
-		t.Fatalf("expected the usual required-flags error, got: %v", err)
-	}
-}
-
-// TestScan_StackKnown_NeitherTypeNorNameGiven_WalksFleet_EmptyLedger is
-// TestScanAll_SingleResourceModeStillRequiresStackTypeName's own sibling
-// for the OTHER half of the old combined error (UBI-49 residual round 1):
-// once --stack IS known, omitting --type/--name is no longer an error at
-// all -- it's the fleet-scoped walk's own trigger (cli/scanfleet_test.go
+// TestScan_StackKnown_NeitherTypeNorNameGiven_WalksFleet_EmptyLedger:
+// omitting --type/--name is no error
+// -- it's the fleet-scoped walk's own trigger (cli/scanfleet_test.go
 // has its own dedicated tests for a populated fleet; this just proves an
 // empty one reports cleanly rather than erroring).
 func TestScan_StackKnown_NeitherTypeNorNameGiven_WalksFleet_EmptyLedger(t *testing.T) {
-	out, err := runUbx(t, nil, "scan", "--stack", "payments", "--ledger-dir", t.TempDir())
+	out, err := runUbx(t, nil, "scan", "--ledger", t.TempDir())
 	if err != nil {
 		t.Fatalf("expected a fleet-scoped walk (even of an empty ledger), not an error: %v\noutput: %s", err, out)
 	}
@@ -315,7 +286,7 @@ func TestScan_StackKnown_NeitherTypeNorNameGiven_WalksFleet_EmptyLedger(t *testi
 // --type/--name (as opposed to neither, the fleet-walk trigger, or both,
 // the single-resource path) stays a hard, unambiguous error.
 func TestScan_OnlyTypeGiven_StillErrors(t *testing.T) {
-	_, err := runUbx(t, nil, "scan", "--stack", "payments", "--type", "fake_widget", "--ledger-dir", t.TempDir())
+	_, err := runUbx(t, nil, "scan", "--type", "fake_widget", "--ledger", t.TempDir())
 	if err == nil {
 		t.Fatal("expected an error when --type is given without --name")
 	}

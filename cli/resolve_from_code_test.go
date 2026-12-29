@@ -41,7 +41,7 @@ func TestResolveFromCode_SimpleCreate(t *testing.T) {
 	resolveOut, err := runUbx(t, env, "resolve",
 		"--from-code", entryPath,
 		"--provider", fakeProviderBinary,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--out", resolvedPath,
 	)
 	if err != nil {
@@ -83,7 +83,7 @@ func TestResolveFromCode_SimpleCreate(t *testing.T) {
 		t.Fatalf("resolved proposal's document source content_hash doesn't match the real entry file's own bytes (want %s): %s", wantHash, resolved)
 	}
 
-	acceptOut, err := runUbx(t, env, "accept", resolvedPath, "--ledger-dir", ledgerDir)
+	acceptOut, err := runUbx(t, env, "accept", resolvedPath, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx accept (from-code resolved): %v\noutput: %s", err, acceptOut)
 	}
@@ -145,7 +145,7 @@ func TestResolveFromCode_Go_SimpleCreate(t *testing.T) {
 	resolveOut, err := runUbx(t, env, "resolve",
 		"--from-code", entryPath,
 		"--provider", fakeProviderBinary,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--out", resolvedPath,
 		"--timeout", "60s",
 	)
@@ -171,7 +171,7 @@ func TestResolveFromCode_Go_SimpleCreate(t *testing.T) {
 		t.Fatalf("resolved proposal missing a document intent.sources entry naming %s: %s", entryPath, resolved)
 	}
 
-	acceptOut, err := runUbx(t, env, "accept", resolvedPath, "--ledger-dir", ledgerDir)
+	acceptOut, err := runUbx(t, env, "accept", resolvedPath, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx accept (from-code go resolved): %v\noutput: %s", err, acceptOut)
 	}
@@ -202,7 +202,7 @@ func TestResolveFromCode_Go_MissingRequiredAttribute_Refused(t *testing.T) {
 	resolveOut, err := runUbx(t, env, "resolve",
 		"--from-code", entryPath,
 		"--provider", fakeProviderBinary,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--timeout", "60s",
 	)
 	if err == nil {
@@ -239,7 +239,7 @@ func TestResolveFromCode_Py_SimpleCreate(t *testing.T) {
 	resolveOut, err := runUbx(t, env, "resolve",
 		"--from-code", entryPath,
 		"--provider", fakeProviderBinary,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--out", resolvedPath,
 		"--timeout", "120s",
 	)
@@ -265,7 +265,7 @@ func TestResolveFromCode_Py_SimpleCreate(t *testing.T) {
 		t.Fatalf("resolved proposal missing a document intent.sources entry naming %s: %s", entryPath, resolved)
 	}
 
-	acceptOut, err := runUbx(t, env, "accept", resolvedPath, "--ledger-dir", ledgerDir)
+	acceptOut, err := runUbx(t, env, "accept", resolvedPath, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx accept (from-code py resolved): %v\noutput: %s", err, acceptOut)
 	}
@@ -285,7 +285,7 @@ func TestResolveFromCode_MutuallyExclusiveWithPositionalArg(t *testing.T) {
 		"intent": map[string]interface{}{"summary": "x"}, "resources": []map[string]interface{}{},
 	})
 
-	_, err := runUbx(t, nil, "resolve", intentPath, "--from-code", entryPath, "--ledger-dir", ledgerDir)
+	_, err := runUbx(t, nil, "resolve", intentPath, "--from-code", entryPath, "--ledger", ledgerDir)
 	requireExitCode(t, err, 2, "")
 	if !strings.Contains(err.Error(), "mutually exclusive") {
 		t.Fatalf("expected a mutually-exclusive error, got: %v", err)
@@ -294,7 +294,7 @@ func TestResolveFromCode_MutuallyExclusiveWithPositionalArg(t *testing.T) {
 
 func TestResolveFromCode_RequiresOneOrTheOther(t *testing.T) {
 	ledgerDir := t.TempDir()
-	_, err := runUbx(t, nil, "resolve", "--ledger-dir", ledgerDir)
+	_, err := runUbx(t, nil, "resolve", "--ledger", ledgerDir)
 	requireExitCode(t, err, 2, "")
 	if !strings.Contains(err.Error(), "requires a file argument") {
 		t.Fatalf("expected a requires-a-file-argument error, got: %v", err)

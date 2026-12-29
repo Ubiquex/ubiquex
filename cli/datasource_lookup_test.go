@@ -112,8 +112,8 @@ func TestDataSourcesLookup_NobodyIsAskedToApprove(t *testing.T) {
 		t.Fatal(err)
 	}
 	for what, args := range map[string][]string{
-		"ubx ship":   {"ship", hash, "--yes", "--provider", provider, "--ledger-dir", g.root},
-		"ubx accept": {"accept", file, "--ledger-dir", g.root},
+		"ubx ship":   {"ship", hash, "--yes", "--provider", provider, "--ledger", g.root},
+		"ubx accept": {"accept", file, "--ledger", g.root},
 	} {
 		out, err := runUbx(t, nil, args...)
 		if exitCode(err) != 1 {
@@ -142,7 +142,7 @@ func TestShip_RefusesAnAcceptedPlanWithADataSourcesLookup(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.resetLaunches(t)
-	_, err = runUbx(t, nil, "ship", accepted.ID, "--provider", filepath.Join(filepath.Dir(g.launchLog), "provider"), "--ledger-dir", g.root)
+	_, err = runUbx(t, nil, "ship", accepted.ID, "--provider", filepath.Join(filepath.Dir(g.launchLog), "provider"), "--ledger", g.root)
 	if exitCode(err) != 1 {
 		t.Errorf("exit code %d, want 1: %v", exitCode(err), err)
 	}

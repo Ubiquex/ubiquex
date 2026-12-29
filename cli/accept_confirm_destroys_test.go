@@ -48,7 +48,7 @@ func TestAccept_DestroysRequireConfirmFlag_Refused(t *testing.T) {
 	proposalPath := filepath.Join(t.TempDir(), "destroy.json")
 	writeFile(t, proposalPath, destroyProposalJSON)
 
-	_, err := runUbx(t, nil, "accept", proposalPath, "--ledger-dir", ledgerDir)
+	_, err := runUbx(t, nil, "accept", proposalPath, "--ledger", ledgerDir)
 	if err == nil {
 		t.Fatal("expected a non-nil error (exit code 1) when destroys aren't confirmed")
 	}
@@ -75,7 +75,7 @@ func TestAccept_DestroysWithConfirmFlag_Accepted(t *testing.T) {
 	proposalPath := filepath.Join(t.TempDir(), "destroy.json")
 	writeFile(t, proposalPath, onItsLedger(t, ledgerDir, destroyProposalJSON))
 
-	out, err := runUbx(t, nil, "accept", proposalPath, "--ledger-dir", ledgerDir, "--confirm-destroys")
+	out, err := runUbx(t, nil, "accept", proposalPath, "--ledger", ledgerDir, "--confirm-destroys")
 	if err != nil {
 		t.Fatalf("ubx accept --confirm-destroys: %v\noutput: %s", err, out)
 	}
@@ -113,7 +113,7 @@ func TestAccept_NoDestroys_NeverNeedsConfirmFlag(t *testing.T) {
 		"status": "draft"
 	}`)
 
-	out, err := runUbx(t, nil, "accept", proposalPath, "--ledger-dir", ledgerDir)
+	out, err := runUbx(t, nil, "accept", proposalPath, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx accept (no destroys, no flag): %v\noutput: %s", err, out)
 	}

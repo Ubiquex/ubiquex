@@ -20,7 +20,7 @@ import (
 
 func newAcceptCmd() *cobra.Command {
 	var (
-		ledgerDir               string
+		ledgerFlag              string
 		reverifyWith            string
 		reverifySource          string
 		reverifyProviderVersion string
@@ -64,9 +64,18 @@ func newAcceptCmd() *cobra.Command {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("accept requires a proposal.json argument")}
 			}
 
-			p, planHash, err := readProposalArg(ledgerDir, args[0])
+			at, err := ledgerFor(cmd, "ledger", ledgerFlag)
+			if err != nil {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("accept: %w", err)}
+			}
+			p, planHash, err := readProposalArg(at, args[0])
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: err}
+			}
+
+			// core.Accept refuses it too, but only once all of it has been shown.
+			if err := p.CheckNoCredentials(); err != nil {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("accept: %w", err)}
 			}
 
 			// ubiquex-knowledge/docs/engine/schema.md's "Amendment: destroys" -- this project's first
@@ -79,7 +88,7 @@ func newAcceptCmd() *cobra.Command {
 				return &ExitCodeError{Code: acceptErrorCode(err), Err: fmt.Errorf("accept: %w", err)}
 			}
 
-			ledger, closeLedger, cfg, err := openStack(cmd.Context(), cmd, ledgerDir, p.Stack, file)
+			ledger, closeLedger, cfg, err := openStackFor(cmd.Context(), cmd, at, p, file)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("accept: %w", err)}
 			}
@@ -161,7 +170,7 @@ func newAcceptCmd() *cobra.Command {
 			// re-offer it either way it was consumed. Tidiness, not
 			// correctness: a failed removal only warns.
 			if planHash != "" {
-				if err := os.Remove(planFilePath(ledgerDir, planHash)); err != nil && !os.IsNotExist(err) {
+				if err := os.Remove(planFilePath(at.dir, planHash)); err != nil && !os.IsNotExist(err) {
 					fmt.Fprintf(cmd.ErrOrStderr(), "warning: accept: could not prune consumed plan file: %v\n", err)
 				}
 			}
@@ -172,7 +181,7 @@ func newAcceptCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&ledgerDir, "ledger-dir", ".", "root directory containing ledger/ and .ubx/")
+	addLedgerFlag(cmd, &ledgerFlag)
 	cmd.Flags().StringVar(&reverifyWith, "reverify-with", "", "path to a provider binary: re-read the resource live and refuse to accept if it no longer matches the proposal's recorded observation (stale). Mutually exclusive with --reverify-source")
 	cmd.Flags().StringVar(&reverifySource, "reverify-source", "", "provider source address to acquire for reverification, e.g. hashicorp/aws (mutually exclusive with --reverify-with; requires --reverify-provider-version)")
 	cmd.Flags().StringVar(&reverifyProviderVersion, "reverify-provider-version", "", "explicit provider version to acquire for reverification (required with --reverify-source)")
@@ -265,7 +274,7 @@ func checkDestroysConfirmed(p *core.Proposal, confirmed bool) error {
 // it from .ubx/plans/ after a successful accept (UBI-62: "shipped plans
 // pruned from latest" applies equally here, since accepting via a hash
 // consumes the draft exactly as shipping one does).
-func readProposalArg(ledgerDir, ref string) (p *core.Proposal, planHash string, err error) {
+func readProposalArg(at ledgerPlace, ref string) (p *core.Proposal, planHash string, err error) {
 	data, fileErr := os.ReadFile(ref)
 	if fileErr == nil {
 		fileP, err := core.DecodeProposal(data)
@@ -278,21 +287,24 @@ func readProposalArg(ledgerDir, ref string) (p *core.Proposal, planHash string, 
 		return nil, "", fileErr
 	}
 
-	fullHash, planP, planErr := resolvePlanHash(ledgerDir, ref)
+	fullHash, planP, planErr := resolvePlanHash(at, ref)
 	if refusesPlanFile(planErr) {
 		return nil, "", planErr
+	}
+	if errors.Is(planErr, errNoPlansKept) {
+		return nil, "", fmt.Errorf("no such file %q, and %w", ref, planErr)
 	}
 	if planErr != nil {
 		return nil, "", fmt.Errorf("no such file %q, and no matching plan in %s: %w -- "+
 			"pass a path to a hand-authored proposal file, or a hash printed by `ubx plan` or `ubx scan --propose`",
-			ref, filepath.Join(ledgerDir, ".ubx", "plans"), planErr)
+			ref, filepath.Join(at.dir, ".ubx", "plans"), planErr)
 	}
 	computedHash, herr := core.Hash(planP)
 	if herr != nil {
 		return nil, "", herr
 	}
 	if computedHash != fullHash {
-		return nil, "", fmt.Errorf("plan file at %s hashes to %s, not %s -- stale or corrupted plan file", planFilePath(ledgerDir, fullHash), computedHash, fullHash)
+		return nil, "", fmt.Errorf("plan file at %s hashes to %s, not %s -- stale or corrupted plan file", planFilePath(at.dir, fullHash), computedHash, fullHash)
 	}
 	return planP, fullHash, nil
 }

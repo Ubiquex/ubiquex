@@ -662,7 +662,7 @@ func whyAddress(ledger *core.Ledger, st *servedStack, addr core.Address, attribu
 // where a person finds it: only a git-local ledger is ever shared, and
 // there each proposal is a file.
 func madeUnderAnotherStack(st *servedStack, did string) (string, string) {
-	return verdictNotReverifiable, fmt.Sprintf("the change that %s was not made under stack %s, so it is not in these records and they do not show who approved it. No tool shows it. Its proposal is one of the files in ledger/proposals under the root of this stack, where the person who runs this server can read it", did, st.Name)
+	return verdictNotReverifiable, fmt.Sprintf("the change that %s was not made under stack %s, so it is not in these records and they do not show who approved it. No tool shows it. Its proposal is one of the files in proposals/ of this stack's ledger, where the person who runs this server can read it", did, st.Name)
 }
 
 // matchAttribute finds attribute among the current attributes: one leaf,
@@ -762,7 +762,7 @@ func buildServedRecord(ledger *core.Ledger, st *servedStack, p *core.Proposal, a
 	}
 	rec.WrongPlace = slices.DeleteFunc(rec.WrongPlace, func(w wrongPlaceJSON) bool { return addr != nil && w.Address != addr.String() })
 
-	rec.Dialogue = servedDialogue(st.Root, p)
+	rec.Dialogue = servedDialogue(st.at, p)
 	return rec, nil
 }
 
@@ -954,7 +954,7 @@ func containsSource(sources []core.IntentSource, s core.IntentSource) bool {
 // servedDialogue reports p's captured `ubx chat` conversation, if its
 // intent.sources names one, and returns it only when it is inside root
 // and still matches the content_hash the proposal recorded.
-func servedDialogue(root string, p *core.Proposal) *whyServedDialogue {
+func servedDialogue(at ledgerPlace, p *core.Proposal) *whyServedDialogue {
 	for _, s := range p.Intent.Sources {
 		if s.Kind != core.SourceKindDialogue {
 			continue
@@ -965,7 +965,12 @@ func servedDialogue(root string, p *core.Proposal) *whyServedDialogue {
 			d.Detail = "the recorded ref is not a path inside the stack root, so it is not read"
 			return d
 		}
-		data, err := os.ReadFile(filepath.Join(root, s.Ref))
+		if at.remote() { // no directory, and the one that ubx runs in is not the stack's
+			d.Status = dialogueMissing
+			d.Detail = "the proposal names this file, and a stack whose ledger is in a remote store has no root that it could be in"
+			return d
+		}
+		data, err := os.ReadFile(filepath.Join(at.dir, s.Ref))
 		switch {
 		case os.IsNotExist(err):
 			d.Status = dialogueMissing

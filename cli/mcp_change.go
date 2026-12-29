@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -285,7 +284,7 @@ func planNext(st *stackInCall, p *core.Proposal, approvalURL string, pruned int,
 	}
 	saved := "A copy was saved as a file in the stack's .ubx/plans/" + removed + ". "
 	if p.FirstSettings() {
-		saved = "Nothing is written to the stack's directory before that. "
+		saved = "Nothing is written to the stack's ledger before that. "
 	}
 	return "The plan is waiting for approval in this server, and is lost if the server stops before then. " + saved + noRoom + changed + earlierCreatesNext(inputs) + notRestoredNext(inputs) + reconcileNext(p) + note + "No infrastructure has been changed and nothing has been approved. Ask the human to open " + approvalURL + " " + whereToOpen + ", " +
 		"read " + what + ", and approve it there if it is right, or decline it. You cannot approve it yourself. " + after +
@@ -377,7 +376,7 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 		}
 		after := st.Cfg
 		if p.Settings != nil {
-			after = settingsConfig(st.Name, &p.Settings.After, st.Cfg)
+			after = settingsConfig(st.Name, &p.Settings.After)
 			names = secretNames(after)
 		}
 		// Before the plan waits, so that none does whose secrets can't be read.
@@ -394,19 +393,19 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 			return nil, nil, fmt.Errorf("plan: marshal proposal: %w", err)
 		}
 		if !p.FirstSettings() { // then nothing is written there yet
-			if _, err := writePlanFile(st.Root, hash, data); err != nil {
+			if _, err := writePlanFile(st.at, hash, data); err != nil {
 				return nil, nil, fmt.Errorf("plan: %w", err)
 			}
 		}
 		// This is the one place a plan is put where the page looks.
 		declinedBefore, dropped, renamed, err := st.set.keepAs(ctx, st, ledger, hash, p, data)
 		if err != nil {
-			_ = os.Remove(planFilePath(st.Root, hash))
+			st.removePlanFile(hash)
 			return nil, nil, fmt.Errorf("plan: %w", err)
 		}
 		// The same tidy-up `ubx plan` does: a plan the ledger has moved
 		// past can never be approved, so it goes. Never fatal.
-		pruned, _ := pruneUnshippablePlans(st.Root, ledger, st.Name, hash)
+		pruned, _ := pruneUnshippablePlans(st.at, ledger, st.Name, hash)
 
 		unapplied, err := ledger.UnappliedChanges(p, st.providers())
 		if p.Settings != nil {
@@ -809,7 +808,7 @@ func unknownCreateAdvice(p *core.Proposal, attempts []*core.ApplyRecord, unknown
 	var names, adopt, rest []string
 	for _, addr := range unknown {
 		names = append(names, addr.String())
-		adopt = append(adopt, fmt.Sprintf("`ubx scan --stack %s --type %s --name %s --lookup <what identifies it>`", addr.Stack, addr.Type, addr.Name))
+		adopt = append(adopt, fmt.Sprintf("`ubx scan --type %s --name %s --lookup <what identifies it>`", addr.Type, addr.Name))
 	}
 	for _, c := range proposalTargets(p) {
 		if !slices.Contains(unknown, c.addr) && changeOutcome(p.Kind, attempts, c.addr) != outcomeApplied {
@@ -964,7 +963,7 @@ func servedPlanDeclined(served *servedStacks) approval.Decline {
 			}
 			return fmt.Errorf("stack %s, plan %s: %w", stack, hash, approval.ErrNotPending)
 		}
-		_ = os.Remove(planFilePath(st.Root, hash))
+		st.removePlanFile(hash)
 		return nil
 	}
 }
@@ -979,7 +978,7 @@ func servedPlanConsumed(served *servedStacks) approval.Accepted {
 		defer cancel()
 		if st, _ := served.find(ctx, stack); st != nil {
 			st.planApproved(hash)
-			_ = os.Remove(planFilePath(st.Root, hash))
+			st.removePlanFile(hash)
 		}
 	}
 }

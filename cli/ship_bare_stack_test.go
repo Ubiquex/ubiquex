@@ -11,12 +11,8 @@ import (
 // stack it was told to look under, while plans for other stacks sit in
 // the same store.
 //
-// The two stack names come from different places and nothing reconciles
-// them. `ubx plan` files a plan under the stack THE DOCUMENT declares,
-// which for a .ubx.hcl file is its own `stack = "..."` attribute. Bare
-// ship looks it up by the stack .ubx/config declares. When they
-// disagree, a perfectly shippable plan is invisible, and the message
-// said only "no unshipped plans", which reads as "nothing was saved".
+// Such plans can lie there from before the ledger had its settings. The
+// message said only "no unshipped plans", which reads as "nothing was saved".
 //
 // Found with five shippable plans on disk and the error reporting none
 // of them.
@@ -34,7 +30,7 @@ func TestOtherStacksNote(t *testing.T) {
 
 	t.Run("names the stack that actually has the plans", func(t *testing.T) {
 		got := otherStacksNote(plans("demo"), "bp2")
-		for _, want := range []string{`"demo"`, "1 plan(s)", `--stack "demo"`} {
+		for _, want := range []string{`"demo"`, "1 plan(s)", `the ledger of "bp2"`} {
 			if !strings.Contains(got, want) {
 				t.Fatalf("note is missing %q: %q", want, got)
 			}
@@ -45,10 +41,6 @@ func TestOtherStacksNote(t *testing.T) {
 		got := otherStacksNote(plans("zeta", "alpha", "alpha"), "bp2")
 		if !strings.Contains(got, `"alpha", "zeta"`) {
 			t.Fatalf("expected both stacks, deduplicated and sorted: %q", got)
-		}
-		// The suggestion has to name a real stack, not the missing one.
-		if !strings.Contains(got, `--stack "alpha"`) {
-			t.Fatalf("suggestion does not name a stack that has plans: %q", got)
 		}
 	})
 
@@ -66,7 +58,6 @@ func TestOtherStacksNote(t *testing.T) {
 	})
 
 	t.Run("a plan with no stack is not offered", func(t *testing.T) {
-		// Suggesting `--stack ""` would be worse than saying nothing.
 		if got := otherStacksNote(plans(""), "bp2"); got != "" {
 			t.Fatalf("expected no note for a stackless plan: %q", got)
 		}

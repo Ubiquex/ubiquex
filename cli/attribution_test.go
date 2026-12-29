@@ -35,16 +35,15 @@ func TestScan_AttributionDegradesGracefully_NoCredentials(t *testing.T) {
 
 	if _, err := runUbx(t, env, "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "payments",
 		"--type", "fake_widget",
 		"--name", "widget-attribution",
 		"--lookup", `{"name":"widget-attribution","tags":{"env":"prod"}}`,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--out", filepath.Join(ledgerDir, "adopt.json"),
 	); exitCode(err) != 1 {
 		t.Fatalf("ubx scan (adopt): %v", err)
 	}
-	if _, err := runUbx(t, env, "accept", filepath.Join(ledgerDir, "adopt.json"), "--ledger-dir", ledgerDir); err != nil {
+	if _, err := runUbx(t, env, "accept", filepath.Join(ledgerDir, "adopt.json"), "--ledger", ledgerDir); err != nil {
 		t.Fatalf("ubx accept (adopt): %v", err)
 	}
 
@@ -54,12 +53,11 @@ func TestScan_AttributionDegradesGracefully_NoCredentials(t *testing.T) {
 	// proposal, not an error.
 	driftOut, err := runUbx(t, env, "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "payments",
 		"--type", "fake_widget",
 		"--name", "widget-attribution",
 		"--lookup", `{"name":"widget-attribution","tags":{"env":"staging"}}`,
 		"--propose", "adopt",
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--out", filepath.Join(ledgerDir, "drift.json"),
 	)
 	requireExitCode(t, err, 1, driftOut)

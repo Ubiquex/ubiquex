@@ -262,30 +262,6 @@ func cmdWithFlag(t *testing.T, flagName, value string, changed bool) (*cobra.Com
 	return cmd, &v
 }
 
-func TestApplyStackDefault_CLIWins(t *testing.T) {
-	cmd, stack := cmdWithFlag(t, "stack", "cli-stack", true)
-	applyStackDefault(cmd, stack, &Config{Stack: "config-stack"})
-	if *stack != "cli-stack" {
-		t.Fatalf("stack = %q, want the CLI-supplied value to win", *stack)
-	}
-}
-
-func TestApplyStackDefault_ConfigFillsGap(t *testing.T) {
-	cmd, stack := cmdWithFlag(t, "stack", "", false)
-	applyStackDefault(cmd, stack, &Config{Stack: "config-stack"})
-	if *stack != "config-stack" {
-		t.Fatalf("stack = %q, want config to fill the gap", *stack)
-	}
-}
-
-func TestApplyStackDefault_NeitherGiven(t *testing.T) {
-	cmd, stack := cmdWithFlag(t, "stack", "", false)
-	applyStackDefault(cmd, stack, &Config{})
-	if *stack != "" {
-		t.Fatalf("stack = %q, want empty when neither CLI nor config supplies one", *stack)
-	}
-}
-
 func TestApplyProviderDefaults_ExplicitProviderFlagBlocksConfig(t *testing.T) {
 	cmd := &cobra.Command{}
 	var providerPath, source, providerVersion string

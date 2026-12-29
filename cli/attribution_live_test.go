@@ -81,16 +81,15 @@ func TestScan_AttributesRealDrift_LiveCloudTrail(t *testing.T) {
 	// ledger observation to diff against and bound the correlation window.
 	adoptOut, err := runUbx(t, nil, "scan",
 		"--provider", providerPath,
-		"--stack", "conformance",
 		"--type", "aws_s3_bucket",
 		"--name", bucket,
 		"--lookup", `{"id":"ubx-states","bucket":"ubx-states"}`,
 		"--provider-config", `{"region":"us-east-1"}`,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--out", filepath.Join(ledgerDir, "adopt.json"),
 	)
 	requireExitCode(t, err, 1, adoptOut)
-	if _, err := runUbx(t, nil, "accept", filepath.Join(ledgerDir, "adopt.json"), "--ledger-dir", ledgerDir); err != nil {
+	if _, err := runUbx(t, nil, "accept", filepath.Join(ledgerDir, "adopt.json"), "--ledger", ledgerDir); err != nil {
 		t.Fatalf("ubx accept (adopt): %v", err)
 	}
 
@@ -102,12 +101,11 @@ func TestScan_AttributesRealDrift_LiveCloudTrail(t *testing.T) {
 	scanDrift := func() string {
 		out, err := runUbx(t, nil, "scan",
 			"--provider", providerPath,
-			"--stack", "conformance",
 			"--type", "aws_s3_bucket",
 			"--name", bucket,
 			"--lookup", `{"id":"ubx-states","bucket":"ubx-states"}`,
 			"--provider-config", `{"region":"us-east-1"}`,
-			"--ledger-dir", ledgerDir,
+			"--ledger", ledgerDir,
 			"--out", driftPath,
 		)
 		requireExitCode(t, err, 1, out)
@@ -203,16 +201,15 @@ func TestScan_AttributesRealDrift_LiveGCPAudit(t *testing.T) {
 	adoptOut, err := runUbx(t, nil, "scan",
 		"--source", "hashicorp/google",
 		"--provider-version", attributionGCPProviderVersion,
-		"--stack", "conformance",
 		"--type", "google_pubsub_topic",
 		"--name", topic,
 		"--lookup", lookup,
 		"--provider-config", `{"project":"personal-273114"}`,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--out", filepath.Join(ledgerDir, "adopt.json"),
 	)
 	requireExitCode(t, err, 1, adoptOut)
-	if _, err := runUbx(t, nil, "accept", filepath.Join(ledgerDir, "adopt.json"), "--ledger-dir", ledgerDir); err != nil {
+	if _, err := runUbx(t, nil, "accept", filepath.Join(ledgerDir, "adopt.json"), "--ledger", ledgerDir); err != nil {
 		t.Fatalf("ubx accept (adopt): %v", err)
 	}
 
@@ -223,12 +220,11 @@ func TestScan_AttributesRealDrift_LiveGCPAudit(t *testing.T) {
 		out, err := runUbx(t, nil, "scan",
 			"--source", "hashicorp/google",
 			"--provider-version", attributionGCPProviderVersion,
-			"--stack", "conformance",
 			"--type", "google_pubsub_topic",
 			"--name", topic,
 			"--lookup", lookup,
 			"--provider-config", `{"project":"personal-273114"}`,
-			"--ledger-dir", ledgerDir,
+			"--ledger", ledgerDir,
 			"--out", driftPath,
 		)
 		requireExitCode(t, err, 1, out)

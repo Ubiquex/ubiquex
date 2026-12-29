@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -57,14 +56,15 @@ func decodeSettings(raw []byte, v any) error {
 
 // planSettings works out the settings that raw makes of those the stack has now.
 // If others are approved meanwhile, checkMadeWith refuses what comes of it.
-func planSettings(ctx context.Context, l *core.Ledger, st *stackInCall, raw map[string]any, summary string) (*core.Proposal, string, error) {
+// within is how long the versions may take to look up.
+func planSettings(ctx context.Context, l *core.Ledger, stack string, within time.Duration, raw map[string]any, summary string) (*core.Proposal, []lookedUp, error) {
 	in, err := settingsFromTool(raw)
 	if err != nil {
-		return nil, "", err
+		return nil, nil, err
 	}
 	from, err := l.SettingsOfLedger()
 	if err != nil {
-		return nil, "", err
+		return nil, nil, err
 	}
 	before := core.StackSettings{}
 	if from != nil {
@@ -72,33 +72,33 @@ func planSettings(ctx context.Context, l *core.Ledger, st *stackInCall, raw map[
 	}
 	after, ask, err := in.applyTo(before)
 	if err != nil {
-		return nil, "", err
+		return nil, nil, err
 	}
-	unchanged := &errNothingToPlan{"No plan was made: stack " + st.Name + " has these settings already, so there is nothing to approve. state shows them."}
+	unchanged := &errNothingToPlan{"No plan was made: stack " + stack + " has these settings already, so there is nothing to approve. state shows them."}
 	if from == nil && len(after.Providers)+len(after.Secrets)+len(after.KnownDependents) == 0 && after.K8sAudit == nil {
-		return nil, "", errors.New("settings has nothing in it, and these would be the stack's first settings. They need at least a provider: " + settingsInputShape)
+		return nil, nil, errors.New("settings has nothing in it, and these would be the stack's first settings. They need at least a provider: " + settingsInputShape)
 	}
 	// All that can be refused without asking anybody is, with a version that
 	// could be there in the place of one that has to be looked up.
 	for _, a := range ask {
 		after.Providers[a.i].Version = "0.0.0"
 	}
-	p, err := l.ProposeSettings(st.Name, after, summary)
+	p, err := l.ProposeSettings(stack, after, summary)
 	if errors.Is(err, core.ErrSettingsUnchanged) {
-		return nil, "", unchanged
+		return nil, nil, unchanged
 	}
 	if err != nil || len(ask) == 0 {
-		return p, "", err
+		return p, nil, err
 	}
-	note, err := chooseVersions(ctx, after.Providers, ask, st.set.askVersionsFor)
+	notes, err := chooseVersions(ctx, after.Providers, ask, within)
 	if err != nil {
-		return nil, "", err
+		return nil, nil, err
 	}
-	p, err = l.ProposeSettings(st.Name, after, summary)
+	p, err = l.ProposeSettings(stack, after, summary)
 	if errors.Is(err, core.ErrSettingsUnchanged) {
-		return nil, "", unchanged
+		return nil, nil, unchanged
 	}
-	return p, note, err
+	return p, notes, err
 }
 
 func settingsFromTool(raw map[string]any) (*planSettingsInput, error) {
@@ -160,11 +160,6 @@ func (in *planSettingsInput) applyTo(before core.StackSettings) (after core.Stac
 	}
 	if after.Secrets, err = in.Secrets.applyTo("secrets", before.Secrets); err != nil {
 		return after, nil, err
-	}
-	for _, ref := range in.KnownDependents.Add {
-		if !strings.Contains(ref, "://") && !filepath.IsAbs(ref) {
-			return after, nil, fmt.Errorf("settings.known_dependents has %q. It has to be the whole address of a ledger, as stacks returns it: a directory from the root on, or the address of a remote store", ref)
-		}
 	}
 	if after.KnownDependents, err = in.KnownDependents.applyTo("known_dependents", before.KnownDependents); err != nil {
 		return after, nil, err
@@ -267,12 +262,32 @@ func listed(names []string) string {
 // which versions there are.
 const askVersionsFor = 20 * time.Second
 
+// lookedUp is what was found when a version was looked up, for whoever
+// approves it.
+type lookedUp struct {
+	text string
+	tell bool // it has to be known before the approval
+}
+
+// forAgent is notes as the plan tool says them.
+func forAgent(notes []lookedUp) string {
+	out := ""
+	for _, n := range notes {
+		if n.tell {
+			out += "Tell the human before they approve: " + n.text + " "
+			continue
+		}
+		out += strings.ToUpper(n.text[:1]) + n.text[1:] + " "
+	}
+	return out
+}
+
 // chooseVersions looks up the versions of those of providers that ask has, all
-// at once, and writes them in. note is for the agent, on what was found.
-func chooseVersions(ctx context.Context, providers []core.SettingsProvider, ask []askedVersion, within time.Duration) (note string, err error) {
+// at once, and writes them in.
+func chooseVersions(ctx context.Context, providers []core.SettingsProvider, ask []askedVersion, within time.Duration) ([]lookedUp, error) {
 	ctx, cancel := context.WithTimeout(ctx, within)
 	defer cancel()
-	notes, wrong := make([]string, len(ask)), make([]error, len(ask))
+	notes, wrong := make([]lookedUp, len(ask)), make([]error, len(ask))
 	var all sync.WaitGroup
 	for n, a := range ask {
 		all.Go(func() {
@@ -288,20 +303,20 @@ func chooseVersions(ctx context.Context, providers []core.SettingsProvider, ask 
 		}
 	}
 	if len(refused) > 0 {
-		return "", errors.New(strings.Join(refused, ". "))
+		return nil, errors.New(strings.Join(refused, ". "))
 	}
-	return strings.Join(notes, ""), nil
+	return slices.DeleteFunc(notes, func(n lookedUp) bool { return n.text == "" }), nil
 }
 
 // chooseVersion is the version of p to write into the plan: want if that is
 // there, and the newest if nobody wants one.
-func chooseVersion(ctx context.Context, p core.SettingsProvider, want string) (version, note string, err error) {
+func chooseVersion(ctx context.Context, p core.SettingsProvider, want string) (version string, note lookedUp, err error) {
 	name, at := p.RecordedName(), core.ProviderRegistry
 	var versions []string
 	if p.Kind == core.ProviderUbx {
 		src, err := provider.ParseSchemaSource(p.Source)
 		if err != nil {
-			return "", "", err
+			return "", lookedUp{}, err
 		}
 		at = "github.com/" + src.Namespace + "/" + core.ProviderSchemaRepo + src.Type
 		if versions, err = provider.SchemaVersions(ctx, src, want, askForVersionsAt()...); errors.Is(err, provider.ErrNotPublished) && len(versions) == 0 {
@@ -309,17 +324,17 @@ func chooseVersion(ctx context.Context, p core.SettingsProvider, want string) (v
 			if src.Namespace == ownPublisher {
 				hint = fmt.Sprintf(". A name without a / in it is a provider of ubx's own. For one of Terraform's, put the publisher in front, as in hashicorp/%s", name)
 			}
-			return "", "", fmt.Errorf("there is no provider %s of ubx's own: %s has no schema for it%s", name, at, hint)
+			return "", lookedUp{}, fmt.Errorf("there is no provider %s of ubx's own: %s has no schema for it%s", name, at, hint)
 		} else if err != nil {
 			return unasked(name, at, want, versions, err)
 		}
 	} else {
 		src, err := provider.ParseSource(p.Source)
 		if err != nil {
-			return "", "", err
+			return "", lookedUp{}, err
 		}
 		if versions, err = provider.Versions(ctx, src, askForVersionsAt()...); errors.Is(err, provider.ErrNotPublished) && len(versions) == 0 {
-			return "", "", fmt.Errorf("there is no provider %s at %s, where ubx downloads Terraform's. Look at how its publisher and its name are written", name, at)
+			return "", lookedUp{}, fmt.Errorf("there is no provider %s at %s, where ubx downloads Terraform's. Look at how its publisher and its name are written", name, at)
 		} else if err != nil && !errors.Is(err, provider.ErrNotPublished) {
 			return unasked(name, at, want, versions, err)
 		}
@@ -328,15 +343,15 @@ func chooseVersion(ctx context.Context, p core.SettingsProvider, want string) (v
 }
 
 // pickVersion is chooseVersion once versions are all that there are.
-func pickVersion(name, at, want string, versions []string) (version, note string, err error) {
+func pickVersion(name, at, want string, versions []string) (version string, note lookedUp, err error) {
 	if want == "" {
 		version = provider.Newest(versions)
-		return version, fmt.Sprintf("You gave no version of %s, and the plan has the newest one, %s. ", name, version), nil
+		return version, lookedUp{text: fmt.Sprintf("you gave no version of %s, and the plan has the newest one, %s.", name, version)}, nil
 	}
 	if !slices.Contains(versions, want) {
-		return "", "", fmt.Errorf("there is no version %q of %s. The newest ones at %s are %s", want, name, at, strings.Join(newestOf(versions), ", "))
+		return "", lookedUp{}, fmt.Errorf("there is no version %q of %s. The newest ones at %s are %s", want, name, at, strings.Join(newestOf(versions), ", "))
 	}
-	return want, "", nil
+	return want, lookedUp{}, nil
 }
 
 // newestOf is the newest few of versions, releases if there are any.
@@ -351,22 +366,22 @@ func newestOf(versions []string) []string {
 
 // unasked is chooseVersion if at could not be asked. mirrored are the versions
 // that are on this machine.
-func unasked(name, at, want string, mirrored []string, why error) (version, note string, err error) {
+func unasked(name, at, want string, mirrored []string, why error) (version string, note lookedUp, err error) {
 	if errors.Is(why, context.DeadlineExceeded) {
 		why = errors.New("it did not answer in time")
 	}
 	switch {
 	case slices.Contains(mirrored, want):
-		return want, "", nil
+		return want, lookedUp{}, nil
 	case want == "" && len(mirrored) > 0:
 		version = provider.Newest(mirrored)
-		return version, fmt.Sprintf("You gave no version of %s, and %s could not be asked for the newest one (%v). The plan has %s, the newest in the mirror on this machine. Tell the human. ", name, at, why, version), nil
+		return version, lookedUp{fmt.Sprintf("you gave no version of %s, and %s could not be asked for the newest one (%v). The plan has %s, the newest in the mirror on this machine.", name, at, why, version), true}, nil
 	case want == "":
-		return "", "", fmt.Errorf("%s could not be asked which versions there are of %s (%w). Give an exact version: then the plan is made without asking", at, name, why)
+		return "", lookedUp{}, fmt.Errorf("%s could not be asked which versions there are of %s (%w). Give an exact version: then the plan is made without asking", at, name, why)
 	case !core.ExactVersion(want):
-		return "", "", fmt.Errorf("%q is not an exact version of %s, such as 1.2.3, and %s could not be asked which ones there are (%w)", want, name, at, why)
+		return "", lookedUp{}, fmt.Errorf("%q is not an exact version of %s, such as 1.2.3, and %s could not be asked which ones there are (%w)", want, name, at, why)
 	}
-	return want, fmt.Sprintf("Tell the human before they approve: nobody checked that %s has a version %s, because %s could not be asked (%v). If there is none, nothing that needs this provider works until the settings are changed again. ", name, want, at, why), nil
+	return want, lookedUp{fmt.Sprintf("nobody checked that %s has a version %s, because %s could not be asked (%v). If there is none, nothing that needs this provider works until the settings are changed again.", name, want, at, why), true}, nil
 }
 
 // settingsNext is what next says of a plan that changes the stack's settings, on
@@ -375,7 +390,7 @@ func unasked(name, at, want string, mirrored []string, why error) (version, note
 func (st *servedStack) settingsNext(p *core.Proposal, stopped []core.UnappliedChange, notSet []string) string {
 	next := ""
 	if p.FirstSettings() {
-		next += fmt.Sprintf("Tell the human: this starts a new stack, called %s, at %s. It keeps that name for good. If they want another one, plan it again with that. ", p.Stack, st.Root)
+		next += fmt.Sprintf("Tell the human: this starts a new stack, called %s, at %s. It keeps that name for good. If they want another one, plan it again with that. ", p.Stack, st.at)
 	}
 	if len(notSet) > 0 {
 		next += "Tell the human: the settings have " + withoutValue(notSet, true) + ". What needs it is refused until this server has been restarted with it. A restart loses a plan that is still waiting, so do that after the approval. "

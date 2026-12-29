@@ -151,12 +151,6 @@ func CanonicalAddress(storeURI string) (string, error) {
 	return u.String(), nil
 }
 
-// WithStack is core.WithStack: the address of stack's ledger under a base
-// store.
-func WithStack(baseStoreURI, stack string) (string, error) {
-	return core.WithStack(baseStoreURI, stack)
-}
-
 // WithoutCredentials is core.WithoutCredentials: storeURI without anything
 // that could be a credential.
 func WithoutCredentials(storeURI string) (string, error) {

@@ -42,14 +42,18 @@ func TestMain(m *testing.M) {
 	// depend on whatever happens to exist above wherever `go test` is
 	// invoked from (a developer's home directory, say) -- exactly the kind
 	// of ambient host-machine state `go test ./...` staying hermetic is
-	// supposed to rule out. Pin it to this run's own empty scratch
-	// directory by default; config_test.go's own tests override this
-	// per-test to check real discovery behavior.
-	emptyConfigDir := filepath.Join(dir, "no-config-here")
-	if err := os.MkdirAll(emptyConfigDir, 0o755); err != nil {
+	// supposed to rule out. Pin it to this run's own scratch directory by
+	// default, whose config says what a ledger without settings does not: the
+	// stack is payments, and has the fake provider. A test of what is said
+	// without it uses noConfig.
+	configDir := filepath.Join(dir, "config-of-every-test")
+	if err := os.MkdirAll(filepath.Join(configDir, ".ubx"), 0o755); err != nil {
 		panic(err)
 	}
-	configSearchStartDir = func() (string, error) { return emptyConfigDir, nil }
+	if err := os.WriteFile(filepath.Join(configDir, ".ubx", "config"), []byte("stack = \"payments\"\n\n[provider]\npath = \""+fakeProviderBinary+"\"\n"), 0o644); err != nil {
+		panic(err)
+	}
+	configSearchStartDir = func() (string, error) { return configDir, nil }
 
 	// Same reasoning, for the cascade's own $HOME ceiling check (UBI-32
 	// Arc B addendum): left at the real os.UserHomeDir, every test's own
@@ -276,11 +280,10 @@ func TestScanAcceptWhy(t *testing.T) {
 
 	scanOut, err := runUbx(t, env, "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "payments",
 		"--type", "fake_widget",
 		"--name", "widget1",
 		"--lookup", `{"name":"widget1","tags":{"env":"prod"}}`,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--out", filepath.Join(ledgerDir, "adopt.json"),
 	)
 	requireExitCode(t, err, 1, scanOut)
@@ -288,7 +291,7 @@ func TestScanAcceptWhy(t *testing.T) {
 		t.Fatalf("expected a 'new' classification, got: %s", scanOut)
 	}
 
-	acceptOut, err := runUbx(t, env, "accept", filepath.Join(ledgerDir, "adopt.json"), "--ledger-dir", ledgerDir)
+	acceptOut, err := runUbx(t, env, "accept", filepath.Join(ledgerDir, "adopt.json"), "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx accept (adopt): %v\noutput: %s", err, acceptOut)
 	}
@@ -304,12 +307,11 @@ func TestScanAcceptWhy(t *testing.T) {
 	// have: a different observed_hash).
 	scanOut2, err := runUbx(t, env, "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "payments",
 		"--type", "fake_widget",
 		"--name", "widget1",
 		"--lookup", `{"name":"widget1","tags":{"env":"staging"}}`,
 		"--propose", "adopt",
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--out", filepath.Join(ledgerDir, "drift.json"),
 		"--no-attribution", // hermetic: never touch real AWS CloudTrail from this suite (see attribution_test.go for the gated live/fake-lookup coverage)
 	)
@@ -318,7 +320,7 @@ func TestScanAcceptWhy(t *testing.T) {
 		t.Fatalf("expected a 'drifted' classification, got: %s", scanOut2)
 	}
 
-	acceptOut2, err := runUbx(t, env, "accept", filepath.Join(ledgerDir, "drift.json"), "--ledger-dir", ledgerDir)
+	acceptOut2, err := runUbx(t, env, "accept", filepath.Join(ledgerDir, "drift.json"), "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx accept (drift): %v\noutput: %s", err, acceptOut2)
 	}
@@ -332,11 +334,10 @@ func TestScanAcceptWhy(t *testing.T) {
 	// no drift.
 	scanOut3, err := runUbx(t, env, "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "payments",
 		"--type", "fake_widget",
 		"--name", "widget1",
 		"--lookup", `{"name":"widget1","tags":{"env":"staging"}}`,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 	)
 	if err != nil {
 		t.Fatalf("ubx scan (unchanged): %v\noutput: %s", err, scanOut3)
@@ -361,11 +362,10 @@ func TestAccept_ReverifyBlocksStaleAcceptance(t *testing.T) {
 
 	scanOut, err := runUbx(t, []string{"FAKEPROVIDER_MODE=ok-v6"}, "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "payments",
 		"--type", "fake_widget",
 		"--name", "widget2",
 		"--lookup", `{"name":"widget2","tags":{"env":"prod"}}`,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--out", filepath.Join(ledgerDir, "adopt.json"),
 	)
 	requireExitCode(t, err, 1, scanOut)
@@ -374,7 +374,7 @@ func TestAccept_ReverifyBlocksStaleAcceptance(t *testing.T) {
 	// out-of-band, same lookup key or not.
 	_, err = runUbx(t, []string{"FAKEPROVIDER_MODE=ok-v6", "FAKEPROVIDER_EXTRA_TAG=mutated=yes"},
 		"accept", filepath.Join(ledgerDir, "adopt.json"),
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--reverify-with", fakeProviderBinary,
 		"--resource-type", "fake_widget",
 		"--resource-name", "widget2",
@@ -399,17 +399,16 @@ func TestAccept_ReverifyPassesWhenFresh(t *testing.T) {
 
 	_, err := runUbx(t, env, "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "payments",
 		"--type", "fake_widget",
 		"--name", "widget3",
 		"--lookup", `{"name":"widget3"}`,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--out", filepath.Join(ledgerDir, "adopt.json"),
 	)
 	requireExitCode(t, err, 1, "")
 
 	acceptOut, err := runUbx(t, env, "accept", filepath.Join(ledgerDir, "adopt.json"),
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--reverify-with", fakeProviderBinary,
 		"--resource-type", "fake_widget",
 		"--resource-name", "widget3",
@@ -427,11 +426,10 @@ func TestGenerateProposal_PersistsLookup(t *testing.T) {
 
 	_, err := runUbx(t, []string{"FAKEPROVIDER_MODE=ok-v6"}, "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "payments",
 		"--type", "fake_widget",
 		"--name", "widget4",
 		"--lookup", `{"name":"widget4"}`,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--out", filepath.Join(ledgerDir, "adopt.json"),
 	)
 	requireExitCode(t, err, 1, "")

@@ -25,10 +25,16 @@ import (
 // came to be accepted.
 func appendAcceptedProposal(t *testing.T, ledgerDir, stack string, sources []core.IntentSource) *core.Proposal {
 	t.Helper()
+	return appendAcceptedProposalAfter(t, ledgerDir, stack, "", sources)
+}
+
+func appendAcceptedProposalAfter(t *testing.T, ledgerDir, stack, parent string, sources []core.IntentSource) *core.Proposal {
+	t.Helper()
 	ledger := core.Open(ledgerDir)
 	p := &core.Proposal{
 		SchemaVersion: core.SchemaVersion,
 		Stack:         stack,
+		Parent:        parent,
 		Kind:          core.KindChange,
 		Intent:        core.Intent{Summary: "test fixture", Sources: sources},
 		Acceptance:    &core.Acceptance{Method: "local", Approvers: []string{"test"}, AcceptedAt: "2026-07-30T00:00:00Z"},
@@ -41,11 +47,22 @@ func appendAcceptedProposal(t *testing.T, ledgerDir, stack string, sources []cor
 	return p
 }
 
+// promoteTarget is a directory whose stack has its settings.
+func promoteTarget(t *testing.T) string {
+	t.Helper()
+	noConfig(t)
+	mirrorFakeProvider(t)
+	dir := t.TempDir()
+	recordSettings(t, core.Open(dir), "payments")
+	return dir
+}
+
 func TestPromote_SourceProposalNotFound(t *testing.T) {
 	sourceDir := t.TempDir()
-	targetDir := t.TempDir()
+	acceptLocalProposal(t, sourceDir, "one", "")
+	targetDir := promoteTarget(t)
 
-	_, err := runUbx(t, nil, "promote", strings.Repeat("f", 64), "--ledger-dir", sourceDir, "--to", targetDir)
+	_, err := runUbx(t, nil, "promote", strings.Repeat("f", 64), "--from", sourceDir, "--to", targetDir)
 	if err == nil {
 		t.Fatal("expected an error for a nonexistent source proposal id")
 	}
@@ -55,8 +72,8 @@ func TestPromote_SourceProposalNotFound(t *testing.T) {
 }
 
 func TestPromote_SourceIsUnacceptedPlanDraft_Refused(t *testing.T) {
-	sourceDir := t.TempDir()
-	targetDir := t.TempDir()
+	sourceDir := promoteTarget(t)
+	targetDir := promoteTarget(t)
 
 	intentPath := filepath.Join(sourceDir, "intent.json")
 	writeIntentFile(t, intentPath, map[string]interface{}{
@@ -69,13 +86,13 @@ func TestPromote_SourceIsUnacceptedPlanDraft_Refused(t *testing.T) {
 		},
 	})
 
-	planOut, err := runUbx(t, []string{"FAKEPROVIDER_MODE=ok-v6"}, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger-dir", sourceDir)
+	planOut, err := runUbx(t, []string{"FAKEPROVIDER_MODE=ok-v6"}, "plan", intentPath, "--ledger", sourceDir)
 	if err != nil {
 		t.Fatalf("ubx plan: %v\noutput: %s", err, planOut)
 	}
 	hash := mustExtractPlanHash(t, sourceDir, planOut)
 
-	_, err = runUbx(t, nil, "promote", hash, "--ledger-dir", sourceDir, "--to", targetDir)
+	_, err = runUbx(t, nil, "promote", hash, "--from", sourceDir, "--to", targetDir)
 	if err == nil {
 		t.Fatal("expected promote to refuse an unaccepted plan-store draft")
 	}
@@ -86,11 +103,11 @@ func TestPromote_SourceIsUnacceptedPlanDraft_Refused(t *testing.T) {
 
 func TestPromote_NoReResolvableSource_Refused(t *testing.T) {
 	sourceDir := t.TempDir()
-	targetDir := t.TempDir()
+	targetDir := promoteTarget(t)
 
 	id := appendAcceptedProposal(t, sourceDir, "payments", nil).ID
 
-	_, err := runUbx(t, nil, "promote", id, "--ledger-dir", sourceDir, "--to", targetDir)
+	_, err := runUbx(t, nil, "promote", id, "--from", sourceDir, "--to", targetDir)
 	if err == nil {
 		t.Fatal("expected promote to refuse a proposal with no document/dialogue source")
 	}
@@ -109,13 +126,13 @@ func TestPromote_NoReResolvableSource_Refused(t *testing.T) {
 // sufficient to prove it.
 func TestPromote_DialogueSource_Refused(t *testing.T) {
 	sourceDir := t.TempDir()
-	targetDir := t.TempDir()
+	targetDir := promoteTarget(t)
 
 	sourceID := appendAcceptedProposal(t, sourceDir, "payments", []core.IntentSource{
 		{Kind: "dialogue", Ref: "dialogues/does-not-exist.dlg.json", ContentHash: "sha256:deadbeef"},
 	}).ID
 
-	_, err := runUbx(t, nil, "promote", sourceID, "--ledger-dir", sourceDir, "--to", targetDir)
+	_, err := runUbx(t, nil, "promote", sourceID, "--from", sourceDir, "--to", targetDir)
 	if err == nil {
 		t.Fatal("expected promote to refuse a dialogue-sourced proposal")
 	}
@@ -149,14 +166,14 @@ const (
 func TestPromote_SDKAuthoredSource_ReResolvesAgainstTarget(t *testing.T) {
 	requireDeno(t)
 	sourceDir := t.TempDir()
-	targetDir := t.TempDir()
+	targetDir := promoteTarget(t)
 
 	id := appendAcceptedProposal(t, sourceDir, "payments", []core.IntentSource{
 		{Kind: "document", Ref: sdkResolveTSEntryPath, ContentHash: sdkResolveTSContentHash},
 	}).ID
 
 	out, err := runUbx(t, []string{"FAKEPROVIDER_MODE=ok-v6"}, "promote", id,
-		"--ledger-dir", sourceDir, "--to", targetDir, "--provider", fakeProviderBinary, "--timeout", "60s")
+		"--from", sourceDir, "--to", targetDir, "--timeout", "60s")
 	if err != nil {
 		t.Fatalf("ubx promote (SDK source): %v\noutput: %s", err, out)
 	}
@@ -165,7 +182,7 @@ func TestPromote_SDKAuthoredSource_ReResolvesAgainstTarget(t *testing.T) {
 	}
 
 	hash := mustExtractPlanHash(t, targetDir, out)
-	np, err := readPlanFile(targetDir, hash)
+	np, err := readPlanFile(inDir(targetDir), hash)
 	if err != nil {
 		t.Fatalf("read saved plan: %v", err)
 	}
@@ -195,14 +212,14 @@ func TestPromote_SDKAuthoredSource_ReResolvesAgainstTarget(t *testing.T) {
 // provenance claim.
 func TestPromote_SDKAuthoredSource_ContentHashMismatch_Refused(t *testing.T) {
 	sourceDir := t.TempDir()
-	targetDir := t.TempDir()
+	targetDir := promoteTarget(t)
 
 	staleHash := "sha256:" + strings.Repeat("0", 64)
 	id := appendAcceptedProposal(t, sourceDir, "payments", []core.IntentSource{
 		{Kind: "document", Ref: sdkResolveTSEntryPath, ContentHash: staleHash},
 	}).ID
 
-	_, err := runUbx(t, nil, "promote", id, "--ledger-dir", sourceDir, "--to", targetDir)
+	_, err := runUbx(t, nil, "promote", id, "--from", sourceDir, "--to", targetDir)
 	if err == nil {
 		t.Fatal("expected promote to refuse a content_hash mismatch")
 	}
@@ -213,26 +230,18 @@ func TestPromote_SDKAuthoredSource_ContentHashMismatch_Refused(t *testing.T) {
 
 // promoteCrossStackTargetFixture sets up ONE independent, real remote
 // ledger store (a fresh in-memory bucket, stack-prefixed -- the pattern
-// UBI-134 established) for --to targetDir, seeded with a
+// UBI-134 established) for --to, with payments' settings in it, seeded with a
 // "networking.aws_vpc.main" neighbor whose own "id" is vpcID -- a real,
 // distinct value per call, so two calls produce two genuinely
 // independently-addressable targets. Both openRemoteLedgerStore (the
-// CLI seam, used by --to's own openLedgerForStack) and
+// CLI seam, used by --to's own ledgerPlace.open) and
 // core.RegisterRemoteLedgerOpener (resolveCross's own "stack"-mode
 // neighbor lookup, core.OpenRef -- never routed through the CLI seam at
 // all) are pointed at the SAME shared bucket. Restored via t.Cleanup in
 // LIFO order -- calling this twice in one test is safe, each call's own
 // cleanup restores exactly what was active immediately before it ran.
-func promoteCrossStackTargetFixture(t *testing.T, vpcID string) (targetDir string) {
+func promoteCrossStackTargetFixture(t *testing.T, vpcID string) (target string) {
 	t.Helper()
-	targetDir = t.TempDir()
-	if err := os.MkdirAll(filepath.Join(targetDir, ".ubx"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(targetDir, ".ubx", "config"), []byte("[ledger]\nstore = \"mem://acme-ledger\"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
 	shared := memblob.OpenBucket(nil)
 	t.Cleanup(func() { shared.Close() })
 
@@ -261,7 +270,9 @@ func promoteCrossStackTargetFixture(t *testing.T, vpcID string) (targetDir strin
 	seedLedgerWithPinForTest(t, neighbor, core.Address{Stack: "networking", Type: "aws_vpc", Name: "main"},
 		fmt.Sprintf(`{"id":%q}`, vpcID), "", "", "")
 
-	return targetDir
+	mirrorFakeProvider(t)
+	recordSettings(t, openAt(t, remoteAddress), "payments")
+	return remoteAddress
 }
 
 // TestPromote_SDKAuthoredSource_ContextAwareDrafting_DiffersByTarget is
@@ -294,14 +305,15 @@ func TestPromote_SDKAuthoredSource_ContextAwareDrafting_DiffersByTarget(t *testi
 	}).ID
 
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
+	noConfig(t)
 
-	targetADir := promoteCrossStackTargetFixture(t, "vpc-target-a-111")
-	outA, err := runUbx(t, env, "promote", id, "--ledger-dir", sourceDir, "--to", targetADir, "--provider", fakeProviderBinary, "--timeout", "60s")
+	targetA := promoteCrossStackTargetFixture(t, "vpc-target-a-111")
+	fileA := filepath.Join(t.TempDir(), "plan.json")
+	outA, err := runUbx(t, env, "promote", id, "--from", sourceDir, "--to", targetA, "--out", fileA, "--timeout", "60s")
 	if err != nil {
 		t.Fatalf("ubx promote (target A): %v\noutput: %s", err, outA)
 	}
-	hashA := mustExtractPlanHash(t, targetADir, outA)
-	planA, err := readPlanFile(targetADir, hashA)
+	planA, _, err := readProposalArg(placeFor(t, targetA), fileA)
 	if err != nil {
 		t.Fatalf("read target A's own saved plan: %v", err)
 	}
@@ -309,13 +321,13 @@ func TestPromote_SDKAuthoredSource_ContextAwareDrafting_DiffersByTarget(t *testi
 		t.Fatalf("expected target A's own real neighbor value vpc-target-a-111, got: %s", planA.Delta.Creates[0])
 	}
 
-	targetBDir := promoteCrossStackTargetFixture(t, "vpc-target-b-222")
-	outB, err := runUbx(t, env, "promote", id, "--ledger-dir", sourceDir, "--to", targetBDir, "--provider", fakeProviderBinary, "--timeout", "60s")
+	targetB := promoteCrossStackTargetFixture(t, "vpc-target-b-222")
+	fileB := filepath.Join(t.TempDir(), "plan.json")
+	outB, err := runUbx(t, env, "promote", id, "--from", sourceDir, "--to", targetB, "--out", fileB, "--timeout", "60s")
 	if err != nil {
 		t.Fatalf("ubx promote (target B): %v\noutput: %s", err, outB)
 	}
-	hashB := mustExtractPlanHash(t, targetBDir, outB)
-	planB, err := readPlanFile(targetBDir, hashB)
+	planB, _, err := readProposalArg(placeFor(t, targetB), fileB)
 	if err != nil {
 		t.Fatalf("read target B's own saved plan: %v", err)
 	}
@@ -331,33 +343,30 @@ func TestPromote_SDKAuthoredSource_ContextAwareDrafting_DiffersByTarget(t *testi
 	}
 }
 
-func TestPromote_TargetDirWithNoConfig_Allowed(t *testing.T) {
-	requireDeno(t)
-	// "target dir has no config" is deliberately NOT an error -- every
-	// other command already treats a missing .ubx/config as "defaults
-	// apply" (LoadConfig's own documented behavior), and promote follows
-	// the identical convention for --to. This is exercised implicitly by
-	// every other test here (none of them create a .ubx/config in
-	// targetDir), asserted explicitly here as its own adversarial case.
-	sourceDir := t.TempDir()
-	targetDir := t.TempDir() // no .ubx/config ever written here
-
-	sourceID := appendAcceptedProposal(t, sourceDir, "payments", []core.IntentSource{
+// TestPromote_TargetWithoutSettings_Refused: nothing says which providers the
+// target has, and the source's don't count for it.
+func TestPromote_TargetWithoutSettings_Refused(t *testing.T) {
+	sourceDir := promoteTarget(t)
+	sourceID := appendAcceptedProposalAfter(t, sourceDir, "payments", mustHead(t, core.Open(sourceDir)), []core.IntentSource{
 		{Kind: "document", Ref: sdkResolveTSEntryPath, ContentHash: sdkResolveTSContentHash},
 	}).ID
 
-	out, err := runUbx(t, []string{"FAKEPROVIDER_MODE=ok-v6"}, "promote", sourceID,
-		"--ledger-dir", sourceDir, "--to", targetDir, "--provider", fakeProviderBinary, "--timeout", "60s")
-	if err != nil {
-		t.Fatalf("ubx promote against a target dir with no .ubx/config: %v\noutput: %s", err, out)
+	target := t.TempDir()
+	out, err := runUbx(t, nil, "promote", sourceID, "--from", sourceDir, "--to", target)
+	if exitCode(err) != 2 {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	saysAll(t, "the refusal", err.Error(), []string{"target", target, "ubx init --ledger " + target, "ubx mcp --serve " + target})
+	if got := snapshot(t, target); len(got) > 0 {
+		t.Errorf("it left %v", got)
 	}
 }
 
 func TestPromote_ChainOfPromotionEvidence_WalksOneHopAtATime(t *testing.T) {
 	requireDeno(t)
 	stagingDir := t.TempDir()
-	qaDir := t.TempDir()
-	prodDir := t.TempDir()
+	qaDir := promoteTarget(t)
+	prodDir := promoteTarget(t)
 
 	stagingID := appendAcceptedProposal(t, stagingDir, "payments", []core.IntentSource{
 		{Kind: "document", Ref: sdkResolveTSEntryPath, ContentHash: sdkResolveTSContentHash},
@@ -366,12 +375,12 @@ func TestPromote_ChainOfPromotionEvidence_WalksOneHopAtATime(t *testing.T) {
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 
 	// staging -> qa, then accept it for real in qa so it can itself be promoted.
-	qaPromoteOut, err := runUbx(t, env, "promote", stagingID, "--ledger-dir", stagingDir, "--to", qaDir, "--provider", fakeProviderBinary, "--timeout", "60s")
+	qaPromoteOut, err := runUbx(t, env, "promote", stagingID, "--from", stagingDir, "--to", qaDir, "--timeout", "60s")
 	if err != nil {
 		t.Fatalf("promote staging->qa: %v\noutput: %s", err, qaPromoteOut)
 	}
 	qaHash := mustExtractPlanHash(t, qaDir, qaPromoteOut)
-	shipOut, err := runUbx(t, env, "ship", qaHash, "--ledger-dir", qaDir, "--provider", fakeProviderBinary, "--yes")
+	shipOut, err := runUbx(t, env, "ship", qaHash, "--ledger", qaDir, "--yes")
 	if err != nil {
 		t.Fatalf("ubx ship (accept the qa promotion): %v\noutput: %s", err, shipOut)
 	}
@@ -388,12 +397,12 @@ func TestPromote_ChainOfPromotionEvidence_WalksOneHopAtATime(t *testing.T) {
 	}
 
 	// qa -> prod: promotes qa's own now-accepted id.
-	prodPromoteOut, err := runUbx(t, env, "promote", qaHash, "--ledger-dir", qaDir, "--to", prodDir, "--provider", fakeProviderBinary, "--timeout", "60s")
+	prodPromoteOut, err := runUbx(t, env, "promote", qaHash, "--from", qaDir, "--to", prodDir, "--timeout", "60s")
 	if err != nil {
 		t.Fatalf("promote qa->prod: %v\noutput: %s", err, prodPromoteOut)
 	}
 	prodHash := mustExtractPlanHash(t, prodDir, prodPromoteOut)
-	prodPlan, err := readPlanFile(prodDir, prodHash)
+	prodPlan, err := readPlanFile(inDir(prodDir), prodHash)
 	if err != nil {
 		t.Fatalf("read prod's own saved plan: %v", err)
 	}
@@ -447,7 +456,7 @@ func TestWhy_RendersPromotionSource(t *testing.T) {
 func TestPromote_SDKAuthoredSource_TargetAlreadyHoldsTheAddress(t *testing.T) {
 	requireDeno(t)
 	sourceDir := t.TempDir()
-	targetDir := t.TempDir()
+	targetDir := promoteTarget(t)
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 
 	id := appendAcceptedProposal(t, sourceDir, "payments", []core.IntentSource{
@@ -457,13 +466,13 @@ func TestPromote_SDKAuthoredSource_TargetAlreadyHoldsTheAddress(t *testing.T) {
 	// First promotion, then ship it so the target ledger really holds
 	// the address rather than merely having seen a plan.
 	firstOut, err := runUbx(t, env, "promote", id,
-		"--ledger-dir", sourceDir, "--to", targetDir, "--provider", fakeProviderBinary, "--timeout", "60s")
+		"--from", sourceDir, "--to", targetDir, "--timeout", "60s")
 	if err != nil {
 		t.Fatalf("ubx promote (first): %v\noutput: %s", err, firstOut)
 	}
 	firstHash := mustExtractPlanHash(t, targetDir, firstOut)
 	shipOut, err := runUbx(t, env, "ship", firstHash,
-		"--provider", fakeProviderBinary, "--ledger-dir", targetDir, "--yes")
+		"--ledger", targetDir, "--yes")
 	if err != nil {
 		t.Fatalf("ubx ship (into the promotion target): %v\noutput: %s", err, shipOut)
 	}
@@ -471,7 +480,7 @@ func TestPromote_SDKAuthoredSource_TargetAlreadyHoldsTheAddress(t *testing.T) {
 	// Second promotion of the same unchanged program into the same
 	// target. This is the one that was refused.
 	secondOut, err := runUbx(t, env, "promote", id,
-		"--ledger-dir", sourceDir, "--to", targetDir, "--provider", fakeProviderBinary, "--timeout", "60s")
+		"--from", sourceDir, "--to", targetDir, "--timeout", "60s")
 	if err != nil {
 		t.Fatalf("promoting into a target that already holds the address: %v\noutput: %s", err, secondOut)
 	}

@@ -2407,11 +2407,11 @@ Look for it at the provider. If it is not there, ship this change again
 and confirm that it is to be created. If it is, adopt it, and plan
 whatever else this change did not apply again:
 
-  ubx scan --stack %s --type %s --name %s --lookup '<identifying attributes>'
+  ubx scan --type %s --name %s --lookup '<identifying attributes>'
 
 The identifying attributes vary by resource type. If the shape is wrong,
 the error names what this provider expects.`,
-			ra.Address.Stack, ra.Address.Type, ra.Address.Name),
+			ra.Address.Type, ra.Address.Name),
 	})
 	return rcd.persist()
 }

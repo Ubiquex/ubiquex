@@ -208,7 +208,7 @@ func TestMCPScan_RefusedCalls(t *testing.T) {
 	if err != nil {
 		t.Fatalf("plan the destroy: %v\n%s", err, planOut)
 	}
-	if out, err := runUbx(t, nil, "ship", mustExtractPlanHash(t, g.root, planOut), "--provider", fakeProviderBinary, "--ledger-dir", g.root, "--yes", "--confirm-destroys"); err != nil {
+	if out, err := runUbx(t, nil, "ship", mustExtractPlanHash(t, g.root, planOut), "--provider", fakeProviderBinary, "--ledger", g.root, "--yes", "--confirm-destroys"); err != nil {
 		t.Fatalf("ship: %v\n%s", err, out)
 	}
 	if err := os.Remove(filepath.Join(g.root, ".ubx", "salt")); err != nil {

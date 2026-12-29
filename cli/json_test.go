@@ -14,11 +14,10 @@ func TestScan_JSON_New(t *testing.T) {
 	ledgerDir := t.TempDir()
 	out, err := runUbx(t, []string{"FAKEPROVIDER_MODE=ok-v6"}, "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "payments",
 		"--type", "fake_widget",
 		"--name", "widget-json-new",
 		"--lookup", `{"name":"widget-json-new"}`,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--json",
 	)
 	requireExitCode(t, err, 1, out)
@@ -48,26 +47,24 @@ func TestScan_JSON_Unchanged(t *testing.T) {
 	adoptPath := filepath.Join(t.TempDir(), "adopt.json")
 	if _, err := runUbx(t, env, "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "payments",
 		"--type", "fake_widget",
 		"--name", "widget-json-clean",
 		"--lookup", `{"name":"widget-json-clean"}`,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--out", adoptPath,
 	); exitCode(err) != 1 {
 		t.Fatalf("ubx scan (adopt): %v", err)
 	}
-	if _, err := runUbx(t, env, "accept", adoptPath, "--ledger-dir", ledgerDir); err != nil {
+	if _, err := runUbx(t, env, "accept", adoptPath, "--ledger", ledgerDir); err != nil {
 		t.Fatalf("ubx accept: %v", err)
 	}
 
 	out, err := runUbx(t, env, "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "payments",
 		"--type", "fake_widget",
 		"--name", "widget-json-clean",
 		"--lookup", `{"name":"widget-json-clean"}`,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--propose", "adopt",
 		"--json",
 	)

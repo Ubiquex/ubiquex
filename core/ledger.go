@@ -29,19 +29,13 @@ type Ledger struct {
 	dir   string // "" unless backed by the git-directory store; see Dir/Exists
 	store LedgerStore
 
-	// baseStore/externalStacks are UBI-32 Arc B's own addressing metadata
-	// (ubiquex-knowledge/records/retired/architecture.md — Addressing): set only via OpenStoreForStack,
-	// "" and nil for the ordinary Open/OpenStore cases. They exist purely
-	// so core/resolver's own $cross "stack" resolution (refs.go's
-	// resolveCross) can derive a SIBLING stack's address from the ledger
-	// it already has in hand, without core/resolver ever needing its own
-	// copy of .ubx/config or importing anything ledgerstore-shaped.
-	baseStore      string
-	externalStacks map[string]string
+	// address is where a ledger in a remote store is, whole and with any login in
+	// it, or "" (OpenStoreAt). It is what the ledgers beside this one are found by.
+	address string
 
 	// verified is non-nil only on a Ledger returned by Operation: the
 	// proposals Read has already checked during that one operation
-	// (UBI-325). A Ledger from Open, OpenStore or OpenStoreForStack never
+	// (UBI-325). A Ledger from Open, OpenStore or OpenStoreAt never
 	// has one, so a long-lived Ledger never answers "verified" from
 	// memory.
 	verified *verifiedSet
@@ -67,30 +61,18 @@ func Open(dir string) *Ledger {
 }
 
 // OpenStore returns a Ledger backed by an arbitrary LedgerStore -- the
-// entry point a remote store's own opener uses (see ubiquex-knowledge/records/retired/architecture.md
-// — Addressing). Carries no addressing metadata of its own; use
-// OpenStoreForStack when $cross's own "stack" resolution needs to work
-// against this ledger.
+// entry point a remote store's own opener uses (see Addressing in
+// ubiquex-knowledge/records/retired/architecture.md). It doesn't know where it is; OpenStoreAt does.
 func OpenStore(store LedgerStore) *Ledger {
 	return &Ledger{store: store, clear: &clearPlaces{}}
 }
 
-// OpenStoreForStack is OpenStore's richer sibling: base is this ledger's
-// own configured [ledger] store address (the same string .ubx/config's
-// store key names), external is .ubx/config's own [ledger.external]
-// table (stack name -> a genuinely different base) -- both needed so a
-// $cross "stack" reference resolved against this ledger can derive its
-// neighbor's own address (ubiquex-knowledge/records/retired/architecture.md's own <base store>/
-// <stack>/ rule) or honor an explicit external override, without
-// core/resolver needing to read .ubx/config itself.
-func OpenStoreForStack(store LedgerStore, base string, external map[string]string) *Ledger {
-	return &Ledger{store: store, baseStore: base, externalStacks: external, clear: &clearPlaces{}}
+// OpenStoreAt is OpenStore for the ledger at address, the whole one of a stack
+// in a remote store, with any login. The ledger needs it to find the ones beside
+// it (StackAddress) and to open them (WithLogin).
+func OpenStoreAt(store LedgerStore, address string) *Ledger {
+	return &Ledger{store: store, address: address, clear: &clearPlaces{}}
 }
-
-// BaseStore returns the store address l was opened against (via
-// OpenStoreForStack), or "" if none was given -- including for the
-// ordinary git-directory Open/OpenStore cases.
-func (l *Ledger) BaseStore() string { return l.baseStore }
 
 // Dir returns the root directory l was opened with, or "" for a Ledger
 // opened via OpenStore against a non-git-directory store.

@@ -56,7 +56,7 @@ func (l scanLook) what() string {
 	if l.one != (core.Address{}) {
 		return "scan " + l.one.String()
 	}
-	return "scan --stack " + l.stack
+	return "scan stack " + l.stack
 }
 
 // reasonFor is r's reason without the address in front of it, for a line that
@@ -182,7 +182,7 @@ func (l scanLook) render(out io.Writer, st *styler, report *scanServedJSON) {
 	}
 	for _, r := range report.Resources {
 		addr, _ := core.ParseAddress(r.Address)
-		next := fmt.Sprintf("ubx scan --stack %s --type %s --name %s --propose adopt", addr.Stack, addr.Type, addr.Name)
+		next := fmt.Sprintf("ubx scan --type %s --name %s --propose adopt", addr.Type, addr.Name)
 		var gone []string
 		for _, p := range r.NotKnown {
 			if !slices.Contains(r.unsalted, p) {

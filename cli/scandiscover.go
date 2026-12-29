@@ -63,7 +63,7 @@ type scanDiscoverOptions struct {
 	Yes             bool
 	Stack           string
 	OutDir          string
-	LedgerDir       string
+	Ledger          *core.Ledger
 	Config          *Config
 	ProviderPath    string
 	Source          string
@@ -114,12 +114,7 @@ func runScanDiscover(ctx context.Context, out io.Writer, opts scanDiscoverOption
 		}
 	}
 
-	ledger, closeLedger, err := openLedgerForStack(ctx, opts.LedgerDir, opts.Stack, opts.Config)
-	if err != nil {
-		return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --discover: %w", err)}
-	}
-	defer closeLedger()
-
+	ledger := opts.Ledger
 	salt, err := ledger.Salt()
 	if err != nil {
 		return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --discover: %w", err)}
@@ -298,8 +293,8 @@ func runScanDiscover(ctx context.Context, out io.Writer, opts scanDiscoverOption
 // -- human-reviewable, never auto-assigned"): enumerates exactly like
 // runScanDiscover, groups the result, and prints a report -- no ledger,
 // no provider, no proposal ever written. The operator reads the report,
-// then re-invokes `ubx scan --discover` per suggested group with an
-// explicit --stack.
+// then makes a stack for a group, and re-invokes `ubx scan --discover` on
+// its ledger.
 func runScanSuggestStacks(ctx context.Context, out io.Writer, opts scanDiscoverOptions, stackTag string) error {
 	if len(opts.Tags) == 0 {
 		return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --discover --suggest-stacks requires at least one --tag")}
@@ -329,7 +324,7 @@ func runScanSuggestStacks(ctx context.Context, out io.Writer, opts scanDiscoverO
 			fmt.Fprintf(out, "  %s\n", n)
 		}
 	}
-	fmt.Fprintf(out, "%d group(s), %d resource(s) total -- nothing written; re-run with --stack <name> per group to adopt\n", len(groups), len(discovered))
+	fmt.Fprintf(out, "%d group(s), %d resource(s) total -- nothing written. Each group can be a stack: begin one, and adopt its resources with ubx scan --ledger <its ledger> --discover\n", len(groups), len(discovered))
 	return nil
 }
 

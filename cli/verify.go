@@ -4,8 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"slices"
-	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -47,9 +45,8 @@ import (
 // too, and are no finding: the ledger is as it was written.
 func newVerifyCmd() *cobra.Command {
 	var (
-		ledgerDir string
-		stack     string
-		jsonOut   bool
+		ledgerFlag string
+		jsonOut    bool
 	)
 
 	cmd := &cobra.Command{
@@ -59,14 +56,7 @@ func newVerifyCmd() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			file, err := LoadConfigResolved(cmd.ErrOrStderr())
-			if err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("verify: %w", err)}
-			}
-			asked := stack
-			applyStackDefault(cmd, &stack, file.Config)
-
-			ledger, closeLedger, err := openLedgerForStack(cmd.Context(), ledgerDir, stack, file.Config)
+			_, ledger, closeLedger, err := openLedger(cmd, ledgerFlag)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("verify: %w", err)}
 			}
@@ -75,16 +65,6 @@ func newVerifyCmd() *cobra.Command {
 			result, err := core.VerifyChain(ledger)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("verify: %w", err)}
-			}
-
-			// Only now, because a ledger that is broken has to be reported as
-			// that, and has no settings that anybody can go by.
-			if result.ChainIntact {
-				cfg, err := goBy(cmd, ledger, asked, file)
-				if err != nil {
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("verify: %w", err)}
-				}
-				applyStackDefault(cmd, &stack, cfg)
 			}
 
 			warnRecordedInClear(cmd.ErrOrStderr(), ledger)
@@ -102,17 +82,11 @@ func newVerifyCmd() *cobra.Command {
 				if places, err = wrongPlaces(ledger); err != nil {
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("verify: %w", err)}
 				}
-				places = slices.DeleteFunc(places, func(w wrongPlaceJSON) bool {
-					return stack != "" && !strings.HasPrefix(w.Address, stack+".")
-				})
 			}
 
 			var checks []acceptanceCheckJSON
 			derived, convenience, inconclusive, removed := 0, 0, 0, 0
 			for _, p := range result.Proposals {
-				if stack != "" && p.Stack != stack {
-					continue
-				}
 				if p.Acceptance == nil {
 					continue
 				}
@@ -170,8 +144,7 @@ func newVerifyCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&ledgerDir, "ledger-dir", ".", "root directory containing ledger/ and .ubx/")
-	cmd.Flags().StringVar(&stack, "stack", "", "which stack to verify -- required only for a remote [ledger] store; git-local verifies every proposal in the chain regardless of stack, --stack narrows which findings get reported")
+	addLedgerFlag(cmd, &ledgerFlag)
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit one JSON document instead of human text")
 	return cmd
 }

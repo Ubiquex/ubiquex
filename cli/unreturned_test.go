@@ -103,8 +103,8 @@ func TestSecrets_UnreturnedPassword_WholeLife(t *testing.T) {
 			t.Fatalf("%s, the ledger has %s from %s", when, fp, refs)
 		}
 		for _, args := range [][]string{
-			{"scan", "--provider", fakeProviderBinary, "--ledger-dir", h.root, "--stack", "payments"},
-			{"scan", "--provider", fakeProviderBinary, "--ledger-dir", h.root, "--stack", "payments", "--type", "fake_vault", "--name", "b"},
+			{"scan", "--provider", fakeProviderBinary, "--ledger", h.root},
+			{"scan", "--provider", fakeProviderBinary, "--ledger", h.root, "--type", "fake_vault", "--name", "b"},
 		} {
 			out, err := runUbx(t, nil, args...)
 			if err != nil || !strings.Contains(out, "not known: "+vaultAddr+": password -- the provider returns no value there") {
@@ -167,7 +167,7 @@ func TestSecrets_UnreturnedPassword_AdoptedDrift(t *testing.T) {
 		t.Fatalf("%s", b)
 	}
 	out := filepath.Join(t.TempDir(), "adopt.json")
-	if msg, err := runUbx(t, nil, "scan", "--provider", fakeProviderBinary, "--ledger-dir", h.root, "--stack", "payments", "--type", "fake_vault", "--name", "b", "--propose", "adopt", "--out", out); exitCode(err) != 1 {
+	if msg, err := runUbx(t, nil, "scan", "--provider", fakeProviderBinary, "--ledger", h.root, "--type", "fake_vault", "--name", "b", "--propose", "adopt", "--out", out); exitCode(err) != 1 {
 		t.Fatalf("%v\n%s", err, msg)
 	}
 	var p core.Proposal
@@ -283,7 +283,7 @@ func TestSecrets_RevertMadeBefore(t *testing.T) {
 			vaultApplied(t, h, change("add b", vault("create", map[string]any{"password": ref("db_password"), "skip_snapshot": true, "note": "one"})))
 			setInAPI(t, "note", "somebody's")
 			out := filepath.Join(t.TempDir(), "revert.json")
-			if msg, err := runUbx(t, nil, "scan", "--provider", fakeProviderBinary, "--ledger-dir", h.root, "--stack", "payments", "--type", "fake_vault", "--name", "b", "--propose", "revert", "--out", out); exitCode(err) != 1 {
+			if msg, err := runUbx(t, nil, "scan", "--provider", fakeProviderBinary, "--ledger", h.root, "--type", "fake_vault", "--name", "b", "--propose", "revert", "--out", out); exitCode(err) != 1 {
 				t.Fatalf("%v\n%s", err, msg)
 			}
 			raw, _ := os.ReadFile(out)
@@ -300,7 +300,7 @@ func TestSecrets_RevertMadeBefore(t *testing.T) {
 				p.Delta.Modifies[0].Before["skip_snapshot"], p.Delta.Modifies[0].After["skip_snapshot"] = json.RawMessage("null"), json.RawMessage("true")
 			}
 			withConfigSearchDir(t, h.root)
-			msg, err := runUbx(t, nil, "ship", savePlan(t, h.root, &p), "--provider", fakeProviderBinary, "--ledger-dir", h.root, "--yes")
+			msg, err := runUbx(t, nil, "ship", savePlan(t, h.root, &p), "--provider", fakeProviderBinary, "--ledger", h.root, "--yes")
 			if older {
 				if err == nil || inAPI(t)["note"] != "somebody's" {
 					t.Errorf("applied: %s", msg)

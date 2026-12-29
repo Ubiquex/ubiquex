@@ -52,7 +52,7 @@ func TestMCPPlan_OverrideIsInTheProposal(t *testing.T) {
 		"config":  map[string]any{"name": "overridden-name"},
 	})), &out)
 
-	draft, err := readPlanFile(root, out.ProposalHash)
+	draft, err := readPlanFile(inDir(root), out.ProposalHash)
 	if err != nil {
 		t.Fatal(err)
 	}

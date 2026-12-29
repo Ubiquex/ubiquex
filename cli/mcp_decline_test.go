@@ -145,7 +145,7 @@ func TestDecline_CannotBeApprovedAfter(t *testing.T) {
 			t.Errorf("the reason is in %s", path)
 		}
 	}
-	if out, err := runUbx(t, nil, "ship", p.ProposalHash, "--yes", "--provider", fakeProviderBinary, "--ledger-dir", h.root); err == nil {
+	if out, err := runUbx(t, nil, "ship", p.ProposalHash, "--yes", "--provider", fakeProviderBinary, "--ledger", h.root); err == nil {
 		t.Errorf("ubx ship took it:\n%s", out)
 	}
 	if _, err := core.Open(h.root).Read(p.ProposalHash); err == nil {

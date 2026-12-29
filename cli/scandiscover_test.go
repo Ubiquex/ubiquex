@@ -108,7 +108,7 @@ func echoingRead(typeName string, lookup json.RawMessage) (json.RawMessage, erro
 
 func TestScanDiscover_RequiresTag(t *testing.T) {
 	ledgerDir := t.TempDir()
-	_, err := runUbx(t, nil, "scan", "--discover", "--stack", "payments", "--ledger-dir", ledgerDir)
+	_, err := runUbx(t, nil, "scan", "--discover", "--ledger", ledgerDir)
 	requireExitCode(t, err, 2, "")
 	if !strings.Contains(err.Error(), "--tag") {
 		t.Fatalf("expected an error naming --tag, got: %v", err)
@@ -117,7 +117,7 @@ func TestScanDiscover_RequiresTag(t *testing.T) {
 
 func TestScanDiscover_MutuallyExclusiveWithSingleResourceFlags(t *testing.T) {
 	ledgerDir := t.TempDir()
-	_, err := runUbx(t, nil, "scan", "--discover", "--tag", "Env=prod", "--type", "aws_sqs_queue", "--stack", "payments", "--ledger-dir", ledgerDir)
+	_, err := runUbx(t, nil, "scan", "--discover", "--tag", "Env=prod", "--type", "aws_sqs_queue", "--ledger", ledgerDir)
 	requireExitCode(t, err, 2, "")
 	if !strings.Contains(err.Error(), "--type") {
 		t.Fatalf("expected an error naming the conflicting flag, got: %v", err)
@@ -133,7 +133,7 @@ func TestScanDiscover_NoLookupShape_NotYetAdoptable(t *testing.T) {
 		{cliMapping("arn:aws:dynamodb:us-east-1:1:table/unclassified", map[string]string{"env": "prod"})},
 	}})
 
-	out, err := runUbx(t, nil, "scan", "--discover", "--tag", "env=prod", "--stack", "payments", "--ledger-dir", ledgerDir)
+	out, err := runUbx(t, nil, "scan", "--discover", "--tag", "env=prod", "--ledger", ledgerDir)
 	requireExitCode(t, err, 1, out)
 	if !strings.Contains(out, "not yet adoptable") {
 		t.Fatalf("expected a 'not yet adoptable' line, got: %s", out)
@@ -156,7 +156,7 @@ func TestScanDiscover_PaginationAndLimitGate(t *testing.T) {
 	}
 	withDiscoveryTaggingAPI(t, &fakeCLITaggingAPI{pages: pages})
 
-	out, err := runUbx(t, nil, "scan", "--discover", "--tag", "env=prod", "--stack", "payments", "--ledger-dir", ledgerDir, "--limit", "2")
+	out, err := runUbx(t, nil, "scan", "--discover", "--tag", "env=prod", "--ledger", ledgerDir, "--limit", "2")
 	requireExitCode(t, err, 2, out)
 	if !strings.Contains(out, "3 resource(s) matched, 3 adoptable") {
 		t.Fatalf("expected the full, paginated count printed before refusing, got: %s", out)
@@ -174,7 +174,7 @@ func TestScanDiscover_PaginationAndLimitGate(t *testing.T) {
 		types: map[string]bool{"aws_sqs_queue": true},
 		read:  echoingRead,
 	})
-	out2, err2 := runUbx(t, nil, "scan", "--discover", "--tag", "env=prod", "--stack", "payments", "--ledger-dir", ledgerDir, "--limit", "2", "--yes", "--provider", "unused", "--no-attribution")
+	out2, err2 := runUbx(t, nil, "scan", "--discover", "--tag", "env=prod", "--ledger", ledgerDir, "--limit", "2", "--yes", "--provider", "unused", "--no-attribution")
 	requireExitCode(t, err2, 0, out2)
 	if !strings.Contains(out2, "3 adopted, 0 skipped") {
 		t.Fatalf("expected --yes to proceed past the limit and adopt all 3, got: %s", out2)
@@ -210,7 +210,7 @@ func TestScanDiscover_ProviderReadFailed_PermissionDeniedAndDeleted(t *testing.T
 		},
 	})
 
-	out, err := runUbx(t, nil, "scan", "--discover", "--tag", "env=prod", "--stack", "payments", "--ledger-dir", ledgerDir, "--provider", "unused", "--no-attribution")
+	out, err := runUbx(t, nil, "scan", "--discover", "--tag", "env=prod", "--ledger", ledgerDir, "--provider", "unused", "--no-attribution")
 	requireExitCode(t, err, 1, out)
 	if !strings.Contains(out, "1 adopted, 2 skipped") {
 		t.Fatalf("expected 1 adopted (ok-queue), 2 skipped (denied+deleted), got: %s", out)
@@ -235,7 +235,7 @@ func TestScanDiscover_AlreadyAdopted_Idempotent(t *testing.T) {
 		read:  echoingRead,
 	})
 
-	out1, err1 := runUbx(t, nil, "scan", "--discover", "--tag", "env=prod", "--stack", "payments", "--ledger-dir", ledgerDir, "--out-dir", outDir, "--provider", "unused", "--no-attribution")
+	out1, err1 := runUbx(t, nil, "scan", "--discover", "--tag", "env=prod", "--ledger", ledgerDir, "--out-dir", outDir, "--provider", "unused", "--no-attribution")
 	requireExitCode(t, err1, 0, out1)
 	if !strings.Contains(out1, "1 adopted, 0 skipped") {
 		t.Fatalf("expected the first run to adopt the queue, got: %s", out1)
@@ -244,7 +244,7 @@ func TestScanDiscover_AlreadyAdopted_Idempotent(t *testing.T) {
 	// Discovery only ever generates -- exactly like --all --tfstate,
 	// nothing here is "already adopted" until a real ubx accept records
 	// it (record-only, blast-radius zero by construction).
-	acceptOut, acceptErr := runUbx(t, nil, "accept", filepath.Join(outDir, "payments.aws_sqs_queue.my-queue.json"), "--ledger-dir", ledgerDir)
+	acceptOut, acceptErr := runUbx(t, nil, "accept", filepath.Join(outDir, "payments.aws_sqs_queue.my-queue.json"), "--ledger", ledgerDir)
 	if acceptErr != nil {
 		t.Fatalf("ubx accept: %v\noutput: %s", acceptErr, acceptOut)
 	}
@@ -257,7 +257,7 @@ func TestScanDiscover_AlreadyAdopted_Idempotent(t *testing.T) {
 		types: map[string]bool{"aws_sqs_queue": true},
 		read:  echoingRead,
 	})
-	out2, err2 := runUbx(t, nil, "scan", "--discover", "--tag", "env=prod", "--stack", "payments", "--ledger-dir", ledgerDir, "--provider", "unused", "--no-attribution")
+	out2, err2 := runUbx(t, nil, "scan", "--discover", "--tag", "env=prod", "--ledger", ledgerDir, "--provider", "unused", "--no-attribution")
 	requireExitCode(t, err2, 1, out2)
 	if !strings.Contains(out2, "already known to the ledger") {
 		t.Fatalf("expected the rediscovered resource to be skipped as already known, got: %s", out2)
@@ -281,8 +281,8 @@ func TestScanDiscover_HappyPath_WritesProposalsToOutDir(t *testing.T) {
 		read:  echoingRead,
 	})
 
-	out, err := runUbx(t, nil, "scan", "--discover", "--tag", "Project=payments", "--stack", "payments",
-		"--ledger-dir", ledgerDir, "--out-dir", outDir, "--provider", "unused", "--no-attribution")
+	out, err := runUbx(t, nil, "scan", "--discover", "--tag", "Project=payments",
+		"--ledger", ledgerDir, "--out-dir", outDir, "--provider", "unused", "--no-attribution")
 	requireExitCode(t, err, 0, out)
 	if !strings.Contains(out, "2 adopted, 0 skipped") {
 		t.Fatalf("expected both resources adopted, got: %s", out)
@@ -330,8 +330,8 @@ func TestScanDiscover_GenesisAttribution_DegradesGracefully_NoCredentials(t *tes
 	// tries (and, given the blanked credentials above, fails) real
 	// genesis attribution. It must still produce a normal adoption
 	// proposal, not an error.
-	out, err := runUbx(t, nil, "scan", "--discover", "--tag", "env=prod", "--stack", "payments",
-		"--ledger-dir", ledgerDir, "--out-dir", outDir, "--provider", "unused")
+	out, err := runUbx(t, nil, "scan", "--discover", "--tag", "env=prod",
+		"--ledger", ledgerDir, "--out-dir", outDir, "--provider", "unused")
 	requireExitCode(t, err, 0, out)
 	if !strings.Contains(out, "1 adopted, 0 skipped") {
 		t.Fatalf("expected the adoption to succeed despite unreachable CloudTrail, got: %s", out)
@@ -361,8 +361,8 @@ func TestScanDiscover_NoAttribution_SkipsGenesisEntirely(t *testing.T) {
 		read:  echoingRead,
 	})
 
-	out, err := runUbx(t, nil, "scan", "--discover", "--tag", "env=prod", "--stack", "payments",
-		"--ledger-dir", ledgerDir, "--out-dir", outDir, "--provider", "unused", "--no-attribution")
+	out, err := runUbx(t, nil, "scan", "--discover", "--tag", "env=prod",
+		"--ledger", ledgerDir, "--out-dir", outDir, "--provider", "unused", "--no-attribution")
 	requireExitCode(t, err, 0, out)
 
 	data, err := os.ReadFile(filepath.Join(outDir, "payments.aws_sqs_queue.my-queue.json"))
@@ -383,7 +383,7 @@ func TestScanSuggestStacks_GroupsAndWritesNothing(t *testing.T) {
 		},
 	}})
 
-	out, err := runUbx(t, nil, "scan", "--discover", "--suggest-stacks", "--tag", "env=prod", "--stack-tag", "Project", "--ledger-dir", ledgerDir)
+	out, err := runUbx(t, nil, "scan", "--discover", "--suggest-stacks", "--tag", "env=prod", "--stack-tag", "Project", "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx scan --discover --suggest-stacks: %v\noutput: %s", err, out)
 	}

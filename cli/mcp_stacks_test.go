@@ -42,7 +42,7 @@ func destroyViaCLI(t *testing.T, root, addr string) string {
 		t.Fatalf("plan the destroy %s: %v\n%s", addr, err, out)
 	}
 	hash := mustExtractPlanHash(t, root, out)
-	if out, err := runUbx(t, nil, "ship", hash, "--provider", fakeProviderBinary, "--ledger-dir", root, "--yes", "--confirm-destroys"); err != nil {
+	if out, err := runUbx(t, nil, "ship", hash, "--provider", fakeProviderBinary, "--ledger", root, "--yes", "--confirm-destroys"); err != nil {
 		t.Fatalf("ship %s: %v\n%s", hash, err, out)
 	}
 	return hash
@@ -163,12 +163,9 @@ func crossFromTools(t *testing.T, session *mcp.ClientSession, neighbour string) 
 
 // requireCrossPlanned reads the plan back: it carries the neighbour's value
 // and a pin on the neighbour's resource.
-func requireCrossPlanned(t *testing.T, root string, out planJSON, address, value string) {
+func requireCrossPlanned(t *testing.T, h *changeHarness, out planJSON, address, value string) {
 	t.Helper()
-	draft, err := readPlanFile(root, out.ProposalHash)
-	if err != nil {
-		t.Fatal(err)
-	}
+	draft := h.waiting(t, "payments", out.ProposalHash)
 	var pin *core.ResolutionInput
 	for i, in := range draft.Resolution.Inputs {
 		if in.Kind == "cross_stack_pin" {
@@ -196,21 +193,20 @@ func TestMCPStacks_CrossExamplePlans(t *testing.T) {
 				h := newChangeHarnessForRoots(t, root, neighbour)
 				intent, address, value := crossFromTools(t, h.session, "billing")
 				p := h.plan(t, intent)
-				requireCrossPlanned(t, root, p, address, value)
+				requireCrossPlanned(t, h, p, address, value)
 				h.approve(t, p.ApprovalURL)
 			})
 		}
 	}
 }
 
-// TestMCPStacks_LedgerHasNoCredentials: the store address in billing's
-// config has a user and password, an endpoint with one, and a parameter
+// TestMCPStacks_LedgerHasNoCredentials: billing's address
+// has a user and password, an endpoint with one, and a parameter
 // nothing knows. None of it comes back, and the address that does is the
 // one a $cross needs, from the plan to its approval.
 func TestMCPStacks_LedgerHasNoCredentials(t *testing.T) {
 	roots, _ := remoteStacks(t, "payments", "billing")
-	store := "mem://AKIAEXAMPLE:hunter2@acme-ledger/prod?region=eu-west-1&endpoint=" + url.QueryEscape("https://minio:hunter2@store.internal:9000") + "&session_token=hunter2"
-	writeConfig(t, roots["billing"], "stack = \"billing\"\n\n[ledger]\nstore = \""+store+"\"\n\n[provider]\npath = \""+fakeProviderBinary+"\"\n")
+	roots["billing"] = "mem://AKIAEXAMPLE:hunter2@acme-ledger/prod/billing/?region=eu-west-1&endpoint=" + url.QueryEscape("https://minio:hunter2@store.internal:9000") + "&session_token=hunter2"
 	h := newChangeHarnessForRoots(t, roots["payments"], roots["billing"])
 
 	text := toolTextContent(t, callTool(t, h.session, "stacks", map[string]any{}))
@@ -227,18 +223,14 @@ func TestMCPStacks_LedgerHasNoCredentials(t *testing.T) {
 
 	intent, address, value := crossFromTools(t, h.session, "billing")
 	p := h.plan(t, intent)
-	requireCrossPlanned(t, roots["payments"], p, address, value)
-	draft, err := readPlanFile(roots["payments"], p.ProposalHash)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if b, _ := json.Marshal(draft); strings.Contains(string(b), "hunter2") {
+	requireCrossPlanned(t, h, p, address, value)
+	if b, _ := json.Marshal(h.waiting(t, "payments", p.ProposalHash)); strings.Contains(string(b), "hunter2") {
 		t.Errorf("the plan holds credentials: %s", b)
 	}
 	h.approve(t, p.ApprovalURL)
 
 	// A ledger that is not billing's is refused with the address that is.
-	msg := callToolError(t, h.session, "plan", planArgs("payments", crossIntent(roots["billing"])))
+	msg := callToolError(t, h.session, "plan", planArgs("payments", crossIntent(t.TempDir())))
 	if !strings.Contains(msg, "ledger_dir "+listed.Stacks[0].Ledger) || strings.Contains(msg, "hunter2") {
 		t.Errorf("the refusal: %s", msg)
 	}

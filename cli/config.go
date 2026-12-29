@@ -23,7 +23,7 @@ const configFileName = ".ubx/config"
 // (ubiquex-knowledge/records/retired/architecture.md): provider identity, provider configuration,
 // default stack, GitHub repository, and .tf directory -- plus UBI-22's
 // [k8s_audit] table, and UBI-43's own [providers]/[provider_configs]
-// tables (below). --ledger-dir is deliberately not one of them.
+// tables (below). Where the ledger is, is not one of them (ledgerFor).
 //
 // `json` tags (added UBI-32 Arc A, alongside the pre-existing `toml`
 // ones) exist for exactly one reason: the cascade loader
@@ -49,7 +49,6 @@ type Config struct {
 	Stack                 string                    `toml:"stack" json:"stack"`
 	KnownDependents       []string                  `toml:"known_dependents" json:"known_dependents"`
 	K8sAudit              K8sAuditConfig            `toml:"k8s_audit" json:"k8s_audit"`
-	Ledger                LedgerConfig              `toml:"ledger" json:"ledger"`
 	Intent                IntentConfig              `toml:"intent" json:"intent"`
 	Root                  bool                      `toml:"root" json:"root"`
 
@@ -89,33 +88,6 @@ type IntentConfig struct {
 	// silent accident.
 	ShowDefaults *bool `toml:"show_defaults" json:"show_defaults"`
 }
-
-// LedgerConfig is .ubx/config's [ledger] table (UBI-32 Arc B,
-// ubiquex-knowledge/records/retired/architecture.md -- "Ledger stores"): which LedgerStore backs this
-// stack. Store empty or "git" means today's exact in-repo directory
-// behavior, driven by --ledger-dir alone, unchanged -- Store only ever
-// names a remote store (s3://bucket/prefix/, gs://.../azblob://...; gs/
-// azblob designed but not yet wired, see ubiquex-knowledge/records/ledgerstore-adversarial.md).
-// A stack name is always appended to Store as a further path segment
-// (ubiquex-knowledge/records/retired/architecture.md's own addressing rule, <base store>/<stack>/),
-// never configured separately here.
-//
-// External is ubiquex-knowledge/records/retired/architecture.md's own "the one thing ever declared":
-// a $cross "stack" reference to a stack living in a genuinely different
-// base (another team's bucket, another repo) -- keyed by stack name,
-// each value a full store address exactly like Store's own shape.
-// Absent for the overwhelmingly common case (every cross-stack ref stays
-// within this stack's own base); a stack named here is resolved against
-// its own override instead of Store when $cross's own "stack" field
-// names it.
-type LedgerConfig struct {
-	Store    string            `toml:"store" json:"store"`
-	External map[string]string `toml:"external" json:"external"`
-}
-
-// remote reports whether the ledger is in a store, and not in the stack's
-// directory.
-func (l LedgerConfig) remote() bool { return l.Store != "" && l.Store != "git" }
 
 // Providers/ThirdpartyProviders/ProviderConfigs are .ubx/config's own
 // [providers]/[thirdparty_providers]/[provider_configs] tables, a
@@ -278,15 +250,6 @@ func LoadConfig(warnOut io.Writer) (*Config, error) {
 // developer's home directory, say) -- exactly the kind of host-machine-
 // state leak `go test ./...` staying hermetic is supposed to rule out.
 var configSearchStartDir = os.Getwd
-
-// applyStackDefault fills stack from cfg if --stack wasn't explicitly
-// given on the command line. CLI flag always wins; config only ever
-// fills a gap.
-func applyStackDefault(cmd *cobra.Command, stack *string, cfg *Config) {
-	if !cmd.Flags().Changed("stack") && cfg.Stack != "" {
-		*stack = cfg.Stack
-	}
-}
 
 // applyProviderDefaults fills providerPath/source/providerVersion from
 // cfg's [provider] table if neither --provider nor --source was

@@ -317,7 +317,7 @@ func TestReconcile_ChangedAgain(t *testing.T) {
 				t.Errorf("the page shows the value:\n%s", body)
 			}
 			for _, cmd := range [][]string{{"accept", p.ProposalHash}, {"ship", p.ProposalHash, "--yes", "--provider", fakeProviderBinary}} {
-				out, err := runUbx(t, nil, append(cmd, "--ledger-dir", h.root)...)
+				out, err := runUbx(t, nil, append(cmd, "--ledger", h.root)...)
 				if err == nil {
 					t.Errorf("ubx %s took it", cmd[0])
 				}
@@ -374,7 +374,7 @@ func TestReconcile_ApprovalWaitsForAnApply(t *testing.T) {
 			}
 			saysAll(t, "the page", body, []string{"An apply is running", "Nothing was recorded", "approve again when it has ended"})
 			for _, cmd := range [][]string{{"accept", p.ProposalHash}, {"ship", p.ProposalHash, "--yes", "--provider", fakeProviderBinary}} {
-				out, err := runUbx(t, nil, append(cmd, "--ledger-dir", h.root, "--confirm-destroys")...)
+				out, err := runUbx(t, nil, append(cmd, "--ledger", h.root, "--confirm-destroys")...)
 				if err == nil {
 					t.Errorf("ubx %s took it", cmd[0])
 				}
@@ -663,7 +663,7 @@ func TestReconcile_GoneAndBack(t *testing.T) {
 		t.Error("it was touched")
 	}
 	saysAll(t, "apply", lastError([]*core.ApplyRecord{out.ApplyRecord}, paymentsAddr("fake_vault", "b"), out.Outcome, 2000), []string{"there"})
-	if msg, err := runUbx(t, nil, "ship", p.ProposalHash, "--provider", fakeProviderBinary, "--ledger-dir", h.root); err == nil || inAPIAs(t, "b") == nil {
+	if msg, err := runUbx(t, nil, "ship", p.ProposalHash, "--provider", fakeProviderBinary, "--ledger", h.root); err == nil || inAPIAs(t, "b") == nil {
 		t.Errorf("ubx ship: %v %s", err, msg)
 	}
 	saysAll(t, "keep now", h.nothingToPlan(t, "keep"), []string{"nothing that differs"})
@@ -795,13 +795,13 @@ func TestScan_ProposeBothWithoutASecret(t *testing.T) {
 	h.approve(t, h.reconcile(t, "keep").ApprovalURL)
 	setInAPI(t, "password", "a third one")
 	for _, args := range [][]string{{"--type", "fake_vault", "--name", "b", "--provider", fakeProviderBinary}, {}} {
-		out, err := runUbx(t, nil, append([]string{"scan", "--stack", "payments", "--ledger-dir", h.root, "--propose", "both", "--no-attribution"}, args...)...)
+		out, err := runUbx(t, nil, append([]string{"scan", "--ledger", h.root, "--propose", "both", "--no-attribution"}, args...)...)
 		if exitCode(err) != 1 {
 			t.Errorf("%v: %v", args, err)
 		}
 		saysAll(t, "ubx scan", out, []string{"no revert was proposed", "password", "ubx ship "})
 	}
-	if _, err := runUbx(t, nil, "scan", "--stack", "payments", "--ledger-dir", h.root, "--propose", "revert", "--no-attribution", "--type", "fake_vault", "--name", "b", "--provider", fakeProviderBinary); exitCode(err) != 2 || !strings.Contains(errText(err), "password") {
+	if _, err := runUbx(t, nil, "scan", "--ledger", h.root, "--propose", "revert", "--no-attribution", "--type", "fake_vault", "--name", "b", "--provider", fakeProviderBinary); exitCode(err) != 2 || !strings.Contains(errText(err), "password") {
 		t.Errorf("%v", err)
 	}
 }

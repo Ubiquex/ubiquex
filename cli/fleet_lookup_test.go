@@ -23,7 +23,7 @@ func TestFleetWalks_AfterARenameThereIsNoDrift(t *testing.T) {
   "resources": [{"type": "fake_widget", "name": "renamed", "op": "modify", "config": {"name": "new-name"}}],
   "destroys": []
 }`, "rename")
-	provider := []string{"--stack", "payments", "--ledger-dir", root, "--provider", fakeProviderBinary}
+	provider := []string{"--ledger", root, "--provider", fakeProviderBinary}
 
 	out, err := runUbx(t, nil, append([]string{"scan", "--propose", "adopt"}, provider...)...)
 	if err != nil || !strings.Contains(out, "no drift: all 2 resource(s)") {

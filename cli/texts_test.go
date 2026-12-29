@@ -218,47 +218,19 @@ func textsInCode(t *testing.T) (texts []textInCode) {
 	return texts
 }
 
-func TestInit_NamesTheMCPServer(t *testing.T) {
-	for name, args := range map[string][]string{
-		"no provider": nil,
-		"registry":    {"--source", "hashicorp/aws", "--provider-version", "6.60.0"},
-		"dynamic":     {"--dynamic-source", "ubiquex/aws", "--provider-version", "0.1.0"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			dir := t.TempDir()
-			out, err := runUbx(t, nil, append([]string{"init", "--dir", dir}, args...)...)
-			if err != nil {
-				t.Fatalf("%v: %s", err, out)
-			}
-			file, err := os.ReadFile(filepath.Join(dir, ".ubx", "config.hcl"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			for where, text := range map[string]string{"the output": out, "the file": string(file)} {
-				if !strings.Contains(text, "next: ") || !strings.Contains(text, orWithAnAgent) {
-					t.Errorf("%s does not name both next steps:\n%s", where, text)
-				}
-			}
-			if cfg := loadConfigFrom(t, dir); cfg.Stack == "" {
-				t.Error("the file has no stack")
-			}
-		})
-	}
-}
-
 // TestScan_NoAuditLogForTheProvider: nothing was looked up, so scan does not
 // speak of CloudTrail, nor say to look again.
 func TestScan_NoAuditLogForTheProvider(t *testing.T) {
 	ledgerDir := t.TempDir()
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 	adoptViaCLI(t, ledgerDir, "payments", "fake_widget", "w", `{"name":"w","tags":{"env":"prod"}}`, env)
-	out, err := runUbx(t, env, "scan", "--provider", fakeProviderBinary, "--stack", "payments", "--type", "fake_widget", "--name", "w",
-		"--lookup", `{"name":"w","tags":{"env":"staging"}}`, "--ledger-dir", ledgerDir, "--propose", "adopt")
+	out, err := runUbx(t, env, "scan", "--provider", fakeProviderBinary, "--type", "fake_widget", "--name", "w",
+		"--lookup", `{"name":"w","tags":{"env":"staging"}}`, "--ledger", ledgerDir, "--propose", "adopt")
 	requireExitCode(t, err, 1, out)
 	if !strings.Contains(out, "attribution: not known (ubx has no audit log to read for this provider)") {
 		t.Errorf("does not say that there is no audit log: %s", out)
 	}
-	shipped, err := runUbx(t, env, "ship", mustExtractShipHash(t, out), "--ledger-dir", ledgerDir, "--yes")
+	shipped, err := runUbx(t, env, "ship", mustExtractShipHash(t, out), "--ledger", ledgerDir, "--yes")
 	if err != nil {
 		t.Fatalf("%v: %s", err, shipped)
 	}

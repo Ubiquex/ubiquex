@@ -80,10 +80,9 @@ func newProvidersCmd() *cobra.Command {
 // reusable primitive earns its own existence for.
 func newProvidersCheckCmd() *cobra.Command {
 	var (
-		ledgerDir string
-		stack     string
-		write     bool
-		timeout   time.Duration
+		ledgerFlag string
+		write      bool
+		timeout    time.Duration
 	)
 
 	cmd := &cobra.Command{
@@ -112,18 +111,16 @@ well-scoped thing, the caller owns the surrounding workflow" posture.`,
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("providers check: %w", err)}
 			}
-			cfg, err := goesByIfNamed(cmd, ledgerDir, stack, "", rc)
+			_, _, closeLedger, cfg, err := openStack(cmd.Context(), cmd, ledgerFlag, "", rc)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("providers check: %w", err)}
 			}
+			defer closeLedger()
 			if cfg.recorded && write {
 				return &ExitCodeError{Code: 2, Err: errors.New("providers check: --write changes a config file, and the settings of this stack are in its ledger. Propose settings with the new version, with the plan tool of ubx mcp, and have them approved")}
 			}
 			if cfg.recorded && len(cfg.ThirdpartyProviders) == 0 {
 				return &ExitCodeError{Code: 2, Err: errors.New("providers check: the stack's settings have no Terraform provider, so there is none to check")}
-			}
-			if store := cfg.Ledger.Store; len(cfg.ThirdpartyProviders) == 0 && store != "" && store != "git" && stack == "" && cfg.Stack == "" {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("providers check: no [thirdparty_providers] declared in .ubx/config, and the settings in a remote ledger can't be read without the name of the stack: pass --stack")}
 			}
 			if len(cfg.ThirdpartyProviders) == 0 {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("providers check: no [thirdparty_providers] declared in .ubx/config -- declare at least one source to check")}
@@ -173,8 +170,7 @@ well-scoped thing, the caller owns the surrounding workflow" posture.`,
 		},
 	}
 
-	cmd.Flags().StringVar(&ledgerDir, "ledger-dir", ".", "root directory containing ledger/ and .ubx/")
-	cmd.Flags().StringVar(&stack, "stack", "", "which stack -- needed only for a remote [ledger] store, if .ubx/config does not name it")
+	addLedgerFlag(cmd, &ledgerFlag)
 	cmd.Flags().BoolVar(&write, "write", false, "rewrite each newer-version provider's own pin in place, in the real file its cascade provenance names -- never commits, never opens a PR")
 	cmd.Flags().DurationVar(&timeout, "timeout", 30*time.Second, "timeout for querying the registry, applied per provider, not once for the whole command")
 

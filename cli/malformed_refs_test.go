@@ -79,12 +79,12 @@ func TestCLI_RefusesMalformedReferences(t *testing.T) {
 	for _, cmd := range []string{"plan", "resolve"} {
 		t.Run(cmd, func(t *testing.T) {
 			root, _ := servedFixtureStack(t)
-			refused(t, root, "main-vpc", cmd, intent, "--ledger-dir", root)
+			refused(t, root, "main-vpc", cmd, intent, "--ledger", root)
 		})
 		t.Run(cmd+", SDK program", func(t *testing.T) {
 			requireDeno(t)
 			root, _ := servedFixtureStack(t)
-			refused(t, root, "main", cmd, program, "--ledger-dir", root)
+			refused(t, root, "main", cmd, program, "--ledger", root)
 		})
 	}
 	t.Run("promote", func(t *testing.T) {
@@ -96,7 +96,7 @@ func TestCLI_RefusesMalformedReferences(t *testing.T) {
 			t.Fatal(err)
 		}
 		id := appendAcceptedProposal(t, source, "payments", []core.IntentSource{{Kind: "document", Ref: program, ContentHash: fmt.Sprintf("sha256:%x", sha256.Sum256(b))}}).ID
-		refused(t, root, "main", "promote", id, "--ledger-dir", source, "--to", root)
+		refused(t, root, "main", "promote", id, "--from", source, "--to", root)
 	})
 }
 
@@ -200,7 +200,7 @@ func TestMalformedRefs_LedgersStillRead(t *testing.T) {
 	saysAll(t, "why", text, []string{`"payments.fake_vault.a.id"`, `"network.fake_vault.a.id"`})
 	var held stateJSON
 	callToolJSON(t, h.session, "state", obj{"stack": "payments", "address": vaultAddr}, &held)
-	saysAll(t, "ubx verify", ubx(t, "verify", "--ledger-dir", h.root), []string{"2 proposal(s) checked", "chain: intact"})
+	saysAll(t, "ubx verify", ubx(t, "verify", "--ledger", h.root), []string{"2 proposal(s) checked", "chain: intact"})
 
 	if diff := changed(before, snapshot(t, h.root)); len(diff) > 0 {
 		t.Errorf("reading it changed %q", diff)

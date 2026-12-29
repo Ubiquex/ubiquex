@@ -239,7 +239,7 @@ func resolveDestroys(
 			Lookup:       lookup,
 		})
 
-		crossInput, cerr := crossStackOrphanCheck(addr, knownDependents)
+		crossInput, cerr := crossStackOrphanCheck(l, addr, knownDependents)
 		if cerr != nil {
 			return nil, nil, cerr
 		}
@@ -282,7 +282,7 @@ func reaches(after map[string][]string, from, to string) bool {
 // or a store URI, either fine, via core.OpenRef -- the same "explicit
 // path over a fancy registry" instinct this whole mechanism already
 // used, extended rather than reinvented.
-func crossStackOrphanCheck(addr core.Address, knownDependents []string) (core.ResolutionInput, error) {
+func crossStackOrphanCheck(l *core.Ledger, addr core.Address, knownDependents []string) (core.ResolutionInput, error) {
 	target := addr.String()
 	if len(knownDependents) == 0 {
 		return core.ResolutionInput{
@@ -298,7 +298,7 @@ func crossStackOrphanCheck(addr core.Address, knownDependents []string) (core.Re
 			return core.ResolutionInput{}, fmt.Errorf("resolve destroy %s: known_dependents: %w", addr, err)
 		}
 		checked = append(checked, name)
-		neighbor, closeNeighbor, err := core.OpenRef(context.Background(), dir)
+		neighbor, closeNeighbor, err := core.OpenRef(context.Background(), l.WithLogin(dir))
 		if err != nil {
 			return core.ResolutionInput{}, fmt.Errorf("resolve destroy %s: known_dependents %s: %w", addr, name, err)
 		}

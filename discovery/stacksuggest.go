@@ -18,8 +18,8 @@ type StackGroup struct {
 }
 
 // SuggestStacks groups resources for a read-only preview report —
-// nothing here writes a proposal or assigns a stack; `--stack <name>`
-// stays required, unchanged, to actually author anything. Grouping key,
+// nothing here writes a proposal or assigns a stack, whose name is in the
+// settings of its ledger. Grouping key,
 // in order of preference:
 //
 //  1. groupTag's own value, if non-empty on a resource (an operator-

@@ -52,23 +52,23 @@ func TestNoApplyVocabulary_AcrossRenderedOutput(t *testing.T) {
 	adoptPath := filepath.Join(ledgerDir, "adopt.json")
 	adoptOut, err := runUbx(t, env, "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "payments", "--type", "fake_widget", "--name", "vocab-check-revert",
+		"--type", "fake_widget", "--name", "vocab-check-revert",
 		"--lookup", `{"name":"vocab-check-revert","tags":{"env":"prod"}}`,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--out", adoptPath,
 	)
 	rendered.WriteString(adoptOut)
 	if exitCode(err) != 1 {
 		t.Fatalf("ubx scan (adopt 1): %v\noutput: %s", err, adoptOut)
 	}
-	run("accept", adoptPath, "--ledger-dir", ledgerDir)
+	run("accept", adoptPath, "--ledger", ledgerDir)
 
 	revertPath := filepath.Join(ledgerDir, "revert.json")
 	driftOut, err := runUbx(t, append(env, "FAKEPROVIDER_EXTRA_TAG=env=staging"), "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "payments", "--type", "fake_widget", "--name", "vocab-check-revert",
+		"--type", "fake_widget", "--name", "vocab-check-revert",
 		"--lookup", `{"name":"vocab-check-revert","tags":{"env":"prod"}}`,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--out", revertPath,
 		"--no-attribution", "--propose", "revert",
 	)
@@ -76,16 +76,16 @@ func TestNoApplyVocabulary_AcrossRenderedOutput(t *testing.T) {
 	if exitCode(err) != 1 {
 		t.Fatalf("ubx scan (drift, propose revert): %v\noutput: %s", err, driftOut)
 	}
-	revertOut, err := runUbx(t, env, "accept", revertPath, "--ledger-dir", ledgerDir)
+	revertOut, err := runUbx(t, env, "accept", revertPath, "--ledger", ledgerDir)
 	rendered.WriteString(revertOut)
 	if err != nil {
 		t.Fatalf("ubx accept (revert): %v\noutput: %s", err, revertOut)
 	}
 	revertID := mustExtractID(t, revertOut)
-	run("ship", revertID, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+	run("ship", revertID, "--provider", fakeProviderBinary, "--ledger", ledgerDir)
 
 	// Fleet-scoped scan (scanfleet.go's own closing summary, UBI-76).
-	run("scan", "--provider", fakeProviderBinary, "--stack", "payments", "--ledger-dir", ledgerDir, "--no-attribution")
+	run("scan", "--provider", fakeProviderBinary, "--ledger", ledgerDir, "--no-attribution")
 
 	// --- Resource 2: adopt -> plan -> ship the destroy -- the destroy progress-
 	// narration and full-state-receipt path (UBI-75/UBI-78).
@@ -93,16 +93,16 @@ func TestNoApplyVocabulary_AcrossRenderedOutput(t *testing.T) {
 	adopt2Path := filepath.Join(ledgerDir, "adopt2.json")
 	adopt2Out, err := runUbx(t, env, "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "payments", "--type", "fake_widget", "--name", "vocab-check-destroy",
+		"--type", "fake_widget", "--name", "vocab-check-destroy",
 		"--lookup", `{"id":"vocab-check-destroy"}`,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--out", adopt2Path,
 	)
 	rendered.WriteString(adopt2Out)
 	if exitCode(err) != 1 {
 		t.Fatalf("ubx scan (adopt 2): %v\noutput: %s", err, adopt2Out)
 	}
-	run("accept", adopt2Path, "--ledger-dir", ledgerDir)
+	run("accept", adopt2Path, "--ledger", ledgerDir)
 
 	termOut, err := planDestroy(t, env, ledgerDir, addr2, "--provider", fakeProviderBinary)
 	rendered.WriteString(termOut)
@@ -110,15 +110,15 @@ func TestNoApplyVocabulary_AcrossRenderedOutput(t *testing.T) {
 		t.Fatalf("plan the destroy: %v\noutput: %s", err, termOut)
 	}
 	destroyHash := mustExtractPlanHash(t, ledgerDir, termOut)
-	shipDestroyOut, err := runUbx(t, env, "ship", destroyHash, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir, "--confirm-destroys", "--yes")
+	shipDestroyOut, err := runUbx(t, env, "ship", destroyHash, "--provider", fakeProviderBinary, "--ledger", ledgerDir, "--confirm-destroys", "--yes")
 	rendered.WriteString(shipDestroyOut)
 	if err != nil {
 		t.Fatalf("ubx ship (destroy): %v\noutput: %s", err, shipDestroyOut)
 	}
 
 	// The commands that report on the ledger as a whole, over all of it.
-	run("verify", "--ledger-dir", ledgerDir)
-	run("stats", "--ledger-dir", ledgerDir)
+	run("verify", "--ledger", ledgerDir)
+	run("stats", "--ledger", ledgerDir)
 
 	out := strings.ToLower(rendered.String())
 	// "applied" is NOT a substring of "apply" (the past tense drops the

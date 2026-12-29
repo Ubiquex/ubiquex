@@ -26,7 +26,7 @@ import (
 // served is a server on s, whose ledger has settings already.
 func (s *recordedStack) served(t *testing.T) *changeHarness {
 	t.Helper()
-	return newChangeHarnessFor(t, s.root, vaultAddr)
+	return newChangeHarnessFor(t, s.at, vaultAddr)
 }
 
 // approveOn has a person approve settings on h's page.
@@ -96,10 +96,6 @@ func TestMCPSettings_WithoutAConfigFile(t *testing.T) {
 				s.inARemoteStore(t)
 			}
 			s.approve(t, s.settings("1.4.0", "1.4.0", core.ProviderSettings{"region": "eu-west-1"}))
-			if remote {
-				// A store can't be opened without the name yet (UBI-384).
-				writeConfig(t, s.root, "stack = \"payments\"\n[ledger]\nstore = \"mem://acme-ledger\"\n")
-			}
 			h := s.served(t)
 
 			var stacks stacksJSON
@@ -399,11 +395,7 @@ func TestMCPSettings_AConfigThatSaysSomethingElse(t *testing.T) {
 	if msg := callToolError(t, h.session, "schema", map[string]any{"stack": "payments"}); !strings.Contains(msg, file) {
 		t.Errorf("schema: %s", msg)
 	}
-	// Where the ledger is stays as it was.
-	writeConfig(t, s.root, "[ledger]\nstore = \"mem://made-up\"\n")
-	if st, err := h.served.byName["payments"].inCall(s.ledger()); err != nil || st.Cfg.Ledger.remote() {
-		t.Errorf("%+v, %v", st, err)
-	}
+	noConfigFile(t, s.root)
 	if got := h.versions(t); got != "acme/widgets 1.4.0, vault 1.4.0" {
 		t.Errorf("schema answers from %s", got)
 	}
@@ -441,7 +433,7 @@ func TestMCPSettings_SaysWhetherTheyAreInEffect(t *testing.T) {
 }
 
 // TestMCPSettings_NameTheStack: a file with another name is one that says
-// something else, and a store can't be opened without a name.
+// something else.
 func TestMCPSettings_NameTheStack(t *testing.T) {
 	s := newRecordedStack(t)
 	s.approve(t, s.settings("1.4.0", "1.4.0", nil))
@@ -452,11 +444,6 @@ func TestMCPSettings_NameTheStack(t *testing.T) {
 		t.Fatalf("%v %v", served, err)
 	}
 	saysAll(t, "stderr", stderr.String(), []string{`differs in stack (the settings have "payments")`})
-
-	s.inARemoteStore(t)
-	if _, err := loadServedStacks([]string{s.root}, ubxParts(), &stderr); err == nil || !strings.Contains(err.Error(), "names no stack") || !strings.Contains(err.Error(), "remote store") {
-		t.Errorf("%v", err)
-	}
 }
 
 // waitUntilStarted returns once a provider has been.

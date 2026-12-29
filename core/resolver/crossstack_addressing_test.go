@@ -45,7 +45,7 @@ func TestResolve_CrossStack_ByStackName_ResolvesAgainstOwnBase(t *testing.T) {
 	registerFakeRemoteOpener(t, shared)
 
 	currentStore := ledgerstore.New(blob.PrefixedBucket(shared, "payments/"))
-	l := core.OpenStoreForStack(currentStore, testBase, nil)
+	l := core.OpenStoreAt(currentStore, testBase+"/payments/")
 
 	neighborStore := ledgerstore.New(blob.PrefixedBucket(shared, "networking/"))
 	neighbor := core.OpenStore(neighborStore)
@@ -86,47 +86,6 @@ func TestResolve_CrossStack_ByStackName_ResolvesAgainstOwnBase(t *testing.T) {
 	}
 	if pin.PinnedHead != wantHead {
 		t.Errorf("PinnedHead = %q, want %q", pin.PinnedHead, wantHead)
-	}
-}
-
-func TestResolve_CrossStack_ByStackName_ExternalOverride(t *testing.T) {
-	shared := memblob.OpenBucket(nil)
-	t.Cleanup(func() { shared.Close() })
-	registerFakeRemoteOpener(t, shared)
-
-	currentStore := ledgerstore.New(blob.PrefixedBucket(shared, "payments/"))
-	// The current stack's own base deliberately does NOT hold "external-team" --
-	// only the [ledger.external] override does, proving the override is
-	// actually consulted rather than always falling back to the own base.
-	l := core.OpenStoreForStack(currentStore, testBase, map[string]string{
-		"external-team": "mem://other-base/net/prod",
-	})
-
-	neighborStore := ledgerstore.New(blob.PrefixedBucket(shared, "external-team/"))
-	neighbor := core.OpenStore(neighborStore)
-	seedLedger(t, neighbor, core.Address{Stack: "external-team", Type: "aws_vpc", Name: "main"}, `{"id":"vpc-999"}`)
-
-	schema := newFakeSchema()
-	intent := intentFile("payments",
-		ri("aws_db_instance", "db", OpCreate, `{"vpc_id":{"$cross":{"stack":"external-team","to":"external-team.aws_vpc.main.id"}}}`),
-	)
-
-	p, err := Resolve(l, singleProvider(schema), intent, nil, WithLedgerScope(allowAll{}))
-	if err != nil {
-		t.Fatalf("resolve: %v", err)
-	}
-	var pin *core.ResolutionInput
-	for i := range p.Resolution.Inputs {
-		if p.Resolution.Inputs[i].Kind == "cross_stack_pin" {
-			pin = &p.Resolution.Inputs[i]
-		}
-	}
-	if pin == nil {
-		t.Fatal("expected a cross_stack_pin resolution input")
-	}
-	wantAddr := "mem://other-base/net/prod/external-team/"
-	if pin.LedgerDir != wantAddr {
-		t.Errorf("LedgerDir = %q, want the externally-overridden address %q", pin.LedgerDir, wantAddr)
 	}
 }
 
@@ -174,7 +133,7 @@ func TestVerifyPins_RemoteNeighbor_CatchesStaleness(t *testing.T) {
 	registerFakeRemoteOpener(t, shared)
 
 	currentStore := ledgerstore.New(blob.PrefixedBucket(shared, "payments/"))
-	l := core.OpenStoreForStack(currentStore, testBase, nil)
+	l := core.OpenStoreAt(currentStore, testBase+"/payments/")
 
 	neighborStore := ledgerstore.New(blob.PrefixedBucket(shared, "networking/"))
 	neighbor := core.OpenStore(neighborStore)

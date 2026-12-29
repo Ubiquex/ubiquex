@@ -49,7 +49,7 @@ thirdparty_providers = {
 `)
 
 	env := []string{"UBX_REGISTRY_VERSIONS_API_BASE=" + srv.URL + "/v1/providers"}
-	out, err := runUbx(t, env, "providers", "check")
+	out, err := runUbx(t, env, "providers", "check", "--ledger", dir)
 	if err != nil {
 		t.Fatalf("providers check: %v\noutput: %s", err, out)
 	}
@@ -73,7 +73,7 @@ thirdparty_providers = {
 `)
 
 	env := []string{"UBX_REGISTRY_VERSIONS_API_BASE=" + srv.URL + "/v1/providers"}
-	out, err := runUbx(t, env, "providers", "check")
+	out, err := runUbx(t, env, "providers", "check", "--ledger", dir)
 	requireExitCode(t, err, 1, out)
 	if !strings.Contains(out, "hashicorp/aws: 6.50.0 -> 6.58.0 available") {
 		t.Fatalf("expected a newer-version report, got: %s", out)
@@ -100,7 +100,7 @@ thirdparty_providers = {
 	writeConfig(t, dir, original)
 
 	env := []string{"UBX_REGISTRY_VERSIONS_API_BASE=" + srv.URL + "/v1/providers"}
-	out, err := runUbx(t, env, "providers", "check", "--write")
+	out, err := runUbx(t, env, "providers", "check", "--write", "--ledger", dir)
 	requireExitCode(t, err, 1, out)
 	if !strings.Contains(out, "hashicorp/aws: wrote 6.50.0 -> 6.58.0 in") {
 		t.Fatalf("expected a write confirmation, got: %s", out)
@@ -117,7 +117,7 @@ thirdparty_providers = {
 
 	// Running again against the now-bumped file reports current, proving
 	// the write is genuinely load-bearing, not just printed.
-	out2, err2 := runUbx(t, env, "providers", "check")
+	out2, err2 := runUbx(t, env, "providers", "check", "--ledger", dir)
 	if err2 != nil {
 		t.Fatalf("providers check (after write): %v\noutput: %s", err2, out2)
 	}
@@ -131,10 +131,10 @@ func TestProvidersCheck_NoProvidersDeclared_Errors(t *testing.T) {
 	withConfigSearchDir(t, dir)
 	writeConfig(t, dir, `stack = "payments"`)
 
-	out, err := runUbx(t, nil, "providers", "check")
+	out, err := runUbx(t, nil, "providers", "check", "--ledger", dir)
 	requireExitCode(t, err, 2, out)
-	if !strings.Contains(err.Error(), "[thirdparty_providers]") {
-		t.Fatalf("expected the error to name the missing [thirdparty_providers] table, got: %v", err)
+	if !strings.Contains(err.Error(), "has no settings") {
+		t.Fatalf("expected the error to say that the ledger has no settings, got: %v", err)
 	}
 }
 
@@ -170,7 +170,7 @@ thirdparty_providers = {
 `)
 
 	env := []string{"UBX_REGISTRY_VERSIONS_API_BASE=" + srv.URL + "/v1/providers"}
-	out, err := runUbx(t, env, "providers", "check")
+	out, err := runUbx(t, env, "providers", "check", "--ledger", dir)
 	if err != nil {
 		t.Fatalf("providers check: %v\noutput: %s", err, out)
 	}
@@ -193,6 +193,6 @@ thirdparty_providers = {
 `)
 
 	env := []string{"UBX_REGISTRY_VERSIONS_API_BASE=http://127.0.0.1:0/unreachable"}
-	out, err := runUbx(t, env, "providers", "check")
+	out, err := runUbx(t, env, "providers", "check", "--ledger", dir)
 	requireExitCode(t, err, 2, out)
 }

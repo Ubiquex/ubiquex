@@ -57,18 +57,11 @@ const minRefLen = 4
 // Ambiguity refuses and names the candidates rather than taking the
 // first match: two proposals sharing a prefix is rare, and a silent
 // choice between them would be unrecoverable.
-//
-// Git-local only, deliberately. A remote [ledger] store addresses one
-// chain per stack behind a context and credentials this function has
-// neither of, and every command that opens one already requires --stack
-// and works from full hashes. A remote store falls through to the
-// caller's own not-found message, exactly as today, rather than this
-// pretending to have searched.
-func resolveProposalPrefix(ledgerDir, ref string) (string, error) {
+func resolveProposalPrefix(ledger *core.Ledger, ref string) (string, error) {
 	if len(ref) < minRefLen {
 		return "", fmt.Errorf("%w: %q is only %d character(s) -- give at least %d", ErrRefTooShort, ref, len(ref), minRefLen)
 	}
-	chain, err := core.Open(ledgerDir).Chain()
+	chain, err := ledger.Chain()
 	if err != nil {
 		return "", err
 	}

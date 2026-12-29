@@ -181,10 +181,9 @@ type IntentSource struct {
 	Ref         string `json:"ref,omitempty"`
 	ContentHash string `json:"content_hash,omitempty"`
 
-	// Base is populated only for Kind == "promotion": the source
-	// proposal's own stack base (core.Ledger.BaseStore(), or the
-	// source's own --ledger-dir for the default git-local store, which
-	// carries no separate base-store concept of its own) -- the "staging"
+	// Base is populated only for Kind == "promotion": the
+	// ledger of the source proposal, without a login. Before UBI-384 it was
+	// the store that a stack's name was added to -- the "staging"
 	// half of why's own "promoted from staging/8f3c…" rendering.
 	Base string `json:"base,omitempty"`
 

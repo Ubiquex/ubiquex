@@ -3,49 +3,47 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
 
 func TestKnownDependentsFor(t *testing.T) {
-	cfgWith := func(dirs ...string) *Config {
-		c := &Config{}
-		c.KnownDependents = dirs
-		return c
-	}
+	here := t.TempDir()
+	t.Chdir(here)
+	beside := func(name string) string { return filepath.Join(filepath.Dir(here), name) }
 
 	for _, tc := range []struct {
 		name  string
-		cfg   *Config
+		cfg   []string
 		flags []string
 		want  []string
 	}{
-		{"neither", cfgWith(), nil, []string{}},
-		{"config only", cfgWith("../networking"), nil, []string{"../networking"}},
-		{"flag only", cfgWith(), []string{"../security"}, []string{"../security"}},
+		{"neither", nil, nil, nil},
+		{"settings only", []string{"/stacks/networking"}, nil, []string{"/stacks/networking"}},
+		// One that starts at the working directory is made whole: what was
+		// checked is recorded, and has to say the same anywhere else.
+		{"flag only", nil, []string{"../security"}, []string{beside("security")}},
+		{"a store", nil, []string{"s3://acme/web/"}, []string{"s3://acme/web/"}},
 		// The load-bearing case: a flag adds a neighbour, it does not
 		// replace the configured ones. Replacing would turn "also check
 		// here" into "check only here" without saying so, which is the
 		// wrong direction for a safety check to fail in.
-		{"flag adds to config", cfgWith("../networking"), []string{"../security"},
-			[]string{"../networking", "../security"}},
-		{"duplicate across sources", cfgWith("../networking"), []string{"../networking"},
-			[]string{"../networking"}},
-		{"duplicate within config", cfgWith("../a", "../a", "../b"), nil, []string{"../a", "../b"}},
-		{"empty strings dropped", cfgWith("", "../a"), []string{""}, []string{"../a"}},
-		{"nil config", nil, []string{"../security"}, []string{"../security"}},
+		{"flag adds to settings", []string{"/stacks/networking"}, []string{"../security"},
+			[]string{"/stacks/networking", beside("security")}},
+		{"twice", []string{beside("a"), "/b"}, []string{"../a"}, []string{beside("a"), "/b"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := knownDependentsFor(tc.cfg, tc.flags)
-			if len(got) != len(tc.want) {
-				t.Fatalf("got %v, want %v", got, tc.want)
-			}
-			for i := range got {
-				if got[i] != tc.want[i] {
-					t.Fatalf("got %v, want %v", got, tc.want)
-				}
+			got, err := knownDependentsFor(&Config{KnownDependents: tc.cfg}, tc.flags)
+			if err != nil || !slices.Equal(got, tc.want) {
+				t.Fatalf("got %v, %v, want %v", got, err, tc.want)
 			}
 		})
+	}
+	for _, ref := range []string{"", "s3:x@acme", "~somebody/web"} {
+		if got, err := knownDependentsFor(&Config{}, []string{ref}); err == nil {
+			t.Errorf("%q: %v", ref, got)
+		}
 	}
 }
 
@@ -87,12 +85,12 @@ func seedShippedWidget(t *testing.T, dir, stack, name string) string {
 				"config": map[string]interface{}{"name": name + "-widget"}},
 		},
 	})
-	planOut, err := runUbx(t, env, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger-dir", dir)
+	planOut, err := runUbx(t, env, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger", dir)
 	if err != nil {
 		t.Fatalf("seed plan: %v\n%s", err, planOut)
 	}
 	hash := mustExtractPlanHash(t, dir, planOut)
-	if _, err := runUbx(t, env, "ship", hash, "--provider", fakeProviderBinary, "--ledger-dir", dir, "--yes"); err != nil {
+	if _, err := runUbx(t, env, "ship", hash, "--provider", fakeProviderBinary, "--ledger", dir, "--yes"); err != nil {
 		t.Fatalf("seed ship: %v", err)
 	}
 	return stack + ".fake_widget." + name
@@ -119,12 +117,12 @@ func pinAcross(t *testing.T, consumerDir, consumerStack, producerDir, targetAddr
 				}},
 		},
 	})
-	planOut, err := runUbx(t, env, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger-dir", consumerDir)
+	planOut, err := runUbx(t, env, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger", consumerDir)
 	if err != nil {
 		t.Fatalf("cross plan: %v\n%s", err, planOut)
 	}
 	hash := mustExtractPlanHash(t, consumerDir, planOut)
-	if _, err := runUbx(t, env, "ship", hash, "--provider", fakeProviderBinary, "--ledger-dir", consumerDir, "--yes"); err != nil {
+	if _, err := runUbx(t, env, "ship", hash, "--provider", fakeProviderBinary, "--ledger", consumerDir, "--yes"); err != nil {
 		t.Fatalf("cross ship: %v", err)
 	}
 }
@@ -236,7 +234,7 @@ func TestShip_ConfirmationSurfacesUncheckedOrphanRisk(t *testing.T) {
 	hash := mustExtractPlanHash(t, ledgerDir, termOut)
 
 	shipOut, _ := runUbx(t, env, "ship", hash, "--provider", fakeProviderBinary,
-		"--ledger-dir", ledgerDir, "--confirm-destroys")
+		"--ledger", ledgerDir, "--confirm-destroys")
 	if !strings.Contains(shipOut, "no dependent stacks were checked") {
 		t.Fatalf("the ship confirmation must carry the same warning the plan did, got: %s", shipOut)
 	}
@@ -262,5 +260,39 @@ func TestConfig_KnownDependentsIsARecognisedKey(t *testing.T) {
 	}
 	if len(cfg.KnownDependents) != 2 || cfg.KnownDependents[0] != "../networking" {
 		t.Fatalf("known_dependents did not decode: %v", cfg.KnownDependents)
+	}
+}
+
+// TestDestroy_ADependentThatCannotBeOpened refuses the destroy, over MCP and in
+// the terminal, and names it. No flag gets past that, and one that names another
+// is only looked at too.
+func TestDestroy_ADependentThatCannotBeOpened(t *testing.T) {
+	here := t.TempDir()
+	acceptLocalProposal(t, here, "one", "")
+	for what, gone := range map[string]string{"a directory": filepath.Join(t.TempDir(), "gone"), "a store": "mem://made-up-elsewhere/dns/"} {
+		t.Run(what, func(t *testing.T) {
+			s := newRecordedStack(t)
+			settings := s.settings("1.4.0", "1.4.0", nil)
+			settings.KnownDependents = []string{gone}
+			s.approve(t, settings)
+			s.applied(t, vaultAs("b", "create", obj{"note": "one"}))
+			destroy := intentOfDestroy(t, "payments.fake_vault.b")
+			said := map[string]string{}
+			for how, args := range map[string][]string{"plan": {"plan", destroy}, "resolve": {"resolve", destroy}, "plan with the flag": {"plan", destroy, "--known-dependent", here}} {
+				out, err := s.run(t, args...)
+				if exitCode(err) != 2 {
+					t.Errorf("%s ended with %d\n%s", how, exitCode(err), out)
+				}
+				said[how] = errText(err)
+			}
+			h := s.served(t)
+			said["the plan tool"] = callToolError(t, h.session, "plan", planArgs("payments", obj{"destroys": []string{"payments.fake_vault.b"}}))
+			for how, text := range said {
+				saysAll(t, how, text, []string{"there is no ledger at a known dependent, so nobody knows whether that stack uses what is to be destroyed", gone})
+			}
+			if got := inAPIAs(t, "b")["note"]; got != "one" {
+				t.Errorf("the provider has %v", got)
+			}
+		})
 	}
 }

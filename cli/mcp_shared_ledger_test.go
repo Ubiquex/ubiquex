@@ -110,7 +110,7 @@ func TestPlan_DestroyInAnotherStackIsRefused(t *testing.T) {
 	intent := destroyIntent(billingAddr)
 	intent["schema_version"], intent["kind"], intent["stack"] = 1, "ubx:intent/v1", "payments"
 	writeIntentFile(t, path, intent)
-	out, err := runUbx(t, nil, "plan", path, "--provider", fakeProviderBinary, "--ledger-dir", payments)
+	out, err := runUbx(t, nil, "plan", path, "--provider", fakeProviderBinary, "--ledger", payments)
 	requireExitCode(t, err, 2, out)
 	if !strings.Contains(err.Error(), "can only target its own stack") {
 		t.Fatalf("ubx plan: %v", err)
@@ -146,7 +146,7 @@ func TestMCPPlan_CrossReadsAStackOnlyFromItsOwnLedger(t *testing.T) {
 		roots []string
 		wants []string
 	}{
-		{[]string{payments}, []string{`"billing" is not a stack this server serves`, "Served stacks: payments.", "--serve <its stack root>"}},
+		{[]string{payments}, []string{`"billing" is not a stack this server serves`, "Served stacks: payments.", "--serve <its ledger>"}},
 		{[]string{payments, billing}, []string{"not stack billing's ledger", "Served stacks: billing, payments.", "ledger_dir " + billing}},
 	} {
 		h := newChangeHarnessForRoots(t, c.roots...)
@@ -163,14 +163,26 @@ func TestMCPPlan_CrossReadsAStackOnlyFromItsOwnLedger(t *testing.T) {
 	}
 }
 
+// openedOf is what was opened of stack.
+func openedOf(opened *[]string, stack string) (refs []string) {
+	for _, ref := range *opened {
+		if strings.Contains(ref, "/"+stack+"/") {
+			refs = append(refs, ref)
+		}
+	}
+	return refs
+}
+
 // remoteStacks puts each stack's one fake_widget, named main, in one
-// shared remote store, and returns a root per stack and the refs opened
-// to read a neighbour.
+// shared remote store, and returns the address of each and what was opened
+// since (openedOf).
 func remoteStacks(t *testing.T, stacks ...string) (roots map[string]string, opened *[]string) {
 	t.Helper()
 	bucket := memblob.OpenBucket(nil)
 	t.Cleanup(func() { bucket.Close() })
+	opened = &[]string{}
 	open := func(ctx context.Context, ref string) (*ledgerstore.Store, func() error, error) {
+		*opened = append(*opened, ref)
 		address, _, _ := strings.Cut(ref, "?")
 		parts := strings.Split(strings.TrimSuffix(address, "/"), "/")
 		return ledgerstore.New(blob.PrefixedBucket(bucket, parts[len(parts)-1]+"/")), func() error { return nil }, nil
@@ -178,9 +190,7 @@ func remoteStacks(t *testing.T, stacks ...string) (roots map[string]string, open
 	orig := openRemoteLedgerStore
 	openRemoteLedgerStore = open
 	t.Cleanup(func() { openRemoteLedgerStore = orig })
-	opened = &[]string{}
 	core.RegisterRemoteLedgerOpener(func(ctx context.Context, ref string) (core.LedgerStore, func() error, error) {
-		*opened = append(*opened, ref)
 		return open(ctx, ref)
 	})
 	t.Cleanup(func() {
@@ -189,18 +199,17 @@ func remoteStacks(t *testing.T, stacks ...string) (roots map[string]string, open
 		})
 	})
 
+	mirrorFakeProvider(t)
 	roots = map[string]string{}
 	for _, stack := range stacks {
-		roots[stack] = t.TempDir()
-		writeConfig(t, roots[stack], "stack = \""+stack+"\"\n\n[ledger]\nstore = \""+remoteStoreName+"\"\n\n[provider]\npath = \""+fakeProviderBinary+"\"\n")
-		s, _, err := open(context.Background(), stack)
-		if err != nil {
-			t.Fatal(err)
-		}
-		seedLedgerWithPinForTest(t, core.OpenStore(s), core.Address{Stack: stack, Type: "fake_widget", Name: "main"},
+		roots[stack] = remoteBase + "/" + stack + "/"
+		l := openAt(t, roots[stack])
+		recordSettings(t, l, stack)
+		seedLedgerWithPinForTest(t, l, core.Address{Stack: stack, Type: "fake_widget", Name: "main"},
 			`{"id":"`+stack+`-main","name":"`+stack+`-name"}`, "", "", "")
 	}
 	t.Setenv("FAKEPROVIDER_MODE", "ok-v6")
+	*opened = nil
 	return roots, opened
 }
 
@@ -215,6 +224,7 @@ func TestMCPPlan_CrossByStackName(t *testing.T) {
 
 	unserved := newChangeHarnessForRoots(t, roots["payments"])
 	both := newChangeHarnessForRoots(t, roots["payments"], roots["billing"])
+	*opened = nil
 	for _, c := range []struct {
 		h                *changeHarness
 		stack, to, wants string
@@ -227,8 +237,8 @@ func TestMCPPlan_CrossByStackName(t *testing.T) {
 			t.Errorf("$cross {stack: %s, to: %s...}: the refusal does not say %q:\n%s", c.stack, c.to, c.wants, msg)
 		}
 	}
-	if len(*opened) != 0 {
-		t.Fatalf("a refused $cross opened %v", *opened)
+	if got := openedOf(opened, "billing"); len(got) != 0 {
+		t.Fatalf("a refused $cross opened %v", got)
 	}
 
 	var out planJSON
@@ -288,7 +298,7 @@ func whyDirect(t *testing.T, st *servedStack, address, attribute string) (whySer
 		t.Fatalf("%s is not an address", address)
 	}
 	var out whyServedJSON
-	err := whyAddress(core.Open(st.Root), st, addr, attribute, &out)
+	err := whyAddress(core.Open(st.at.dir), st, addr, attribute, &out)
 	return out, err
 }
 
@@ -339,10 +349,10 @@ func TestWhyAddress_ValueSetUnderAnotherStackIsNotApproved(t *testing.T) {
 		}
 		// It says where a person can read the proposal, which has to be so.
 		const place = "ledger/proposals"
-		if !strings.Contains(w.VerdictWhy, "one of the files in "+place+" under the root") {
+		if !strings.Contains(w.VerdictWhy, "one of the files in proposals/ of this stack's ledger") {
 			t.Errorf("why %s does not say where the proposal is: %s", address, w.VerdictWhy)
 		}
-		if b, err := os.ReadFile(filepath.Join(st.Root, place, foreign+".prop.json")); err != nil || !strings.Contains(string(b), address) {
+		if b, err := os.ReadFile(filepath.Join(st.at.dir, place, foreign+".prop.json")); err != nil || !strings.Contains(string(b), address) {
 			t.Errorf("the proposal is not in %s: %v", place, err)
 		}
 	}

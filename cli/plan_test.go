@@ -44,7 +44,7 @@ func TestPlanShip_SimpleCreate_FusedAcceptApply(t *testing.T) {
 
 	planOut, err := runUbx(t, env, "plan", intentPath,
 		"--provider", fakeProviderBinary,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 	)
 	if err != nil {
 		t.Fatalf("ubx plan: %v\noutput: %s", err, planOut)
@@ -72,7 +72,7 @@ func TestPlanShip_SimpleCreate_FusedAcceptApply(t *testing.T) {
 
 	shipOut, err := runUbx(t, env, "ship", hash,
 		"--provider", fakeProviderBinary,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--yes",
 	)
 	if err != nil {
@@ -107,13 +107,13 @@ func TestPlanShip_DestroysRequireConfirmFlag(t *testing.T) {
 	// Seed a resource to destroy via the ordinary scan/accept adoption path.
 	adoptOut, err := runUbx(t, env, "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "payments", "--type", "fake_widget", "--name", "victim",
+		"--type", "fake_widget", "--name", "victim",
 		"--lookup", `{"id":"victim"}`,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--out", filepath.Join(ledgerDir, "adopt.json"),
 	)
 	requireExitCode(t, err, 1, adoptOut)
-	if _, err := runUbx(t, env, "accept", filepath.Join(ledgerDir, "adopt.json"), "--ledger-dir", ledgerDir); err != nil {
+	if _, err := runUbx(t, env, "accept", filepath.Join(ledgerDir, "adopt.json"), "--ledger", ledgerDir); err != nil {
 		t.Fatalf("ubx accept (adopt): %v", err)
 	}
 	ledgerHeadBefore := readLedgerHead(t, ledgerDir)
@@ -130,7 +130,7 @@ func TestPlanShip_DestroysRequireConfirmFlag(t *testing.T) {
 
 	planOut, err := runUbx(t, env, "plan", destroyIntentPath,
 		"--provider", fakeProviderBinary,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 	)
 	if err != nil {
 		t.Fatalf("ubx plan (destroy): %v\noutput: %s", err, planOut)
@@ -140,7 +140,7 @@ func TestPlanShip_DestroysRequireConfirmFlag(t *testing.T) {
 	}
 	hash := mustExtractPlanHash(t, ledgerDir, planOut)
 
-	shipOut, err := runUbx(t, env, "ship", hash, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+	shipOut, err := runUbx(t, env, "ship", hash, "--provider", fakeProviderBinary, "--ledger", ledgerDir)
 	if exitCode(err) != 1 {
 		t.Fatalf("expected exit 1 without --confirm-destroys, got %v\noutput: %s", err, shipOut)
 	}
@@ -151,7 +151,7 @@ func TestPlanShip_DestroysRequireConfirmFlag(t *testing.T) {
 		t.Fatalf("ledger head moved to %q without --confirm-destroys -- the refused plan must never be accepted", got)
 	}
 
-	shipOut2, err := runUbx(t, env, "ship", hash, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir, "--confirm-destroys", "--yes")
+	shipOut2, err := runUbx(t, env, "ship", hash, "--provider", fakeProviderBinary, "--ledger", ledgerDir, "--confirm-destroys", "--yes")
 	if err != nil {
 		t.Fatalf("ubx ship --confirm-destroys: %v\noutput: %s", err, shipOut2)
 	}
@@ -178,7 +178,7 @@ func TestShip_PlanFile_HashMismatch_Refused(t *testing.T) {
 			{"type": "fake_widget", "name": "widget1", "op": "create", "config": map[string]interface{}{"name": "widget1"}},
 		},
 	})
-	planOut, err := runUbx(t, env, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+	planOut, err := runUbx(t, env, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx plan: %v\noutput: %s", err, planOut)
 	}
@@ -202,7 +202,7 @@ func TestShip_PlanFile_HashMismatch_Refused(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	shipOut, err := runUbx(t, env, "ship", hash, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+	shipOut, err := runUbx(t, env, "ship", hash, "--provider", fakeProviderBinary, "--ledger", ledgerDir)
 	requireExitCode(t, err, 2, shipOut)
 	if !strings.Contains(err.Error(), "hashes to") {
 		t.Fatalf("expected a hash-mismatch error, got: %v", err)
@@ -217,7 +217,7 @@ func TestShip_NoSuchHash_Errors(t *testing.T) {
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 	fakeHash := strings.Repeat("a", 64)
 
-	shipOut, err := runUbx(t, env, "ship", fakeHash, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+	shipOut, err := runUbx(t, env, "ship", fakeHash, "--provider", fakeProviderBinary, "--ledger", ledgerDir)
 	requireExitCode(t, err, 2, shipOut)
 	if !strings.Contains(err.Error(), "no accepted proposal") || !strings.Contains(err.Error(), "no plan file") {
 		t.Fatalf("expected an error naming both lookup paths, got: %v", err)
@@ -234,18 +234,20 @@ func TestPlanShip_CrossStackPin_StaleBlocksShip(t *testing.T) {
 	neighborDir := t.TempDir()
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 
+	done := named(t, "networking")
 	neighborAdopt := filepath.Join(neighborDir, "adopt.json")
 	scanOut, err := runUbx(t, env, "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "networking", "--type", "fake_widget", "--name", "vpc",
+		"--type", "fake_widget", "--name", "vpc",
 		"--lookup", `{"name":"vpc","tags":{"env":"prod"}}`,
-		"--ledger-dir", neighborDir,
+		"--ledger", neighborDir,
 		"--out", neighborAdopt,
 	)
 	requireExitCode(t, err, 1, scanOut)
-	if _, err := runUbx(t, env, "accept", neighborAdopt, "--ledger-dir", neighborDir); err != nil {
+	if _, err := runUbx(t, env, "accept", neighborAdopt, "--ledger", neighborDir); err != nil {
 		t.Fatalf("ubx accept (neighbor seed): %v", err)
 	}
+	done()
 
 	intentPath := filepath.Join(stackDir, "intent.json")
 	writeIntentFile(t, intentPath, map[string]interface{}{
@@ -266,7 +268,7 @@ func TestPlanShip_CrossStackPin_StaleBlocksShip(t *testing.T) {
 			},
 		},
 	})
-	planOut, err := runUbx(t, env, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger-dir", stackDir)
+	planOut, err := runUbx(t, env, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger", stackDir)
 	if err != nil {
 		t.Fatalf("ubx plan (cross-stack): %v\noutput: %s", err, planOut)
 	}
@@ -275,17 +277,17 @@ func TestPlanShip_CrossStackPin_StaleBlocksShip(t *testing.T) {
 	neighborAdopt2 := filepath.Join(neighborDir, "adopt2.json")
 	scanOut2, err := runUbx(t, env, "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "networking", "--type", "fake_widget", "--name", "subnet",
+		"--type", "fake_widget", "--name", "subnet",
 		"--lookup", `{"name":"subnet"}`,
-		"--ledger-dir", neighborDir,
+		"--ledger", neighborDir,
 		"--out", neighborAdopt2,
 	)
 	requireExitCode(t, err, 1, scanOut2)
-	if _, err := runUbx(t, env, "accept", neighborAdopt2, "--ledger-dir", neighborDir); err != nil {
+	if _, err := runUbx(t, env, "accept", neighborAdopt2, "--ledger", neighborDir); err != nil {
 		t.Fatalf("ubx accept (neighbor advance): %v", err)
 	}
 
-	shipOut, err := runUbx(t, env, "ship", hash, "--provider", fakeProviderBinary, "--ledger-dir", stackDir)
+	shipOut, err := runUbx(t, env, "ship", hash, "--provider", fakeProviderBinary, "--ledger", stackDir)
 	requireExitCode(t, err, 1, shipOut)
 	if !strings.Contains(err.Error(), "stale") {
 		t.Fatalf("expected a stale cross-stack pin error, got: %v", err)
@@ -303,7 +305,7 @@ func TestPlan_MutuallyExclusiveInputs(t *testing.T) {
 	intentPath := filepath.Join(ledgerDir, "intent.json")
 	writeFile(t, intentPath, `{"schema_version":1,"kind":"ubx:intent/v1","stack":"payments","intent":{"summary":"x"},"resources":[]}`)
 
-	_, err := runUbx(t, nil, "plan", intentPath, "--from-code", "entry.ts", "--ledger-dir", ledgerDir)
+	_, err := runUbx(t, nil, "plan", intentPath, "--from-code", "entry.ts", "--ledger", ledgerDir)
 	requireExitCode(t, err, 2, "")
 	if !strings.Contains(err.Error(), "not both") {
 		t.Fatalf("expected a one-file-argument error, got: %v", err)
@@ -312,7 +314,7 @@ func TestPlan_MutuallyExclusiveInputs(t *testing.T) {
 
 func TestPlan_RequiresOneInput(t *testing.T) {
 	ledgerDir := t.TempDir()
-	_, err := runUbx(t, nil, "plan", "--ledger-dir", ledgerDir)
+	_, err := runUbx(t, nil, "plan", "--ledger", ledgerDir)
 	requireExitCode(t, err, 2, "")
 	if !strings.Contains(err.Error(), "no SDK program found here") {
 		t.Fatalf("expected a no-input refusal, got: %v", err)
@@ -332,7 +334,7 @@ func TestPlan_FromCode_SimpleCreate(t *testing.T) {
 	planOut, err := runUbx(t, env, "plan",
 		"--from-code", entryPath,
 		"--provider", fakeProviderBinary,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 	)
 	if err != nil {
 		t.Fatalf("ubx plan --from-code: %v\noutput: %s", err, planOut)
@@ -342,7 +344,7 @@ func TestPlan_FromCode_SimpleCreate(t *testing.T) {
 	}
 	hash := mustExtractPlanHash(t, ledgerDir, planOut)
 
-	shipOut, err := runUbx(t, env, "ship", hash, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir, "--yes")
+	shipOut, err := runUbx(t, env, "ship", hash, "--provider", fakeProviderBinary, "--ledger", ledgerDir, "--yes")
 	if err != nil {
 		t.Fatalf("ubx ship: %v\noutput: %s", err, shipOut)
 	}
@@ -375,7 +377,7 @@ func mustExtractPlanHash(t *testing.T, ledgerDir, planOutput string) string {
 	if m == nil {
 		t.Fatalf("could not find a ubx-proposal hash line in plan output: %s", planOutput)
 	}
-	fullHash, _, err := resolvePlanHash(ledgerDir, m[1])
+	fullHash, _, err := resolvePlanHash(inDir(ledgerDir), m[1])
 	if err != nil {
 		t.Fatalf("resolvePlanHash(%s) from plan output's own short hash: %v", m[1], err)
 	}

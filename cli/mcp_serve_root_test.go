@@ -45,7 +45,7 @@ func TestMCPServeRoot_FreshlyInitializedRootIsNew(t *testing.T) {
 	}
 }
 
-// A ledger that `ubx accept --ledger-dir <dir>` made has no config file. Its
+// A ledger that `ubx accept --ledger <dir>` made has no config file. Its
 // entries say which stack it is.
 func TestMCPServeRoot_ALedgerWithoutAConfigNamesItsStack(t *testing.T) {
 	root, addr, _ := buildFixtureLedger(t)
@@ -78,7 +78,7 @@ func TestMCPServeRoot_TildeExpandsToTheRealLedger(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a tilde root was not expanded: %v", err)
 	}
-	if got := served.byName["payments"].Root; got != stackDir {
+	if got := served.byName["payments"].at.dir; got != stackDir {
 		t.Fatalf("~/payments resolved to %s, want %s", got, stackDir)
 	}
 	session := connectServed(t, served)
@@ -87,7 +87,7 @@ func TestMCPServeRoot_TildeExpandsToTheRealLedger(t *testing.T) {
 		t.Fatalf("why against a tilde-served root: %s", toolTextContent(t, res))
 	}
 	served, err = loadServedStacks([]string{"payments=~/payments"}, ubxParts(), &bytes.Buffer{})
-	if err != nil || served.byName["payments"].Root != stackDir {
+	if err != nil || served.byName["payments"].at.dir != stackDir {
 		t.Fatalf("with a name before it: %v", err)
 	}
 }
@@ -105,7 +105,7 @@ func TestMCPServeRoot_BareTildeIsHome(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a bare ~ was not treated as the home directory: %v", err)
 	}
-	if got := served.byName["payments"].Root; got != home {
+	if got := served.byName["payments"].at.dir; got != home {
 		t.Fatalf("~ resolved to %s, want %s", got, home)
 	}
 }

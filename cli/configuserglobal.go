@@ -70,18 +70,3 @@ func loadUserGlobalLayer(alreadyConsumed []cascadeLayer) (genericTree, string, e
 	}
 	return tree, file, nil
 }
-
-// userGlobalInitFormat returns ~/.ubx/config's own init_format value, if
-// set -- ubx init's own fallback default (after --format itself, before
-// the hardcoded "hcl") for which format an operator personally prefers
-// to hand-edit. "" if no user-global config exists, or it doesn't set
-// this key. No cascade context of its own (ubx init never walks a
-// project cascade to find this), so nothing has been "already consumed."
-func userGlobalInitFormat() (string, error) {
-	tree, _, err := loadUserGlobalLayer(nil)
-	if err != nil {
-		return "", err
-	}
-	v, _ := tree["init_format"].(string)
-	return v, nil
-}

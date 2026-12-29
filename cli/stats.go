@@ -17,17 +17,16 @@ import (
 // that function's own doc comment for the full, honest account of what
 // "drift resolution %" can and can't measure from ledger data
 // alone. This command's own job is flag parsing (the --since/--until
-// RFC3339 window, --stack) and rendering; no exit-1 concept (a stats
+// RFC3339 window) and rendering; no exit-1 concept (a stats
 // report is never itself a "finding" the way `ubx verify`/`ubx scan`
 // produce one) -- 0 on any successful report, including an
 // empty ledger, 2 on a genuine error.
 func newStatsCmd() *cobra.Command {
 	var (
-		ledgerDir string
-		stack     string
-		sinceFlag string
-		untilFlag string
-		jsonOut   bool
+		ledgerFlag string
+		sinceFlag  string
+		untilFlag  string
+		jsonOut    bool
 	)
 
 	cmd := &cobra.Command{
@@ -37,11 +36,6 @@ func newStatsCmd() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			file, err := LoadConfigResolved(cmd.ErrOrStderr())
-			if err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("stats: %w", err)}
-			}
-
 			var opts core.StatsOptions
 			if sinceFlag != "" {
 				since, err := time.Parse(time.RFC3339, sinceFlag)
@@ -58,13 +52,11 @@ func newStatsCmd() *cobra.Command {
 				opts.Until = &until
 			}
 
-			ledger, closeLedger, cfg, err := openStack(cmd.Context(), cmd, ledgerDir, stack, file)
+			_, ledger, closeLedger, err := openLedger(cmd, ledgerFlag)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("stats: %w", err)}
 			}
 			defer closeLedger()
-			applyStackDefault(cmd, &stack, cfg)
-			opts.Stack = stack
 
 			result, err := core.Stats(ledger, opts)
 			if err != nil {
@@ -83,8 +75,7 @@ func newStatsCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&ledgerDir, "ledger-dir", ".", "root directory containing ledger/ and .ubx/")
-	cmd.Flags().StringVar(&stack, "stack", "", "restrict the report to one stack (default: every stack the ledger holds; required for a remote [ledger] store)")
+	addLedgerFlag(cmd, &ledgerFlag)
 	cmd.Flags().StringVar(&sinceFlag, "since", "", "only proposals accepted at or after this RFC3339 timestamp")
 	cmd.Flags().StringVar(&untilFlag, "until", "", "only proposals accepted at or before this RFC3339 timestamp")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit one JSON document instead of human text")

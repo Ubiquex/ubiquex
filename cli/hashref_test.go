@@ -32,7 +32,7 @@ func TestShortHash_EverySurfaceResolvesAPrefix(t *testing.T) {
 
 	for _, verb := range []string{"revert-plan", "writeback"} {
 		t.Run(verb, func(t *testing.T) {
-			_, err := runUbx(t, env, verb, short, "--ledger-dir", ledgerDir)
+			_, err := runUbx(t, env, verb, short, "--ledger", ledgerDir)
 			// The command may still refuse for its own reasons (a
 			// revert-plan wants a drift_revert), but it must never claim
 			// the proposal does not exist, and must never call a real
@@ -57,7 +57,7 @@ func TestShortHash_AmbiguousPrefixNamesCandidates(t *testing.T) {
 	dir := t.TempDir()
 	writeTwoProposalsSharingAPrefix(t, dir)
 
-	_, err := resolveProposalPrefix(dir, "fa18")
+	_, err := resolveProposalPrefix(core.Open(dir), "fa18")
 	if err == nil {
 		t.Fatal("expected an ambiguous prefix to refuse")
 	}
@@ -81,7 +81,7 @@ func TestShortHash_LongerPrefixDisambiguates(t *testing.T) {
 	dir := t.TempDir()
 	writeTwoProposalsSharingAPrefix(t, dir)
 
-	got, err := resolveProposalPrefix(dir, "fa18d")
+	got, err := resolveProposalPrefix(core.Open(dir), "fa18d")
 	if err != nil {
 		t.Fatalf("a unique prefix should resolve: %v", err)
 	}
@@ -97,7 +97,7 @@ func TestShortHash_BelowFloorSaysSoRatherThanNotFound(t *testing.T) {
 	dir := t.TempDir()
 	writeTwoProposalsSharingAPrefix(t, dir)
 
-	_, err := resolveProposalPrefix(dir, "ab")
+	_, err := resolveProposalPrefix(core.Open(dir), "ab")
 	if !errors.Is(err, ErrRefTooShort) {
 		t.Fatalf("expected ErrRefTooShort, got: %v", err)
 	}

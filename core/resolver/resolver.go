@@ -202,7 +202,7 @@ type ProviderHint struct {
 // it's declared but doesn't genuinely own typeName -- the hint can only
 // select among real owners, never manufacture ownership).
 //
-// Exported (2026-07-18, UBI-43 session 5) for `ubx scan --stack`/
+// Exported (2026-07-18, UBI-43 session 5) for `ubx scan`'s and
 // `ubx scan --all`'s own multi-provider fleet-grouping (cli/scanfleet.go,
 // cli/scanall.go): a legacy/adopted Fleet entry with no recorded provider
 // of its own needs its provider inferred fresh by type, the identical
@@ -567,7 +567,7 @@ var (
 	// doesn't actually exist is far more likely a real mistake (a typo, a
 	// stale path) than an intentional gap, so it's a hard error rather than
 	// silently skipped.
-	ErrDependentLedgerMissing = errors.New("resolve: known_dependents ledger_dir has never been initialized")
+	ErrDependentLedgerMissing = errors.New("resolve: there is no ledger at a known dependent, so nobody knows whether that stack uses what is to be destroyed")
 
 	// ErrDestroyTargetNoLookup means a destroy target has no recorded
 	// lookup key anywhere in its own ledger history to carry into

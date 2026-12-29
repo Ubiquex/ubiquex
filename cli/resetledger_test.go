@@ -40,7 +40,7 @@ func TestInit_ResetLedger_HeadPointsToMissingProposal_GitStore(t *testing.T) {
 	// Before reset: a fold-touching command other than verify (scan
 	// walks Chain() via FoldState) hits the raw chain crash, now with the
 	// UBI-64 teaching text instead of a bare "proposal not found."
-	_, scanErr := runUbx(t, nil, "scan", "--ledger-dir", dir, "--stack", "payments", "--provider", fakeProviderBinary)
+	_, scanErr := runUbx(t, nil, "scan", "--ledger", dir, "--provider", fakeProviderBinary)
 	if scanErr == nil {
 		t.Fatal("expected ubx scan to fail against a dangling head")
 	}
@@ -52,7 +52,7 @@ func TestInit_ResetLedger_HeadPointsToMissingProposal_GitStore(t *testing.T) {
 
 	// ubx verify's own independent chain walk reports the same condition
 	// as a structured finding, not a crash -- exit 1, not 2.
-	verifyOut, verifyErr := runUbx(t, nil, "verify", "--ledger-dir", dir)
+	verifyOut, verifyErr := runUbx(t, nil, "verify", "--ledger", dir)
 	requireExitCode(t, verifyErr, 1, "")
 	if !strings.Contains(verifyOut, "missing_parent") || !strings.Contains(verifyOut, ".ubx/ledger.lock") {
 		t.Fatalf("expected a missing_parent finding naming .ubx/ledger.lock, got: %s", verifyOut)
@@ -60,7 +60,7 @@ func TestInit_ResetLedger_HeadPointsToMissingProposal_GitStore(t *testing.T) {
 
 	// The broken head needs no --force: it's genuinely broken, not a
 	// healthy ledger being reset by mistake.
-	resetOut, err := runUbx(t, nil, "init", "--dir", dir, "--reset-ledger")
+	resetOut, err := runUbx(t, nil, "init", "--ledger", dir, "--reset-ledger")
 	if err != nil {
 		t.Fatalf("ubx init --reset-ledger: %v\noutput: %s", err, resetOut)
 	}
@@ -73,16 +73,13 @@ func TestInit_ResetLedger_HeadPointsToMissingProposal_GitStore(t *testing.T) {
 
 	// Post-reset, the ledger is a genesis ledger again -- every command
 	// that used to crash now sees an ordinary empty chain.
-	scanOut, err := runUbx(t, nil, "scan", "--ledger-dir", dir, "--stack", "payments", "--provider", fakeProviderBinary)
+	scanOut, err := runUbx(t, nil, "scan", "--ledger", dir, "--provider", fakeProviderBinary)
 	if err != nil {
 		t.Fatalf("ubx scan after reset: %v\noutput: %s", err, scanOut)
 	}
-	verifyOut2, err := runUbx(t, nil, "verify", "--ledger-dir", dir)
-	if err != nil {
-		t.Fatalf("ubx verify after reset: %v\noutput: %s", err, verifyOut2)
-	}
-	if !strings.Contains(verifyOut2, "chain: intact") {
-		t.Fatalf("expected an intact chain after reset, got: %s", verifyOut2)
+	// Nothing of it was left but its head, so there is no ledger to verify.
+	if _, err := runUbx(t, nil, "verify", "--ledger", dir); exitCode(err) != 2 || !strings.Contains(err.Error(), "there is no ledger at") {
+		t.Fatalf("ubx verify after reset: %v", err)
 	}
 }
 
@@ -94,7 +91,7 @@ func TestInit_ResetLedger_RefusesHealthyLedgerWithoutForce(t *testing.T) {
 	dir := t.TempDir()
 	acceptLocalProposal(t, dir, "healthy", "")
 
-	out, err := runUbx(t, nil, "init", "--dir", dir, "--reset-ledger")
+	out, err := runUbx(t, nil, "init", "--ledger", dir, "--reset-ledger")
 	if err == nil {
 		t.Fatalf("expected refusal resetting a healthy ledger without --force, got success: %s", out)
 	}
@@ -106,7 +103,7 @@ func TestInit_ResetLedger_RefusesHealthyLedgerWithoutForce(t *testing.T) {
 	}
 
 	// --force overrides the refusal.
-	forceOut, err := runUbx(t, nil, "init", "--dir", dir, "--reset-ledger", "--force")
+	forceOut, err := runUbx(t, nil, "init", "--ledger", dir, "--reset-ledger", "--force")
 	if err != nil {
 		t.Fatalf("ubx init --reset-ledger --force: %v\noutput: %s", err, forceOut)
 	}
@@ -134,7 +131,7 @@ func TestInit_ResetLedger_StalePlansCleared(t *testing.T) {
 		"cost_delta": {}, "blast_radius": {"creates": 0, "modifies": 0, "destroys": 0},
 		"status": "draft"
 	}`
-	if _, err := writePlanFile(dir, planHash, []byte(planJSON)); err != nil {
+	if _, err := writePlanFile(inDir(dir), planHash, []byte(planJSON)); err != nil {
 		t.Fatalf("seed stale plan file: %v", err)
 	}
 	planPath := filepath.Join(dir, ".ubx", "plans", planHash+".json")
@@ -142,7 +139,7 @@ func TestInit_ResetLedger_StalePlansCleared(t *testing.T) {
 		t.Fatalf("plan file should exist before reset: %v", err)
 	}
 
-	out, err := runUbx(t, nil, "init", "--dir", dir, "--reset-ledger", "--force")
+	out, err := runUbx(t, nil, "init", "--ledger", dir, "--reset-ledger", "--force")
 	if err != nil {
 		t.Fatalf("ubx init --reset-ledger --force: %v\noutput: %s", err, out)
 	}
@@ -153,7 +150,7 @@ func TestInit_ResetLedger_StalePlansCleared(t *testing.T) {
 		t.Fatalf("stale plan file should be removed after reset, stat err = %v", err)
 	}
 
-	_, shipErr := runUbx(t, nil, "ship", planHash, "--ledger-dir", dir)
+	_, shipErr := runUbx(t, nil, "ship", planHash, "--ledger", dir)
 	if shipErr == nil {
 		t.Fatal("expected ubx ship on a cleared stale plan hash to fail, got success")
 	}
@@ -180,7 +177,7 @@ func TestInit_ResetLedger_SaltSurvives(t *testing.T) {
 
 	writeDanglingHead(t, dir, strings.Repeat("7", 64))
 
-	out, err := runUbx(t, nil, "init", "--dir", dir, "--reset-ledger")
+	out, err := runUbx(t, nil, "init", "--ledger", dir, "--reset-ledger")
 	if err != nil {
 		t.Fatalf("ubx init --reset-ledger: %v\noutput: %s", err, out)
 	}
@@ -204,15 +201,14 @@ func TestInit_ResetLedger_SaltSurvives(t *testing.T) {
 // ledger.lock" text, which would be actively misleading here (there is no
 // such local file for a remote store at all).
 func TestVerify_RemoteStore_HeadResolvesButProposalMissing(t *testing.T) {
-	storeName, bucket := remoteStoreFixture(t)
-	remoteConfigDir(t, storeName)
+	address, bucket := remoteStoreFixture(t)
 
 	missing := strings.Repeat("b", 64)
 	if err := bucket.WriteAll(context.Background(), "heads/genesis", []byte(missing), nil); err != nil {
 		t.Fatalf("seed dangling remote head edge: %v", err)
 	}
 
-	out, err := runUbx(t, nil, "verify", "--stack", "payments")
+	out, err := runUbx(t, nil, "verify", "--ledger", address)
 	requireExitCode(t, err, 1, "")
 	if !strings.Contains(out, "missing_parent") {
 		t.Fatalf("expected a missing_parent finding, got: %s", out)

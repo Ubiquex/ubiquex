@@ -39,8 +39,8 @@ import (
 // interrupted-append resume has since legitimately re-chained.
 func newStoreGCCmd() *cobra.Command {
 	var (
-		stack string
-		yes   bool
+		ledgerFlag string
+		yes        bool
 	)
 
 	cmd := &cobra.Command{
@@ -62,26 +62,16 @@ listing alone.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, err := LoadConfig(cmd.ErrOrStderr())
+			at, err := ledgerFor(cmd, "ledger", ledgerFlag)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("store gc: %w", err)}
 			}
-			applyStackDefault(cmd, &stack, cfg)
-
-			if !cfg.Ledger.remote() {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("store gc: .ubx/config's [ledger] store is git-local -- git's own object database has no equivalent orphan problem this command exists for; use \"git gc\"/\"git prune\" on the ledger directory's own .git instead")}
+			if !at.remote() {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("store gc: the ledger is the directory %s, and this command is for one in a remote store. There, name its address with --ledger. A directory in a git repository has \"git gc\"", at)}
 			}
-			if stack == "" {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("store gc: --stack is required for a remote ledger store (.ubx/config's [ledger] store is %q) -- a remote store's own per-stack chain means opening one at all requires knowing which stack first", cfg.Ledger.Store)}
-			}
-
-			storeURI, err := ledgerstore.WithStack(cfg.Ledger.Store, stack)
+			store, closeFn, err := openRemoteStoreGC(cmd.Context(), at.address)
 			if err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("store gc: %w", err)}
-			}
-			store, closeFn, err := openRemoteStoreGC(cmd.Context(), storeURI)
-			if err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("store gc: open %s: %w", storeURI, err)}
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("store gc: open %s: %w", at, err)}
 			}
 			defer closeFn()
 
@@ -93,11 +83,11 @@ listing alone.`,
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("store gc: %w", err)}
 			}
 			if len(orphans) == 0 {
-				fmt.Fprintf(out, "no orphaned proposals in %s\n", storeURI)
+				fmt.Fprintf(out, "no orphaned proposals in %s\n", at)
 				return nil
 			}
 
-			fmt.Fprintf(out, "%d orphaned proposal(s) in %s:\n", len(orphans), storeURI)
+			fmt.Fprintf(out, "%d orphaned proposal(s) in %s:\n", len(orphans), at)
 			for _, id := range orphans {
 				fmt.Fprintf(out, "  %s\n", id)
 			}
@@ -141,7 +131,7 @@ listing alone.`,
 		},
 	}
 
-	cmd.Flags().StringVar(&stack, "stack", "", "which stack's remote ledger store to garbage-collect (required -- a remote store addresses one chain per stack)")
+	addLedgerFlag(cmd, &ledgerFlag)
 	cmd.Flags().BoolVar(&yes, "yes", false, "actually delete the orphaned proposals found (default: dry run, lists only, deletes nothing)")
 	return cmd
 }
@@ -150,7 +140,7 @@ listing alone.`,
 // openRemoteLedgerStore, ledgeropen.go) so hermetic tests can point it at
 // a shared, real bucket -- production always calls ledgerstore.Open
 // unchanged. Returns the CONCRETE *ledgerstore.Store, deliberately not
-// wrapped as core.LedgerStore/*core.Ledger the way openLedgerForStack
+// wrapped as core.LedgerStore/*core.Ledger the way ledgerPlace.open
 // returns: core.LedgerStore's own interface deliberately has no "list
 // every proposal" method (core/ledgerstore.go's own doc comment --
 // object stores are worst at making that cheap and strongly consistent,

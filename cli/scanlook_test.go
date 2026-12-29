@@ -21,7 +21,7 @@ func lookStack(t *testing.T) (h *changeHarness, scan func(want int, args ...stri
 	return h, func(want int, args ...string) string {
 		t.Helper()
 		before := snapshot(t, h.root)
-		out, err := runUbx(t, nil, append([]string{"scan", "--stack", "payments", "--provider", fakeProviderBinary, "--ledger-dir", h.root}, args...)...)
+		out, err := runUbx(t, nil, append([]string{"scan", "--provider", fakeProviderBinary, "--ledger", h.root}, args...)...)
 		if exitCode(err) != want {
 			t.Errorf("scan %v ended with %d, want %d: %v\n%s", args, exitCode(err), want, err, out)
 		}
@@ -69,7 +69,7 @@ func TestScan_ForAScript(t *testing.T) {
 		} {
 			scan(c.want, c.args...)
 			before := snapshot(t, h.root)
-			out, err := runUbx(t, nil, append([]string{"scan", "--stack", "payments", "--provider", fakeProviderBinary, "--ledger-dir", h.root, "--json"}, c.args...)...)
+			out, err := runUbx(t, nil, append([]string{"scan", "--provider", fakeProviderBinary, "--ledger", h.root, "--json"}, c.args...)...)
 			if exitCode(err) != c.want {
 				t.Errorf("%s: scan %v --json ended with %v, want %d", step.name, c.args, err, c.want)
 			}
@@ -90,7 +90,7 @@ func TestScan_ForAScript(t *testing.T) {
 		}
 	}
 
-	out, err := runUbx(t, nil, "ship", "--stack", "payments", "--yes", "--provider", fakeProviderBinary, "--ledger-dir", h.root)
+	out, err := runUbx(t, nil, "ship", "--yes", "--provider", fakeProviderBinary, "--ledger", h.root)
 	if exitCode(err) != 2 || !strings.Contains(errText(err), "no plans in .ubx/plans/") {
 		t.Errorf("ubx ship --yes: %v\n%s", err, out)
 	}
@@ -147,7 +147,7 @@ func TestScan_ShowsValues(t *testing.T) {
 	for _, args := range [][]string{nil, oneVault("b")} {
 		out := scan(1, args...)
 		saysAll(t, "ubx scan", out, []string{"drifted: " + vaultAddr, `~ note: "one" -> "by hand"`, "~ password: (redacted) -> (redacted)",
-			"next: ubx scan --stack payments --type fake_vault --name b --propose adopt"})
+			"next: ubx scan --type fake_vault --name b --propose adopt"})
 		for _, not := range []string{pwValue, "Changed-made-up", "ubx ship", "plan store"} {
 			if strings.Contains(out, not) {
 				t.Errorf("scan %v says %q:\n%s", args, not, out)
@@ -162,8 +162,8 @@ func TestScan_ShowsValues(t *testing.T) {
 			t.Fatal(err)
 		}
 		setInAPI(t, "password", pwValue) // a secret can't be put back
-		out, err := runUbx(t, nil, "scan", "--stack", "payments", "--provider", fakeProviderBinary, "--ledger-dir", h.root, "--propose", c.propose)
-		saved, _ := listPlanFiles(h.root)
+		out, err := runUbx(t, nil, "scan", "--provider", fakeProviderBinary, "--ledger", h.root, "--propose", c.propose)
+		saved, _ := listPlanFiles(inDir(h.root))
 		if exitCode(err) != 1 || len(saved) != c.plans {
 			t.Errorf("--propose %s: %v, %d plans\n%s", c.propose, err, len(saved), out)
 		}
@@ -207,9 +207,9 @@ func TestScan_OneResource(t *testing.T) {
 	saysAll(t, "a destroyed one that is back", scan(1, oneVault("c")...),
 		[]string{"not managed: payments.fake_vault.c", "--name c --propose adopt", "something is there that the ledger doesn't hold"})
 
-	out, err := runUbx(t, nil, append([]string{"scan", "--stack", "payments", "--provider", fakeProviderBinary, "--ledger-dir", h.root,
+	out, err := runUbx(t, nil, append([]string{"scan", "--provider", fakeProviderBinary, "--ledger", h.root,
 		"--lookup", `{"id":"vault-vault-c","name":"vault-c"}`}, oneVault("new")...)...)
-	saved, _ := listPlanFiles(h.root)
+	saved, _ := listPlanFiles(inDir(h.root))
 	if exitCode(err) != 1 || len(saved) != 1 || saved[0].P.Kind != core.KindAdoption {
 		t.Errorf("one to adopt: %v, %d plans\n%s", err, len(saved), out)
 	}

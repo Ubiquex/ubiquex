@@ -110,14 +110,14 @@ func threeStackFixture(t *testing.T) (pA *core.Proposal, security, networking *c
 	}
 
 	networkingStore := ledgerstore.New(blob.PrefixedBucket(shared, "networking/"))
-	networking = core.OpenStoreForStack(networkingStore, testBase, nil)
+	networking = core.OpenStoreAt(networkingStore, testBase+"/networking/")
 	securityAddr := testBase + "/security/"
 	seedLedgerWithPin(t, networking,
 		core.Address{Stack: "networking", Type: "aws_db_instance", Name: "db"}, `{"id":"db-123"}`,
 		"networking.aws_db_instance.db", securityAddr, securityHead)
 
 	paymentsStore := ledgerstore.New(blob.PrefixedBucket(shared, "payments/"))
-	payments := core.OpenStoreForStack(paymentsStore, testBase, nil)
+	payments := core.OpenStoreAt(paymentsStore, testBase+"/payments/")
 	schema := newFakeSchema()
 	paymentsIntent := intentFile("payments",
 		ri("aws_db_instance", "db", OpCreate, `{"vpc_id":{"$cross":{"stack":"networking","to":"networking.aws_db_instance.db.id"}}}`),
@@ -239,7 +239,7 @@ func TestWalkPinChain_SingleHop_MatchesDirectPin(t *testing.T) {
 	registerFakeRemoteOpener(t, shared)
 
 	currentStore := ledgerstore.New(blob.PrefixedBucket(shared, "payments/"))
-	l := core.OpenStoreForStack(currentStore, testBase, nil)
+	l := core.OpenStoreAt(currentStore, testBase+"/payments/")
 
 	neighborStore := ledgerstore.New(blob.PrefixedBucket(shared, "networking/"))
 	neighbor := core.OpenStore(neighborStore)

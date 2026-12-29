@@ -137,7 +137,7 @@ func (g *applyGate) refused(t *testing.T, hash string, wants ...string) string {
 // each want: apply refusing a proposal does not stop verify reporting it.
 func (g *applyGate) verifyReports(t *testing.T, wants ...string) {
 	t.Helper()
-	out, err := runUbx(t, nil, "verify", "--ledger-dir", g.root)
+	out, err := runUbx(t, nil, "verify", "--ledger", g.root)
 	if err == nil {
 		t.Errorf("ubx verify exited 0 on a tampered ledger:\n%s", out)
 	}
@@ -242,7 +242,7 @@ func TestMCPApply_RefusesFabricatedPRMerge(t *testing.T) {
 	})
 	g.refused(t, p.ProposalHash, core.RemovedAcceptanceMethod("pr_merge"), "never executed")
 
-	out, err := runUbx(t, nil, "verify", "--ledger-dir", g.root)
+	out, err := runUbx(t, nil, "verify", "--ledger", g.root)
 	if !strings.Contains(out+errText(err), "removed acceptance method") {
 		t.Errorf("ubx verify no longer reports a removed-method record:\n%s\n%v", out, err)
 	}
@@ -265,7 +265,7 @@ func TestMCPApply_LoopbackStillApplies(t *testing.T) {
 	if g.launches(t) == 0 {
 		t.Error("the launch log saw no provider start on a real apply, so its silence elsewhere proves nothing")
 	}
-	out, err := runUbx(t, nil, "verify", "--ledger-dir", g.root)
+	out, err := runUbx(t, nil, "verify", "--ledger", g.root)
 	if err != nil || !strings.Contains(out, "(loopback): VERIFIED") {
 		t.Fatalf("ubx verify: %v\n%s", err, out)
 	}
@@ -274,7 +274,7 @@ func TestMCPApply_LoopbackStillApplies(t *testing.T) {
 func TestMCPApply_LocalStillApplies_RecordsConvenienceTier(t *testing.T) {
 	g := newApplyGate(t)
 	p := g.plan(t, createWidgetB)
-	if _, err := runUbx(t, nil, "accept", planFilePath(g.root, p.ProposalHash), "--ledger-dir", g.root); err != nil {
+	if _, err := runUbx(t, nil, "accept", planFilePath(g.root, p.ProposalHash), "--ledger", g.root); err != nil {
 		t.Fatalf("ubx accept: %v", err)
 	}
 	var applied applyJSON

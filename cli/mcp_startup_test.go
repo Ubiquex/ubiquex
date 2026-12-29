@@ -5,8 +5,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ubiquex/ubiquex/core"
 )
 
 // The served set always exists (UBI-302, decided 2026-11-15): with
@@ -27,8 +30,8 @@ func TestMCPStartup_UbxRootWithoutServeServesThatStack(t *testing.T) {
 	if got := strings.Join(served.names(), ","); got != "payments" {
 		t.Fatalf("served set = %q, want exactly payments", got)
 	}
-	if served.byName["payments"].Root != root {
-		t.Fatalf("served root = %s, want %s", served.byName["payments"].Root, root)
+	if served.byName["payments"].at.dir != root {
+		t.Fatalf("served root = %s, want %s", served.byName["payments"].at.dir, root)
 	}
 	if page.URL() == "" || !strings.Contains(errOut.String(), page.URL()) {
 		t.Fatalf("approval page did not start in the no --serve mode: %q", errOut.String())
@@ -42,27 +45,46 @@ func TestMCPStartup_NoWalkUpwardFromASubdirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	withConfigSearchDir(t, sub)
-	if _, _, err := startServing(nil, "127.0.0.1:0", &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "not a ubx root") {
+	if _, _, err := startServing(nil, "127.0.0.1:0", &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "which holds no stack") {
 		t.Fatalf("a directory inside a ubx root must not serve the root above it: got %v", err)
 	}
 }
 
-func TestMCPStartup_RootWithNoStackNameIsRefusedTheSameInBothModes(t *testing.T) {
-	noStack := t.TempDir()
-	writeConfig(t, noStack, "[ledger]\nstore = \"file://"+t.TempDir()+"\"\n")
+// TestMCPStartup_TheVariable: UBX_LEDGER names the ledger if --serve doesn't, before
+// the working directory, and can have a login that the server doesn't repeat.
+func TestMCPStartup_TheVariable(t *testing.T) {
+	here := t.TempDir()
+	recordSettings(t, core.Open(here), "here")
+	withConfigSearchDir(t, here)
+	address, _ := remoteStoreFixture(t)
+	recordSettings(t, openAt(t, address), "payments")
+	web := t.TempDir()
+	recordSettings(t, core.Open(web), "web")
 
-	_, _, serveErr := startServing([]string{noStack}, "127.0.0.1:0", &bytes.Buffer{})
-	if serveErr == nil || !strings.Contains(serveErr.Error(), "names no stack") {
-		t.Fatalf("--serve a root with no stack name: got %v", serveErr)
-	}
-
-	withConfigSearchDir(t, noStack)
-	_, _, cwdErr := startServing(nil, "127.0.0.1:0", &bytes.Buffer{})
-	if cwdErr == nil {
-		t.Fatal("a working directory whose config names no stack started a server")
-	}
-	if cwdErr.Error() != serveErr.Error() {
-		t.Fatalf("the two modes refuse differently:\n  --serve: %s\n  cwd:     %s", serveErr, cwdErr)
+	for name, c := range map[string]struct {
+		serve    []string
+		variable string
+		want     string
+	}{
+		"a store":               {nil, remoteWithLogin, "payments"},
+		"a directory":           {nil, web, "web"},
+		"with a name":           {nil, "web=" + web, "web"},
+		"--serve wins":          {[]string{web}, remoteWithLogin, "web"},
+		"the working directory": {nil, "", "here"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(ledgerVariable, c.variable)
+			var said bytes.Buffer
+			served, page, err := startServing(c.serve, "127.0.0.1:0", &said)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer page.Close()
+			if got := served.names(); !slices.Equal(got, []string{c.want}) {
+				t.Errorf("it serves %q, want %s", got, c.want)
+			}
+			hasNoLogin(t, "stderr", said.String())
+		})
 	}
 }
 
@@ -81,10 +103,9 @@ func TestMCPStartup_OutsideAUbxRootExitsNonZeroBeforeTheHandshake(t *testing.T) 
 	msg := err.Error()
 	for _, want := range []string{
 		dir,                    // where it was started
-		"not a ubx root",       // what is wrong
-		".ubx/",                // what a ubx root is
-		"stack = ",             // ...including the stack name it must set
-		"--serve <stack-root>", // how to name stacks explicitly
+		"which holds no stack", // what is wrong
+		".ubx/",                // what a stack's directory has
+		"--serve <directory or address of its ledger>", // how to name stacks explicitly
 	} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("startup refusal does not say %q:\n%s", want, msg)

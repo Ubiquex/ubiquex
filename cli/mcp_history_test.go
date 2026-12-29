@@ -34,7 +34,7 @@ func createThenDestroy(t *testing.T) (ledgerDir, addr string) {
 	}
 	hash := mustExtractPlanHash(t, ledgerDir, termOut)
 	if _, err := runUbx(t, env, "ship", hash, "--provider", fakeProviderBinary,
-		"--ledger-dir", ledgerDir, "--confirm-destroys", "--yes"); err != nil {
+		"--ledger", ledgerDir, "--confirm-destroys", "--yes"); err != nil {
 		t.Fatalf("ship destroy: %v", err)
 	}
 	return ledgerDir, addr

@@ -135,7 +135,11 @@ func settle(ctx context.Context, l *core.Ledger, st *stackInCall, providers []re
 // plan makes for a change, and an apply of it finds nothing to destroy.
 func recordGone(l *core.Ledger, st *stackInCall, providers []resolver.DeclaredProvider, addr core.Address, summary string, r *reconcileRead, opts ...resolver.ResolveOption) (*core.Proposal, error) {
 	intent := &resolver.IntentFile{Kind: "ubx:intent/v1", SchemaVersion: 1, Stack: st.Name, Intent: core.Intent{Summary: summary}, Destroys: []string{addr.String()}}
-	p, err := resolver.Resolve(l, providers, intent, knownDependentsFor(st.Cfg, nil), opts...)
+	dependents, err := knownDependentsFor(st.Cfg, nil)
+	if err != nil {
+		return nil, err
+	}
+	p, err := resolver.Resolve(l, providers, intent, dependents, opts...)
 	if errors.Is(err, resolver.ErrDestroyOrphaned) {
 		return nil, fmt.Errorf("%s is gone, and cannot be recorded as gone on its own: %w. "+
 			"Call plan with a change that has %s in destroys, and that destroys or modifies what refers to it too. Its apply destroys nothing that is gone already, and records it", addr, err, addr)

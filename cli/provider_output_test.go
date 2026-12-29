@@ -81,7 +81,7 @@ func newOutputStack(t *testing.T, table bool) *outputStack {
 // run is a command that works, or finds drift.
 func (s *outputStack) run(t *testing.T, args ...string) string {
 	t.Helper()
-	out, err := runUbx(t, nil, append(args, "--ledger-dir", s.root)...)
+	out, err := runUbx(t, nil, append(args, "--ledger", s.root)...)
 	if err != nil && exitCode(err) != 1 {
 		t.Fatalf("ubx %v: %v\n%s", args, err, out)
 	}
@@ -120,7 +120,7 @@ type used struct {
 // TestProviderOutput_HoldsNoSecret until it is here.
 func commandUses(t *testing.T, s *outputStack, says string) map[string][]used {
 	t.Helper()
-	ledger := []string{"--ledger-dir", s.root}
+	ledger := []string{"--ledger", s.root}
 	one := []string{"--type", "fake_widget", "--name", "mcp-fixture"}
 	run := func(args ...string) used { return used{args: slices.Concat(args, ledger)} }
 	none := func(args ...string) []used { return []used{{args: args, startsNone: true}} }
@@ -136,12 +136,12 @@ func commandUses(t *testing.T, s *outputStack, says string) map[string][]used {
 	return map[string][]used{
 		"version":         none("version"),
 		"config":          none("config"),
-		"init":            none("init", "--dir", t.TempDir(), "--stack", "x", "--provider", fakeProviderBinary),
+		"init":            none("init", "--ledger", t.TempDir(), "--name", "another", "--provider", "ubiquex/vault@1.4.0"),
 		"verify":          none(append([]string{"verify"}, ledger...)...),
 		"stats":           none(append([]string{"stats"}, ledger...)...),
 		"revert-plan":     none(append([]string{"revert-plan", s.revert}, ledger...)...),
 		"providers check": none("providers", "check"),
-		"store gc":        none("store", "gc", "--stack", "payments"),
+		"store gc":        none("store", "gc"),
 		"sdk init-repo":   none("sdk", "init-repo", "--out", t.TempDir(), "--short-name", "x", "--provider-display", "X", "--source-note", "X."),
 		// What it serves is toolUses.
 		"mcp": nil,
@@ -150,7 +150,7 @@ func commandUses(t *testing.T, s *outputStack, says string) map[string][]used {
 		"resolve": {run("resolve", s.intent)},
 		"accept":  {{args: slices.Concat([]string{"accept"}, reverify, ledger), before: plan("accepted")}},
 		"ship":    {{args: slices.Concat([]string{"ship", "--yes"}, ledger), before: plan("shipped")}, {args: slices.Concat([]string{"ship", "--yes"}, ledger), before: s.planReconcile}},
-		"render":  {{args: slices.Concat([]string{"render", "--stack", "payments", "--sync-overrides"}, ledger), passesOver: s.table || says != "start"}},
+		"render":  {{args: slices.Concat([]string{"render", "--sync-overrides"}, ledger), passesOver: s.table || says != "start"}},
 		"promote": {{do: func(t *testing.T) string { return s.promote(t) }}},
 		"scan": {
 			run("scan"),
@@ -216,7 +216,7 @@ func (s *outputStack) promote(t *testing.T) string {
 	}
 	source := t.TempDir()
 	id := appendAcceptedProposal(t, source, "payments", []core.IntentSource{{Kind: "document", Ref: program, ContentHash: fmt.Sprintf("sha256:%x", sha256.Sum256(b))}}).ID
-	out, err := runUbx(t, nil, "promote", id, "--ledger-dir", source, "--to", s.root)
+	out, err := runUbx(t, nil, "promote", id, "--from", source, "--to", s.root)
 	return out + errText(err)
 }
 
@@ -463,7 +463,7 @@ func TestProviderOutput_OfAScan(t *testing.T) {
 				"ubx scan":                 s.run(t, "scan"),
 				"ubx scan --json":          s.run(t, "scan", "--json"),
 				"ubx scan --propose":       s.run(t, "scan", "--propose", "both", "--no-attribution"),
-				"ubx render":               s.run(t, "render", "--stack", "payments", "--sync-overrides"),
+				"ubx render":               s.run(t, "render", "--sync-overrides"),
 				"ubx scan --all --tfstate": s.run(t, "scan", "--all", "--tfstate", s.tfstate),
 			}
 			for what, text := range drift {
