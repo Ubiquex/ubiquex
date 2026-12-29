@@ -103,14 +103,20 @@ func writeHandWrittenEntry(t *testing.T, ledgerDir, entryJSON, at string, shippe
 // apply looks for it.
 func acceptedUnchecked(t *testing.T, l *core.Ledger, p *core.Proposal) *core.Proposal {
 	t.Helper()
+	if err := l.Append(acceptedOf(t, p)); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// acceptedOf gives p an id and an acceptance, and puts it nowhere.
+func acceptedOf(t *testing.T, p *core.Proposal) *core.Proposal {
+	t.Helper()
 	hash, err := core.Hash(p)
 	if err != nil {
 		t.Fatal(err)
 	}
 	p.ID, p.Status = hash, core.StatusAccepted
 	p.Acceptance = &core.Acceptance{Method: core.MethodLocal, Approvers: []string{"someone"}, AcceptedAt: "2026-12-20T00:00:00Z"}
-	if err := l.Append(p); err != nil {
-		t.Fatal(err)
-	}
 	return p
 }

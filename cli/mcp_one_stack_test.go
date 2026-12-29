@@ -422,6 +422,48 @@ func TestMisplacedEntry_EveryCommandAndTool(t *testing.T) {
 	}
 }
 
+// TestSettingsWithoutSettings_VerifyAndWhy: a settings entry without settings, which
+// only a hand can write, and later settings after it. ubx verify and why say which
+// entry it is.
+func TestSettingsWithoutSettings_VerifyAndWhy(t *testing.T) {
+	for name, before := range map[string]func(*testing.T, *core.Ledger) string{
+		"the first entry": func(*testing.T, *core.Ledger) string { return "" },
+		"a later entry":   func(t *testing.T, l *core.Ledger) string { return begun(t, l, "payments") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			for _, dir := range []string{"ledger/proposals", ".ubx"} {
+				if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			parent := before(t, core.Open(root))
+			var empty string
+			for _, settings := range []*core.SettingsChange{nil, {Before: &core.StackSettings{}, After: core.StackSettings{Secrets: []string{"db"}}}} {
+				p := acceptedOf(t, &core.Proposal{
+					SchemaVersion: core.SchemaVersion, Stack: "payments", Parent: parent, Kind: core.KindSettings, Settings: settings,
+					Resolution: core.Resolution{ResolvedAt: "2026-12-20T00:00:00Z"}, CostDelta: core.CostDelta{MonthlyUSD: json.RawMessage("0")},
+				})
+				writeFile(t, filepath.Join(root, "ledger", "proposals", p.ID+".prop.json"), asJSON(t, p))
+				writeFile(t, filepath.Join(root, ".ubx", "ledger.lock"), p.ID+"\n")
+				if parent = p.ID; settings == nil {
+					empty = p.ID
+				}
+			}
+
+			out, err := runUbx(t, nil, "verify", "--ledger", root)
+			if exitCode(err) != 1 || !strings.Contains(out, empty+": "+core.FindingMisplacedEntry) {
+				t.Errorf("ubx verify: exit %d, %v\n%s", exitCode(err), err, out)
+			}
+			h := newChangeHarnessForRoots(t, "payments="+root)
+			w := h.why(t, map[string]any{"subject": parent})
+			if w.ChainIntact || w.Verdict != verdictFailed || len(w.Findings) == 0 || w.Findings[0].Kind != core.FindingMisplacedEntry || w.Findings[0].ProposalID != empty {
+				t.Errorf("why: %+v", w)
+			}
+		})
+	}
+}
+
 // TestMCP_AlteredEntryKeepsItsOwnError: an entry whose stack field was
 // rewritten to billing no longer hashes to its id, and one cut short does
 // not parse. Neither is called another stack's: the server starts, and the

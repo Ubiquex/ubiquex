@@ -136,9 +136,13 @@ func VerifyChain(l *Ledger) (*VerifyResult, error) {
 	}
 
 	tainted := false
-	var sound []*Proposal // from the first entry on, as long as each one holds
+	// The entries before the one at hand that are where they belong. Only their
+	// settings are ever the stack's, so only they are what later settings are
+	// compared with. One that is misplaced is reported, and its settings can be
+	// another stack's or not there at all.
+	var placed []*Proposal
 	whole := len(steps) > 0 && steps[0].p.Parent == ""
-	for _, s := range steps {
+	for i, s := range steps {
 		result.ProposalsChecked++
 		shown, err := l.mask(s.p)
 		if err != nil {
@@ -172,29 +176,31 @@ func VerifyChain(l *Ledger) (*VerifyResult, error) {
 
 		if whole && hashOK && !tainted {
 			var first *Proposal
-			if len(sound) > 0 {
-				first = sound[0]
+			if i > 0 {
+				first = steps[0].p
 			}
 			kind, says := FindingMisplacedEntry, misplaced(s.p, first)
 			if first == nil && s.p.Kind != KindSettings {
 				says += ": " + ErrLedgerFromBefore.Error()
 			}
 			// The approver was shown what the settings were before. The ledger
-			// has to say the same.
-			if says == "" && first != nil && s.p.Kind == KindSettings {
-				var err error
-				if says, err = settingsMismatch(sound, s.p); err != nil {
-					return nil, fmt.Errorf("verify: %w", err)
+			// has to say the same. If nothing before it is where it belongs, there
+			// is nothing to compare it with, and that is reported already.
+			if says == "" {
+				if s.p.Kind == KindSettings && settingsIn(placed) != nil {
+					var err error
+					if says, err = settingsMismatch(placed, s.p); err != nil {
+						return nil, fmt.Errorf("verify: %w", err)
+					}
+					kind = FindingSettingsMismatch
 				}
-				kind = FindingSettingsMismatch
+				placed = append(placed, s.p)
 			}
 			if says != "" {
 				result.Findings = append(result.Findings, ChainFinding{ProposalID: s.id, Kind: kind, Detail: says})
 				result.ChainIntact = false
 			}
 		}
-		sound = append(sound, s.p)
-
 		for _, path := range malformedRedactedPaths(s.p) {
 			result.Findings = append(result.Findings, ChainFinding{
 				ProposalID: s.id,
