@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -704,4 +705,54 @@ func TestFilterNormalizationNoise_OptionalComputedStillReportsDrift(t *testing.T
 			t.Fatalf("the reported drift lost its value: %v", fa)
 		}
 	})
+}
+
+// TestJoinAdoptions_SourcesStayWithTheirResource: who made a resource is said of that
+// one, and Blame says it of no other.
+func TestJoinAdoptions_SourcesStayWithTheirResource(t *testing.T) {
+	l := Open(t.TempDir())
+	begun(t, l, "payments")
+	var found []*Proposal
+	for _, name := range []string{"a", "b", "c"} {
+		res := &ScanResult{Outcome: ScanNew, Address: Address{Stack: "payments", Type: "x", Name: name},
+			Observed: json.RawMessage(`{"id":"` + name + `"}`), ObservedHash: strings.Repeat("a", 64), Lookup: json.RawMessage(`{"id":"` + name + `"}`)}
+		p, err := GenerateProposal(l, "payments", res)
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch name {
+		case "a":
+			p.Intent.Sources = []IntentSource{{Kind: "cloudtrail", ActorARN: "arn:aws:iam::1:user/alice", EventTime: "2026-12-01T00:00:00Z"}}
+		case "b":
+			p.Intent.Sources = []IntentSource{{Kind: "cloudtrail_unattributed", Reason: ReasonNotLogged}}
+		}
+		found = append(found, p)
+	}
+	p, err := JoinAdoptions(found)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.VerifyPlan(p, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Accept(l, p); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]struct {
+		actors []string
+		reason string
+	}{"a": {actors: []string{"arn:aws:iam::1:user/alice"}}, "b": {reason: ReasonNotLogged}, "c": {}} {
+		res, err := Blame(l, Address{Stack: "payments", Type: "x", Name: name})
+		if err != nil || len(res.Entries) != 1 {
+			t.Fatalf("%s: %+v, %v", name, res, err)
+		}
+		if e := res.Entries[0]; !slices.Equal(e.AttributedActors, want.actors) || e.UnattributedReason != want.reason {
+			t.Errorf("%s: %q %q", name, e.AttributedActors, e.UnattributedReason)
+		}
+	}
+	other := *found[1]
+	other.Parent = strings.Repeat("b", 64)
+	if _, err := JoinAdoptions([]*Proposal{found[0], &other}); err == nil {
+		t.Error("two adoptions that were made on different heads became one")
+	}
 }

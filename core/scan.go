@@ -651,6 +651,41 @@ func GenerateProposal(l *Ledger, stack string, res *ScanResult) (*Proposal, erro
 	return p, nil
 }
 
+// JoinAdoptions is one proposal that adopts all that found does. Each of those was
+// made by GenerateProposal on the same head. Where a resource came from is said of
+// the resource, because the sources of an intent are those of everything in it.
+func JoinAdoptions(found []*Proposal) (*Proposal, error) {
+	if len(found) == 1 {
+		return found[0], nil
+	}
+	p := *found[0]
+	p.Intent = Intent{Summary: fmt.Sprintf("adopt %d existing resources into the ledger (discovered by scan)", len(found))}
+	p.Delta.Creates, p.Resolution.Inputs = nil, nil
+	for _, q := range found {
+		if q.Kind != KindAdoption || q.Parent != p.Parent {
+			return nil, errors.New("join adoptions: not all of these are adoptions made on the same head")
+		}
+		for _, raw := range q.Delta.Creates {
+			if len(q.Intent.Sources) > 0 {
+				var node map[string]json.RawMessage
+				if err := json.Unmarshal(raw, &node); err != nil {
+					return nil, fmt.Errorf("join adoptions: %w", err)
+				}
+				var err error
+				if node["sources"], err = json.Marshal(q.Intent.Sources); err != nil {
+					return nil, fmt.Errorf("join adoptions: %w", err)
+				}
+				if raw, err = json.Marshal(node); err != nil {
+					return nil, fmt.Errorf("join adoptions: %w", err)
+				}
+			}
+			p.Delta.Creates = append(p.Delta.Creates, raw)
+		}
+		p.Resolution.Inputs = append(p.Resolution.Inputs, q.Resolution.Inputs...)
+	}
+	return &p, nil
+}
+
 // GenerateRevertProposal builds the drift_revert proposal for a scan result
 // that found drift -- the corrective counterpart to GenerateProposal's
 // drift_adopt from the same observation (ubiquex-knowledge/records/retired/architecture.md's "Revert

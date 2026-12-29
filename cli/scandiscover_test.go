@@ -14,6 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/resourcegroupstaggingapi"
 	"github.com/aws/aws-sdk-go-v2/service/resourcegroupstaggingapi/types"
 
+	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/core/executor"
 	"github.com/ubiquex/ubiquex/discovery"
 )
@@ -231,7 +232,7 @@ func TestScanDiscover_ProviderReadFailed_PermissionDeniedAndDeleted(t *testing.T
 // classification, zero new logic.
 func TestScanDiscover_AlreadyAdopted_Idempotent(t *testing.T) {
 	ledgerDir := inAWS(t)
-	outDir := filepath.Join(ledgerDir, "proposals")
+	file := filepath.Join(t.TempDir(), "adopt.json")
 	withDiscoveryTaggingAPI(t, &fakeCLITaggingAPI{pages: [][]types.ResourceTagMapping{
 		{cliMapping("arn:aws:sqs:us-east-1:1:my-queue", nil)},
 	}})
@@ -240,7 +241,7 @@ func TestScanDiscover_AlreadyAdopted_Idempotent(t *testing.T) {
 		read:  echoingRead,
 	})
 
-	out1, err1 := runUbx(t, nil, "scan", "--discover", "--tag", "env=prod", "--ledger", ledgerDir, "--out-dir", outDir, "--no-attribution")
+	out1, err1 := runUbx(t, nil, "scan", "--discover", "--tag", "env=prod", "--ledger", ledgerDir, "--out", file, "--no-attribution")
 	requireExitCode(t, err1, 0, out1)
 	if !strings.Contains(out1, "1 adopted, 0 skipped") {
 		t.Fatalf("expected the first run to adopt the queue, got: %s", out1)
@@ -249,7 +250,7 @@ func TestScanDiscover_AlreadyAdopted_Idempotent(t *testing.T) {
 	// Discovery only ever generates -- exactly like --all --tfstate,
 	// nothing here is "already adopted" until a real ubx accept records
 	// it (record-only, blast-radius zero by construction).
-	acceptOut, acceptErr := runUbx(t, nil, "accept", filepath.Join(outDir, "payments.aws_sqs_queue.my-queue.json"), "--ledger", ledgerDir)
+	acceptOut, acceptErr := runUbx(t, nil, "accept", file, "--ledger", ledgerDir)
 	if acceptErr != nil {
 		t.Fatalf("ubx accept: %v\noutput: %s", acceptErr, acceptOut)
 	}
@@ -272,9 +273,9 @@ func TestScanDiscover_AlreadyAdopted_Idempotent(t *testing.T) {
 	}
 }
 
-func TestScanDiscover_HappyPath_WritesProposalsToOutDir(t *testing.T) {
+func TestScanDiscover_OneProposalAdoptsAll(t *testing.T) {
 	ledgerDir := inAWS(t)
-	outDir := filepath.Join(ledgerDir, "proposals")
+	file := filepath.Join(t.TempDir(), "adopt.json")
 	withDiscoveryTaggingAPI(t, &fakeCLITaggingAPI{pages: [][]types.ResourceTagMapping{
 		{
 			cliMapping("arn:aws:sqs:us-east-1:1:queue-a", map[string]string{"Project": "payments"}),
@@ -287,7 +288,7 @@ func TestScanDiscover_HappyPath_WritesProposalsToOutDir(t *testing.T) {
 	})
 
 	out, err := runUbx(t, nil, "scan", "--discover", "--tag", "Project=payments",
-		"--ledger", ledgerDir, "--out-dir", outDir, "--no-attribution")
+		"--ledger", ledgerDir, "--out", file, "--no-attribution")
 	requireExitCode(t, err, 0, out)
 	if !strings.Contains(out, "2 adopted, 0 skipped") {
 		t.Fatalf("expected both resources adopted, got: %s", out)
@@ -297,6 +298,33 @@ func TestScanDiscover_HappyPath_WritesProposalsToOutDir(t *testing.T) {
 	}
 	if !strings.Contains(out, "payments.aws_iam_policy.policy-a") {
 		t.Fatalf("expected the iam policy's own address in the output, got: %s", out)
+	}
+	if out, err := runUbx(t, nil, "accept", file, "--ledger", ledgerDir); err != nil {
+		t.Fatalf("ubx accept: %v\n%s", err, out)
+	}
+	for _, addr := range []core.Address{{Stack: "payments", Type: "aws_sqs_queue", Name: "queue-a"}, {Stack: "payments", Type: "aws_iam_policy", Name: "policy-a"}} {
+		if _, found, err := core.Open(ledgerDir).FoldState(addr); err != nil || !found {
+			t.Errorf("%s has no state: %v", addr, err)
+		}
+	}
+}
+
+// TestScanDiscover_TwoOfOneNameIsSkipped: two ARNs can end in one name, and a
+// proposal has one entry for an address.
+func TestScanDiscover_TwoOfOneNameIsSkipped(t *testing.T) {
+	ledgerDir := inAWS(t)
+	file := filepath.Join(t.TempDir(), "adopt.json")
+	withDiscoveryTaggingAPI(t, &fakeCLITaggingAPI{pages: [][]types.ResourceTagMapping{{
+		cliMapping("arn:aws:sqs:us-east-1:1:jobs", nil), cliMapping("arn:aws:sqs:us-east-1:2:jobs", nil),
+	}}})
+	withDiscoveryStateReader(t, &fakeDiscoveryStateReaderImpl{types: map[string]bool{"aws_sqs_queue": true}, read: echoingRead})
+	out, err := runUbx(t, nil, "scan", "--discover", "--tag", "env=prod", "--ledger", ledgerDir, "--out", file, "--no-attribution")
+	requireExitCode(t, err, 1, out)
+	if !strings.Contains(out, "1 adopted, 1 skipped") || !strings.Contains(out, "duplicate address") {
+		t.Fatalf("%s", out)
+	}
+	if out, err := runUbx(t, nil, "accept", file, "--ledger", ledgerDir); err != nil {
+		t.Fatalf("ubx accept: %v\n%s", err, out)
 	}
 }
 
@@ -322,7 +350,7 @@ func TestScanDiscover_GenesisAttribution_DegradesGracefully_NoCredentials(t *tes
 	t.Setenv("AWS_REGION", "us-east-1")
 
 	ledgerDir := inAWS(t)
-	outDir := filepath.Join(ledgerDir, "proposals")
+	file := filepath.Join(t.TempDir(), "adopt.json")
 	withDiscoveryTaggingAPI(t, &fakeCLITaggingAPI{pages: [][]types.ResourceTagMapping{
 		{cliMapping("arn:aws:sqs:us-east-1:1:my-queue", nil)},
 	}})
@@ -336,13 +364,13 @@ func TestScanDiscover_GenesisAttribution_DegradesGracefully_NoCredentials(t *tes
 	// genesis attribution. It must still produce a normal adoption
 	// proposal, not an error.
 	out, err := runUbx(t, nil, "scan", "--discover", "--tag", "env=prod",
-		"--ledger", ledgerDir, "--out-dir", outDir)
+		"--ledger", ledgerDir, "--out", file)
 	requireExitCode(t, err, 0, out)
 	if !strings.Contains(out, "1 adopted, 0 skipped") {
 		t.Fatalf("expected the adoption to succeed despite unreachable CloudTrail, got: %s", out)
 	}
 
-	data, err := os.ReadFile(filepath.Join(outDir, "payments.aws_sqs_queue.my-queue.json"))
+	data, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -357,7 +385,7 @@ func TestScanDiscover_GenesisAttribution_DegradesGracefully_NoCredentials(t *tes
 // behavior exactly.
 func TestScanDiscover_NoAttribution_SkipsGenesisEntirely(t *testing.T) {
 	ledgerDir := inAWS(t)
-	outDir := filepath.Join(ledgerDir, "proposals")
+	file := filepath.Join(t.TempDir(), "adopt.json")
 	withDiscoveryTaggingAPI(t, &fakeCLITaggingAPI{pages: [][]types.ResourceTagMapping{
 		{cliMapping("arn:aws:sqs:us-east-1:1:my-queue", nil)},
 	}})
@@ -367,10 +395,10 @@ func TestScanDiscover_NoAttribution_SkipsGenesisEntirely(t *testing.T) {
 	})
 
 	out, err := runUbx(t, nil, "scan", "--discover", "--tag", "env=prod",
-		"--ledger", ledgerDir, "--out-dir", outDir, "--no-attribution")
+		"--ledger", ledgerDir, "--out", file, "--no-attribution")
 	requireExitCode(t, err, 0, out)
 
-	data, err := os.ReadFile(filepath.Join(outDir, "payments.aws_sqs_queue.my-queue.json"))
+	data, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)
 	}

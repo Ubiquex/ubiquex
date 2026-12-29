@@ -3,6 +3,7 @@ package core
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 
 	"github.com/ubiquex/ubiquex/internal/attrpath"
@@ -263,9 +264,9 @@ func Blame(l *Ledger, addr Address) (*BlameResult, error) {
 				entry.AcceptanceMethod = a.Method
 				entry.Approvers = a.Approvers
 			}
-			entry.AttributedActors = attributedActors(prov.proposal)
+			entry.AttributedActors = AttributedActors(prov.proposal, addr)
 			if len(entry.AttributedActors) == 0 {
-				entry.UnattributedReason, entry.UnattributedBackend = unattributedNote(prov.proposal)
+				entry.UnattributedReason, entry.UnattributedBackend = UnattributedNote(prov.proposal, addr)
 			}
 		}
 		entries = append(entries, entry)
@@ -348,16 +349,16 @@ func isRedactedLeaf(v interface{}) bool {
 	return ok && len(m) == 1
 }
 
-// unattributedNote reports the recorded reason (and, for the generalized
+// UnattributedNote reports the recorded reason (and, for the generalized
 // "audit_unattributed" kind, which backend) p's own attribution attempt
 // came back empty -- UBI-49 residual #5's correction: the wire layer
 // already records this at scan-propose time, this just surfaces it for
-// blame. Only ever called when attributedActors(p) is already empty; "",
+// blame. Only ever called when AttributedActors is already empty; "",
 // "" means p carries no unattributed source at all (an ordinary proposal
 // that never attempted attribution in the first place, e.g. a plain
 // shipped change).
-func unattributedNote(p *Proposal) (reason, backend string) {
-	for _, s := range p.Intent.Sources {
+func UnattributedNote(p *Proposal, addr Address) (reason, backend string) {
+	for _, s := range p.sourcesOf(addr) {
 		if s.Kind == "cloudtrail_unattributed" || s.Kind == "audit_unattributed" {
 			return s.Reason, s.Backend
 		}
@@ -365,26 +366,34 @@ func unattributedNote(p *Proposal) (reason, backend string) {
 	return "", ""
 }
 
-// AttributedActors is attributedActors for a reader outside core: the
-// served why tool reports drift attribution per record (UBI-307), and has
-// to name the same actors blame does.
-func AttributedActors(p *Proposal) []string { return attributedActors(p) }
+// sourcesOf is what p says about where what it does to addr comes from. A proposal
+// that adopts several resources says that of each (JoinAdoptions).
+func (p *Proposal) sourcesOf(addr Address) []IntentSource {
+	sources := slices.Clone(p.Intent.Sources)
+	if p.Kind != KindAdoption {
+		return sources
+	}
+	for _, raw := range p.Delta.Creates {
+		var c createEntry
+		if json.Unmarshal(raw, &c) == nil && (Address{Stack: c.Stack, Type: c.Type, Name: c.Name}) == addr {
+			sources = append(sources, c.Sources...)
+		}
+	}
+	return sources
+}
 
-// UnattributedNote is unattributedNote for the same reader.
-func UnattributedNote(p *Proposal) (reason, backend string) { return unattributedNote(p) }
-
-// attributedActors names every audit log's actor p's own
+// AttributedActors names every audit log's actor p's own
 // intent.sources attributes a change to, newest event first (matching
 // AttributeDrift's own ordering, core/attribution.go) -- never collapsed
 // to a single guessed cause. Empty for any proposal with no such source,
 // which today means anything other than a drift_adopt.
-func attributedActors(p *Proposal) []string {
+func AttributedActors(p *Proposal, addr Address) []string {
 	type sourceWithTime struct {
 		actor string
 		at    string
 	}
 	var found []sourceWithTime
-	for _, s := range p.Intent.Sources {
+	for _, s := range p.sourcesOf(addr) {
 		if !IsAuditEvent(s.Kind) {
 			continue
 		}

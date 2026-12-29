@@ -2,11 +2,8 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -37,7 +34,7 @@ type scanDiscoverOptions struct {
 	Limit         int
 	Yes           bool
 	Stack         string
-	OutDir        string
+	Out           string // the file for the proposal, or ""
 	Ledger        *core.Ledger
 	Config        *Config
 	Timeout       time.Duration
@@ -77,12 +74,6 @@ func runScanDiscover(ctx context.Context, out io.Writer, opts scanDiscoverOption
 		return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --discover: %w", err)}
 	}
 
-	if opts.OutDir != "" {
-		if err := os.MkdirAll(opts.OutDir, 0o755); err != nil {
-			return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --discover: %w", err)}
-		}
-	}
-
 	ledger := opts.Ledger
 	salt, err := ledger.Salt()
 	if err != nil {
@@ -106,32 +97,29 @@ func runScanDiscover(ctx context.Context, out io.Writer, opts scanDiscoverOption
 		}
 	}
 
-	// Same nextParent chaining runScanAll already established (
-	// ubiquex-knowledge/records/retired/architecture.md's own "Bulk onboarding" section): nothing gets
-	// accepted during this walk, only proposal files get written, so
-	// each generated proposal's own Parent is tracked forward by hand.
-	nextParent, err := ledger.Head()
+	batch, err := newAdoptions(out, ledger)
 	if err != nil {
 		return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --discover: %w", err)}
 	}
-
-	skipped := map[string]int{}
-	adopted := 0
-	redactedAttrs := 0
+	seen := map[core.Address]bool{}
 
 	for _, d := range discovered {
 		name := discoveryResourceName(d.ARN)
 		if d.Lookup == nil {
-			skipped["discovered, not yet adoptable"]++
+			batch.skipped["discovered, not yet adoptable"]++
 			fmt.Fprintf(out, "discovered: %s (%s) -- not yet adoptable: %s\n", d.ARN, orUnknownType(d.TerraformType), d.NotAdoptableReason)
 			continue
 		}
 		addr := core.Address{Stack: opts.Stack, Type: d.TerraformType, Name: name}
+		if seen[addr] {
+			batch.skip(addr, "duplicate address", fmt.Sprintf("duplicate address (%s has the name of another resource that was found)", d.ARN))
+			continue
+		}
+		seen[addr] = true
 
 		prov, err := readers.forResource(ctx, addr, nil)
 		if err != nil {
-			skipped["provider read failed"]++
-			fmt.Fprintf(out, "skipped: %s -- %v\n", addr, err)
+			batch.skip(addr, "provider read failed", err.Error())
 			continue
 		}
 
@@ -152,8 +140,7 @@ func runScanDiscover(ctx context.Context, out io.Writer, opts scanDiscoverOption
 			// category runScanAll already uses for the equivalent
 			// tfstate-sourced case, reused verbatim rather than invented
 			// twice.
-			skipped["provider read failed"]++
-			fmt.Fprintf(out, "skipped: %s -- %v\n", addr, err)
+			batch.skip(addr, "provider read failed", err.Error())
 			continue
 		}
 		if res.Outcome != core.ScanNew {
@@ -161,18 +148,15 @@ func runScanDiscover(ctx context.Context, out io.Writer, opts scanDiscoverOption
 			// rediscovered. core.RunScan's own existing, unmodified
 			// address-based ledger lookup already classifies this --
 			// zero new idempotency logic needed.
-			skipped["already known to the ledger"]++
-			fmt.Fprintf(out, "skipped: %s -- already known to the ledger\n", addr)
+			batch.skip(addr, "already known to the ledger", "already known to the ledger")
 			continue
 		}
 
 		proposal, err := core.GenerateProposal(ledger, opts.Stack, res)
 		if err != nil {
-			skipped["proposal generation failed"]++
-			fmt.Fprintf(out, "skipped: %s -- %v\n", addr, err)
+			batch.skip(addr, "proposal generation failed", err.Error())
 			continue
 		}
-		proposal.Parent = nextParent
 
 		// The attribution bonus (UBI-45, ubiquex-knowledge/docs/engine/discovery.md): who created
 		// this resource, best-effort, reusing the exact same
@@ -183,42 +167,11 @@ func runScanDiscover(ctx context.Context, out io.Writer, opts scanDiscoverOption
 			attributeGenesis(ctx, addr, res.Observed, proposal, prov.Config, declaredSource(opts.Config, prov.Source), opts.Config.K8sAudit, d.CreationVerbs)
 		}
 
-		hash, err := core.Hash(proposal)
-		if err != nil {
-			skipped["proposal generation failed"]++
-			fmt.Fprintf(out, "skipped: %s -- %v\n", addr, err)
-			continue
+		if err := batch.add(addr, proposal, res.Observed, " (from "+d.ARN+")"); err != nil {
+			return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --discover: %s: %w", addr, err)}
 		}
-		nextParent = hash
-
-		b, err := json.MarshalIndent(proposal, "", "  ")
-		if err != nil {
-			return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --discover: marshal proposal for %s: %w", addr, err)}
-		}
-
-		adopted++
-		redactedAttrs += core.CountRedacted(res.Observed)
-		if opts.OutDir == "" {
-			fmt.Fprintf(out, "adopted: %s (from %s)\n%s\n", addr, d.ARN, string(b))
-			continue
-		}
-		outPath := filepath.Join(opts.OutDir, addressFilename(addr)+".json")
-		if err := os.WriteFile(outPath, b, 0o644); err != nil {
-			return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --discover: write %s: %w", outPath, err)}
-		}
-		fmt.Fprintf(out, "adopted: %s (from %s) -> %s\n", addr, d.ARN, outPath)
 	}
-
-	totalSkipped := 0
-	for _, n := range skipped {
-		totalSkipped += n
-	}
-	fmt.Fprintf(out, "%d adopted, %d skipped, %d attribute(s) redacted\n", adopted, totalSkipped, redactedAttrs)
-	printSkipSummary(out, skipped)
-	if totalSkipped > 0 {
-		return &ExitCodeError{Code: 1, Err: fmt.Errorf("scan --discover: %d resource(s) skipped (see above)", totalSkipped)}
-	}
-	return nil
+	return batch.write("scan --discover", opts.Out)
 }
 
 // runScanSuggestStacks is `ubx scan --discover --suggest-stacks`'s own
@@ -263,9 +216,8 @@ func runScanSuggestStacks(ctx context.Context, out io.Writer, opts scanDiscoverO
 
 // discoveryResourceName derives a stable, filesystem/address-safe
 // resource name from a discovered ARN -- the trailing resource-id
-// segment, matching addressFilename's own "safe filename" character
-// rule for anything that would otherwise be unusable in a
-// core.Address.Name.
+// segment, with "_" for every character that is not a letter, a digit, ".",
+// "_" or "-".
 func discoveryResourceName(arnString string) string {
 	a, err := discovery.ParseARN(arnString)
 	if err != nil {

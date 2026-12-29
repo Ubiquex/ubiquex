@@ -198,7 +198,10 @@ func TestPlan_RecordsThePinnedVersion(t *testing.T) {
 			} {
 				dir := stackIn(t, "payments", func(s *core.StackSettings) { s.Providers = configured })
 				if how == "tfstate" {
-					args = append(args, "--out-dir", filepath.Join(dir, ".ubx", "plans"))
+					args = append(args, "--out", filepath.Join(dir, ".ubx", "plans", "adopt.json"))
+					if err := os.MkdirAll(filepath.Join(dir, ".ubx", "plans"), 0o755); err != nil {
+						t.Fatal(err)
+					}
 				}
 				out, err := runUbx(t, nil, append([]string{"scan", "--ledger", dir}, args...)...)
 				plans, _ := filepath.Glob(filepath.Join(dir, ".ubx", "plans", "*.json"))

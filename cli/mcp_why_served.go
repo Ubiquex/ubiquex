@@ -646,10 +646,10 @@ func buildServedRecord(ledger *core.Ledger, st *servedStack, p *core.Proposal, a
 
 	rec.Sources = servedSources(p, addr)
 
-	if p.Kind == core.KindDriftAdopt || p.Kind == core.KindDriftRevert {
-		if actors := core.AttributedActors(p); len(actors) > 0 {
+	if (p.Kind == core.KindDriftAdopt || p.Kind == core.KindDriftRevert) && len(p.Delta.Modifies) > 0 {
+		if actors := core.AttributedActors(p, p.Delta.Modifies[0].Target); len(actors) > 0 {
 			rec.Attribution = &whyServedAttrib{Actors: actors}
-		} else if reason, backend := core.UnattributedNote(p); reason != "" {
+		} else if reason, backend := core.UnattributedNote(p, p.Delta.Modifies[0].Target); reason != "" {
 			rec.Attribution = &whyServedAttrib{UnattributedReason: reason, Backend: backend}
 		}
 	}

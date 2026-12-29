@@ -94,7 +94,7 @@ func TestScanFleet_Out_Rejected(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected --out to be rejected for a fleet-scoped scan")
 	}
-	if !strings.Contains(err.Error(), "--out/--out-dir are only supported for a single-resource scan") {
+	if !strings.Contains(err.Error(), "--out is only supported for a single-resource scan") {
 		t.Fatalf("expected a teaching error naming the single-resource requirement, got: %v", err)
 	}
 }

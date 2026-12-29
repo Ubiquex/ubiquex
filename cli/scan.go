@@ -28,7 +28,6 @@ func newScanCmd() *cobra.Command {
 		propose       string
 		all           bool
 		tfstatePath   string
-		outDir        string
 		jsonOut       bool
 		discover      bool
 		tagFlags      []string
@@ -128,7 +127,7 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 					TFStatePath: tfstatePath,
 					Stack:       stack,
 					Propose:     propose,
-					OutDir:      outDir,
+					Out:         out,
 					Ledger:      ledger,
 					Config:      cfg,
 					Timeout:     timeout,
@@ -154,7 +153,7 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 					Limit:         limit,
 					Yes:           yes,
 					Stack:         stack,
-					OutDir:        outDir,
+					Out:           out,
 					Ledger:        ledger,
 					Config:        cfg,
 					Timeout:       timeout,
@@ -182,8 +181,8 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 				if !looks && at.remote() {
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan stack %s: --propose for the whole stack keeps its plans in .ubx/plans, and a ledger in a remote store has no directory for them. Scan without --propose, and then propose for one resource with --type, --name and --out <file>", stack)}
 				}
-				if out != "" || outDir != "" {
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan stack %s: --out/--out-dir are only supported for a single-resource scan (--type and --name) -- a scan of a whole stack saves its plans, if --propose asks for them, in .ubx/plans", stack)}
+				if out != "" {
+					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan stack %s: --out is only supported for a single-resource scan (--type and --name), or with --all or --discover -- a scan of a whole stack saves its plans, if --propose asks for them, in .ubx/plans", stack)}
 				}
 				ctx, cancel := context.WithTimeout(cmd.Context(), timeout)
 				defer cancel()
@@ -208,7 +207,7 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan %s: %w", addr, err)}
 				}
 				if !adopts {
-					if out != "" || outDir != "" {
+					if out != "" {
 						return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan %s: --out is for a proposal, and without --propose this scan makes none", addr)}
 					}
 					var given json.RawMessage
@@ -433,15 +432,14 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 	cmd.Flags().StringVar(&resourceName, "name", "", "resource name within the stack -- pass both --type and --name to scan one resource, or neither to walk every resource this stack's ledger already tracks")
 	cmd.Flags().StringVar(&lookup, "lookup", "{}", "JSON object identifying the resource to the provider -- the attributes vary by resource type and are frequently not \"id\" (an aws_sqs_queue is identified by queue_url); if the shape is wrong, the error names what this provider expects")
 	addLedgerFlag(cmd, &ledgerFlag)
-	cmd.Flags().StringVar(&out, "out", "", "write the generated proposal here too (a single resource only, with --propose or for one to adopt; use --out-dir with --all)")
+	cmd.Flags().StringVar(&out, "out", "", "write the generated proposal to this file (with --type and --name, --all or --discover)")
 	cmd.Flags().DurationVar(&timeout, "timeout", 60*time.Second, "overall timeout for the scan (or the whole --all walk)")
 	cmd.Flags().BoolVar(&noAttribution, "no-attribution", false, "skip audit-log attribution: who changed what drifted, or genesis attribution (who created it) for --discover's own adoption proposals")
 	cmd.Flags().StringVar(&propose, "propose", "", "make a plan for each resource that drifted: \"adopt\" (drift_adopt, the ledger records what is there), \"revert\" (drift_revert, what the ledger has is put back), or \"both\". Without it a scan only looks. No effect on a resource that the ledger doesn't hold, which can only be adopted")
-	cmd.Flags().BoolVar(&all, "all", false, "bulk onboarding: enumerate every resource in --tfstate and generate an adoption proposal for each, instead of scanning a single --type/--name resource")
+	cmd.Flags().BoolVar(&all, "all", false, "bulk onboarding: enumerate every resource in --tfstate and generate one proposal that adopts all of them, instead of scanning a single --type/--name resource")
 	cmd.Flags().StringVar(&tfstatePath, "tfstate", "", "path to a Terraform state v4 JSON file, read once as a bulk-onboarding enumeration source (required with --all)")
-	cmd.Flags().StringVar(&outDir, "out-dir", "", "write each proposal that --all generates to its own file in this directory, instead of printing all of them to stdout")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit one JSON document instead of human text (not with --all or --discover; with --propose, for a single resource only)")
-	cmd.Flags().BoolVar(&discover, "discover", false, "cloud-side discovery: enumerate resources via the AWS Resource Groups Tagging API instead of a tfstate file, generating an adoption proposal for each -- requires --tag")
+	cmd.Flags().BoolVar(&discover, "discover", false, "cloud-side discovery: enumerate resources via the AWS Resource Groups Tagging API instead of a tfstate file, and generate one proposal that adopts all of them -- requires --tag")
 	cmd.Flags().StringArrayVar(&tagFlags, "tag", nil, "key=value tag filter for --discover (repeatable; multiple --tag with the same key OR-combine, different keys AND-combine)")
 	cmd.Flags().StringArrayVar(&discoverTypes, "discover-type", nil, "Terraform resource type allowlist for --discover (repeatable, e.g. aws_sqs_queue) -- narrows client-side; omit to classify every tag-matched resource")
 	cmd.Flags().StringVar(&region, "region", "", "AWS region to enumerate with --discover (the tagging API is itself regional)")
