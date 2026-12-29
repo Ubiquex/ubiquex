@@ -124,7 +124,7 @@ func shownEverywhere(t *testing.T, h *changeHarness, created, modified string) m
 		shown["the page of "+id] = page
 	}
 	for _, args := range [][]string{{"verify"}, {"verify", "--json"}} {
-		out, err := runUbx(t, nil, append(args, "--ledger-dir", h.root)...)
+		out, err := runUbx(t, nil, append(args, "--ledger", h.root)...)
 		if err != nil {
 			t.Errorf("ubx %v: %v\n%s", args, err, out)
 		}
@@ -177,7 +177,7 @@ func TestClear_NothingShowsWhatTheLedgerHoldsInClear(t *testing.T) {
 	}
 
 	for _, args := range [][]string{{"verify"}, {"scan", "--provider", fakeProviderBinary}} {
-		text, err := runUbx(t, nil, append(args, "--stack", "payments", "--ledger-dir", h.root)...)
+		text, err := runUbx(t, nil, append(args, "--ledger", h.root)...)
 		if err != nil {
 			t.Errorf("ubx %v: %v\n%s", args, err, text)
 		}
@@ -212,11 +212,11 @@ func TestClear_AListFromANewerUbx(t *testing.T) {
 		refused(tool, callToolError(t, h.session, tool, args))
 	}
 	for _, args := range [][]string{
-		{"scan", "--provider", fakeProviderBinary, "--stack", "payments"},
-		{"stats", "--stack", "payments"},
+		{"scan", "--provider", fakeProviderBinary},
+		{"stats"},
 		{"verify"},
 	} {
-		out, err := runUbx(t, nil, append(args, "--ledger-dir", h.root)...)
+		out, err := runUbx(t, nil, append(args, "--ledger", h.root)...)
 		if err == nil {
 			t.Errorf("ubx %s went through:\n%s", args[0], out)
 		}
@@ -264,7 +264,7 @@ func TestClear_DestroyFromTheCLI(t *testing.T) {
 		t.Fatalf("plan the destroy: %v\n%s", err, out)
 	}
 	hash := mustExtractPlanHash(t, h.root, out)
-	shipped, err := runUbx(t, nil, "ship", hash, "--provider", fakeProviderBinary, "--ledger-dir", h.root, "--yes", "--confirm-destroys")
+	shipped, err := runUbx(t, nil, "ship", hash, "--provider", fakeProviderBinary, "--ledger", h.root, "--yes", "--confirm-destroys")
 	if err != nil {
 		t.Fatalf("ship: %v\n%s", err, shipped)
 	}
@@ -358,7 +358,7 @@ func TestClear_ACrossDoesNotBringItOver(t *testing.T) {
 	intent := filepath.Join(other, "intent.json")
 	writeFile(t, intent, `{"schema_version":1,"kind":"ubx:intent/v1","stack":"billing","intent":{"summary":"copy it"},"resources":[{"type":"fake_vault","name":"c","op":"create",`+
 		`"config":{"name":"vault-c","note":{"$cross":{"ledger_dir":"`+h.root+`","to":"`+vaultAddr+`.one.token"}}}}]}`)
-	out, err := runUbx(t, nil, "plan", intent, "--provider", fakeProviderBinary, "--ledger-dir", other)
+	out, err := runUbx(t, nil, "plan", intent, "--provider", fakeProviderBinary, "--ledger", other)
 	if err == nil || !strings.Contains(err.Error(), "redacted value can't be applied") {
 		t.Errorf("%v\n%s", err, out)
 	}

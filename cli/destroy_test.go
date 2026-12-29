@@ -27,15 +27,15 @@ func TestDestroy_HappyPath_ShipsAndTombstones(t *testing.T) {
 
 	adoptOut, err := runUbx(t, env, "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "payments", "--type", "fake_widget", "--name", "old-widget",
+		"--type", "fake_widget", "--name", "old-widget",
 		"--lookup", `{"id":"old-widget"}`,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--out", filepath.Join(ledgerDir, "adopt.json"),
 	)
 	if exitCode(err) != 1 {
 		t.Fatalf("ubx scan (adopt): %v\noutput: %s", err, adoptOut)
 	}
-	if _, err := runUbx(t, env, "accept", filepath.Join(ledgerDir, "adopt.json"), "--ledger-dir", ledgerDir); err != nil {
+	if _, err := runUbx(t, env, "accept", filepath.Join(ledgerDir, "adopt.json"), "--ledger", ledgerDir); err != nil {
 		t.Fatalf("ubx accept (adopt): %v", err)
 	}
 
@@ -48,7 +48,7 @@ func TestDestroy_HappyPath_ShipsAndTombstones(t *testing.T) {
 	}
 	hash := mustExtractPlanHash(t, ledgerDir, termOut)
 
-	shipOut, err := runUbx(t, env, "ship", hash, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir, "--confirm-destroys", "--yes")
+	shipOut, err := runUbx(t, env, "ship", hash, "--provider", fakeProviderBinary, "--ledger", ledgerDir, "--confirm-destroys", "--yes")
 	if err != nil {
 		t.Fatalf("ubx ship --confirm-destroys: %v\noutput: %s", err, shipOut)
 	}
@@ -118,12 +118,12 @@ func TestDestroy_OrphanProtection_Refused(t *testing.T) {
 			},
 		},
 	})
-	planOut, err := runUbx(t, env, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+	planOut, err := runUbx(t, env, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx plan: %v\noutput: %s", err, planOut)
 	}
 	hash := mustExtractPlanHash(t, ledgerDir, planOut)
-	if _, err := runUbx(t, env, "ship", hash, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir, "--yes"); err != nil {
+	if _, err := runUbx(t, env, "ship", hash, "--provider", fakeProviderBinary, "--ledger", ledgerDir, "--yes"); err != nil {
 		t.Fatalf("ubx ship: %v", err)
 	}
 
@@ -153,7 +153,7 @@ func planDestroy(t *testing.T, env []string, ledgerDir, addr string, flags ...st
 		"intent":         map[string]any{"summary": "remove " + addr},
 		"destroys":       []string{addr},
 	})
-	return runUbx(t, env, append([]string{"plan", path, "--ledger-dir", ledgerDir}, flags...)...)
+	return runUbx(t, env, append([]string{"plan", path, "--ledger", ledgerDir}, flags...)...)
 }
 
 // plannedDestroy is planDestroy with the provider that the config names, where
@@ -188,7 +188,7 @@ func TestDestroy_AsTheHelpSays(t *testing.T) {
 	intent["destroys"] = []string{addr}
 	path := filepath.Join(dir, "remove.json")
 	writeIntentFile(t, path, intent)
-	planned, err := runUbx(t, env, "plan", path, "--provider", fakeProviderBinary, "--ledger-dir", dir)
+	planned, err := runUbx(t, env, "plan", path, "--provider", fakeProviderBinary, "--ledger", dir)
 	if err != nil {
 		t.Fatalf("ubx plan: %v\n%s", err, planned)
 	}
@@ -197,10 +197,10 @@ func TestDestroy_AsTheHelpSays(t *testing.T) {
 	if len(args) != 3 || args[2] != "--confirm-destroys" {
 		t.Fatalf("next is %q:\n%s", args, planned)
 	}
-	if out, err := runUbx(t, env, args[0], args[1], "--yes", "--provider", fakeProviderBinary, "--ledger-dir", dir); err == nil || !strings.Contains(err.Error(), "pass --confirm-destroys") {
+	if out, err := runUbx(t, env, args[0], args[1], "--yes", "--provider", fakeProviderBinary, "--ledger", dir); err == nil || !strings.Contains(err.Error(), "pass --confirm-destroys") {
 		t.Errorf("without the flag: %v\n%s", err, out)
 	}
-	out, err := runUbx(t, env, append(args, "--yes", "--provider", fakeProviderBinary, "--ledger-dir", dir)...)
+	out, err := runUbx(t, env, append(args, "--yes", "--provider", fakeProviderBinary, "--ledger", dir)...)
 	if err != nil || !strings.Contains(out, "1 shipped") {
 		t.Errorf("ubx ship: %v\n%s", err, out)
 	}

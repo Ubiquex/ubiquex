@@ -89,10 +89,10 @@ func TestRemovedCommands_LedgersStillRead(t *testing.T) {
 	}
 
 	var verified verifyJSON
-	if err := json.Unmarshal([]byte(ubx(t, "verify", "--json", "--ledger-dir", h.root)), &verified); err != nil {
+	if err := json.Unmarshal([]byte(ubx(t, "verify", "--json", "--ledger", h.root)), &verified); err != nil {
 		t.Fatal(err)
 	}
-	saysAll(t, "ubx verify", ubx(t, "verify", "--ledger-dir", h.root), []string{"4 proposal(s) checked", "chain: intact"})
+	saysAll(t, "ubx verify", ubx(t, "verify", "--ledger", h.root), []string{"4 proposal(s) checked", "chain: intact"})
 	if len(verified.Acceptance.Checks) != 4 {
 		t.Errorf("ubx verify --json: %+v", verified)
 	}
@@ -117,13 +117,13 @@ func TestRemovedCommands_AliasesAreLeftAlone(t *testing.T) {
 	}
 	for _, content := range []string{string(held), "not JSON"} {
 		writeFile(t, path, content)
-		out, err := runUbx(t, nil, "revert-plan", "before-c", "--ledger-dir", h.root)
+		out, err := runUbx(t, nil, "revert-plan", "before-c", "--ledger", h.root)
 		requireExitCode(t, err, 2, out)
 		saysAll(t, "ubx revert-plan", err.Error(), []string{"proposal before-c: proposal not found in ledger"})
 		saysAll(t, "plan", h.restoreError(t, "before-c"), []string{"stack payments has no proposal before-c"})
 		// The rest works, a restore to what the alias meant and a change too.
 		h.why(t, obj{"subject": removedCreate[:12]})
-		ubx(t, "verify", "--ledger-dir", h.root)
+		ubx(t, "verify", "--ledger", h.root)
 		if p := h.planRestore(t, removedCreate); radius(p) != [3]int64{1, 0, 0} {
 			t.Errorf("%s", p.Render)
 		}

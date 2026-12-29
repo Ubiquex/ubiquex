@@ -8,7 +8,6 @@ import (
 
 	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/core/resolver"
-	"github.com/ubiquex/ubiquex/ledgerstore"
 )
 
 // Every ledger `ubx mcp` opens is opened in this file, through
@@ -37,7 +36,7 @@ var errSharedLedger = errors.New("ubx mcp serves only single-stack ledgers")
 // and this must not suggest one (ADR 0011).
 func sharedLedgerRefusal(stack string) error {
 	return fmt.Errorf("the ledger of stack %q holds proposals of another stack, and %w, so this call is refused. "+
-		"No tool can change that. Tell the person who runs this server: the ubx CLI still works on this ledger (scan, plan, ship and verify), and each of its proposals is a file in ledger/proposals", stack, errSharedLedger)
+		"No tool can change that. Tell the person who runs this server: `ubx verify` and `ubx stats` still read this ledger, and each of its proposals is in it under ledger/proposals", stack, errSharedLedger)
 }
 
 // stackCheck is when a ledger is checked to hold one stack.
@@ -88,7 +87,7 @@ func (st *servedStack) openLedgerToFold(ctx context.Context) (*core.Ledger, func
 func (st *servedStack) open(ctx context.Context, check stackCheck) (*core.Ledger, func() error, error) {
 	return openOneStackLedger(ctx, st.Name, check, func(ctx context.Context) (*core.Ledger, func() error, error) {
 		if st.set.parts.Ledger == nil {
-			return openLedgerForStack(ctx, st.Root, st.Name, st.file.Config)
+			return st.at.open(ctx)
 		}
 		return st.openGiven(ctx)
 	})
@@ -101,7 +100,7 @@ func (st *servedStack) openGiven(ctx context.Context) (*core.Ledger, func() erro
 	if err != nil {
 		return nil, nil, fmt.Errorf("ledger store: %w", err)
 	}
-	return core.OpenStoreForStack(store, st.file.Config.Ledger.Store, st.file.Config.Ledger.External), closeStore, nil
+	return core.OpenStoreAt(store, st.at.address), closeStore, nil
 }
 
 // servedScope is the served set as a resolver.LedgerScope.
@@ -118,33 +117,25 @@ func (s servedScope) OpenNeighbour(ctx context.Context, stack, ref string, folds
 	}
 	return openOneStackLedger(ctx, stack, check, func(ctx context.Context) (*core.Ledger, func() error, error) {
 		// Allow found ref to be this served stack's own ledger. ref may
-		// lack the credentials the stack's config has, as every pin does
-		// (UBI-340), so the configured address is the one opened.
+		// lack the login that --serve has, as every pin does (UBI-340), so
+		// the served one is opened.
 		st := s.named(stack)
 		if s.parts.Ledger != nil {
 			return st.openGiven(ctx)
 		}
-		if st.remoteStore() {
-			own, err := ledgerstore.WithStack(st.file.Config.Ledger.Store, st.Name)
-			if err != nil {
-				return nil, nil, err
-			}
-			ref = own
-		}
-		return core.OpenRef(ctx, ref)
+		return st.at.open(ctx)
 	})
 }
 
-// nameFromLedger is the name of the stack at root: the one that the settings in
-// its ledger give it, or else file's, or else the one that the entries of the
-// ledger are of. It is "" if nothing says. A remote store can't be asked, because
-// the name is what its ledger is opened with, and neither can the store of
-// another program (serverParts). There it is file's, and also after an error.
-func nameFromLedger(ctx context.Context, root string, file *Config, parts serverParts) (string, error) {
-	if parts.Ledger != nil || file.Ledger.remote() {
+// nameFromLedger is the name of the stack whose ledger is at at: the one that its
+// settings give it, or else file's, or else the one that its proposals are of. It
+// is "" if nothing says. The store of another program (serverParts) can't be
+// asked, because it takes the name. There it is file's, and also after an error.
+func nameFromLedger(ctx context.Context, at ledgerPlace, file *Config, parts serverParts) (string, error) {
+	if parts.Ledger != nil {
 		return file.Stack, nil
 	}
-	ledger, closeLedger, err := openLedgerForStack(ctx, root, "", file)
+	ledger, closeLedger, err := at.open(ctx)
 	if err != nil {
 		return file.Stack, err
 	}
@@ -159,11 +150,11 @@ func nameFromLedger(ctx context.Context, root string, file *Config, parts server
 	if file.Stack != "" {
 		return file.Stack, nil
 	}
-	chain, err := ledger.Chain()
-	if err != nil || len(chain) == 0 {
+	names, err := stacksIn(ledger)
+	if err != nil || len(names) == 0 {
 		return "", err
 	}
-	return chain[0].Stack, nil
+	return names[0], nil // checkServedLedgers refuses a ledger that has others
 }
 
 // checkServedLedgers is the startup half of ADR 0011: no two served stacks
@@ -180,28 +171,28 @@ func (s *servedStacks) checkServedLedgers(ctx context.Context, warnOut io.Writer
 	for i, name := range names {
 		for _, other := range names[i+1:] {
 			if a, b := s.byName[name], s.byName[other]; a.sameLedgerAs(b) {
-				return fmt.Errorf("stack roots %s (stack %q) and %s (stack %q) have the same ledger, and %w. "+
-					"The ubx CLI still works on this one", a.Root, a.Name, b.Root, b.Name, errSharedLedger)
+				return fmt.Errorf("%s (stack %q) and %s (stack %q) have one ledger, and %w. "+
+					"`ubx verify` and `ubx stats` still read it", a.at, a.Name, b.at, b.Name, errSharedLedger)
 			}
 		}
 	}
 	for _, name := range names {
 		st := s.byName[name]
-		if s.unnamed != nil && st.sameLedgerAs(&servedStack{Root: s.unnamed.root, file: s.unnamed.file, set: s}) {
-			return fmt.Errorf("stack roots %s (stack %q) and %s have the same ledger, and %w", st.Root, name, s.unnamed.root, errSharedLedger)
+		if s.unnamed != nil && st.sameLedgerAs(&servedStack{at: s.unnamed.at, set: s}) {
+			return fmt.Errorf("%s (stack %q) and %s have one ledger, and %w", st.at, name, s.unnamed.at, errSharedLedger)
 		}
 		ledger, closeLedger, err := st.openLedger(ctx)
 		if errors.Is(err, errSharedLedger) {
-			return fmt.Errorf("stack root %s: its ledger holds proposals of a stack other than %q, which it is served as, and %w. "+
-				"The ubx CLI still works on this one", st.Root, st.Name, errSharedLedger)
+			return fmt.Errorf("%s: its ledger holds proposals of a stack other than %q, which it is served as, and %w. "+
+				"`ubx verify` and `ubx stats` still read it", st.at, st.Name, errSharedLedger)
 		}
 		if err != nil {
-			fmt.Fprintf(warnOut, "ubx mcp: stack root %s: could not check that its ledger holds only stack %q, so every call that opens it will check: %v\n", st.Root, st.Name, err)
+			fmt.Fprintf(warnOut, "ubx mcp: %s: could not check that its ledger holds only stack %q, so every call that opens it will check: %v\n", st.at, st.Name, err)
 			continue
 		}
 		// The tools that use the settings say it too, until it is corrected.
 		if _, err := st.inCall(ledger); err != nil {
-			fmt.Fprintf(warnOut, "ubx mcp: stack root %s: %v\n", st.Root, err)
+			fmt.Fprintf(warnOut, "ubx mcp: %s: %v\n", st.at, err)
 		}
 		closeLedger()
 	}
@@ -211,9 +202,8 @@ func (s *servedStacks) checkServedLedgers(ctx context.Context, warnOut io.Writer
 // sameLedgerAs reports whether st and other, two served stacks, have one
 // ledger between them.
 func (st *servedStack) sameLedgerAs(other *servedStack) bool {
-	if !other.remoteStore() {
-		return st.ownsLedger(other.Root)
+	if other.at.remote() {
+		return st.ownsLedger(other.at.address)
 	}
-	addr, err := ledgerstore.WithStack(other.file.Config.Ledger.Store, other.Name)
-	return err == nil && st.ownsLedger(addr)
+	return st.ownsLedger(other.at.dir)
 }

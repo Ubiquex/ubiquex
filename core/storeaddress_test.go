@@ -6,33 +6,67 @@ import (
 	"testing"
 )
 
-func TestStackAddress(t *testing.T) {
+func TestWithStack(t *testing.T) {
 	for _, c := range []struct{ base, want string }{
 		{"s3://acme", "s3://acme/billing/"},
 		{"s3://acme/prod/", "s3://acme/prod/billing/"},
 		{"s3://acme/prod?region=eu-west-1", "s3://acme/prod/billing/?region=eu-west-1"},
 		{"s3://u:p@acme?region=eu-west-1", "s3://u:p@acme/billing/?region=eu-west-1"},
-		{"/srv/ledgers/", "/srv/ledgers/billing/"},
-		{"../what?not", "../what?not/billing/"},
 	} {
-		if got, err := StackAddress(c.base, "billing"); err != nil || got != c.want {
-			t.Errorf("StackAddress(%q) = %q, %v; want %q", c.base, got, err, c.want)
+		if got, err := WithStack(c.base, "billing"); err != nil || got != c.want {
+			t.Errorf("WithStack(%q) = %q, %v; want %q", c.base, got, err, c.want)
 		}
 	}
 	for _, store := range []string{"s3://u:%zzsecret@acme", "s3:u:secret@acme", "u:secret@acme"} {
-		if got, err := OpenStoreForStack(nil, store, nil).StackAddress("billing"); err == nil || strings.Contains(err.Error(), "secret") {
+		if got, err := WithStack(store, "billing"); err == nil || strings.Contains(err.Error(), "secret") {
 			t.Errorf("%s, which is not a store URI: %q, %v", store, got, err)
 		}
 	}
+}
 
-	l := OpenStoreForStack(nil, "s3://acme?region=eu-west-1", map[string]string{"billing": "gs://other/x"})
-	for stack, want := range map[string]string{"billing": "gs://other/x/billing/", "orders": "s3://acme/orders/?region=eu-west-1"} {
-		if got, err := l.StackAddress(stack); err != nil || got != want {
-			t.Errorf("%s: %q, %v; want %q", stack, got, err, want)
+// TestStackAddress: a stack whose ledger is beside this one's is found by its
+// name, in the same store and with the same login.
+func TestStackAddress(t *testing.T) {
+	for own, want := range map[string]string{
+		"s3://acme/payments/":                           "s3://acme/orders/",
+		"s3://acme/prod/payments":                       "s3://acme/prod/orders/",
+		"s3://u:p@acme/prod/payments/?region=r&token=t": "s3://u:p@acme/prod/orders/?region=r&token=t",
+		"s3://acme":                   "",
+		"s3://acme/?region=eu-west-1": "",
+	} {
+		if got, err := OpenStoreAt(nil, own).StackAddress("orders"); err != nil || got != want {
+			t.Errorf("beside %s: %q, %v; want %q", own, got, err, want)
 		}
 	}
 	if got, err := Open(t.TempDir()).StackAddress("orders"); err != nil || got != "" {
 		t.Errorf("a git-local ledger: %q, %v", got, err)
+	}
+	for _, own := range []string{"s3://u:%zzsecret@acme/x/", "u:secret@acme/x"} {
+		if got, err := OpenStoreAt(nil, own).StackAddress("orders"); got != "" || err != nil && strings.Contains(err.Error(), "secret") {
+			t.Errorf("%s, which is not a store URI: %q, %v", own, got, err)
+		}
+	}
+}
+
+// TestWithLogin: the login that opened one ledger opens those beside it, and is
+// given to no other.
+func TestWithLogin(t *testing.T) {
+	l := OpenStoreAt(nil, "s3://u:p@acme/prod/payments/?region=r&token=t")
+	for ref, want := range map[string]string{
+		"s3://acme/prod/orders/?region=r":     "s3://u:p@acme/prod/orders/?region=r&token=t",
+		"s3://acme/prod/payments/?region=r":   "s3://u:p@acme/prod/payments/?region=r&token=t",
+		"s3://v:q@acme/prod/orders/?region=r": "s3://v:q@acme/prod/orders/?region=r",
+		"s3://acme/dev/orders/?region=r":      "s3://acme/dev/orders/?region=r",
+		"s3://other/prod/orders/?region=r":    "s3://other/prod/orders/?region=r",
+		"s3://acme/prod/orders/?region=r2":    "s3://acme/prod/orders/?region=r2",
+		"/srv/orders":                         "/srv/orders",
+	} {
+		if got := l.WithLogin(ref); got != want {
+			t.Errorf("WithLogin(%q) = %q, want %q", ref, got, want)
+		}
+	}
+	if got := Open("x").WithLogin("s3://acme/x/"); got != "s3://acme/x/" {
+		t.Errorf("a directory has no login: %q", got)
 	}
 }
 

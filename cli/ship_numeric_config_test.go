@@ -67,7 +67,7 @@ func TestResolveAcceptShip_NumericConfig_SurvivesEncodeUnchanged(t *testing.T) {
 	resolvedPath := filepath.Join(ledgerDir, "resolved.json")
 	resolveOut, err := runUbx(t, env, "resolve", intentPath,
 		"--provider", fakeProviderBinary,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--out", resolvedPath,
 	)
 	if err != nil {
@@ -82,7 +82,7 @@ func TestResolveAcceptShip_NumericConfig_SurvivesEncodeUnchanged(t *testing.T) {
 		t.Fatalf("resolved proposal itself doesn't carry 2592000 as a bare JSON number -- test setup is wrong, not the bug under test: %s", resolvedRaw)
 	}
 
-	acceptOut, err := runUbx(t, env, "accept", resolvedPath, "--ledger-dir", ledgerDir)
+	acceptOut, err := runUbx(t, env, "accept", resolvedPath, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx accept: %v\noutput: %s", err, acceptOut)
 	}
@@ -91,7 +91,7 @@ func TestResolveAcceptShip_NumericConfig_SurvivesEncodeUnchanged(t *testing.T) {
 	stderrCapture := captureStderr(t, func() {
 		shipOut, err := runUbx(t, env, "ship", changeID,
 			"--provider", fakeProviderBinary,
-			"--ledger-dir", ledgerDir,
+			"--ledger", ledgerDir,
 		)
 		if err != nil {
 			t.Fatalf("ubx ship: %v\noutput: %s", err, shipOut)

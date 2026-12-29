@@ -12,26 +12,6 @@ import (
 	_ "gocloud.dev/blob/memblob"
 )
 
-// TestWithStack_AppendsAsPathSegment confirms ubiquex-knowledge/records/retired/architecture.md's own
-// addressing rule (<base store>/<stack>/, derived, never separately
-// configured) at the string level, independent of any real bucket.
-func TestWithStack_AppendsAsPathSegment(t *testing.T) {
-	cases := []struct{ base, stack, want string }{
-		{"s3://acme-ledger", "payments", "s3://acme-ledger/payments/"},
-		{"s3://acme-ledger/acme/prod", "payments", "s3://acme-ledger/acme/prod/payments/"},
-		{"s3://acme-ledger/acme/prod/", "payments", "s3://acme-ledger/acme/prod/payments/"},
-	}
-	for _, tc := range cases {
-		got, err := WithStack(tc.base, tc.stack)
-		if err != nil {
-			t.Fatalf("WithStack(%q, %q): %v", tc.base, tc.stack, err)
-		}
-		if got != tc.want {
-			t.Errorf("WithStack(%q, %q) = %q, want %q", tc.base, tc.stack, got, tc.want)
-		}
-	}
-}
-
 // TestTransformStoreURI_PathStyleBecomesQueryParam confirms the real
 // translation this package's own Open performs, as a pure string
 // transform -- checked directly against gocloud.dev/blob's source before

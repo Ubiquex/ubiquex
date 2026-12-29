@@ -34,7 +34,7 @@ func TestExitCode_Accept_InvalidInput_ExitsTwo(t *testing.T) {
 	proposalPath := filepath.Join(t.TempDir(), "not-json.json")
 	writeFile(t, proposalPath, "not valid json")
 
-	_, err := runUbx(t, nil, "accept", proposalPath, "--ledger-dir", t.TempDir())
+	_, err := runUbx(t, nil, "accept", proposalPath, "--ledger", t.TempDir())
 	requireExitCode(t, err, 2, "")
 	if !strings.Contains(err.Error(), "parse proposal") {
 		t.Fatalf("expected a parse error, got: %v", err)
@@ -43,8 +43,7 @@ func TestExitCode_Accept_InvalidInput_ExitsTwo(t *testing.T) {
 
 // TestExitCode_Init_ConflictingFlags_ExitsTwo: same story for init.
 func TestExitCode_Init_ConflictingFlags_ExitsTwo(t *testing.T) {
-	dir := t.TempDir()
-	_, err := runUbx(t, nil, "init", "--dir", dir, "--provider", "/bin/true", "--source", "hashicorp/aws")
+	_, err := runUbx(t, nil, "init", "--ledger", t.TempDir(), "--name", "payments", "--provider", "ubiquex/aws", "--region", "eu-west-1")
 	requireExitCode(t, err, 2, "")
 }
 
@@ -60,7 +59,7 @@ func TestExitCode_Accept_ParentMismatch_ExitsOne(t *testing.T) {
 
 	firstPath := filepath.Join(t.TempDir(), "first.json")
 	writeFile(t, firstPath, draftProposalJSON)
-	if _, err := runUbx(t, nil, "accept", firstPath, "--ledger-dir", ledgerDir); err != nil {
+	if _, err := runUbx(t, nil, "accept", firstPath, "--ledger", ledgerDir); err != nil {
 		t.Fatalf("ubx accept (first): %v", err)
 	}
 
@@ -73,7 +72,7 @@ func TestExitCode_Accept_ParentMismatch_ExitsOne(t *testing.T) {
 		"cost_delta": {"monthly_usd": 1}, "blast_radius": {"creates": 1, "modifies": 0, "destroys": 0},
 		"status": "draft"
 	}`)
-	_, err := runUbx(t, nil, "accept", secondPath, "--ledger-dir", ledgerDir)
+	_, err := runUbx(t, nil, "accept", secondPath, "--ledger", ledgerDir)
 	requireExitCode(t, err, 1, "")
 	if !strings.Contains(err.Error(), "parent does not match ledger head") {
 		t.Fatalf("expected a parent-mismatch error, got: %v", err)
@@ -96,7 +95,7 @@ func TestExitCode_Accept_AlreadyAccepted_ExitsTwo(t *testing.T) {
 		"acceptance": {"method": "local", "approvers": ["someone"], "accepted_at": "2026-07-11T00:00:00Z"}
 	}`)
 
-	_, err := runUbx(t, nil, "accept", proposalPath, "--ledger-dir", ledgerDir)
+	_, err := runUbx(t, nil, "accept", proposalPath, "--ledger", ledgerDir)
 	requireExitCode(t, err, 2, "")
 	if !strings.Contains(err.Error(), "already accepted") {
 		t.Fatalf("expected an already-accepted error, got: %v", err)
@@ -112,14 +111,14 @@ func TestExitCode_Accept_DuplicateProposal_ExitsTwo(t *testing.T) {
 	proposalPath := filepath.Join(t.TempDir(), "dup.json")
 	writeFile(t, proposalPath, draftProposalJSON)
 
-	if _, err := runUbx(t, nil, "accept", proposalPath, "--ledger-dir", ledgerDir); err != nil {
+	if _, err := runUbx(t, nil, "accept", proposalPath, "--ledger", ledgerDir); err != nil {
 		t.Fatalf("ubx accept (first): %v", err)
 	}
 
 	// Re-read the same never-mutated draft file and accept it again --
 	// accept never writes ID/Acceptance back to disk, so this reproduces
 	// the exact same content and hash as the first, legitimate accept.
-	_, err := runUbx(t, nil, "accept", proposalPath, "--ledger-dir", ledgerDir)
+	_, err := runUbx(t, nil, "accept", proposalPath, "--ledger", ledgerDir)
 	requireExitCode(t, err, 2, "")
 	if !strings.Contains(err.Error(), "already exists in ledger") {
 		t.Fatalf("expected a duplicate-proposal error, got: %v", err)

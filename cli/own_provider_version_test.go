@@ -189,7 +189,7 @@ func TestPlan_RecordsThePinnedVersion(t *testing.T) {
 				if how == "tfstate" {
 					args = append(args, "--out-dir", filepath.Join(dir, ".ubx", "plans"))
 				}
-				out, err := runUbx(t, nil, append([]string{"scan", "--stack", "payments", "--ledger-dir", dir}, args...)...)
+				out, err := runUbx(t, nil, append([]string{"scan", "--ledger", dir}, args...)...)
 				plans, _ := filepath.Glob(filepath.Join(dir, ".ubx", "plans", "*.json"))
 				if exitCode(err) > 1 || len(plans) != 1 {
 					t.Fatalf("%s: %v, %d plans\n%s", how, err, len(plans), out)
@@ -212,7 +212,7 @@ func TestPlan_RecordsThePinnedVersion(t *testing.T) {
 			if out := s.apply(t, destroyed); out.Outcome != outcomeApplied {
 				t.Fatalf("%s: %+v", out.Outcome, out.ApplyRecord)
 			}
-			ubx(t, "verify", "--ledger-dir", s.root)
+			ubx(t, "verify", "--ledger", s.root)
 		})
 	}
 }
@@ -268,7 +268,7 @@ func TestApply_RefusesAnotherVersion(t *testing.T) {
 						"ubx ship":   {"ship", hash, "--yes", "--confirm-destroys"},
 						"ubx accept": {"accept", planFilePath(s.root, hash), "--confirm-destroys"},
 					} {
-						out, err := runUbx(t, nil, append(args, "--ledger-dir", s.root)...)
+						out, err := runUbx(t, nil, append(args, "--ledger", s.root)...)
 						if exitCode(err) != 1 {
 							t.Errorf("%s, %s ended with %d", name, by, exitCode(err))
 						}
@@ -286,7 +286,7 @@ func TestApply_RefusesAnotherVersion(t *testing.T) {
 				s.pin(t, now.source, now.version)
 				api := asHeld(t, inAPI(t))
 				msg := s.applyError(t, hash)
-				out, err := runUbx(t, nil, "ship", hash, "--ledger-dir", s.root)
+				out, err := runUbx(t, nil, "ship", hash, "--ledger", s.root)
 				if exitCode(err) != 1 {
 					t.Errorf("ubx ship of an approved change ended with %d", exitCode(err))
 				}
@@ -312,7 +312,7 @@ func TestApply_RefusesAnotherVersion(t *testing.T) {
 				}
 				file := filepath.Join(t.TempDir(), "three.json")
 				writeFile(t, file, string(intent))
-				if out := ubx(t, "plan", file, "--ledger-dir", s.root); strings.Contains(out, hash[:12]) {
+				if out := ubx(t, "plan", file, "--ledger", s.root); strings.Contains(out, hash[:12]) {
 					t.Errorf("ubx plan names it: %s", out)
 				}
 
@@ -342,7 +342,7 @@ func TestScan_AfterAnotherPin(t *testing.T) {
 			setInAPI(t, "note", "by hand")
 			scan := func(want int, more ...string) string {
 				t.Helper()
-				out, err := runUbx(t, nil, append([]string{"scan", "--stack", "payments", "--ledger-dir", s.root}, more...)...)
+				out, err := runUbx(t, nil, append([]string{"scan", "--ledger", s.root}, more...)...)
 				if exitCode(err) != want {
 					t.Errorf("scan %v ended with %d, want %d: %v\n%s", more, exitCode(err), want, err, out)
 				}
@@ -361,7 +361,7 @@ func TestScan_AfterAnotherPin(t *testing.T) {
 				t.Errorf("a look: %s", out)
 			}
 			writeFile(t, filepath.Join(s.root, "main.go"), goSDKMarkerFile)
-			if out := ubx(t, "render", "--sync-overrides", "--stack", "payments", "--ledger-dir", s.root); !strings.Contains(out, "by hand") {
+			if out := ubx(t, "render", "--sync-overrides", "--ledger", s.root); !strings.Contains(out, "by hand") {
 				t.Errorf("ubx render: %s", out)
 			}
 			for _, propose := range []string{"revert", "adopt"} {
@@ -382,7 +382,7 @@ func TestScan_AfterAnotherPin(t *testing.T) {
 					t.Errorf("--propose %s records %+v", propose, got)
 				}
 				if propose == "adopt" {
-					ubx(t, "ship", mustExtractShipHash(t, out), "--yes", "--ledger-dir", s.root)
+					ubx(t, "ship", mustExtractShipHash(t, out), "--yes", "--ledger", s.root)
 				}
 			}
 			if got := recordedState(t, s.changeHarness, vaultAddr); got["note"] != "by hand" {
@@ -406,7 +406,7 @@ func TestScan_AfterAnotherPin(t *testing.T) {
 
 func mustFullHash(t *testing.T, root, short string) string {
 	t.Helper()
-	full, _, err := resolvePlanHash(root, short)
+	full, _, err := resolvePlanHash(inDir(root), short)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -440,7 +440,7 @@ func TestLedgerWithoutVersions(t *testing.T) {
 			}
 			s.pin(t, "ubiquex", version)
 			h, addrA := s.changeHarness, "payments.fake_vault.a"
-			if out := ubx(t, "verify", "--ledger-dir", h.root); !strings.Contains(out, "3 proposal(s) checked") {
+			if out := ubx(t, "verify", "--ledger", h.root); !strings.Contains(out, "3 proposal(s) checked") {
 				t.Fatal(out)
 			}
 
@@ -462,7 +462,7 @@ func TestLedgerWithoutVersions(t *testing.T) {
 				if out.Summary.Clean != 2 || strings.Contains(text, "_version") {
 					t.Errorf("%s, scan: %s", when, text)
 				}
-				ubx(t, "scan", "--stack", "payments", "--propose", "adopt", "--ledger-dir", h.root)
+				ubx(t, "scan", "--propose", "adopt", "--ledger", h.root)
 			}
 			clean("as it was")
 			if out := h.apply(t, unversionedWaiting); out.Outcome != outcomeApplied || inAPI(t)["note"] != "two" {
@@ -479,7 +479,7 @@ func TestLedgerWithoutVersions(t *testing.T) {
 			destroy := change("remove a")
 			destroy["destroys"] = []any{addrA}
 			vaultApplied(t, h, destroy)
-			ubx(t, "verify", "--ledger-dir", h.root)
+			ubx(t, "verify", "--ledger", h.root)
 		})
 	}
 }
@@ -498,7 +498,7 @@ func TestNewerProposalFile(t *testing.T) {
 	writeFile(t, path, strings.Replace(string(raw), `"blast_radius": {`, `"blast_radius": {"replaces": 1,`, 1))
 	before := snapshot(t, h.root)
 	for _, args := range [][]string{{"accept", path}, {"accept", hash}, {"ship", hash, "--yes"}} {
-		out, err := runUbx(t, nil, append(args, "--ledger-dir", h.root)...)
+		out, err := runUbx(t, nil, append(args, "--ledger", h.root)...)
 		msg := out + errText(err)
 		for _, want := range []string{"newer ubx", `"replaces"`, "Upgrade ubx"} {
 			if err == nil || !strings.Contains(msg, want) {
@@ -539,7 +539,7 @@ func TestNewerProposal(t *testing.T) {
 	writeFile(t, filepath.Join(h.root, ".ubx", "ledger.lock"), id+"\n")
 	hash = id
 	for _, args := range [][]string{{"verify"}, {"verify", "--json"}, {"ship", hash, "--yes"}} {
-		out, err := runUbx(t, nil, append(args, "--ledger-dir", h.root)...)
+		out, err := runUbx(t, nil, append(args, "--ledger", h.root)...)
 		msg := out + errText(err)
 		saysAll(t, strings.Join(args, " "), msg, []string{"newer ubx", `"replaces"`, "This does not mean that somebody changed the ledger", "Upgrade ubx"})
 		if exitCode(err) != 2 || strings.Contains(msg, "BROKEN") || strings.Contains(msg, "mismatch") {
@@ -550,7 +550,7 @@ func TestNewerProposal(t *testing.T) {
 
 	// Without a field that it does not know, somebody did change the entry.
 	rewrite(`"blast_radius" : {`)
-	if out, err := runUbx(t, nil, "verify", "--ledger-dir", h.root); exitCode(err) != 1 || !strings.Contains(out, "BROKEN") {
+	if out, err := runUbx(t, nil, "verify", "--ledger", h.root); exitCode(err) != 1 || !strings.Contains(out, "BROKEN") {
 		t.Errorf("%v\n%s", err, out)
 	}
 }
@@ -568,7 +568,7 @@ func TestNewerApplyRecord(t *testing.T) {
 	}
 	writeFile(t, path, strings.Replace(string(raw), `"attempt": 1`, `"later": 1, "attempt": 1`, 1))
 	for _, args := range [][]string{{"verify"}, {"verify", "--json"}, {"ship", hash, "--yes"}} {
-		out, err := runUbx(t, nil, append(args, "--ledger-dir", h.root)...)
+		out, err := runUbx(t, nil, append(args, "--ledger", h.root)...)
 		msg := out + errText(err)
 		saysAll(t, strings.Join(args[:1], " "), msg, []string{"newer ubx", `"later"`, "Upgrade ubx"})
 		if exitCode(err) != 2 || strings.Contains(msg, "BROKEN") || strings.Contains(msg, "mismatch") {

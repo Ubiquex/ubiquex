@@ -68,7 +68,8 @@ func (in *planToolInput) kind() (planKind, error) {
 	if in.Settings != nil {
 		given = append(given, "settings")
 		kinds = append(kinds, func(ctx context.Context, l *core.Ledger, st *stackInCall, _ []resolver.DeclaredProvider, summary string, _ ...resolver.ResolveOption) (*core.Proposal, string, error) {
-			return planSettings(ctx, l, st, in.Settings, summary)
+			p, notes, err := planSettings(ctx, l, st.Name, st.set.askVersionsFor, in.Settings, summary)
+			return p, forAgent(notes), err
 		})
 	}
 	switch len(given) {
@@ -118,7 +119,11 @@ func planChange(l *core.Ledger, st *stackInCall, providers []resolver.DeclaredPr
 	if err := resolver.ApplyOverrides(intent); err != nil {
 		return nil, err
 	}
-	p, err := resolver.Resolve(l, providers, intent, knownDependentsFor(st.Cfg, nil), opts...)
+	dependents, err := knownDependentsFor(st.Cfg, nil)
+	if err != nil {
+		return nil, err
+	}
+	p, err := resolver.Resolve(l, providers, intent, dependents, opts...)
 	if errors.Is(err, resolver.ErrDestroyOutsideStack) {
 		return nil, fmt.Errorf("%w. Served stacks: %s. To destroy a served stack's resource, call plan with that stack", err, strings.Join(st.set.names(), ", "))
 	}
@@ -131,7 +136,11 @@ func planRestore(l *core.Ledger, st *stackInCall, providers []resolver.DeclaredP
 	if err != nil {
 		return nil, err
 	}
-	p, left, err := resolver.Restore(l, providers, target, summary, knownDependentsFor(st.Cfg, nil), opts...)
+	dependents, err := knownDependentsFor(st.Cfg, nil)
+	if err != nil {
+		return nil, err
+	}
+	p, left, err := resolver.Restore(l, providers, target, summary, dependents, opts...)
 	if err != nil {
 		return nil, fmt.Errorf("restore to %s: %w", target.ID, err)
 	}

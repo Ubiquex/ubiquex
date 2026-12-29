@@ -353,8 +353,8 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"stacks", "each stack also lists the addresses that are gone and the proposal that destroyed each, which why explains", "TestMCPStacks_IncludeDestroyed"},
 		{"stacks", "a destroy that has not been applied does not count", "TestMCPStacks_IncludeDestroyed"},
 		{"stacks", "To use a value from another served stack in a plan, write this", "TestMCPStacks_CrossExamplePlans"},
-		{"stacks", "ledger is the stack's root, or its address in a remote store, and either is read the same way from any stack here", "TestMCPStacks_CrossExamplePlans"},
-		{"stacks", "It never contains credentials: any in the configured address are left out", "TestMCPStacks_LedgerHasNoCredentials"},
+		{"stacks", "ledger is the directory that has the stack's ledger, or its address in a remote store, and either is read the same way from any stack here", "TestMCPStacks_CrossExamplePlans"},
+		{"stacks", "It never contains credentials: any in the address that this server was given are left out", "TestMCPStacks_LedgerHasNoCredentials"},
 		{"stacks", "one an applied change created or an adoption recorded, and that has not been destroyed since", "TestMCP_ListsWhatStateFinds"},
 		{"stacks", "A data source is not listed", "TestMCP_ListsWhatStateFinds"},
 		{"stacks", "A $cross in a plan may read only these stacks", "TestMCPPlan_CrossToAnUnservedStackIsRefused"},
@@ -371,11 +371,12 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"plan", "but not of the first settings of a new stack, whose directory stays empty until they are approved", "TestNewStack_FromAnEmptyDirectory"},
 		{"stacks", "A stack with new set to true has nothing in its ledger yet, and next says how it begins: plan with settings comes first, and until a human has approved that every other tool refuses it in the same words", "TestNewStack_NothingElseWorksYet"},
 		{"stacks", "Its name is empty if nobody has said one: the stack in that plan names it, for good once it is approved", "TestNewStack_ItsName"},
-		{"stacks", "Nothing is written to its root before that", "TestNewStack_FromAnEmptyDirectory"},
+		{"stacks", "Nothing is written to its ledger before that", "TestNewStack_FromAnEmptyDirectory"},
 		{"plan", "A new stack begins with settings, and plan takes nothing else for it", "TestNewStack_NothingElseWorksYet"},
 		{"plan", "If it has no name yet, stack is the name that it gets, and another plan with another name takes the place of this one", "TestNewStack_ItsName"},
-		{"--serve", "A directory with nothing in it is a new stack. It gets its name from the first plan of its settings, or here, as <name>=<directory>, which several new ones need", "TestNewStack_WaysToStart"},
-		{"--serve", "Without --serve, the working directory, if it holds .ubx/", "TestNewStack_InTheWorkingDirectory"},
+		{"--serve", "A place with nothing in it is a new stack. It gets its name from the first plan of its settings, or here, as <name>=<directory or address>, which several new ones need", "TestNewStack_WaysToStart"},
+		{"--serve", "Without --serve, the ledger that UBX_LEDGER names", "TestMCPStartup_TheVariable"},
+		{"--serve", "or else the working directory, if it holds .ubx/", "TestNewStack_InTheWorkingDirectory"},
 		{"plan", "say only what changes: what you don't name stays, null takes a provider or k8s_audit away, a provider that is there keeps what you don't name of it, and a config replaces the old one as a whole", "TestPlanSettings_OneAfterTheOther"},
 		{"plan", "A provider with a / in its name is one of Terraform's, called by its publisher and name, such as hashicorp/aws. One without is one of ubx's own", "TestPlanSettings_WhichVersions"},
 		{"plan", "ubx's own take none, because the version of their schema fixes it", "TestPlanSettings_WhatIsRefused"},
@@ -424,16 +425,16 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"stacks", "only to refuse a destroy that would orphan something there", "TestMCPPlan_KnownDependentsExceptionOnlyRefusesAnOrphaningDestroy"},
 		{"why", "if the pinned stack is served and that is its own ledger, and otherwise reports the plan unapproved without opening it", "TestMCPWhy_ReportsAForeignPinRatherThanOpeningIt"},
 		{"why", "if the pinned stack is served and that is its own ledger", "TestMCP_PinReadsAStackOnlyFromItsOwnLedger"},
-		{"--serve", "Without --serve, the working directory, if it holds .ubx/", "TestMCPStartup_UbxRootWithoutServeServesThatStack"},
-		{"--serve", "Without --serve, the working directory, if it holds .ubx/", "TestMCPStartup_NoWalkUpwardFromASubdirectory"},
+		{"--serve", "or else the working directory, if it holds .ubx/", "TestMCPStartup_UbxRootWithoutServeServesThatStack"},
+		{"--serve", "or else the working directory, if it holds .ubx/", "TestMCPStartup_NoWalkUpwardFromASubdirectory"},
 		{"--serve", "Every tool sees only the served stacks", "TestMCP_UnservedStackIsRefusedByEveryTool"},
 		{"--serve", "none takes a path", "TestMCP_LedgerDirIsNeverHonoured"},
 		{"--serve", "a $cross or cross-stack pin outside them is refused", "TestMCPPlan_CrossToAnUnservedStackIsRefused"},
 		{"--serve", "a $cross or cross-stack pin outside them is refused", "TestMCPApproval_PlanWithAForeignPinIsRefused"},
 		{"--serve", "the server does not start on a ledger several stacks share", "TestMCPStartup_SharedLedgerIsRefusedBeforeTheHandshake"},
-		{"--serve", "or with two roots that have one ledger", "TestMCPStartup_TwoRootsWithOneLedgerAreRefused"},
+		{"--serve", "or if two stacks named have one ledger", "TestMCPStartup_TwoRootsWithOneLedgerAreRefused"},
 		{"--serve", "refuses a call if a ledger becomes shared later", "TestMCP_EveryToolRefusesASharedLedger"},
-		{"--serve", "The ubx CLI still works on such a ledger", "TestCLI_StillWorksOnASharedLedger"},
+		{"--serve", "ubx verify and ubx stats read such a ledger", "TestCLI_StillWorksOnASharedLedger"},
 		{"--serve", "a destroy's known_dependents check", "TestMCPPlan_KnownDependentsExceptionOnlyRefusesAnOrphaningDestroy"},
 	}
 
@@ -545,7 +546,7 @@ func TestMCPPlan_WritesOnlyPlanFiles(t *testing.T) {
 		if !ok || !strings.HasPrefix(path, filepath.Join(".ubx", "plans")) {
 			continue
 		}
-		if draft, err := readPlanFile(h.root, hash); err == nil && draft.Stack == "payments" && draft.Parent != head {
+		if draft, err := readPlanFile(inDir(h.root), hash); err == nil && draft.Stack == "payments" && draft.Parent != head {
 			stalePaths = append(stalePaths, path)
 		}
 	}

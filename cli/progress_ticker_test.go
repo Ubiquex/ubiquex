@@ -382,7 +382,7 @@ re-ship would try to create it again.
 Check the provider. If it is not there, re-ship normally. If it is,
 adopt it and no second create happens:
 
-  ubx scan --stack payments --type fake_widget --name queue --lookup '<identifying attributes>'
+  ubx scan --type fake_widget --name queue --lookup '<identifying attributes>'
 
 The identifying attributes vary by resource type. If the shape is wrong,
 the error names what this provider expects.`,
@@ -400,7 +400,7 @@ the error names what this provider expects.`,
 		// reader cannot guess. This is the assertion that failed live:
 		// the row was cut to one terminal width and the command died
 		// somewhere in the middle.
-		"ubx scan --stack payments --type fake_widget --name queue --lookup '<identifying attributes>'",
+		"ubx scan --type fake_widget --name queue --lookup '<identifying attributes>'",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("receipt is missing %q, so nothing tells the reader a resource may exist or what to run:\n%s", want, out)

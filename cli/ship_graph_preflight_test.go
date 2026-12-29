@@ -76,7 +76,7 @@ func TestShip_DanglingDependency_RefusesBeforeAccepting(t *testing.T) {
 	}
 
 	out, err := runUbx(t, env, "ship", hash,
-		"--provider", fakeProviderBinary, "--ledger-dir", ledgerDir, "--yes")
+		"--provider", fakeProviderBinary, "--ledger", ledgerDir, "--yes")
 	if err == nil {
 		t.Fatalf("a proposal with a dangling dependency shipped:\n%s", out)
 	}

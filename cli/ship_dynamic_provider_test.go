@@ -52,7 +52,7 @@ func TestShip_DynamicProvidersTable_ReachesThePool(t *testing.T) {
 			{"type": "fake_widget", "name": "widget1", "op": "create", "config": map[string]interface{}{"name": "widget1"}},
 		},
 	})
-	planOut, err := runUbx(t, env, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+	planOut, err := runUbx(t, env, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx plan: %v\noutput: %s", err, planOut)
 	}
@@ -60,7 +60,7 @@ func TestShip_DynamicProvidersTable_ReachesThePool(t *testing.T) {
 
 	setUpConfig(t, "[providers.aws]\nsource = \"ubiquex/aws\"\n")
 
-	shipOut, shipErr := runUbx(t, env, "ship", hash, "--ledger-dir", ledgerDir, "--yes")
+	shipOut, shipErr := runUbx(t, env, "ship", hash, "--ledger", ledgerDir, "--yes")
 	// SilenceErrors means the refusal lands in err, not in the buffer.
 	// Both are searched, so neither this test nor the one below can pass
 	// by looking at the wrong half and finding nothing.
@@ -68,7 +68,7 @@ func TestShip_DynamicProvidersTable_ReachesThePool(t *testing.T) {
 
 	// The regression itself: refusing for want of a flag, on a stack whose
 	// provider table says exactly which provider to use.
-	if strings.Contains(shipAll, "either --provider or --source") {
+	if strings.Contains(shipAll, "has no settings") {
 		t.Fatalf("ship refused for want of a provider flag despite a [providers] table -- the gate never read it: %s", shipOut)
 	}
 	// And it must not have silently fallen through to the registry either,
@@ -105,7 +105,7 @@ func TestShip_NoProviderRoute_RefusesBeforeAccepting(t *testing.T) {
 			{"type": "fake_widget", "name": "widget1", "op": "create", "config": map[string]interface{}{"name": "widget1"}},
 		},
 	})
-	planOut, err := runUbx(t, env, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+	planOut, err := runUbx(t, env, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx plan: %v\noutput: %s", err, planOut)
 	}
@@ -115,12 +115,12 @@ func TestShip_NoProviderRoute_RefusesBeforeAccepting(t *testing.T) {
 	// by any of its three mechanisms.
 	setUpConfig(t, "")
 
-	shipOut, shipErr := runUbx(t, env, "ship", hash, "--ledger-dir", ledgerDir, "--yes")
+	shipOut, shipErr := runUbx(t, env, "ship", hash, "--ledger", ledgerDir, "--yes")
 	if shipErr == nil {
 		t.Fatalf("expected ship to refuse with no provider route at all, got success: %s", shipOut)
 	}
 	shipAll := shipOut + errText(shipErr)
-	if !strings.Contains(shipAll, "either --provider or --source") {
+	if !strings.Contains(shipAll, "has no settings") {
 		t.Fatalf("expected the missing-provider refusal, got: %s", shipAll)
 	}
 

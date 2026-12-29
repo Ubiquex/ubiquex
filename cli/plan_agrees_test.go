@@ -83,14 +83,14 @@ func (g *applyGate) planFor(t *testing.T, verb string) *core.Proposal {
 		hash = g.plan(t, destroyIntent("payments.fake_widget.mine")).ProposalHash
 	case "revert":
 		t.Setenv("FAKEPROVIDER_EXTRA_TAG", "token=hunter4")
-		out, err := runUbx(t, nil, "scan", "--provider", fakeProviderBinary, "--stack", "payments", "--type", "fake_widget", "--name", "mine",
-			"--ledger-dir", g.root, "--no-attribution", "--propose", "revert")
+		out, err := runUbx(t, nil, "scan", "--provider", fakeProviderBinary, "--type", "fake_widget", "--name", "mine",
+			"--ledger", g.root, "--no-attribution", "--propose", "revert")
 		requireExitCode(t, err, 1, out)
-		if hash, _, err = resolvePlanHash(g.root, mustExtractShipHash(t, out)); err != nil {
+		if hash, _, err = resolvePlanHash(inDir(g.root), mustExtractShipHash(t, out)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	p, err := readPlanFile(g.root, hash)
+	p, err := readPlanFile(inDir(g.root), hash)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,8 +241,8 @@ func TestPlanThatDisagrees_IsNotOfferedOrAccepted(t *testing.T) {
 		saysAll(t, "why", w.VerdictWhy, says)
 
 		for what, args := range map[string][]string{
-			"ubx ship":   {"ship", hash, "--yes", "--confirm-destroys", "--provider", filepath.Join(filepath.Dir(g.launchLog), "provider"), "--ledger-dir", g.root},
-			"ubx accept": {"accept", planFilePath(g.root, hash), "--confirm-destroys", "--ledger-dir", g.root},
+			"ubx ship":   {"ship", hash, "--yes", "--confirm-destroys", "--provider", filepath.Join(filepath.Dir(g.launchLog), "provider"), "--ledger", g.root},
+			"ubx accept": {"accept", planFilePath(g.root, hash), "--confirm-destroys", "--ledger", g.root},
 		} {
 			_, err := runUbx(t, nil, args...)
 			if exitCode(err) != 1 {
@@ -265,7 +265,7 @@ func TestMCPApply_RefusesAPlanThatDisagreesWithTheLedger(t *testing.T) {
 			t.Fatal(err)
 		}
 		saysAll(t, "apply", g.refused(t, accepted.ID, says...), nil)
-		_, err = runUbx(t, nil, "ship", accepted.ID, "--provider", filepath.Join(filepath.Dir(g.launchLog), "provider"), "--ledger-dir", g.root)
+		_, err = runUbx(t, nil, "ship", accepted.ID, "--provider", filepath.Join(filepath.Dir(g.launchLog), "provider"), "--ledger", g.root)
 		if exitCode(err) != 1 {
 			t.Errorf("ubx ship: exit code %d, want 1: %v", exitCode(err), err)
 		}
@@ -324,7 +324,7 @@ func TestMCPApply_ResumesWhatWentThrough(t *testing.T) {
 	if msg := callToolError(t, g.session, "apply", map[string]any{"stack": "payments", "proposal_hash": hash}); !strings.Contains(msg, "payments.fake_widget.last may exist") {
 		t.Errorf("apply: %s", msg)
 	}
-	ubx(t, "ship", hash, "--confirm-create-again", "payments.fake_widget.last", "--provider", g.providerPath(), "--ledger-dir", g.root)
+	ubx(t, "ship", hash, "--confirm-create-again", "payments.fake_widget.last", "--provider", g.providerPath(), "--ledger", g.root)
 	if out := g.apply(t, hash); out.Outcome != "already_applied" {
 		t.Errorf("outcome %q", out.Outcome)
 	}
@@ -368,18 +368,18 @@ func TestEverythingThatMakesAPlan_MakesOneThatAgrees(t *testing.T) {
 	ship := func(t *testing.T, dir, planned string) string {
 		t.Helper()
 		hash := mustExtractPlanHash(t, dir, planned)
-		ubx(t, "ship", hash, "--yes", "--confirm-destroys", "--ledger-dir", dir)
+		ubx(t, "ship", hash, "--yes", "--confirm-destroys", "--ledger", dir)
 		return hash
 	}
 	change := func(t *testing.T, dir, doc string) string {
 		t.Helper()
 		path := filepath.Join(t.TempDir(), "intent.json")
 		writeFile(t, path, doc)
-		return ship(t, dir, ubx(t, "plan", path, "--ledger-dir", dir))
+		return ship(t, dir, ubx(t, "plan", path, "--ledger", dir))
 	}
 	scanFor := func(t *testing.T, dir, propose string) string {
 		t.Helper()
-		out, err := runUbx(t, nil, "scan", "--type", "fake_widget", "--name", "a", "--stack", "payments", "--ledger-dir", dir, "--no-attribution", "--propose", propose)
+		out, err := runUbx(t, nil, "scan", "--type", "fake_widget", "--name", "a", "--ledger", dir, "--no-attribution", "--propose", propose)
 		requireExitCode(t, err, 1, out)
 		return mustExtractShipHash(t, out)
 	}
@@ -388,7 +388,7 @@ func TestEverythingThatMakesAPlan_MakesOneThatAgrees(t *testing.T) {
 		"a rename": func(t *testing.T, dir string) { change(t, dir, intentDoc("modify", "a-renamed", "prod")) },
 		"an adopted drift": func(t *testing.T, dir string) {
 			t.Setenv("FAKEPROVIDER_EXTRA_TAG", "by=hand")
-			ubx(t, "accept", scanFor(t, dir, "adopt"), "--ledger-dir", dir)
+			ubx(t, "accept", scanFor(t, dir, "adopt"), "--ledger", dir)
 		},
 		"a recreate": func(t *testing.T, dir string) {
 			ship(t, dir, plannedDestroy(t, dir, "payments.fake_widget.a"))
@@ -422,19 +422,19 @@ func TestEverythingThatMakesAPlan_MakesOneThatAgrees(t *testing.T) {
 			// Staging has its own widgets at the provider.
 			t.Setenv("FAKEPROVIDER_STATE_DIR", t.TempDir())
 			withConfigSearchDir(t, staging)
-			from := ship(t, staging, ubx(t, "plan", "--from-code", program, "--ledger-dir", staging))
+			from := ship(t, staging, ubx(t, "plan", "--from-code", program, "--ledger", staging))
 			t.Setenv("FAKEPROVIDER_STATE_DIR", fakeProviderStateDirFor(t))
-			promoted := ubx(t, "promote", from, "--ledger-dir", staging, "--to", dir)
+			promoted := ubx(t, "promote", from, "--from", staging, "--to", dir)
 			withConfigSearchDir(t, dir)
 			ship(t, dir, promoted)
 		},
 		"ubx scan, adopt": func(t *testing.T, dir, _ string) {
 			t.Setenv("FAKEPROVIDER_EXTRA_TAG", "env=drifted")
-			ubx(t, "accept", scanFor(t, dir, "adopt"), "--ledger-dir", dir)
+			ubx(t, "accept", scanFor(t, dir, "adopt"), "--ledger", dir)
 		},
 		"ubx scan, revert": func(t *testing.T, dir, _ string) {
 			t.Setenv("FAKEPROVIDER_EXTRA_TAG", "env=drifted")
-			ubx(t, "ship", scanFor(t, dir, "revert"), "--yes", "--ledger-dir", dir)
+			ubx(t, "ship", scanFor(t, dir, "revert"), "--yes", "--ledger", dir)
 		},
 	}
 	for after, history := range histories {
@@ -479,13 +479,13 @@ func TestPlan_ProviderSourceIsTheLedgers(t *testing.T) {
 			doc = strings.Replace(doc, `"op":`, `"provider":{"source":"`+source+`"},"op":`, 1)
 		}
 		writeFile(t, path, doc)
-		return runUbx(t, nil, "plan", path, "--ledger-dir", dir)
+		return runUbx(t, nil, "plan", path, "--ledger", dir)
 	}
 	out, err := planned("create", "a", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	ubx(t, "ship", mustExtractPlanHash(t, dir, out), "--yes", "--ledger-dir", dir)
+	ubx(t, "ship", mustExtractPlanHash(t, dir, out), "--yes", "--ledger", dir)
 
 	declare("fake/widget", "other/gadget")
 	if _, err := planned("modify", "a2", "other/gadget"); !strings.Contains(errText(err), `last applied with "fake/widget", and this would use "other/gadget"`) {
@@ -495,12 +495,12 @@ func TestPlan_ProviderSourceIsTheLedgers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	modify, err := readPlanFile(dir, mustExtractPlanHash(t, dir, out))
+	modify, err := readPlanFile(inDir(dir), mustExtractPlanHash(t, dir, out))
 	if err != nil {
 		t.Fatal(err)
 	}
 	declare("fake/widget")
-	destroy, err := readPlanFile(dir, mustExtractPlanHash(t, dir, plannedDestroy(t, dir, "payments.fake_widget.a")))
+	destroy, err := readPlanFile(inDir(dir), mustExtractPlanHash(t, dir, plannedDestroy(t, dir, "payments.fake_widget.a")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -514,7 +514,7 @@ func TestPlan_ProviderSourceIsTheLedgers(t *testing.T) {
 			t.Errorf("%s: the page: status %d\n%s", what, status, body)
 		}
 		for _, args := range [][]string{{"ship", hash, "--yes", "--confirm-destroys"}, {"accept", planFilePath(dir, hash), "--confirm-destroys"}} {
-			if _, err := runUbx(t, nil, append(args, "--ledger-dir", dir)...); exitCode(err) != 1 || !strings.Contains(errText(err), says) {
+			if _, err := runUbx(t, nil, append(args, "--ledger", dir)...); exitCode(err) != 1 || !strings.Contains(errText(err), says) {
 				t.Errorf("%s: ubx %s: %v", what, args[0], err)
 			}
 		}
@@ -538,7 +538,7 @@ func TestPlan_ProviderSourceIsTheLedgers(t *testing.T) {
 	// The stack moves to the other provider.
 	declare("other/gadget")
 	hash := mustExtractPlanHash(t, dir, plannedDestroy(t, dir, "payments.fake_widget.a"))
-	ubx(t, "ship", hash, "--yes", "--confirm-destroys", "--ledger-dir", dir)
+	ubx(t, "ship", hash, "--yes", "--confirm-destroys", "--ledger", dir)
 }
 
 // TestScan_RevertUsesTheRecordedLookup: a revert writes the recorded state
@@ -547,8 +547,8 @@ func TestPlan_ProviderSourceIsTheLedgers(t *testing.T) {
 func TestScan_RevertUsesTheRecordedLookup(t *testing.T) {
 	g := twoWidgets(t)
 	scan := func(args ...string) (string, error) {
-		return runUbx(t, nil, append([]string{"scan", "--provider", fakeProviderBinary, "--stack", "payments", "--type", "fake_widget", "--name", "mine",
-			"--ledger-dir", g.root, "--no-attribution"}, args...)...)
+		return runUbx(t, nil, append([]string{"scan", "--provider", fakeProviderBinary, "--type", "fake_widget", "--name", "mine",
+			"--ledger", g.root, "--no-attribution"}, args...)...)
 	}
 	for _, propose := range []string{"revert", "both"} {
 		_, err := scan("--lookup", `{"name":"other"}`, "--propose", propose)
@@ -558,9 +558,9 @@ func TestScan_RevertUsesTheRecordedLookup(t *testing.T) {
 	}
 	out, err := scan("--lookup", `{"name":"other"}`, "--propose", "adopt")
 	requireExitCode(t, err, 1, out)
-	ubx(t, "accept", mustExtractShipHash(t, out), "--ledger-dir", g.root)
+	ubx(t, "accept", mustExtractShipHash(t, out), "--ledger", g.root)
 	t.Setenv("FAKEPROVIDER_EXTRA_TAG", "token=hunter4")
 	out, err = scan("--propose", "revert")
 	requireExitCode(t, err, 1, out)
-	ubx(t, "ship", mustExtractShipHash(t, out), "--provider", fakeProviderBinary, "--yes", "--ledger-dir", g.root)
+	ubx(t, "ship", mustExtractShipHash(t, out), "--provider", fakeProviderBinary, "--yes", "--ledger", g.root)
 }

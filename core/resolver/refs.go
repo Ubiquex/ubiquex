@@ -643,8 +643,7 @@ func holdsSensitive(schema SchemaInspector, typeName, path string) bool {
 // FoldState (ubiquex-knowledge/docs/engine/resolver.md's own "Cross-stack refs" section),
 // recording pinned_head as a new resolution.inputs entry (ubiquex-knowledge/docs/engine/schema.md's
 // amendment). l is the CURRENT stack's own ledger -- consulted only for
-// its own StackAddress (from the addressing metadata set via
-// core.OpenStoreForStack), never read or written to otherwise. from is
+// its own StackAddress, never read or written to otherwise. from is
 // the referencing resource's own address string, stamped onto the
 // returned ResolutionInput's own From field (UBI-47 session 4) -- see
 // resolveValue's own doc comment for why this needed adding.
@@ -735,7 +734,7 @@ func parseCross(inner map[string]interface{}, l *core.Ledger) (*crossTarget, err
 		return nil, fmt.Errorf("%w: $cross takes exactly one of \"ledger_dir\" or \"stack\", not both", ErrRefNotFound)
 	}
 	if to == "" || (ledgerDir == "" && stackName == "") {
-		return nil, fmt.Errorf("%w: $cross requires \"to\" and either \"ledger_dir\" (an explicit path) or \"stack\" (a name resolved against this stack's own base store)", ErrRefNotFound)
+		return nil, fmt.Errorf("%w: $cross requires \"to\" and either \"ledger_dir\" (an explicit path) or \"stack\" (a stack whose ledger is beside this one's in the same store)", ErrRefNotFound)
 	}
 	addrStr, attrPath, err := splitRefTarget(to)
 	if err != nil {
@@ -752,7 +751,7 @@ func parseCross(inner map[string]interface{}, l *core.Ledger) (*crossTarget, err
 			return nil, fmt.Errorf("$cross \"stack\": %q: %w", stackName, err)
 		}
 		if ref == "" {
-			return nil, fmt.Errorf("%w: $cross \"stack\": %q has no base store to resolve against -- this stack's own [ledger] store is git-local (use \"ledger_dir\" directly instead), and no [ledger.external] entry names %q", ErrRefNotFound, stackName, stackName)
+			return nil, fmt.Errorf("%w: $cross \"stack\": %q : this stack's ledger isn't in a store with the ledgers of others beside it. Give the address of that ledger as \"ledger_dir\" instead", ErrRefNotFound, stackName)
 		}
 	}
 	name, err := core.RecordedLedgerAddress(ref)

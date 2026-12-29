@@ -243,11 +243,11 @@ func TestMCPScan_ReadsThroughThePinnedVersion(t *testing.T) {
 			pin("1.0.0")
 			ship := func(verb string, args ...string) {
 				t.Helper()
-				out, err := runUbx(t, nil, append([]string{verb}, append(args, "--ledger-dir", root)...)...)
+				out, err := runUbx(t, nil, append([]string{verb}, append(args, "--ledger", root)...)...)
 				if err != nil {
 					t.Fatalf("%s: %v\n%s", verb, err, out)
 				}
-				if out, err = runUbx(t, nil, "ship", mustExtractPlanHash(t, root, out), "--ledger-dir", root, "--yes", "--confirm-destroys"); err != nil {
+				if out, err = runUbx(t, nil, "ship", mustExtractPlanHash(t, root, out), "--ledger", root, "--yes", "--confirm-destroys"); err != nil {
 					t.Fatalf("ship: %v\n%s", err, out)
 				}
 			}

@@ -56,7 +56,7 @@ path = "`+fakeProviderBinary+`"
 // test can hold why's check_detail to it: the checks are verify's own.
 func verifyNoteFor(t *testing.T, root, id string) acceptanceCheckJSON {
 	t.Helper()
-	out, _ := runUbx(t, nil, "verify", "--ledger-dir", root, "--json")
+	out, _ := runUbx(t, nil, "verify", "--ledger", root, "--json")
 	var v verifyJSON
 	if err := json.Unmarshal([]byte(out), &v); err != nil {
 		t.Fatalf("ubx verify --json: %v\n%s", err, out)
@@ -366,8 +366,20 @@ func TestMCPWhy_DialogueSourcedRecord(t *testing.T) {
 
 	// A ref outside the stack root is not opened at all.
 	outside := &core.Proposal{Intent: core.Intent{Sources: []core.IntentSource{{Kind: core.SourceKindDialogue, Ref: "../elsewhere.dlg.json", ContentHash: hash}}}}
-	if d := servedDialogue(dir, outside); d == nil || d.Status != dialogueOutsideRoot {
+	if d := servedDialogue(inDir(dir), outside); d == nil || d.Status != dialogueOutsideRoot {
 		t.Fatalf("ref outside the root: %+v", d)
+	}
+
+	// Nor is a file of the directory that the server runs in, for a stack that
+	// has none of its own.
+	writeFile(t, filepath.Join(dir, ref), dialogueFile)
+	t.Chdir(dir)
+	inside := &core.Proposal{Intent: core.Intent{Sources: []core.IntentSource{{Kind: core.SourceKindDialogue, Ref: ref, ContentHash: hash}}}}
+	if d := servedDialogue(inDir(dir), inside); d == nil || d.Conversation == nil {
+		t.Fatalf("the dialogue is not read here: %+v", d)
+	}
+	if d := servedDialogue(ledgerPlace{address: remoteAddress}, inside); d == nil || d.Status != dialogueMissing || d.Conversation != nil {
+		t.Fatalf("for a ledger in a store: %+v", d)
 	}
 }
 
@@ -393,7 +405,7 @@ func TestMCPWhy_RestoreCarriesBlueprintSourceForward(t *testing.T) {
 	resolveAcceptShip(t, dir, ledgerDir, env, restoreProvRecreateIntent, "recreate-a-v2")
 
 	restoreID := planRestoreOf(t, ledgerDir, targetHead)
-	if out, err := runUbx(t, env, "ship", restoreID, "--yes", "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir); err != nil {
+	if out, err := runUbx(t, env, "ship", restoreID, "--yes", "--provider", fakeProviderBinary, "--ledger", ledgerDir); err != nil {
 		t.Fatalf("ubx ship (restore): %v\n%s", err, out)
 	}
 

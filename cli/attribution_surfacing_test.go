@@ -35,9 +35,9 @@ func TestScan_Card_SurfacesUnattributedReason(t *testing.T) {
 	// tries (and, given the blanked credentials above, fails) real
 	// CloudTrail attribution.
 	out, err := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary, "--stack", "payments", "--type", "fake_widget", "--name", "widget-attr-card",
+		"--provider", fakeProviderBinary, "--type", "fake_widget", "--name", "widget-attr-card",
 		"--lookup", `{"name":"widget-attr-card","tags":{"env":"staging"}}`, "--propose", "adopt",
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 	)
 	requireExitCode(t, err, 1, out)
 	if !strings.Contains(out, "attribution: none found yet (CloudTrail visibility unavailable (denied access or not logged)) -- re-scan to attribute") {
@@ -65,12 +65,12 @@ func TestWhy_SurfacesUnattributedReason(t *testing.T) {
 
 	driftPath := filepath.Join(ledgerDir, "drift.json")
 	scanOut, err := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary, "--stack", "payments", "--type", "fake_widget", "--name", "widget-attr-blame",
+		"--provider", fakeProviderBinary, "--type", "fake_widget", "--name", "widget-attr-blame",
 		"--lookup", `{"name":"widget-attr-blame","tags":{"env":"staging"}}`, "--propose", "adopt",
-		"--ledger-dir", ledgerDir, "--out", driftPath,
+		"--ledger", ledgerDir, "--out", driftPath,
 	)
 	requireExitCode(t, err, 1, scanOut)
-	if _, err := runUbx(t, env, "accept", driftPath, "--ledger-dir", ledgerDir); err != nil {
+	if _, err := runUbx(t, env, "accept", driftPath, "--ledger", ledgerDir); err != nil {
 		t.Fatalf("ubx accept (drift_adopt): %v", err)
 	}
 
@@ -104,14 +104,14 @@ func TestShip_WarnsBeforeAcceptingRecentUnattributedAdopt(t *testing.T) {
 	// No --out here -- scan --propose saves straight to the plan store,
 	// exactly the path `ubx ship`'s own inline accept consumes.
 	scanOut, err := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary, "--stack", "payments", "--type", "fake_widget", "--name", "widget-attr-warn",
+		"--provider", fakeProviderBinary, "--type", "fake_widget", "--name", "widget-attr-warn",
 		"--lookup", `{"name":"widget-attr-warn","tags":{"env":"staging"}}`, "--propose", "adopt",
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 	)
 	requireExitCode(t, err, 1, scanOut)
 	hash := mustExtractShipHash(t, scanOut)
 
-	shipOut, err := runUbx(t, env, "ship", hash, "--ledger-dir", ledgerDir, "--yes")
+	shipOut, err := runUbx(t, env, "ship", hash, "--ledger", ledgerDir, "--yes")
 	if err != nil {
 		t.Fatalf("ubx ship %s --yes: %v\noutput: %s", hash, err, shipOut)
 	}

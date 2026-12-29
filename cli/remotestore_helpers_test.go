@@ -2,8 +2,6 @@ package cli
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"gocloud.dev/blob"
@@ -12,6 +10,10 @@ import (
 	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/ledgerstore"
 )
+
+// remoteBase is where the stacks of these tests have their ledgers, and
+// remoteAddress is payments'.
+const remoteBase, remoteAddress = "mem://acme-ledger", "mem://acme-ledger/payments/"
 
 // Shared remote-store fixtures for tests that run a command against a
 // stack whose ledger lives in a blob store. They lived with
@@ -34,16 +36,16 @@ import (
 // prefixing at all sidesteps that entirely and is exactly correct for a
 // single-stack fixture.
 
-// remoteStoreFixture wires cfg.Ledger.Store at storeName and installs
+// remoteStoreFixture installs
 // openRemoteLedgerStore AND openRemoteStoreGC (cli/storegc.go's own,
 // separate test seam -- UBI-57: gc's own real work needs the concrete
 // *ledgerstore.Store core.LedgerStore's minimal interface deliberately
 // never exposes, so it opens the store directly rather than through
-// openLedgerForStack) so every call for the remainder of the test
+// ledgerPlace.open) so every call for the remainder of the test
 // (regardless of how many times either is called) resolves to the SAME
 // shared, real in-memory bucket -- restoring both original seams on
-// cleanup.
-func remoteStoreFixture(t *testing.T) (storeName string, bucket *blob.Bucket) {
+// cleanup. address is what --ledger and --serve take for it.
+func remoteStoreFixture(t *testing.T) (address string, bucket *blob.Bucket) {
 	t.Helper()
 	bucket = memblob.OpenBucket(nil)
 	t.Cleanup(func() { bucket.Close() })
@@ -60,35 +62,7 @@ func remoteStoreFixture(t *testing.T) (storeName string, bucket *blob.Bucket) {
 	openRemoteStoreGC = opener
 	t.Cleanup(func() { openRemoteStoreGC = origGCSeam })
 
-	return "mem://acme-ledger", bucket
-}
-
-// remoteConfigDir writes a .ubx/config (TOML) naming storeName as the
-// [ledger] store, in its own directory, points configSearchStartDir at
-// it for the duration of the test, and returns it.
-//
-// For the CLI, this is independent of --ledger-dir/--repo-dir, matching
-// how the config cascade genuinely works there: a property of cwd,
-// never of --ledger-dir. The MCP tools read it from each served stack's
-// root instead, so callers there serve the returned directory
-// (servedRemoteRoot, cli/mcp_remote_test.go) -- a stack's root and the
-// directory holding its config are the same directory in every real
-// deployment, and the fixture says so rather than leaving the two
-// pointed at unrelated places.
-func remoteConfigDir(t *testing.T, storeName string) string {
-	t.Helper()
-	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, ".ubx"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	content := "[ledger]\nstore = \"" + storeName + "\"\n"
-	if err := os.WriteFile(filepath.Join(dir, ".ubx", "config"), []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	orig := configSearchStartDir
-	configSearchStartDir = func() (string, error) { return dir, nil }
-	t.Cleanup(func() { configSearchStartDir = orig })
-	return dir
+	return remoteAddress, bucket
 }
 
 // bucketIsEmpty reports whether bucket contains no real objects at all --
@@ -108,7 +82,7 @@ func bucketIsEmpty(t *testing.T, bucket *blob.Bucket) bool {
 // ubx's own report.
 func readFromBucket(t *testing.T, bucket *blob.Bucket, id string) *core.Proposal {
 	t.Helper()
-	ledger := core.OpenStoreForStack(ledgerstore.New(bucket), "mem://acme-ledger", nil)
+	ledger := core.OpenStoreAt(ledgerstore.New(bucket), remoteAddress)
 	p, err := ledger.Read(id)
 	if err != nil {
 		t.Fatalf("read %s from bucket: %v", id, err)
@@ -118,7 +92,7 @@ func readFromBucket(t *testing.T, bucket *blob.Bucket, id string) *core.Proposal
 
 func headFromBucket(t *testing.T, bucket *blob.Bucket) string {
 	t.Helper()
-	ledger := core.OpenStoreForStack(ledgerstore.New(bucket), "mem://acme-ledger", nil)
+	ledger := core.OpenStoreAt(ledgerstore.New(bucket), remoteAddress)
 	head, err := ledger.Head()
 	if err != nil {
 		t.Fatalf("head: %v", err)

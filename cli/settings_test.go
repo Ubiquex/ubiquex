@@ -129,10 +129,10 @@ func TestSettings_ApprovedOnThePage(t *testing.T) {
 	if state.Summary.ProposalsTotal != 2 || len(stacks.Stacks) != 1 || stacks.Stacks[0].Head != hash || len(stacks.Stacks[0].Resources) != 0 {
 		t.Errorf("%+v %+v", state, stacks)
 	}
-	if text, err := runUbx(t, nil, "verify", "--ledger-dir", h.root); err != nil {
+	if text, err := runUbx(t, nil, "verify", "--ledger", h.root); err != nil {
 		t.Errorf("%v\n%s", err, text)
 	}
-	if text, err := runUbx(t, nil, "stats", "--ledger-dir", h.root); err != nil || !strings.Contains(text, "settings: 2") {
+	if text, err := runUbx(t, nil, "stats", "--ledger", h.root); err != nil || !strings.Contains(text, "settings: 2") {
 		t.Errorf("%v\n%s", err, text)
 	}
 	s, from, err := core.Open(h.root).Settings("payments")
@@ -167,7 +167,7 @@ func TestSettings_AcceptedByACommand(t *testing.T) {
 	if err := os.WriteFile(file, raw, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	out, err := runUbx(t, nil, "accept", file, "--ledger-dir", root)
+	out, err := runUbx(t, nil, "accept", file, "--ledger", root)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -175,12 +175,12 @@ func TestSettings_AcceptedByACommand(t *testing.T) {
 	saysAll(t, "accept", out, shown)
 
 	hash := savePlan(t, root, proposeSettings(t, root, awsSettings("5.61.0", "eu-west-1")))
-	out, err = runUbx(t, nil, "ship", hash, "--ledger-dir", root, "--yes")
+	out, err = runUbx(t, nil, "ship", hash, "--ledger", root, "--yes")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	saysAll(t, "ship", out, []string{"~ hashicorp/aws 5.61.0  (before: 5.60.0)", "gets the credentials of that machine", "record-only, nothing to execute", settingsUsed})
-	if out, err := runUbx(t, nil, "verify", "--ledger-dir", root); err != nil {
+	if out, err := runUbx(t, nil, "verify", "--ledger", root); err != nil {
 		t.Errorf("%v\n%s", err, out)
 	}
 	if got := used(); got != "" {
@@ -196,7 +196,7 @@ func TestSettings_AcceptedByACommand(t *testing.T) {
 	if err := os.WriteFile(file, raw, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := runUbx(t, nil, "accept", file, "--ledger-dir", root); exitCodeOf(err) != 1 || !strings.Contains(err.Error(), "were before") {
+	if out, err := runUbx(t, nil, "accept", file, "--ledger", root); exitCodeOf(err) != 1 || !strings.Contains(err.Error(), "were before") {
 		t.Errorf("%v\n%s", err, out)
 	}
 	status, page := getPage(t, h.pageOf(h.pending(t, forStackOf(t, h.root, lie))))
@@ -227,7 +227,7 @@ func TestSettings_APlanMadeBefore(t *testing.T) {
 	if status, b := postApproval(t, p.ApprovalURL, url.Values{"rendered_hash": {rh}, "token": {token}}, nil); status == http.StatusSeeOther {
 		t.Errorf("it was approved:\n%s", b)
 	}
-	if out, err := runUbx(t, nil, "ship", p.ProposalHash, "--ledger-dir", h.root, "--yes"); err == nil {
+	if out, err := runUbx(t, nil, "ship", p.ProposalHash, "--ledger", h.root, "--yes"); err == nil {
 		t.Errorf("it was shipped:\n%s", out)
 	}
 	if state, err := core.Open(h.root).Fleet("payments"); err != nil || len(state) != 0 {

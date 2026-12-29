@@ -46,7 +46,8 @@ func (h *changeHarness) stacks(t *testing.T) []stackEntryJSON {
 const newStackWords = "is new: its ledger has nothing in it, and its settings come first"
 
 // TestNewStack_FromAnEmptyDirectory is all of it with the tools and the page:
-// no config file, and no command beside the server.
+// no config file, and no command beside the server. A ledger in a remote store
+// begins the same way.
 func TestNewStack_FromAnEmptyDirectory(t *testing.T) {
 	for name, c := range map[string]struct {
 		settings   obj
@@ -72,81 +73,95 @@ func TestNewStack_FromAnEmptyDirectory(t *testing.T) {
 			configured: []string{`{"region":"eu-west-1"}`},
 		},
 	} {
-		t.Run(name, func(t *testing.T) {
-			s := newRecordedStack(t)
-			s.published.has(map[string][]string{"ubiquex/ubx-schema-vault": {"1.4.0", "1.5.0"}, "acme/widgets": {"1.4.0"}})
-			h := s.served(t)
-
-			stacks := h.stacks(t)
-			if len(stacks) != 1 || !stacks[0].New || stacks[0].Name != "" || stacks[0].Root != s.root || stacks[0].Head != "" {
-				t.Fatalf("%+v", stacks)
-			}
-			saysAll(t, "stacks", stacks[0].Next, []string{s.root, newStackWords, "It has no name yet", `plan with {"stack": "<the name of the stack>"`})
-
-			p := h.planSettings(t, c.settings)
-			saysAll(t, "render", p.Render, append(c.render, "PROVIDERS THIS LETS IN (1)"))
-			saysAll(t, "next", p.Next, []string{"starts a new stack, called payments, at " + s.root, "Nothing is written to the stack's directory", "call schema"})
-			saysAll(t, "stacks while it waits", h.stacks(t)[0].Next, []string{"waits for approval, with the name payments: " + p.ProposalHash})
-			_, body := getPage(t, p.ApprovalURL)
-			saysAll(t, "the page", body, []string{"Approve a change to payments"})
-			saysAll(t, "apply before", h.applyError(t, p.ProposalHash), []string{"nobody has approved this change yet"})
-			hasNothing(t, "before the approval", s.root)
-			if got := s.started(t); got != "" {
-				t.Errorf("%s was started", got)
-			}
-
-			h.approveAll(t, p)
-			saysAll(t, "apply", h.apply(t, p.ProposalHash).Note, []string{"only records the settings", settingsUsed})
-			if got := h.versions(t); got != c.providers {
-				t.Errorf("schema answers from %s, want %s", got, c.providers)
-			}
-			first := h.applied(t, c.resource("create", "one"))
-			second := h.applied(t, c.resource("modify", "two"))
-			if got := toolTextContent(t, h.scan(t, nil)); !strings.Contains(got, `"clean"`) || strings.Contains(got, `"drifted":[{`) {
-				t.Errorf("scan: %s", got)
-			}
-			var state stateJSON
-			callToolJSON(t, h.session, "state", obj{"stack": "payments", "address": c.address}, &state)
-			if !strings.Contains(string(state.State), `"two"`) {
-				t.Errorf("state: %s", state.State)
-			}
-			if got := h.settingsNow(t); got.ProposalID != p.ProposalHash {
-				t.Errorf("%+v", got)
-			}
-			var history historyJSON
-			callToolJSON(t, h.session, "history", obj{"stack": "payments"}, &history)
-			var ids []string
-			for _, e := range history.Entries {
-				ids = append(ids, e.ID)
-			}
-			if !slices.Equal(ids, []string{second, first, p.ProposalHash}) {
-				t.Errorf("history: %q", ids)
-			}
-			for _, subject := range []string{c.address, p.ProposalHash} {
-				if got := h.why(t, obj{"subject": subject}); got.Verdict != "approved" {
-					t.Errorf("why %s: %s %s", subject, got.Verdict, got.VerdictWhy)
+		for where, begin := range initPlaces(t) {
+			t.Run(name+", in "+where, func(t *testing.T) {
+				s := begin(t)
+				root, remote := s.root, s.kept != nil
+				if remote {
+					s.at, root = remoteWithLogin, ""
 				}
-			}
-			stacks = h.stacks(t)
-			if len(stacks) != 1 || stacks[0].New || stacks[0].Next != "" || stacks[0].Name != "payments" || !slices.Equal(stacks[0].Resources, []string{c.address}) {
-				t.Errorf("%+v", stacks)
-			}
-			for _, got := range s.configured(t) {
-				if c.configured != nil && !slices.Contains(c.configured, got) {
-					t.Errorf("configured with %s", got)
+				shown := placeFor(t, s.at).String()
+				s.published.has(map[string][]string{"ubiquex/ubx-schema-vault": {"1.4.0", "1.5.0"}, "acme/widgets": {"1.4.0"}})
+				h := s.served(t)
+
+				stacks := h.stacks(t)
+				if len(stacks) != 1 || !stacks[0].New || stacks[0].Name != "" || stacks[0].Root != root || stacks[0].Ledger != shown || stacks[0].Head != "" {
+					t.Fatalf("%+v", stacks)
 				}
-			}
-			if entries, _ := filepath.Glob(filepath.Join(s.root, ".ubx", "config*")); len(entries) > 0 {
-				t.Errorf("there is a config file: %q", entries)
-			}
-			if out, err := s.run(t, "verify"); err != nil {
-				t.Errorf("%v\n%s", err, out)
-			}
-			// A server that starts now has the name from the ledger.
-			if again := newChangeHarnessForRoots(t, "payments="+s.root); !slices.Equal(again.served.names(), []string{"payments"}) {
-				t.Errorf("%q", again.served.names())
-			}
-		})
+				saysAll(t, "stacks", stacks[0].Next, []string{shown, newStackWords, "It has no name yet", `plan with {"stack": "<the name of the stack>"`})
+
+				p := h.planSettings(t, c.settings)
+				saysAll(t, "render", p.Render, append(c.render, "PROVIDERS THIS LETS IN (1)"))
+				saysAll(t, "next", p.Next, []string{"starts a new stack, called payments, at " + shown, "Nothing is written to the stack's ledger", "call schema"})
+				saysAll(t, "stacks while it waits", h.stacks(t)[0].Next, []string{"waits for approval, with the name payments: " + p.ProposalHash})
+				_, body := getPage(t, p.ApprovalURL)
+				saysAll(t, "the page", body, []string{"Approve a change to payments"})
+				saysAll(t, "apply before", h.applyError(t, p.ProposalHash), []string{"nobody has approved this change yet"})
+				hasNothing(t, "before the approval", s.root)
+				if got := s.entries(t); len(got) > 0 {
+					t.Errorf("before the approval the ledger has %q", got)
+				}
+				if got := s.started(t); got != "" {
+					t.Errorf("%s was started", got)
+				}
+
+				h.approveAll(t, p)
+				saysAll(t, "apply", h.apply(t, p.ProposalHash).Note, []string{"only records the settings", settingsUsed})
+				if got := h.versions(t); got != c.providers {
+					t.Errorf("schema answers from %s, want %s", got, c.providers)
+				}
+				first := h.applied(t, c.resource("create", "one"))
+				second := h.applied(t, c.resource("modify", "two"))
+				if got := toolTextContent(t, h.scan(t, nil)); !strings.Contains(got, `"clean"`) || strings.Contains(got, `"drifted":[{`) {
+					t.Errorf("scan: %s", got)
+				}
+				var state stateJSON
+				callToolJSON(t, h.session, "state", obj{"stack": "payments", "address": c.address}, &state)
+				if !strings.Contains(string(state.State), `"two"`) {
+					t.Errorf("state: %s", state.State)
+				}
+				if got := h.settingsNow(t); got.ProposalID != p.ProposalHash {
+					t.Errorf("%+v", got)
+				}
+				var history historyJSON
+				callToolJSON(t, h.session, "history", obj{"stack": "payments"}, &history)
+				var ids []string
+				for _, e := range history.Entries {
+					ids = append(ids, e.ID)
+				}
+				if !slices.Equal(ids, []string{second, first, p.ProposalHash}) {
+					t.Errorf("history: %q", ids)
+				}
+				for _, subject := range []string{c.address, p.ProposalHash} {
+					if got := h.why(t, obj{"subject": subject}); got.Verdict != "approved" {
+						t.Errorf("why %s: %s %s", subject, got.Verdict, got.VerdictWhy)
+					}
+				}
+				stacks = h.stacks(t)
+				if len(stacks) != 1 || stacks[0].New || stacks[0].Next != "" || stacks[0].Name != "payments" || !slices.Equal(stacks[0].Resources, []string{c.address}) {
+					t.Errorf("%+v", stacks)
+				}
+				for _, got := range s.configured(t) {
+					if c.configured != nil && !slices.Contains(c.configured, got) {
+						t.Errorf("configured with %s", got)
+					}
+				}
+				if entries, _ := filepath.Glob(filepath.Join(s.root, ".ubx", "config*")); len(entries) > 0 {
+					t.Errorf("there is a config file: %q", entries)
+				}
+				if out, err := s.run(t, "verify"); err != nil || strings.Contains(out, "usr1name") {
+					t.Errorf("%v\n%s", err, out)
+				}
+				// A server that starts now has the name from the ledger.
+				if again := newChangeHarnessForRoots(t, "payments="+s.at); !slices.Equal(again.served.names(), []string{"payments"}) {
+					t.Errorf("%q", again.served.names())
+				}
+				if remote {
+					hasNothing(t, "a stack in a remote store", s.root)
+					hasNoLogin(t, "what it said", asJSON(t, []any{p, stacks, history, first, second})+body)
+				}
+			})
+		}
 	}
 }
 
@@ -358,7 +373,7 @@ func TestNewStack_ApprovedWithTheNameOfAnother(t *testing.T) {
 	s.approve(t, s.settings("1.4.0", "1.4.0", nil))
 	empty := t.TempDir()
 	h := newChangeHarnessForRoots(t, s.root, empty)
-	s.root = empty
+	s.root, s.at = empty, empty
 	s.approve(t, s.settings("1.5.0", "1.5.0", nil))
 	if got := h.versions(t); got != "acme/widgets 1.4.0, vault 1.4.0" {
 		t.Errorf("schema answers from %s", got)
@@ -438,8 +453,8 @@ func TestNewStack_WaysToStart(t *testing.T) {
 		"a name that can't be one":              {serve: []string{"pay.ments=" + one}, refused: []string{"can't be the name of a stack"}},
 		"no name before the =":                  {serve: []string{"=" + one}, unnamed: one},
 		"one name twice":                        {serve: []string{"web=" + one, "web=" + other}, refused: []string{`"web" is named by both`}},
-		"one directory twice":                   {serve: []string{"web=" + one, "dns=" + one}, refused: []string{"the same ledger"}},
-		"one directory twice, once with a name": {serve: []string{"web=" + one, one}, refused: []string{"the same ledger"}},
+		"one directory twice":                   {serve: []string{"web=" + one, "dns=" + one}, refused: []string{"have one ledger"}},
+		"one directory twice, once with a name": {serve: []string{"web=" + one, one}, refused: []string{"have one ledger"}},
 		"a directory that is not there":         {serve: []string{filepath.Join(one, "no")}, refused: []string{"does not exist", "make the directory first"}},
 		"a file":                                {serve: []string{isFile}, refused: []string{"is not a directory"}},
 		"a ledger without its head":             {serve: []string{noHead}, refused: []string{"no .ubx/ledger.lock"}},
@@ -460,7 +475,7 @@ func TestNewStack_WaysToStart(t *testing.T) {
 			defer page.Close()
 			unnamed := ""
 			if served.unnamed != nil {
-				unnamed = served.unnamed.root
+				unnamed = served.unnamed.at.dir
 			}
 			if !slices.Equal(served.names(), slices.Concat([]string{}, c.names)) || unnamed != c.unnamed {
 				t.Errorf("it serves %q and %q", served.names(), unnamed)
@@ -515,7 +530,7 @@ func TestNewStack_InTheWorkingDirectory(t *testing.T) {
 	if err == nil {
 		t.Fatal("it starts")
 	}
-	saysAll(t, "the refusal", err.Error(), []string{"not a ubx root", "To start a new stack here", "ubx mcp --serve " + root})
+	saysAll(t, "the refusal", err.Error(), []string{"which holds no stack", "To start a new stack here", "ubx mcp --serve " + root})
 	hasNothing(t, "after it was refused", root)
 
 	if err := os.Mkdir(filepath.Join(root, ".ubx"), 0o755); err != nil {
@@ -527,14 +542,13 @@ func TestNewStack_InTheWorkingDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer page.Close()
-	if served.unnamed == nil || served.unnamed.root != root {
+	if served.unnamed == nil || served.unnamed.at.dir != root {
 		t.Errorf("%+v", served.unnamed)
 	}
 	saysAll(t, "stderr", stderr.String(), []string{"a new stack at " + root + ", which has no name yet"})
 }
 
-// TestNewStack_WithAConfigFile: the name and the place of the ledger are from
-// it. If it names a provider, the stack is one from before, and everything works.
+// TestNewStack_WithAConfigFile: the name is from it. If it names a provider, the stack is one from before, and everything works.
 func TestNewStack_WithAConfigFile(t *testing.T) {
 	const vaultFile = "[providers.vault]\nsource = \"ubiquex/vault\"\nversion = \"1.4.0\"\n"
 	s := newRecordedStack(t)
@@ -554,16 +568,6 @@ func TestNewStack_WithAConfigFile(t *testing.T) {
 	if got := h.stacks(t)[0]; got.New || got.Next != "" {
 		t.Errorf("%+v", got)
 	}
-	h.applied(t, vaultAs("b", "create", obj{"note": "one"}))
-
-	s = newRecordedStack(t)
-	s.inARemoteStore(t)
-	writeConfig(t, s.root, "stack = \"payments\"\n[ledger]\nstore = \"mem://acme-ledger\"\n")
-	h = s.served(t)
-	if got := h.stacks(t)[0]; !got.New || got.Name != "payments" {
-		t.Errorf("%+v", got)
-	}
-	h.settled(t, vaultOnly)
 	h.applied(t, vaultAs("b", "create", obj{"note": "one"}))
 
 	// One of a directory above names another stack, and is not this one's.

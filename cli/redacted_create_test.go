@@ -16,16 +16,17 @@ import (
 // the secret should be. `ubx plan` now refuses it, naming the attribute,
 // and no plan is written for anyone to ship.
 func TestPlan_CreateWithCrossToARedactedAttribute_Refused(t *testing.T) {
-	billing := t.TempDir()
+	billing, done := t.TempDir(), named(t, "billing")
 	adoptEnv := append(append([]string{}, sensitiveEnv...), "FAKEPROVIDER_MUTATE_ATTR=api_key", "FAKEPROVIDER_MUTATE_VALUE=the-real-secret")
 	adopt := filepath.Join(billing, "adopt.json")
-	out, err := runUbx(t, adoptEnv, "scan", "--provider", fakeProviderBinary, "--stack", "billing",
+	out, err := runUbx(t, adoptEnv, "scan", "--provider", fakeProviderBinary,
 		"--type", "fake_secret_resource", "--name", "key1", "--lookup", `{"id":"key1"}`,
-		"--ledger-dir", billing, "--out", adopt)
+		"--ledger", billing, "--out", adopt)
 	requireExitCode(t, err, 1, out)
-	if out, err := runUbx(t, adoptEnv, "accept", adopt, "--ledger-dir", billing); err != nil {
+	if out, err := runUbx(t, adoptEnv, "accept", adopt, "--ledger", billing); err != nil {
 		t.Fatalf("accept: %v\n%s", err, out)
 	}
+	done()
 
 	payments := t.TempDir()
 	name, _ := json.Marshal(map[string]interface{}{"password": map[string]interface{}{
@@ -38,7 +39,7 @@ func TestPlan_CreateWithCrossToARedactedAttribute_Refused(t *testing.T) {
 		"resources": []map[string]interface{}{{"type": "fake_widget", "name": "w", "op": "create", "config": map[string]interface{}{"name": string(name)}}},
 	})
 
-	planOut, err := runUbx(t, []string{"FAKEPROVIDER_MODE=ok-v6"}, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger-dir", payments)
+	planOut, err := runUbx(t, []string{"FAKEPROVIDER_MODE=ok-v6"}, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger", payments)
 	all := planOut + errText(err)
 	if err == nil {
 		t.Fatalf("ubx plan accepted a create that would apply a redacted value:\n%s", planOut)

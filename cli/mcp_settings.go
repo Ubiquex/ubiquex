@@ -30,16 +30,8 @@ func (st *servedStack) inCall(ledger *core.Ledger) (*stackInCall, error) {
 	return &stackInCall{servedStack: st, Cfg: cfg}, nil
 }
 
-// fileNow is the config file of st as it is now, but for where the ledger is.
-// That stays as it was when the server started.
-func (st *servedStack) fileNow() (*ResolvedConfig, error) {
-	file, err := loadConfigResolvedFromDir(st.Root, io.Discard)
-	if err != nil {
-		return nil, err
-	}
-	file.Config.Ledger = st.file.Config.Ledger
-	return file, nil
-}
+// fileNow is the config file of st as it is now.
+func (st *servedStack) fileNow() (*ResolvedConfig, error) { return st.at.file(io.Discard) }
 
 // sameProviders reports whether what one says about the providers of a stack is
 // what other says, so that what was read from them holds for both.

@@ -7,13 +7,14 @@ import (
 	"testing"
 )
 
-func TestStats_EmptyLedger(t *testing.T) {
+func TestStats_NoDrift(t *testing.T) {
 	ledgerDir := t.TempDir()
-	out, err := runUbx(t, nil, "stats", "--ledger-dir", ledgerDir)
+	acceptLocalProposal(t, ledgerDir, "one", "")
+	out, err := runUbx(t, nil, "stats", "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx stats: %v\noutput: %s", err, out)
 	}
-	if !strings.Contains(out, "0 proposal(s) total") {
+	if !strings.Contains(out, "1 proposal(s) total") {
 		t.Fatalf("unexpected output: %s", out)
 	}
 	if !strings.Contains(out, "no drift proposals in this window") {
@@ -30,37 +31,35 @@ func TestStats_DriftOpen_RealCLI(t *testing.T) {
 
 	if _, err := runUbx(t, env, "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "payments",
 		"--type", "fake_widget",
 		"--name", "widget-stats",
 		"--lookup", `{"name":"widget-stats","tags":{"env":"prod"}}`,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--out", filepath.Join(ledgerDir, "adopt.json"),
 	); exitCode(err) != 1 {
 		t.Fatalf("ubx scan (adopt): %v", err)
 	}
-	if _, err := runUbx(t, env, "accept", filepath.Join(ledgerDir, "adopt.json"), "--ledger-dir", ledgerDir); err != nil {
+	if _, err := runUbx(t, env, "accept", filepath.Join(ledgerDir, "adopt.json"), "--ledger", ledgerDir); err != nil {
 		t.Fatalf("ubx accept (adopt): %v", err)
 	}
 
 	if _, err := runUbx(t, env, "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "payments",
 		"--type", "fake_widget",
 		"--name", "widget-stats",
 		"--lookup", `{"name":"widget-stats","tags":{"env":"staging"}}`,
 		"--propose", "adopt",
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--out", filepath.Join(ledgerDir, "drift.json"),
 		"--no-attribution",
 	); exitCode(err) != 1 {
 		t.Fatalf("ubx scan (drift): %v", err)
 	}
-	if _, err := runUbx(t, env, "accept", filepath.Join(ledgerDir, "drift.json"), "--ledger-dir", ledgerDir); err != nil {
+	if _, err := runUbx(t, env, "accept", filepath.Join(ledgerDir, "drift.json"), "--ledger", ledgerDir); err != nil {
 		t.Fatalf("ubx accept (drift): %v", err)
 	}
 
-	out, err := runUbx(t, nil, "stats", "--ledger-dir", ledgerDir)
+	out, err := runUbx(t, nil, "stats", "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx stats: %v\noutput: %s", err, out)
 	}
@@ -82,11 +81,11 @@ func TestStats_JSON_Shape(t *testing.T) {
 	ledgerDir := t.TempDir()
 	proposalPath := filepath.Join(t.TempDir(), "proposal.json")
 	writeFile(t, proposalPath, draftProposalJSON)
-	if _, err := runUbx(t, nil, "accept", proposalPath, "--ledger-dir", ledgerDir); err != nil {
+	if _, err := runUbx(t, nil, "accept", proposalPath, "--ledger", ledgerDir); err != nil {
 		t.Fatalf("ubx accept: %v", err)
 	}
 
-	out, err := runUbx(t, nil, "stats", "--ledger-dir", ledgerDir, "--json")
+	out, err := runUbx(t, nil, "stats", "--ledger", ledgerDir, "--json")
 	if err != nil {
 		t.Fatalf("ubx stats --json: %v\noutput: %s", err, out)
 	}
@@ -114,11 +113,11 @@ func TestStats_SinceUntil_RFC3339(t *testing.T) {
 	ledgerDir := t.TempDir()
 	proposalPath := filepath.Join(t.TempDir(), "proposal.json")
 	writeFile(t, proposalPath, draftProposalJSON)
-	if _, err := runUbx(t, nil, "accept", proposalPath, "--ledger-dir", ledgerDir); err != nil {
+	if _, err := runUbx(t, nil, "accept", proposalPath, "--ledger", ledgerDir); err != nil {
 		t.Fatalf("ubx accept: %v", err)
 	}
 
-	out, err := runUbx(t, nil, "stats", "--ledger-dir", ledgerDir, "--since", "2099-01-01T00:00:00Z")
+	out, err := runUbx(t, nil, "stats", "--ledger", ledgerDir, "--since", "2099-01-01T00:00:00Z")
 	if err != nil {
 		t.Fatalf("ubx stats: %v\noutput: %s", err, out)
 	}
@@ -126,7 +125,7 @@ func TestStats_SinceUntil_RFC3339(t *testing.T) {
 		t.Fatalf("expected 0 proposals for a future --since window, got: %s", out)
 	}
 
-	out2, err := runUbx(t, nil, "stats", "--ledger-dir", ledgerDir, "--since", "2000-01-01T00:00:00Z")
+	out2, err := runUbx(t, nil, "stats", "--ledger", ledgerDir, "--since", "2000-01-01T00:00:00Z")
 	if err != nil {
 		t.Fatalf("ubx stats: %v\noutput: %s", err, out2)
 	}
@@ -136,7 +135,7 @@ func TestStats_SinceUntil_RFC3339(t *testing.T) {
 }
 
 func TestStats_InvalidSince_ExitsTwo(t *testing.T) {
-	out, err := runUbx(t, nil, "stats", "--ledger-dir", t.TempDir(), "--since", "not-a-timestamp")
+	out, err := runUbx(t, nil, "stats", "--ledger", t.TempDir(), "--since", "not-a-timestamp")
 	requireExitCode(t, err, 2, out)
 	if !strings.Contains(err.Error(), "RFC3339") {
 		t.Fatalf("unexpected error: %v", err)
@@ -156,7 +155,7 @@ func TestStats_AttributionCoverage_RealCLI(t *testing.T) {
 		"cost_delta": {"monthly_usd": 0}, "blast_radius": {"creates": 0, "modifies": 0, "destroys": 0},
 		"status": "draft"
 	}`)
-	acceptOut, err := runUbx(t, nil, "accept", adoptPath, "--ledger-dir", ledgerDir)
+	acceptOut, err := runUbx(t, nil, "accept", adoptPath, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx accept (adopt): %v\noutput: %s", err, acceptOut)
 	}
@@ -164,11 +163,11 @@ func TestStats_AttributionCoverage_RealCLI(t *testing.T) {
 
 	driftPath := filepath.Join(t.TempDir(), "drift.json")
 	writeFile(t, driftPath, strings.Replace(handWrittenDriftProposal, `"parent": "",`, `"parent": "`+adoptID+`",`, 1))
-	if _, err := runUbx(t, nil, "accept", driftPath, "--ledger-dir", ledgerDir); err != nil {
+	if _, err := runUbx(t, nil, "accept", driftPath, "--ledger", ledgerDir); err != nil {
 		t.Fatalf("ubx accept (drift): %v", err)
 	}
 
-	out, err := runUbx(t, nil, "stats", "--ledger-dir", ledgerDir)
+	out, err := runUbx(t, nil, "stats", "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx stats: %v\noutput: %s", err, out)
 	}

@@ -20,12 +20,11 @@ import (
 	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/core/executor"
 	"github.com/ubiquex/ubiquex/core/resolver"
-	"github.com/ubiquex/ubiquex/ledgerstore"
 	"github.com/ubiquex/ubiquex/provider"
 )
 
-// servedStack is one stack in the served set: a --serve root, or the
-// working directory without --serve (UBI-295, UBI-302).
+// servedStack is one stack in the served set, whose ledger --serve names, or
+// else UBX_LEDGER, or is the working directory (UBI-295, UBI-302, UBI-384).
 //
 // Every tool sees only these
 // (ubiquex-knowledge/decisions/0010-the-served-set-is-the-only-scope.md).
@@ -41,11 +40,10 @@ import (
 // painless; narrowing it would break whatever had come to rely on it.
 type servedStack struct {
 	Name string
-	Root string
+	at   ledgerPlace
 
-	// file is the config file as it was when the server started. It says where
-	// the ledger is for as long as that runs, and all the rest if the ledger has
-	// no settings. What a call goes by is inCall's to say.
+	// file is the config file as it was when the server started. It counts only
+	// if the ledger has no settings. What a call goes by is inCall's to say.
 	file *ResolvedConfig
 
 	// set is the served set st belongs to: what a $cross from st, or a
@@ -64,14 +62,14 @@ type servedStack struct {
 	schemas   []stackSchema
 	schemasOf *Config // whose providers they are
 
-	// Of a new stack (mcp_new_stack.go): bare is that its root had no .ubx/ when
+	// Of a new stack (mcp_new_stack.go): bare is that its place had no .ubx/ when
 	// the server started, so that no config file is its own, gotName that a plan
 	// gave it its name, and begun that it isn't new any more.
 	bare, gotName bool
 	begun         atomic.Bool
 }
 
-// servedStacks is what the server serves: the same roots for as long as it runs,
+// servedStacks is what the server serves: the same ledgers for as long as it runs,
 // by the names of their stacks.
 type servedStacks struct {
 	// mu is for byName and unnamed, which change once, when a new stack gets its
@@ -79,7 +77,7 @@ type servedStacks struct {
 	mu      sync.Mutex
 	naming  sync.Mutex
 	byName  map[string]*servedStack
-	unnamed *unnamedRoot // nil if every root has a name
+	unnamed *unnamedRoot // nil if every stack has a name
 
 	parts serverParts
 
@@ -104,16 +102,20 @@ func newServedStacks(parts serverParts) *servedStacks {
 	return &servedStacks{byName: map[string]*servedStack{}, parts: parts, startTimer: startTimer, askVersionsFor: askVersionsFor}
 }
 
-// servedRoots is where the served set comes from (UBI-302, decided
+// servedPlaces is where the served set comes from (UBI-302, decided
 // 2026-11-15; ubiquex-knowledge/decisions/0010-the-served-set-is-the-only-scope.md).
-// With --serve it is exactly the roots named. Without it, it is the
-// server's own working directory, and only if that directory itself holds
-// .ubx/: there is no walk upward, because a server that quietly serves
-// some parent directory is serving a stack nobody named. Anywhere else the
-// server does not start, so there is no mode in which it serves nothing.
-func servedRoots(serve []string) ([]string, error) {
+// With --serve it is exactly the ledgers named. Without it, it is the one that
+// UBX_LEDGER names, as for every other command, or else the server's own working
+// directory, and only if that directory itself holds .ubx/: there is no walk
+// upward, because a server that quietly serves some parent directory is serving a
+// stack nobody named. Anywhere else the server does not start, so there is no
+// mode in which it serves nothing.
+func servedPlaces(serve []string) ([]string, error) {
 	if len(serve) > 0 {
 		return serve, nil
+	}
+	if v := os.Getenv(ledgerVariable); v != "" {
+		return []string{v}, nil
 	}
 	cwd, err := configSearchStartDir()
 	if err != nil {
@@ -125,74 +127,72 @@ func servedRoots(serve []string) ([]string, error) {
 	if info, err := os.Stat(filepath.Join(cwd, ".ubx")); err == nil && info.IsDir() {
 		return []string{cwd}, nil
 	}
-	return nil, fmt.Errorf("ubx mcp was started in %s, which is not a ubx root. A ubx root is a stack's directory: "+
-		"it holds .ubx/, as `ubx init` writes it, and its ledger has the stack's settings or its .ubx/config sets stack = \"<name>\". "+
-		"Start the server in a stack's root, or name each stack it may serve with --serve <stack-root>, once per stack. "+
+	return nil, fmt.Errorf("ubx mcp was started in %s, which holds no stack: a stack's directory has its ledger, and .ubx/ beside that. "+
+		"Name each stack that this server may serve with --serve <directory or address of its ledger>, once per stack. "+
 		"To start a new stack here, name this directory: ubx mcp --serve %s", cwd, cwd)
 }
 
-// loadServedSet is the served set the server starts with: servedRoots,
+// loadServedSet is the served set the server starts with: servedPlaces,
 // each loaded by loadServedStacks. It never returns an empty set.
 func loadServedSet(serve []string, parts serverParts, warnOut io.Writer) (*servedStacks, error) {
-	roots, err := servedRoots(serve)
+	places, err := servedPlaces(serve)
 	if err != nil {
 		return nil, err
 	}
-	return loadServedStacks(roots, parts, warnOut)
+	return loadServedStacks(places, parts, warnOut)
 }
 
-// loadServedStacks resolves each served root. Its stack has its name from the
-// settings in the ledger, or else from .ubx/config, or else from what the ledger
-// has, since that name is the only handle an agent gets. A root whose ledger has
-// nothing in it is a new stack. It has the name that --serve gives it, and one
-// can be without until it is planned (mcp_new_stack.go). Two roots naming the same
+// loadServedStacks resolves each value of --serve. A stack has its name from the
+// settings in its ledger, or else from .ubx/config, or else from what the ledger
+// has, since that name is the only handle an agent gets. One whose ledger has
+// nothing in it is new. It has the name that --serve gives it, and one
+// can be without until it is planned (mcp_new_stack.go). Two ledgers naming the same
 // stack are refused rather than one silently shadowing the other, and so is any
 // ledger that holds more than its one stack (checkServedLedgers).
-func loadServedStacks(roots []string, parts serverParts, warnOut io.Writer) (*servedStacks, error) {
+//
+// No message has a value of --serve as it was given: an address can have a login.
+func loadServedStacks(serve []string, parts serverParts, warnOut io.Writer) (*servedStacks, error) {
 	out := newServedStacks(parts)
-	for _, r := range roots {
-		given, dir := serveArg(r)
-		root, bare, err := resolveStackRoot(dir)
+	for _, v := range serve {
+		given, where := serveArg(v)
+		at, bare, err := resolveServed(where)
 		if err != nil {
-			return nil, fmt.Errorf("--serve %s: %w", r, err)
+			return nil, fmt.Errorf("--serve: %w", err)
 		}
-		file, err := loadConfigResolvedFromDir(root, warnOut)
+		file, err := at.file(warnOut)
 		if err != nil {
-			return nil, fmt.Errorf("--serve %s: %w", r, err)
+			return nil, fmt.Errorf("--serve %s: %w", at, err)
 		}
-		name, err := nameFromLedger(context.Background(), root, file.Config, parts)
-		local := parts.Ledger == nil && !file.Config.Ledger.remote()
-		if given != "" && name != "" && given != name {
-			return nil, fmt.Errorf("--serve %s: the stack at %s is called %q, and not %q. A stack keeps its name, so leave the name out, or name the directory that you mean", r, root, name, given)
-		}
-		if name == "" && err == nil && local { // the ledger has nothing in it
-			if err := checkNewRoot(root); err != nil {
-				return nil, fmt.Errorf("--serve %s: %w", r, err)
+		name, err := nameFromLedger(context.Background(), at, file.Config, parts)
+		switch {
+		case given != "" && name != "" && given != name:
+			return nil, fmt.Errorf("--serve %s: the stack there is called %q, and not %q. A stack keeps its name, so leave the name out, or name the ledger that you mean", at, name, given)
+		case name == "" && err != nil && given == "":
+			return nil, fmt.Errorf("--serve %s: the ledger could not be asked for the name of its stack: %w. To start without asking, give the name: --serve <name>=%s", at, err, at)
+		case name == "" && err != nil, name == "" && given != "" && parts.Ledger != nil:
+			name = given // each call opens the ledger, and says what is wrong
+		case name == "" && parts.Ledger != nil:
+			return nil, fmt.Errorf("--serve %s: nothing says what the stack is called. Give it its name: --serve <name>=%s", at, at)
+		case name == "": // the ledger has nothing in it
+			if err := checkNewRoot(at); err != nil {
+				return nil, fmt.Errorf("--serve %s: %w", at, err)
 			}
 			if given == "" {
 				if out.unnamed != nil {
-					return nil, fmt.Errorf("--serve: %s and %s are both new stacks, and nothing says which is which. Give them their names: --serve <name>=%s --serve <name>=%s", out.unnamed.root, root, out.unnamed.root, root)
+					return nil, fmt.Errorf("--serve: %s and %s are both new stacks, and nothing says which is which. Give them their names: --serve <name>=%s --serve <name>=%s", out.unnamed.at, at, out.unnamed.at, at)
 				}
-				out.unnamed = &unnamedRoot{root: root, file: file}
+				out.unnamed = &unnamedRoot{at: at, file: file}
 				continue
 			}
 			if err := checkNewStackName(given); err != nil {
-				return nil, fmt.Errorf("--serve %s: %w", r, err)
+				return nil, fmt.Errorf("--serve %s: %w", at, err)
 			}
 			name = given
 		}
-		switch {
-		case name == "" && err != nil:
-			return nil, fmt.Errorf("stack root %s: its .ubx/config names no stack, and its ledger could not be asked for the name: %w", root, err)
-		case name == "" && file.Config.Ledger.remote():
-			return nil, fmt.Errorf("stack root %s: its .ubx/config names no stack. Set `stack = \"<name>\"` there: a ledger in a remote store can't be opened without the name", root)
-		case name == "":
-			return nil, fmt.Errorf("stack root %s: its .ubx/config names no stack. Set `stack = \"<name>\"` there: an agent addresses a served stack by that name and never by path", root)
-		}
 		if prev, ok := out.byName[name]; ok {
-			return nil, fmt.Errorf("--serve: stack %q is named by both %s and %s", name, prev.Root, root)
+			return nil, fmt.Errorf("--serve: stack %q is named by both %s and %s", name, prev.at, at)
 		}
-		out.byName[name] = &servedStack{Name: name, Root: root, file: file, set: out, bare: bare}
+		out.byName[name] = &servedStack{Name: name, at: at, file: file, set: out, bare: bare}
 	}
 	if err := out.checkServedLedgers(context.Background(), warnOut); err != nil {
 		return nil, fmt.Errorf("--serve: %w", err)
@@ -216,7 +216,7 @@ func (s *servedStacks) names() []string {
 // started without --serve. stacks says it too, rather than listing
 // nothing: an empty list reads as a server that is configured and holds
 // no stacks, and the agent cannot tell the two apart (UBI-322).
-var errNothingServed = errors.New("this server serves no stacks. It has to be started with `ubx mcp --serve <directory>`, once per stack; ask the person who configured it to add one")
+var errNothingServed = errors.New("this server serves no stacks. It has to be started with `ubx mcp --serve <directory or address of its ledger>`, once per stack; ask the person who configured it to add one")
 
 // named returns the served stack that has the name, or nil.
 func (s *servedStacks) named(name string) *servedStack {
@@ -238,79 +238,46 @@ func (s servedScope) Allow(stack, ref string) error {
 		if st.ownsLedger(ref) {
 			return nil
 		}
-		own := "its own ledger"
-		if address, err := st.ledgerAddress(); err == nil {
-			own = "its own ledger, ledger_dir " + address
-		}
-		return fmt.Errorf("that is not stack %s's ledger. Served stacks: %s. A served stack is read only from %s", stack, names, own)
+		return fmt.Errorf("that is not stack %s's ledger. Served stacks: %s. A served stack is read only from its own ledger, ledger_dir %s", stack, names, st.at)
 	}
-	// ref is offered as the root to serve only when it is not one
+	// ref is offered as what to serve only when it is not served
 	// already: serving it again would not serve this stack.
-	root := "<its stack root>"
+	root := "<its ledger>"
 	if !strings.Contains(ref, "://") && !s.servesRoot(ref) {
 		root, _ = filepath.Abs(ref)
 	}
 	return fmt.Errorf("%q is not a stack this server serves. Served stacks: %s. To reference it, the person running the server has to serve it too, by adding --serve %s where this server is started", stack, names, root)
 }
 
-// servesRoot reports whether dir is a served stack's root.
+// servesRoot reports whether the ledger of a served stack is in dir.
 func (s *servedStacks) servesRoot(dir string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.unnamed != nil && realPath(s.unnamed.root) == realPath(dir) {
+	if s.unnamed != nil && s.unnamed.at.in(dir) {
 		return true
 	}
 	for _, st := range s.byName {
-		if realPath(st.Root) == realPath(dir) {
+		if st.at.in(dir) {
 			return true
 		}
 	}
 	return false
 }
 
-// ledgerAddress is the address of st's ledger as an agent gets it and as
-// a $cross takes it for ledger_dir: the root of a git-local stack, or the
-// stack's own address in its remote store, without any credentials
-// (UBI-336).
-func (st *servedStack) ledgerAddress() (string, error) {
-	if !st.remoteStore() {
-		return st.Root, nil
-	}
-	addr, err := ledgerstore.WithoutCredentials(st.file.Config.Ledger.Store)
-	if err != nil {
-		return "", err
-	}
-	return ledgerstore.WithStack(addr, st.Name)
-}
-
 // ownsLedger reports whether ref, a ledger address as core.OpenRef takes
-// it, is st's own ledger: for a git-local stack the same files, for a
-// remote one the same store and prefix, once opened, with or without the
-// credentials st's config has in the address (ledgerAddress).
+// it, is st's own ledger: for one in a directory the same files, for a
+// remote one the same store and prefix, once opened, whatever login either
+// address has.
 func (st *servedStack) ownsLedger(ref string) bool {
 	if strings.Contains(ref, "://") {
-		if !st.remoteStore() {
-			return false
-		}
-		want, err := ledgerstore.CanonicalAddress(ref)
-		if err != nil {
-			return false
-		}
-		addr, err := ledgerstore.WithStack(st.file.Config.Ledger.Store, st.Name)
-		if err != nil {
-			return false
-		}
-		if got, err := ledgerstore.CanonicalAddress(addr); err == nil && got == want {
-			return true
-		}
-		addr, err = st.ledgerAddress()
-		if err != nil {
-			return false
-		}
-		got, err := ledgerstore.CanonicalAddress(addr)
-		return err == nil && got == want
+		return st.at.remote() && sameLedgerAddress(st.at.address, ref)
 	}
-	return !st.remoteStore() && sameGitLedger(st.Root, ref)
+	return !st.at.remote() && sameGitLedger(st.at.dir, ref)
+}
+
+// in reports whether at is the directory dir.
+func (at ledgerPlace) in(dir string) bool {
+	return !at.remote() && realPath(at.dir) == realPath(dir)
 }
 
 // sameGitLedger reports whether two directories hold one git-local
@@ -328,10 +295,6 @@ func sameGitLedger(a, b string) bool {
 	}
 	return true
 }
-
-// remoteStore reports whether st's ledger lives in a remote store rather
-// than in its root, the same test openLedgerForStack makes.
-func (st *servedStack) remoteStore() bool { return st.file.Config.Ledger.remote() }
 
 // realPath is p absolute, cleaned and with symlinks resolved where it
 // exists, so two spellings of one directory compare equal.
@@ -440,8 +403,8 @@ type stacksJSON struct {
 
 type stackEntryJSON struct {
 	Name      string   `json:"name"`
-	Root      string   `json:"root"`
-	Ledger    string   `json:"ledger"` // what a $cross takes as ledger_dir (ledgerAddress)
+	Root      string   `json:"root,omitempty"` // not for a ledger in a remote store
+	Ledger    string   `json:"ledger"`         // what a $cross takes as ledger_dir
 	Head      string   `json:"head"`
 	Resources []string `json:"resources"`
 	// Destroyed is present, even when empty, exactly when the call asked
@@ -469,13 +432,13 @@ const stacksToolDescription = "List the stacks this server serves, with each one
 	"With include_destroyed, each stack also lists the addresses that are gone and the proposal that destroyed each, which why explains; a destroy that has not been applied does not count. " +
 	"To use a value from another served stack in a plan, write this in place of the value in a resource's config: " + crossExample + ". " +
 	"<ledger> is that stack's ledger as given here, the rest of \"to\" is one of its live addresses, and state on that address shows its attributes. " +
-	"ledger is the stack's root, or its address in a remote store, and either is read the same way from any stack here. It never contains credentials: any in the configured address are left out. " +
+	"ledger is the directory that has the stack's ledger, or its address in a remote store, and either is read the same way from any stack here. It never contains credentials: any in the address that this server was given are left out. root is that directory too, and a ledger in a remote store has none. " +
 	"A $cross in a plan may read only these stacks, each from its own ledger, and a pending plan whose cross-stack pin names any other stack or ledger cannot be approved. " +
 	"The one exception: a destroy also reads the ledgers this stack's own settings list as known_dependents, only to refuse a destroy that would orphan something there. " +
 	"A stack is served only from a ledger that holds that stack and no other. If a stack's ledger comes to hold another stack's proposals, every call that opens it is refused, " +
 	"and so is a $cross or pin that reads it; no tool can change that, so tell the person who runs this server. " +
 	"A stack with new set to true has nothing in its ledger yet, and next says how it begins: plan with settings comes first, and until a human has approved that every other tool refuses it in the same words. " +
-	"Its name is empty if nobody has said one: the stack in that plan names it, for good once it is approved. Nothing is written to its root before that. " +
+	"Its name is empty if nobody has said one: the stack in that plan names it, for good once it is approved. Nothing is written to its ledger before that. " +
 	"Call this first: a modify or destroy in plan has to name an address that exists."
 
 func registerStacksTool(server *mcp.Server, served *servedStacks) {
@@ -483,20 +446,20 @@ func registerStacksTool(server *mcp.Server, served *servedStacks) {
 		Name:        "stacks",
 		Description: stacksToolDescription,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in stacksToolInput) (*mcp.CallToolResult, any, error) {
-		root, called, err := served.newRoot(ctx)
+		at, called, err := served.newRoot(ctx)
 		if err != nil {
 			return nil, nil, err
 		}
 		out := stacksJSON{Format: jsonFormatVersion, Stacks: []stackEntryJSON{}}
-		if root != "" {
-			says, err := newStackSays(ctx, "", root, called)
+		if at != nil {
+			says, err := newStackSays(ctx, "", *at, called)
 			if err != nil {
 				return nil, nil, err
 			}
-			out.Stacks = append(out.Stacks, stackEntryJSON{Root: root, Ledger: root, Resources: []string{}, New: true, Next: says})
+			out.Stacks = append(out.Stacks, stackEntryJSON{Root: at.dir, Ledger: at.String(), Resources: []string{}, New: true, Next: says})
 		}
 		names := served.names()
-		if len(names) == 0 && root == "" {
+		if len(names) == 0 && at == nil {
 			return nil, nil, errNothingServed
 		}
 		for _, name := range names {
@@ -523,10 +486,6 @@ func registerStacksTool(server *mcp.Server, served *servedStacks) {
 // both lists describe one moment. AddressesAt lists what Fleet does, which
 // is what state and scan list, and FoldState finds each one (UBI-336).
 func stackEntry(ledger *core.Ledger, st *servedStack, includeDestroyed bool) (*stackEntryJSON, error) {
-	address, err := st.ledgerAddress()
-	if err != nil {
-		return nil, err
-	}
 	head, err := ledger.Head()
 	if err != nil {
 		return nil, err
@@ -535,7 +494,7 @@ func stackEntry(ledger *core.Ledger, st *servedStack, includeDestroyed bool) (*s
 	if err != nil {
 		return nil, err
 	}
-	entry := &stackEntryJSON{Name: st.Name, Root: st.Root, Ledger: address, Head: head, Resources: []string{}}
+	entry := &stackEntryJSON{Name: st.Name, Root: st.at.dir, Ledger: st.at.String(), Head: head, Resources: []string{}}
 	if includeDestroyed {
 		entry.Destroyed = []destroyedJSON{}
 	}
@@ -862,7 +821,7 @@ func startServing(serve []string, approvalListen string, errOut io.Writer) (*ser
 	}
 	serving := served.names()
 	if served.unnamed != nil {
-		serving = append(serving, "a new stack at "+served.unnamed.root+", which has no name yet")
+		serving = append(serving, "a new stack at "+served.unnamed.at.String()+", which has no name yet")
 	}
 	fmt.Fprintf(errOut, "ubx mcp: approval page at %s, serving %s\n", page.URL(), strings.Join(serving, ", "))
 	return served, page, nil

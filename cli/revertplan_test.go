@@ -43,7 +43,7 @@ func acceptRevertPlanProposalIn(t *testing.T, l *core.Ledger, ledgerDir string) 
 	t.Helper()
 	proposalPath := filepath.Join(t.TempDir(), "revert.json")
 	writeFile(t, proposalPath, onLedger(t, l, revertPlanProposal))
-	acceptOut, err := runUbx(t, nil, "accept", proposalPath, "--ledger-dir", ledgerDir)
+	acceptOut, err := runUbx(t, nil, "accept", proposalPath, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx accept: %v\noutput: %s", err, acceptOut)
 	}
@@ -54,7 +54,7 @@ func TestRevertPlan_PrintsHumanReadablePlan(t *testing.T) {
 	ledgerDir := t.TempDir()
 	id := acceptRevertPlanProposal(t, ledgerDir)
 
-	out, err := runUbx(t, nil, "revert-plan", id, "--ledger-dir", ledgerDir)
+	out, err := runUbx(t, nil, "revert-plan", id, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx revert-plan: %v\noutput: %s", err, out)
 	}
@@ -82,7 +82,7 @@ func TestRevertPlan_RejectsNonDriftRevertKind(t *testing.T) {
 	ledgerDir := t.TempDir()
 	id := acceptDriftAdoptProposal(t, ledgerDir) // kind drift_adopt
 
-	_, err := runUbx(t, nil, "revert-plan", id, "--ledger-dir", ledgerDir)
+	_, err := runUbx(t, nil, "revert-plan", id, "--ledger", ledgerDir)
 	if err == nil {
 		t.Fatal("expected revert-plan to refuse a non-drift_revert proposal")
 	}
@@ -108,7 +108,7 @@ func TestRevertPlan_RejectsUnacceptedProposal(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := runUbx(t, nil, "revert-plan", p.ID, "--ledger-dir", ledgerDir)
+	_, err := runUbx(t, nil, "revert-plan", p.ID, "--ledger", ledgerDir)
 	if err == nil {
 		t.Fatal("expected revert-plan to refuse an unaccepted proposal")
 	}
@@ -167,7 +167,7 @@ func acceptDriftAdoptProposal(t *testing.T, ledgerDir string) string {
 	t.Helper()
 	proposalPath := filepath.Join(t.TempDir(), "drift.json")
 	writeFile(t, proposalPath, onItsLedger(t, ledgerDir, driftAdoptProposal))
-	acceptOut, err := runUbx(t, nil, "accept", proposalPath, "--ledger-dir", ledgerDir)
+	acceptOut, err := runUbx(t, nil, "accept", proposalPath, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx accept: %v\noutput: %s", err, acceptOut)
 	}

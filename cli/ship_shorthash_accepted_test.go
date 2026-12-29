@@ -26,15 +26,15 @@ func TestShip_ShortHash_AlreadyAcceptedProposal_ResolvesAgainstLedger(t *testing
 
 	adoptOut, err := runUbx(t, env, "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "payments", "--type", "fake_widget", "--name", "old-widget",
+		"--type", "fake_widget", "--name", "old-widget",
 		"--lookup", `{"id":"old-widget"}`,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--out", filepath.Join(ledgerDir, "adopt.json"),
 	)
 	if exitCode(err) != 1 {
 		t.Fatalf("ubx scan (adopt): %v\noutput: %s", err, adoptOut)
 	}
-	if _, err := runUbx(t, env, "accept", filepath.Join(ledgerDir, "adopt.json"), "--ledger-dir", ledgerDir); err != nil {
+	if _, err := runUbx(t, env, "accept", filepath.Join(ledgerDir, "adopt.json"), "--ledger", ledgerDir); err != nil {
 		t.Fatalf("ubx accept (adopt): %v", err)
 	}
 
@@ -47,19 +47,19 @@ func TestShip_ShortHash_AlreadyAcceptedProposal_ResolvesAgainstLedger(t *testing
 	// Accept the destroy SEPARATELY (not via ship's own inline-accept
 	// fallback) -- this is what prunes the plan file, exactly the
 	// "already-accepted, no plan file left" state the real bug needs.
-	acceptOut, err := runUbx(t, env, "accept", planHash, "--ledger-dir", ledgerDir, "--confirm-destroys")
+	acceptOut, err := runUbx(t, env, "accept", planHash, "--ledger", ledgerDir, "--confirm-destroys")
 	if err != nil {
 		t.Fatalf("ubx accept (destroy): %v\noutput: %s", err, acceptOut)
 	}
 	fullID := mustExtractID(t, acceptOut)
-	if _, statErr := readPlanFile(ledgerDir, planHash); statErr == nil {
+	if _, statErr := readPlanFile(inDir(ledgerDir), planHash); statErr == nil {
 		t.Fatalf("expected the plan file to be pruned after accept, but it still reads back")
 	}
 
 	// THE bug: ship this already-accepted proposal by a short hash, not
 	// its full 64-char ID.
 	shortHash := fullID[:12]
-	shipOut, err := runUbx(t, env, "ship", shortHash, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+	shipOut, err := runUbx(t, env, "ship", shortHash, "--provider", fakeProviderBinary, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx ship %s: expected success, got err=%v\noutput: %s\n\n"+
 			"this is the exact bug: an already-accepted proposal's plan file is pruned, "+

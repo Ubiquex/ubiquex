@@ -50,7 +50,7 @@ func runPlanWithShowDefaultsDraft(t *testing.T, ledgerDir string, extraArgs ...s
 
 	args := append([]string{
 		"plan", intentPath,
-		"--provider", fakeProviderBinary, "--ledger-dir", ledgerDir,
+		"--provider", fakeProviderBinary, "--ledger", ledgerDir,
 	}, extraArgs...)
 	return runUbx(t, env, args...)
 }
@@ -106,7 +106,7 @@ func TestPlan_ShowDefaults_ConfigFalse_CollapsesToOneLine(t *testing.T) {
 	// UBI-72: display toggle only -- the saved plan file still carries
 	// the full assumption/default text regardless of what rendered.
 	hash := mustExtractPlanHash(t, ledgerDir, out)
-	_, p, err := resolvePlanHash(ledgerDir, hash)
+	_, p, err := resolvePlanHash(inDir(ledgerDir), hash)
 	if err != nil {
 		t.Fatalf("resolvePlanHash: %v", err)
 	}
@@ -211,7 +211,7 @@ func TestPlan_ShowDefaults_TTY_CollapsedLineIsPurple_NOCOLORStripsIt(t *testing.
 
 	out, err := runUbxTTY(t, "", []string{"FAKEPROVIDER_MODE=ok-v6", "NO_COLOR="},
 		"plan", intentPath,
-		"--provider", fakeProviderBinary, "--ledger-dir", ledgerDir,
+		"--provider", fakeProviderBinary, "--ledger", ledgerDir,
 	)
 	if err != nil {
 		t.Fatalf("ubx plan: %v\noutput: %s", err, out)
@@ -226,7 +226,7 @@ func TestPlan_ShowDefaults_TTY_CollapsedLineIsPurple_NOCOLORStripsIt(t *testing.
 
 	noColorOut, err := runUbxTTY(t, "", []string{"FAKEPROVIDER_MODE=ok-v6", "NO_COLOR=1"},
 		"plan", intentPath,
-		"--provider", fakeProviderBinary, "--ledger-dir", ledgerDir,
+		"--provider", fakeProviderBinary, "--ledger", ledgerDir,
 	)
 	if err != nil {
 		t.Fatalf("ubx plan (NO_COLOR): %v\noutput: %s", err, noColorOut)

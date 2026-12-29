@@ -7,12 +7,12 @@ import (
 	"strings"
 )
 
-// A ledger's address, as .ubx/config's [ledger] table and a $cross name
-// it, is a directory or a store URI. A store URI can have credentials in
-// it. They are needed, if at all, to open the ledger, and nowhere else: a
-// proposal records a ledger address for good, and an error or a tool
-// result shows it to an agent (UBI-340). So what is recorded or shown is
-// always WithoutCredentials or LedgerName of what is opened.
+// A ledger's address, as --ledger, a $cross and a known dependent name it, is a
+// directory or a store URI. A store URI can have credentials in it. They are
+// needed, if at all, to open the ledger, and nowhere else: a proposal records a
+// ledger address for good, and an error or a tool result shows it to an agent
+// (UBI-340). So what is recorded or shown is always WithoutCredentials or
+// LedgerName of what is opened.
 
 // keptParams are the query parameters WithoutCredentials keeps: what the
 // s3, gs and azblob drivers and blob.OpenBucket read to find a bucket and
@@ -141,8 +141,8 @@ func LedgerName(ref string) string {
 	return StoreName(ref)
 }
 
-// StoreName is LedgerName for an address known to be a store's, as
-// [ledger] store is: one that is not a URI is not taken for a directory.
+// StoreName is LedgerName for an address known to be a store's: one that is not
+// a URI is not taken for a directory.
 func StoreName(storeURI string) string {
 	safe, err := WithoutCredentials(storeURI)
 	if err != nil {
@@ -160,13 +160,10 @@ func RecordedLedgerAddress(ref string) (string, error) {
 	return WithoutCredentials(ref)
 }
 
-// WithStack appends stack as a further path segment onto baseStoreURI,
-// matching ubiquex-knowledge/records/retired/architecture.md's own addressing rule (`<base store>/
-// <stack>/`, derived, never separately configured). baseStoreURI is
-// whatever a stack's own `.ubx/config` `[ledger]` `store` key names. Its
-// query, if it has one, stays after the path.
-func WithStack(baseStoreURI, stack string) (string, error) {
-	u, err := url.Parse(baseStoreURI)
+// WithStack is the address of stack's ledger under base, an address that has the
+// ledgers of several stacks. A query stays after the path.
+func WithStack(base, stack string) (string, error) {
+	u, err := url.Parse(base)
 	if err != nil || u.Scheme == "" || u.Opaque != "" {
 		return "", errStoreURI
 	}
@@ -178,29 +175,56 @@ func WithStack(baseStoreURI, stack string) (string, error) {
 	return u.String(), nil
 }
 
-// StackAddress is the address of stack's ledger under base, which may be a
-// store URI or, in [ledger.external], a directory.
-func StackAddress(base, stack string) (string, error) {
-	if !looksLikeStoreURI(base) {
-		return strings.TrimSuffix(base, "/") + "/" + stack + "/", nil
+// splitStack undoes WithStack. It is false for an address without a path, which
+// has nothing beside it.
+func splitStack(address string) (base, stack string, ok bool) {
+	u, err := url.Parse(address)
+	if err != nil || u.Scheme == "" || u.Opaque != "" {
+		return "", "", false
+	}
+	path := strings.Trim(u.Path, "/")
+	if path == "" {
+		return "", "", false
+	}
+	at := strings.LastIndex(path, "/") + 1
+	stack = path[at:]
+	u.Path = "/" + path[:at]
+	return u.String(), stack, true
+}
+
+// StackAddress is the address of stack's ledger beside l, for opening it: it has
+// the login that l's has. It is "" if l is in a directory, or in a store and
+// nothing says that others are beside it.
+func (l *Ledger) StackAddress(stack string) (string, error) {
+	base, _, ok := splitStack(l.address)
+	if !ok {
+		return "", nil
 	}
 	return WithStack(base, stack)
 }
 
-// StackAddress is the address l's own configuration gives for stack's
-// ledger: under its [ledger.external] entry if there is one, and under l's
-// base store if not. It is "" if there is neither. It is for opening that
-// ledger, so it has whatever credentials are configured.
-func (l *Ledger) StackAddress(stack string) (string, error) {
-	if base, ok := l.externalStacks[stack]; ok && base != "" {
-		return StackAddress(base, stack)
-	} else if ok {
-		return "", nil
+// WithLogin is ref with the login of l's own address, if ref has none and is
+// beside l or is l. What a proposal records has none (RecordedLedgerAddress),
+// and a store may need it.
+func (l *Ledger) WithLogin(ref string) string {
+	if !looksLikeStoreURI(ref) {
+		return ref
 	}
-	if l.baseStore == "" {
-		return "", nil
+	base, _, ok := splitStack(l.address)
+	refBase, stack, refOK := splitStack(ref)
+	if !ok || !refOK {
+		return ref
 	}
-	return WithStack(l.baseStore, stack)
+	own, _, err := SplitCredentials(base)
+	theirs, has, refErr := SplitCredentials(refBase)
+	if err != nil || refErr != nil || len(has) > 0 || own != theirs {
+		return ref
+	}
+	with, err := WithStack(base, stack)
+	if err != nil {
+		return ref
+	}
+	return with
 }
 
 // ErrCredentialsInProposal refuses a proposal that would record

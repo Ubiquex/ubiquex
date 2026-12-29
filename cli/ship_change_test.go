@@ -57,7 +57,7 @@ func TestResolveAcceptShip_CreateChain_RealFakeProvider(t *testing.T) {
 	resolvedPath := filepath.Join(ledgerDir, "resolved.json")
 	resolveOut, err := runUbx(t, env, "resolve", intentPath,
 		"--provider", fakeProviderBinary,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--out", resolvedPath,
 	)
 	if err != nil {
@@ -67,7 +67,7 @@ func TestResolveAcceptShip_CreateChain_RealFakeProvider(t *testing.T) {
 		t.Fatalf("expected a 2-create summary, got: %s", resolveOut)
 	}
 
-	acceptOut, err := runUbx(t, env, "accept", resolvedPath, "--ledger-dir", ledgerDir)
+	acceptOut, err := runUbx(t, env, "accept", resolvedPath, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx accept: %v\noutput: %s", err, acceptOut)
 	}
@@ -75,7 +75,7 @@ func TestResolveAcceptShip_CreateChain_RealFakeProvider(t *testing.T) {
 
 	shipOut, err := runUbx(t, env, "ship", changeID,
 		"--provider", fakeProviderBinary,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 	)
 	if err != nil {
 		t.Fatalf("ubx ship: %v\noutput: %s", err, shipOut)

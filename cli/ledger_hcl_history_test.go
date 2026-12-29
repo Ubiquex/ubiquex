@@ -192,7 +192,7 @@ func TestLedger_HCLBlueprintCallHistoryStillReads(t *testing.T) {
 		}
 	}
 
-	out, err := runUbx(t, nil, "verify", "--ledger-dir", ledgerDir)
+	out, err := runUbx(t, nil, "verify", "--ledger", ledgerDir)
 	if err != nil || !strings.Contains(out, "chain: intact") {
 		t.Fatalf("ubx verify: %v\n%s", err, out)
 	}

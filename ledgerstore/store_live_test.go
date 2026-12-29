@@ -79,7 +79,7 @@ func buildLockprobe(t *testing.T) string {
 func liveTestPrefixFor(t *testing.T, bucketURI string) string {
 	t.Helper()
 	unique := fmt.Sprintf("ledgerstore-conformance/%d-%s", time.Now().UnixNano(), strings.ReplaceAll(t.Name(), "/", "-"))
-	storeURI, err := WithStack(bucketURI, unique)
+	storeURI, err := core.WithStack(bucketURI, unique)
 	if err != nil {
 		t.Fatalf("WithStack: %v", err)
 	}

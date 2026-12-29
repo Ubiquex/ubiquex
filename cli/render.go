@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -31,8 +32,7 @@ import (
 // (resolver.ApplyOverrides), so it outlived blueprints (ADR 0008).
 func newRenderCmd() *cobra.Command {
 	var (
-		ledgerDir       string
-		stack           string
+		ledgerFlag      string
 		fromDrift       string
 		syncOverrides   bool
 		providerPath    string
@@ -60,27 +60,26 @@ func newRenderCmd() *cobra.Command {
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("render: %w", err)}
 			}
-			ledger, closeLedger, cfg, err := openStack(cmd.Context(), cmd, ledgerDir, stack, file)
+			at, ledger, closeLedger, cfg, err := openStack(cmd.Context(), cmd, ledgerFlag, "", file)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("render: %w", err)}
 			}
 			defer closeLedger()
-			applyStackDefault(cmd, &stack, cfg)
-			if stack == "" {
-				return &ExitCodeError{Code: 2, Err: errors.New("render: --stack is required -- override generation always covers exactly one stack")}
+			stack, err := stackOf(ledger, at, cfg)
+			if err != nil {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("render: %w", err)}
 			}
 			applyProviderDefaults(cmd, &providerPath, &source, &providerVersion, cfg)
 			if err := applyProviderConfigDefault(cmd, &providerConfig, cfg); err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("render: %w", err)}
 			}
 
-			return runRenderOverrideGeneration(cmd, cmd.OutOrStdout(), ledger, cfg, ledgerDir, stack, fromDrift,
+			return runRenderOverrideGeneration(cmd, cmd.OutOrStdout(), cmp.Or(at.dir, "."), ledger, cfg, stack, fromDrift,
 				providerPath, source, providerVersion, providerConfig, timeout)
 		},
 	}
 
-	cmd.Flags().StringVar(&ledgerDir, "ledger-dir", ".", "root directory containing ledger/ and .ubx/")
-	cmd.Flags().StringVar(&stack, "stack", "", "which stack -- required (override generation always covers exactly one stack)")
+	addLedgerFlag(cmd, &ledgerFlag)
 	cmd.Flags().StringVar(&fromDrift, "from-drift", "", "generate a single override statement for one drifted resource's own address, in the calling stack's own SDK language (mutually exclusive with --sync-overrides)")
 	cmd.Flags().BoolVar(&syncOverrides, "sync-overrides", false, "walk the whole stack's drift and generate an override statement for every drifted resource, in the calling stack's own SDK language (mechanical, zero AI)")
 	cmd.Flags().StringVar(&providerPath, "provider", "", "path to the provider binary (mutually exclusive with --source)")
@@ -94,9 +93,10 @@ func newRenderCmd() *cobra.Command {
 func runRenderOverrideGeneration(
 	cmd *cobra.Command,
 	outWriter io.Writer,
+	dir string, // that has the stack's program
 	ledger *core.Ledger,
 	cfg *Config,
-	ledgerDir, stack, fromDrift string,
+	stack, fromDrift string,
 	providerPath, source, providerVersion, providerConfig string,
 	timeout time.Duration,
 ) error {
@@ -137,12 +137,12 @@ func runRenderOverrideGeneration(
 	}
 	sort.Slice(drifted, func(i, j int) bool { return drifted[i].Address.String() < drifted[j].Address.String() })
 
-	candidates, derr := autodetectMedium(ledgerDir)
+	candidates, derr := autodetectMedium(dir)
 	if derr != nil {
 		return &ExitCodeError{Code: 2, Err: fmt.Errorf("render: auto-detecting the calling stack's own authoring medium: %w", derr)}
 	}
 	if len(candidates) != 1 {
-		return &ExitCodeError{Code: 2, Err: fmt.Errorf("render: requires exactly one authoring medium file in %s to auto-detect against, found %d -- this command generates syntax for the stack's OWN source, which must be unambiguous", ledgerDir, len(candidates))}
+		return &ExitCodeError{Code: 2, Err: fmt.Errorf("render: requires exactly one authoring medium file in %s to auto-detect against, found %d -- this command generates syntax for the stack's OWN source, which must be unambiguous", dir, len(candidates))}
 	}
 	medium, merr := overrideMediumFromDetected(candidates[0])
 	if merr != nil {

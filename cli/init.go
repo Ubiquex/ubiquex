@@ -2,7 +2,9 @@ package cli
 
 import (
 	"bufio"
+	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,304 +15,247 @@ import (
 	"github.com/ubiquex/ubiquex/core"
 )
 
-// docsConfigRef is the one place this file names where the full,
-// annotated key encyclopedia actually lives (UBI-59: it moved to
-// cli/config.mdx -- `ubx init`'s own generated output, and its `--full`
-// mode, both point here instead of re-documenting every key inline).
-// docsConfigRef is what `ubx init` prints and writes into the generated
-// config's own comment, so it is the first documentation link most users
-// ever follow.
-//
-// It pointed at github.com/Ubiquex/ubiquex-docs, the retired Mintlify
-// repo, which serves nothing and is now archived. The live site is
-// docs.ubiquex.io (served from ubx-docs-users), and pointing at a docs
-// site rather than at a source repo is the right shape regardless of
-// which repo is current: the URL a reader is handed should be the one
-// that renders the page.
-const docsConfigRef = "https://docs.ubiquex.io/cli-reference/config"
+// mcpDocs is what `ubx init` points at for the other way to work with ubx.
+const mcpDocs = "https://docs.ubiquex.io/integrations/mcp"
 
 // orWithAnAgent is the other next step: the same change, proposed by an agent.
-const orWithAnAgent = "or have an AI agent propose changes: connect it to `ubx mcp` -- see https://docs.ubiquex.io/integrations/mcp"
+const orWithAnAgent = "or have an AI agent propose changes: connect it to `ubx mcp` -- see " + mcpDocs
 
-// ubxProviderNamespace is the namespace ubx publishes its own pinned,
-// vendor-sourced provider schemas under. A source in this namespace is a
-// dynamic provider and belongs in [providers]; anything else is a
-// Terraform registry provider and belongs in [thirdparty_providers].
-const ubxProviderNamespace = "ubiquex"
-
-// newInitCmd is UBI-19's config bootstrapper -- a new verb, no
-// init-shaped command existed before this session
-// (ubiquex-knowledge/records/retired/architecture.md — Config defaults).
-//
-// UBI-59 (founder first-user test): the original version of this command
-// wrote pure documentation -- every key commented out, four overlapping
-// provider shapes shown as equals with no guidance, rare keys getting the
-// most prose while the one thing every next step actually needs (a
-// provider) was buried. Default output now is a MINIMAL RUNNABLE config:
-// a real stack (from --stack, or the directory's own name), and a real
-// provider if one was given via flags or a short TTY prompt -- written
-// straight into the modern [thirdparty_providers]/[provider_configs] map (
-// ubiquex-knowledge/records/retired/architecture.md §Multi-provider stacks) never the legacy singular
-// [provider]/[provider_config] shape, which a brand-new user has no
-// reason to ever see. `--full` restores the old exhaustive, annotated
-// encyclopedia (every key, real or commented) for whoever wants the full
-// reference inline instead of cli/config.mdx.
-//
-// --format defaults to "hcl" (UBI-32 Arc A: HCL is canonical -- "what
-// `ubx init` writes by default, what docs examples show,"
-// ubiquex-knowledge/records/retired/architecture.md's own "Config formats" section). This is a real,
-// deliberate behavior change from UBI-19's original default of an
-// extensionless TOML `.ubx/config`: the legacy name stays fully
-// supported for READING (third in configcascade.go's own discovery
-// order, forever), but `ubx init` itself now writes the canonical format
-// unless told otherwise.
+// newInitCmd is how a stack begins for somebody who has no agent (UBI-384). It
+// proposes the stack's first settings, the same ones that the plan tool of ubx mcp
+// proposes with the same words, and asks for the approval in the terminal. To
+// change them is the plan tool's.
 func newInitCmd() *cobra.Command {
 	var (
-		dir             string
-		force           bool
-		full            bool
-		format          string
-		stack           string
-		dynamicSource   string
-		source          string
-		providerVersion string
-		providerPath    string
-		providerConfig  string
-		region          string
-		resetLedger     bool
+		ledgerFlag  string
+		name        string
+		providers   []string
+		region      string
+		out         string
+		resetLedger bool
+		force       bool
 	)
 
 	cmd := &cobra.Command{
-		Use:   "init",
-		Short: "Write a minimal, runnable .ubx/config.<format> -- real stack + provider if given, a pointer to the full reference for everything else",
-		Long: `Write .ubx/config.<format>, the defaults file every ubx command reads (ubiquex-knowledge/records/retired/architecture.md — Config defaults
-and Config formats). Default output is minimal and runnable: stack (from --stack, or this directory's own name)
-and, if given, a provider -- written into the modern [thirdparty_providers]/[provider_configs] map, the same shape a
-multi-provider stack uses (never the legacy singular [provider]/[provider_config] table, which --provider's own
-local-binary-path escape hatch still writes for local/dev use -- see --provider below). Everything else
-(k8s_audit, ledger, intent) is left out of the default output entirely rather than shown
-commented -- see the full key reference at https://docs.ubiquex.io/cli-reference/config, or pass --full to
-get the old exhaustive, annotated file inline instead.
+		Use:   "init --name <stack> --provider <source>[@<version>]",
+		Short: "Begin a new stack: propose its first settings, and approve them in the terminal",
+		Long: `Proposes the first settings of a stack: its name, which it keeps for good, and the providers that it
+has. They are recorded in the stack's ledger once you approve them, and everything ubx does with the
+stack goes by them from then on. The ledger is a directory, or in a remote store, and it can be empty.
 
-If no provider is given by flag and this is a real terminal, a short prompt asks for one (registry source,
-version, optional region) -- press enter at the first prompt to skip and configure a provider later by hand.
+A provider without a version gets the newest one that there is. Nothing is downloaded or started for a
+provider before the settings are approved.
 
-Refuses to overwrite an existing config unless --force is given.`,
-		// init has no "finding" concept -- it either writes the file or it
+In a terminal this shows the settings and asks for a "yes". Without one it approves nothing: it writes
+the proposal for "ubx accept", and says where.
+
+Settings that a stack has already are changed with an agent, through the plan tool of "ubx mcp".`,
+		Example: `  ubx init --name payments --provider ubiquex/aws
+  ubx init --name payments --provider hashicorp/aws@6.60.0 --region eu-west-1
+  ubx init --ledger s3://acme-ledger/prod/payments/ --name payments --provider ubiquex/aws`,
+		Args: cobra.NoArgs,
+		// init has no "finding" concept -- it either proposes settings or it
 		// doesn't (UBI-20 exit-code contract): 0 or 2 only.
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			at, err := ledgerForNew(cmd, ledgerFlag)
+			if err != nil {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("init: %w", err)}
+			}
 			if resetLedger {
-				return runResetLedger(cmd, dir, force)
-			}
-			if providerPath != "" && source != "" {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("init: --provider and --source are mutually exclusive")}
-			}
-			// All three write a different provider table, so at most one
-			// may be given. Named explicitly rather than folded into one
-			// message, so the error says which pair actually collided.
-			if dynamicSource != "" && source != "" {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("init: --dynamic-source and --source are mutually exclusive (--dynamic-source writes [providers], --source writes [thirdparty_providers])")}
-			}
-			if dynamicSource != "" && providerPath != "" {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("init: --dynamic-source and --provider are mutually exclusive")}
-			}
-			if dynamicSource != "" && providerVersion == "" {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("init: --dynamic-source requires --provider-version (explicit version pins only)")}
-			}
-			if source != "" && providerVersion == "" {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("init: --source requires --provider-version (explicit version pins only)")}
-			}
-			// A dynamic provider takes no provider-level configuration, so
-			// writing any is writing a config that cannot ship.
-			//
-			// ubx-provider-dynamic declares an empty provider schema block
-			// in every one of its servers and its ConfigureProvider is a
-			// no-op, so a [provider_configs] entry for a [providers] key is
-			// rejected by the encoder at the first Configure with
-			// `unsupported attribute`. That is the first read or apply, not
-			// plan, because plan never configures a provider -- so init
-			// accepted the flag and the failure waited until ship.
-			//
-			// Refused loudly here rather than accepted and dropped. A stack
-			// silently inheriting the snapshot's baked region is worse than
-			// being told it cannot choose one: the first is a wrong region
-			// nobody sees until it has built something somewhere
-			// unintended, the second is a sentence at init.
-			//
-			// --provider-config is refused on the same terms and not as an
-			// afterthought: --region's own help calls itself equivalent to
-			// --provider-config '{"region":"..."}', so refusing one and
-			// writing the other would be incoherent.
-			if dynamicSource != "" && (region != "" || providerConfig != "") {
-				given := "--region"
-				if region == "" {
-					given = "--provider-config"
-				} else if providerConfig != "" {
-					given = "--region/--provider-config"
+				if at.remote() {
+					return &ExitCodeError{Code: 2, Err: fmt.Errorf("init --reset-ledger: it works on a ledger in a directory, and %s is a remote store", at)}
 				}
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf(
-					"init: %s cannot be used with --dynamic-source: a ubx dynamic provider declares no provider-level configuration, "+
-						"and takes its region and credentials from the pinned snapshot's own [dynamic_providers.%s.auth] block, "+
-						"fixed when that snapshot was generated. A [provider_configs] entry here would be rejected by the provider "+
-						"at the first read or apply. Omit the flag; to run against different settings, pin a snapshot generated for them",
-					given, providerShortName(dynamicSource))}
+				return runResetLedger(cmd, at.dir, force)
 			}
-			if !cmd.Flags().Changed("format") {
-				userFormat, err := userGlobalInitFormat()
-				if err != nil {
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("init: %w", err)}
-				}
-				if userFormat != "" {
-					format = userFormat
-				}
-			}
-			var render func(configTemplateValues) string
-			switch {
-			case full && format == "hcl":
-				render = renderConfigTemplateFullHCL
-			case full && format == "toml":
-				render = renderConfigTemplateFullTOML
-			case full && format == "yaml":
-				render = renderConfigTemplateFullYAML
-			case format == "hcl":
-				render = renderConfigTemplateHCL
-			case format == "toml":
-				render = renderConfigTemplateTOML
-			case format == "yaml":
-				render = renderConfigTemplateYAML
-			default:
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("init: --format must be one of hcl, toml, yaml (got %q)", format)}
-			}
-
-			var providerConfigMap map[string]any
-			if providerConfig != "" {
-				if err := json.Unmarshal([]byte(providerConfig), &providerConfigMap); err != nil {
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("init: --provider-config: %w", err)}
-				}
-			}
-			if region != "" {
-				if providerConfigMap == nil {
-					providerConfigMap = map[string]any{}
-				}
-				providerConfigMap["region"] = region
-			}
-
-			// UBI-59: a provider is the one thing a brand-new config
-			// actually needs to be runnable -- if neither escape hatch
-			// (--provider path, --source registry) was given by flag, and
-			// this is a real terminal on both ends (not a hermetic test's
-			// bytes.Buffer/strings.Reader, not CI/scripted stdin), ask
-			// once, briefly, rather than write a config that immediately
-			// fails the first `ubx plan`. A non-interactive invocation
-			// with no provider flags gets exactly the old silent behavior
-			// -- no hang, no guess -- just a config with no provider yet.
-			// dynamicSource belongs in this guard alongside the other two.
-			// Without it, the exact command the SDK install tutorial gives
-			// -- `ubx init --dynamic-source ubiquex/aws --provider-version
-			// 3.0.0` -- prompted anyway, for a provider it had just been
-			// told, and sat there until stdin closed. The first command
-			// anyone runs, blocking on a question already answered.
-			if providerPath == "" && source == "" && dynamicSource == "" && isTerminal(cmd.InOrStdin()) && isTerminal(cmd.OutOrStdout()) {
-				promptedSource, promptedVersion, promptedConfig := promptForProvider(cmd)
-				// A ubx dynamic provider goes in [providers]; a Terraform
-				// registry one goes in [thirdparty_providers]. They are
-				// different tables read by different code, so the prompt
-				// has to choose, and the namespace is what distinguishes
-				// them: ubx publishes its own schemas under "ubiquex/".
-				if strings.HasPrefix(promptedSource, ubxProviderNamespace+"/") {
-					dynamicSource = promptedSource
-				} else {
-					source = promptedSource
-				}
-				providerVersion = promptedVersion
-				if promptedConfig != nil {
-					providerConfigMap = promptedConfig
-				}
-			}
-
-			if stack == "" {
-				stack = deriveStackFromDir(dir)
-			}
-
-			path := filepath.Join(dir, ".ubx", "config."+format)
-			if info, err := os.Stat(path); err == nil {
-				if info.IsDir() {
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("init: %s is a directory", path)}
-				}
-				if !force {
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("init: %s already exists (use --force to overwrite)", path)}
-				}
-			} else if !os.IsNotExist(err) {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("init: %w", err)}
-			} else if existing := pickConfigFile(dir); existing != "" && existing != path && !force {
-				// A real, live-found gotcha (UBI-32 Arc A): configFileCandidates'
-				// own discovery order means whichever of config.hcl/config.toml/
-				// config/config.yaml is found FIRST wins for a directory, entirely
-				// silently, if two happen to coexist there. Writing config.hcl
-				// into a directory that already has a working config.toml (or the
-				// legacy extensionless config) would either shadow that file's
-				// values outright (if the new one outranks it) or itself never be
-				// read at all (if it doesn't) -- both surprising enough to refuse
-				// loudly by default, matching this session's own "ambiguity
-				// rejected loudly, never guessed" standard for YAML strict mode.
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("init: %s already exists in this directory -- writing %s would create two config files with only one ever read per discovery order (config.hcl -> config.toml -> config -> config.yaml); use --format to match the existing file, or --force to write %s anyway", existing, path, path)}
-			}
-
-			values := configTemplateValues{
-				Stack:           stack,
-				DynamicSource:   dynamicSource,
-				Source:          source,
-				ProviderVersion: providerVersion,
-				ProviderPath:    providerPath,
-				ProviderConfig:  providerConfigMap,
-			}
-			content := render(values)
-
-			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			if err := proposeFirstSettings(cmd, at, name, providers, region, out); err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("init: %w", err)}
 			}
-			if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("init: %w", err)}
-			}
-
-			out := cmd.OutOrStdout()
-			st := newStyler(cmd)
-			fmt.Fprintf(out, "%s\n", st.Green(fmt.Sprintf("+ %s has been generated successfully", path)))
-			fmt.Fprintf(out, "%s\n", st.Dim(fmt.Sprintf("    see %s", docsConfigRef)))
-			if !hasProvider(values) {
-				fmt.Fprintf(out, "next: add a provider (re-run with --dynamic-source/--provider-version for a ubx dynamic provider such as ubiquex/aws, or --source/--provider-version for a Terraform-registry one, or edit %s by hand -- see %s), then ubx plan\n", path, docsConfigRef)
-			} else {
-				if dynamicSource != "" {
-					// The provider is known here, so name it. A literal
-					// <name> placeholder in a command a reader is meant to
-					// run is a small thing that still has to be decoded
-					// before it works, and this command has the answer.
-					fmt.Fprintf(out, "next: install this provider's bindings (`npm install @ubx/sdk-%s`), write stack.ts, and run `ubx plan` -- see %s\n", providerShortName(dynamicSource), docsConfigRef)
-				} else {
-					fmt.Fprintf(out, "next: write stack.ts against this provider's bindings and run `ubx plan` -- see %s\n", docsConfigRef)
-				}
-			}
-			fmt.Fprintln(out, orWithAnAgent)
 			return nil
 		},
 	}
 
-	cmd.Flags().StringVar(&dir, "dir", ".", "directory to write .ubx/config.<format> into -- also where the stack name defaults from, if --stack is omitted")
-	cmd.Flags().BoolVar(&force, "force", false, "overwrite an existing .ubx/config.<format>")
-	cmd.Flags().BoolVar(&full, "full", false, "write the full, exhaustive annotated reference instead of the default minimal runnable config (every key, real values where given, commented examples for the rest)")
-	cmd.Flags().StringVar(&format, "format", "hcl", "config format to write: hcl (canonical), toml, or yaml (strict); falls back to ~/.ubx/config's own init_format, then hcl, if not given")
-	cmd.Flags().StringVar(&stack, "stack", "", "default stack name to write into the config (default: this directory's own name)")
-	cmd.Flags().StringVar(&dynamicSource, "dynamic-source", "", "ubx dynamic provider to pin, e.g. ubiquex/aws -- written into the modern [providers] table. This is the path most stacks want: ubx ships its own pinned, vendor-sourced schemas for aws, azure, google, kubernetes, github, datadog, digitalocean and cloudflare. Requires --provider-version; mutually exclusive with --source and --provider")
-	cmd.Flags().StringVar(&source, "source", "", "default provider registry source, e.g. hashicorp/aws -- written into the modern [thirdparty_providers] map (mutually exclusive with --provider; requires --provider-version)")
-	cmd.Flags().StringVar(&providerVersion, "provider-version", "", "explicit provider version, e.g. 6.54.0 (required with --source; no \"latest\" resolution)")
-	cmd.Flags().StringVar(&providerPath, "provider", "", "default provider binary path -- a local/dev escape hatch, written into the legacy singular [provider] table (mutually exclusive with --source; there is no local-path slot in the modern map)")
-	cmd.Flags().StringVar(&providerConfig, "provider-config", "", `default provider config, e.g. {"region":"us-east-1"} -- merged with --region if both are given`)
-	cmd.Flags().StringVar(&region, "region", "", "shorthand for --provider-config's most common key -- equivalent to --provider-config '{\"region\":\"<region>\"}'")
-	cmd.Flags().BoolVar(&resetLedger, "reset-ledger", false, "sanctioned fresh start for a broken git-directory ledger: clears the head pointer (.ubx/ledger.lock) and any stale plan drafts (.ubx/plans/), preserves the redaction salt untouched, never deletes ledger/proposals or ledger/applies. Ignores every other flag above. Refuses on a ledger whose head still resolves to a real proposal unless --force is also given (that head is healthy, not broken -- resetting it would orphan real history)")
-
+	addPlaceFlag(cmd, &ledgerFlag, "ledger", "where the stack's ledger is to be: a directory, or the address of a remote store. "+
+		"Without it, what "+ledgerVariable+" says, or else the working directory")
+	cmd.Flags().StringVar(&name, "name", "", "what the stack is called. It keeps this name for good (required)")
+	cmd.Flags().StringArrayVar(&providers, "provider", nil, "a provider that the stack has, as <source> or <source>@<version> (repeatable, required). "+
+		"ubiquex/<name> is one of ubx's own, such as ubiquex/aws, and any other is one of Terraform's, such as hashicorp/aws")
+	cmd.Flags().StringVar(&region, "region", "", "the region for the provider of Terraform's that --provider names. ubx's own take none, because the version of their schema fixes it")
+	cmd.Flags().StringVar(&out, "out", "", "without a terminal, write the proposal here too (required then for a ledger in a remote store, which has no directory for plans)")
+	cmd.Flags().BoolVar(&resetLedger, "reset-ledger", false, "do nothing but the documented reset of a broken ledger in a directory: clears its ledger head and stale plan drafts, preserves the salt. Refuses without --force if the ledger still looks healthy")
+	cmd.Flags().BoolVar(&force, "force", false, "with --reset-ledger, reset even a ledger that looks healthy")
 	return cmd
+}
+
+// ledgerForNew is ledgerFor for a stack that can have no ledger yet.
+func ledgerForNew(cmd *cobra.Command, v string) (ledgerPlace, error) {
+	if !cmd.Flags().Changed("ledger") && os.Getenv(ledgerVariable) == "" {
+		return ledgerPlace{dir: "."}, nil
+	}
+	at, err := ledgerFor(cmd, "ledger", v)
+	if err != nil || at.remote() {
+		return at, err
+	}
+	if info, err := os.Stat(at.dir); errors.Is(err, os.ErrNotExist) {
+		return at, fmt.Errorf("%s does not exist. For a new stack, make the directory first; otherwise check the path", at)
+	} else if err != nil {
+		return at, err
+	} else if !info.IsDir() {
+		return at, fmt.Errorf("%s is not a directory", at)
+	}
+	return at, nil
+}
+
+func proposeFirstSettings(cmd *cobra.Command, at ledgerPlace, name string, sources []string, region, outFile string) error {
+	if name == "" {
+		return errors.New("--name is required: what the stack is called. It keeps that name for good")
+	}
+	if err := checkNewStackName(name); err != nil {
+		return fmt.Errorf("--name: %w", err)
+	}
+	settings, err := settingsFromFlags(sources, region)
+	if err != nil {
+		return err
+	}
+
+	ctx := cmd.Context()
+	ledger, closeLedger, err := at.open(ctx)
+	if err != nil {
+		return err
+	}
+	defer closeLedger()
+	has, err := ledger.SettingsOfLedger()
+	if err != nil {
+		return err
+	}
+	if has != nil {
+		return fmt.Errorf("the ledger at %s has the settings of stack %q already. To change them, start `ubx mcp --serve %s` and have an agent plan it", at, has.Stack, at.arg())
+	}
+	others, err := stacksIn(ledger)
+	if err != nil {
+		return err
+	}
+	if len(others) == 0 {
+		if err := checkNewRoot(at); err != nil {
+			return err
+		}
+	}
+	for _, other := range others {
+		if other != name {
+			return fmt.Errorf("the ledger at %s has proposals of stack %q, so it can't be the ledger of %q. A ledger is one stack's", at, other, name)
+		}
+	}
+	inTerminal := isTerminal(cmd.InOrStdin())
+	if !inTerminal && at.remote() && outFile == "" {
+		return errors.New("this is not a terminal, so nobody can approve the settings here, and a ledger in a remote store has no directory for plans. Say with --out <file> where the proposal goes")
+	}
+	file, err := LoadConfigResolved(cmd.ErrOrStderr())
+	if err != nil {
+		return err
+	}
+
+	p, notes, err := planSettings(ctx, ledger, name, askVersionsFor, settings, "The first settings of "+name+".")
+	if err != nil {
+		return err
+	}
+	hash, err := core.Hash(p)
+	if err != nil {
+		return err
+	}
+
+	w, st := cmd.OutOrStdout(), newStyler(cmd)
+	fmt.Fprintf(w, "The first settings of stack %s, for the ledger at %s\n\n", st.Bold(name), at)
+	if err := writeSettings(w, p); err != nil {
+		return err
+	}
+	for _, n := range notes {
+		fmt.Fprintln(w, "note: "+n.text)
+	}
+
+	if !inTerminal {
+		return leaveForAccept(cmd, at, p, hash, outFile)
+	}
+	fmt.Fprintf(w, "\nApprove these settings, and begin the stack %s? Only 'yes' accepted: ", name)
+	typed := ""
+	if scanner := bufio.NewScanner(cmd.InOrStdin()); scanner.Scan() {
+		typed = scanner.Text()
+	}
+	if typed != "yes" {
+		fmt.Fprintln(w, "nothing was approved, and nothing was written")
+		return nil
+	}
+	accepted, err := acceptRechecked(ctx, ledger, nil, p)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(w, "accepted %s (stack %s)\n", st.Hash(accepted.ID), accepted.Stack)
+	noteNewSettings(w, accepted, file)
+	plan := "ubx plan"
+	if at.dir != "." {
+		plan += " --ledger " + at.arg()
+	}
+	fmt.Fprintln(w, st.GreenBold("next: write stack.ts and run `"+plan+"`"))
+	fmt.Fprintln(w, orWithAnAgent)
+	return nil
+}
+
+// leaveForAccept writes p, called hash, where `ubx accept` finds it.
+func leaveForAccept(cmd *cobra.Command, at ledgerPlace, p *core.Proposal, hash, outFile string) error {
+	data, err := json.MarshalIndent(p, "", "  ")
+	if err != nil {
+		return err
+	}
+	if outFile != "" {
+		if err := os.WriteFile(outFile, append(data, '\n'), 0o644); err != nil {
+			return err
+		}
+	}
+	if _, err := writePlanFile(at, hash, data); err != nil {
+		return err
+	}
+	what := shellWord(cmp.Or(outFile, hash))
+	fmt.Fprintf(cmd.OutOrStdout(), "\nNothing is approved yet: this is not a terminal, so nobody was asked. To approve these settings, and begin the stack:\n  ubx accept --ledger %s %s\n", at.arg(), what)
+	return nil
+}
+
+// settingsFromFlags is what the plan tool takes as settings, from the flags
+// --provider and --region.
+func settingsFromFlags(sources []string, region string) (map[string]any, error) {
+	if len(sources) == 0 {
+		return nil, errors.New("--provider is required, for example --provider ubiquex/aws. The settings of a stack say which providers it has")
+	}
+	providers := map[string]any{}
+	var terraforms []map[string]any
+	for _, given := range sources {
+		source, version, pinned := strings.Cut(given, "@")
+		if source == "" || pinned && version == "" {
+			return nil, fmt.Errorf("--provider %q: it takes <source> or <source>@<version>, such as ubiquex/aws or hashicorp/aws@6.60.0", given)
+		}
+		// The plan tool calls ubx's own by their name alone.
+		name := strings.TrimPrefix(source, ownPublisher+"/")
+		if _, twice := providers[name]; twice {
+			return nil, fmt.Errorf("--provider names %s twice", source)
+		}
+		p := map[string]any{}
+		if pinned {
+			p["version"] = version
+		}
+		if strings.Contains(name, "/") {
+			terraforms = append(terraforms, p)
+		}
+		providers[name] = p
+	}
+	switch {
+	case region == "":
+	case len(terraforms) == 0:
+		return nil, errors.New("--region is for a provider of Terraform's, and --provider names none. The region of ubx's own is fixed by the version of their schema")
+	case len(terraforms) > 1:
+		return nil, errors.New("--region is for one provider, and --provider names several of Terraform's. Have an agent plan the settings, with a config for each: `ubx mcp`")
+	default:
+		terraforms[0]["config"] = map[string]any{"region": region}
+	}
+	return map[string]any{"providers": providers}, nil
 }
 
 // runResetLedger is UBI-64's own sanctioned fresh-start path: the founder-
@@ -379,537 +324,4 @@ func runResetLedger(cmd *cobra.Command, dir string, force bool) error {
 	}
 	fmt.Fprintf(out, "ledger head cleared, %d stale plan draft(s) removed at %s -- salt preserved untouched\n", nPlans, dir)
 	return nil
-}
-
-// promptForProvider is UBI-59's own "short TTY prompt" -- three lines,
-// any of which can be skipped by pressing enter, never more than that:
-// the whole point is getting a brand-new user to a runnable config
-// faster than hand-editing commented-out TOML/HCL/YAML, not replacing
-// that editing with an equally long interview. Returning "" for source
-// means "configure later" -- the caller falls back to the default
-// (empty/unconfigured) provider exactly like a flag-less, non-interactive
-// invocation would.
-func promptForProvider(cmd *cobra.Command) (source, version string, providerConfig map[string]any) {
-	out := cmd.OutOrStdout()
-	scanner := bufio.NewScanner(cmd.InOrStdin())
-
-	// ubiquex/aws, not hashicorp/aws. ubx ships its own pinned,
-	// vendor-sourced schemas for aws, azure, google, kubernetes, github,
-	// datadog, digitalocean and cloudflare, and that is the path most
-	// stacks want: no Terraform registry download, no provider binary,
-	// zero network once cached. Suggesting a Terraform provider as the
-	// first example a new user sees pointed them at the fallback.
-	fmt.Fprint(out, "Provider, e.g. "+ubxProviderNamespace+"/aws (enter to skip, configure later): ")
-	if !scanner.Scan() {
-		return "", "", nil
-	}
-	source = strings.TrimSpace(scanner.Text())
-	if source == "" {
-		return "", "", nil
-	}
-
-	fmt.Fprint(out, "Version, e.g. 3.0.0 (required -- no \"latest\" pin): ")
-	if !scanner.Scan() {
-		return "", "", nil
-	}
-	version = strings.TrimSpace(scanner.Text())
-	if version == "" {
-		fmt.Fprintln(out, "no version given -- leaving the provider unconfigured; fill in providers/provider_configs by hand, or re-run with --source/--provider-version")
-		return "", "", nil
-	}
-
-	// Not asked at all for a ubx dynamic provider, because the answer has
-	// nowhere to go. Such a provider declares no provider-level
-	// configuration and takes its region from the pinned snapshot's own
-	// auth block, so a region collected here would either be written into
-	// a [provider_configs] entry that fails at the first read or apply, or
-	// quietly dropped. The prompt suggests ubiquex/aws, so this is the
-	// likely path rather than the exotic one.
-	//
-	// Said out loud rather than skipped in silence: a user who came here
-	// to set a region needs to know the pin decides it, not to notice
-	// later that nothing asked.
-	if strings.HasPrefix(source, ubxProviderNamespace+"/") {
-		fmt.Fprintf(out, "Region: fixed by the pinned snapshot for %s, not set per stack -- skipping\n", source)
-		return source, version, nil
-	}
-
-	fmt.Fprint(out, "Region, optional (enter to skip): ")
-	if scanner.Scan() {
-		if r := strings.TrimSpace(scanner.Text()); r != "" {
-			providerConfig = map[string]any{"region": r}
-		}
-	}
-	return source, version, providerConfig
-}
-
-// deriveStackFromDir is UBI-59's "stack (from dir name or --stack)":
-// dir's own resolved (absolute) base name -- resolving to absolute first
-// so the common `ubx init` (dir defaults to ".") reads the real
-// directory name, not the literal string ".". Returns "" for anything
-// that isn't a usable name (root, or a resolution failure) -- the
-// caller's own fallback (an empty Stack, exactly like today's
-// no-flags-given behavior) handles that case identically to any other
-// "nothing given" path.
-func deriveStackFromDir(dir string) string {
-	abs, err := filepath.Abs(dir)
-	if err != nil {
-		return ""
-	}
-	base := filepath.Base(abs)
-	if base == "" || base == "." || base == string(filepath.Separator) {
-		return ""
-	}
-	return base
-}
-
-// configTemplateValues holds whatever real values ubx init was given --
-// zero values mean "write a commented example instead" (or, in the
-// default minimal template, "omit entirely").
-type configTemplateValues struct {
-	Stack string
-	// DynamicSource is a ubx dynamic provider (e.g. "ubiquex/aws"),
-	// written into the modern [providers.<name>] table. Distinct from
-	// Source, which is a Terraform registry address feeding
-	// [thirdparty_providers]. UBI-247 added this because there was no
-	// way to `ubx init` a dynamic provider at all: --source writes the
-	// thirdparty table and --provider writes the legacy local-path
-	// shape, so the path most users should take had no flag.
-	DynamicSource   string
-	Source          string
-	ProviderVersion string
-	ProviderPath    string
-	ProviderConfig  map[string]any
-}
-
-// hasProvider reports whether v carries a real provider, either shape --
-// the one condition that decides both the closing "next:" hint's own
-// wording and the minimal template's provider block content.
-func hasProvider(v configTemplateValues) bool {
-	return v.ProviderPath != "" || v.Source != "" || v.DynamicSource != ""
-}
-
-// nextStepComment is the closing "next:" pointer every template (minimal
-// or --full, any format) ends with -- UBI-59's own explicit fix for the
-// original template's "no next-step pointer" gap. hasProvider decides
-// which of two honest next steps applies: a runnable config can go
-// straight to `ubx plan`; one with no provider yet needs that filled in
-// first, or `ubx plan` fails immediately, no better than before this
-// session.
-func nextStepComment(hasProvider, isDynamic bool, shortName string) string {
-	if !hasProvider {
-		return fmt.Sprintf(
-			"# next: add a provider above (uncomment providers/provider_configs, or\n"+
-				"# re-run `ubx init --dynamic-source ubiquex/<name> --provider-version <version>`),\n"+
-				"# then write stack.ts and run `ubx plan` -- see %s\n"+
-				"# "+orWithAnAgent+"\n",
-			docsConfigRef)
-	}
-	// The npm line only belongs on the dynamic path. ubx publishes
-	// @ubx/sdk-<name> bindings for the providers it ships schemas for; a
-	// Terraform registry source or a local provider binary has no such
-	// package, and telling their user to install one would send them
-	// after something that does not exist.
-	if isDynamic {
-		return fmt.Sprintf(
-			"# next: install this provider's bindings (`npm install @ubx/sdk-%s`),\n"+
-				"# write stack.ts, and run `ubx plan` -- see %s\n"+
-				"# "+orWithAnAgent+"\n",
-			shortName, docsConfigRef)
-	}
-	return fmt.Sprintf(
-		"# next: write stack.ts against this provider's bindings and run\n"+
-			"# `ubx plan` -- see %s\n"+
-			"# "+orWithAnAgent+"\n",
-		docsConfigRef)
-}
-
-// --- Minimal, runnable templates (UBI-59's own default) --------------------
-
-// renderConfigTemplateHCL builds the default, minimal .ubx/config.hcl:
-// a real stack, a real provider if one was given (modern [thirdparty_providers]
-// map, or the legacy singular [provider] table for --provider's own
-// local-path escape hatch -- never both), and a closing next-step pointer. Nothing else -- every other
-// key (k8s_audit, ledger, intent) is left for cli/config.mdx or --full,
-// not shown commented here at all.
-func renderConfigTemplateHCL(v configTemplateValues) string {
-	var b strings.Builder
-	b.WriteString("# .ubx/config.hcl -- generated by `ubx init` (HCL is the canonical format).\n")
-	b.WriteString("# CLI flags always override these; see " + docsConfigRef + ".\n")
-	b.WriteString("# Unknown keys warn, they don't fail -- safe to hand-edit.\n\n")
-
-	if v.Stack != "" {
-		fmt.Fprintf(&b, "stack = %s\n\n", literalValue(v.Stack))
-	}
-
-	switch {
-	case v.ProviderPath != "":
-		fmt.Fprintf(&b, "provider = {\n  path = %s\n}\n\n", literalValue(v.ProviderPath))
-	case v.DynamicSource != "":
-		// [providers.<name>] keyed by the short name, the same derivation
-		// providerShortName already uses everywhere else, so "ubiquex/aws"
-		// becomes [providers.aws].
-		fmt.Fprintf(&b, "providers = {\n  %s = {\n    source  = %s\n    version = %s\n  }\n}\n\n",
-			literalValue(providerShortName(v.DynamicSource)), literalValue(v.DynamicSource), literalValue(v.ProviderVersion))
-		if len(v.ProviderConfig) > 0 {
-			b.WriteString("provider_configs = {\n")
-			fmt.Fprintf(&b, "  %s = {\n", literalValue(providerShortName(v.DynamicSource)))
-			for _, k := range sortedKeys(v.ProviderConfig) {
-				fmt.Fprintf(&b, "    %s = %s\n", k, literalValue(v.ProviderConfig[k]))
-			}
-			b.WriteString("  }\n}\n\n")
-		}
-	case v.Source != "":
-		fmt.Fprintf(&b, "thirdparty_providers = {\n  %s = %s\n}\n\n", literalValue(v.Source), literalValue(v.ProviderVersion))
-		if len(v.ProviderConfig) > 0 {
-			b.WriteString("provider_configs = {\n")
-			fmt.Fprintf(&b, "  %s = {\n", literalValue(v.Source))
-			for _, k := range sortedKeys(v.ProviderConfig) {
-				fmt.Fprintf(&b, "    %s = %s\n", k, literalValue(v.ProviderConfig[k]))
-			}
-			b.WriteString("  }\n}\n\n")
-		}
-	default:
-		b.WriteString("# thirdparty_providers = {\n#   \"hashicorp/aws\" = \"6.60.0\"\n# }\n")
-		b.WriteString("# provider_configs = {\n#   \"hashicorp/aws\" = {\n#     region = \"us-east-1\"\n#   }\n# }\n\n")
-	}
-
-	b.WriteString("# Full key reference (k8s_audit, ledger, intent, the\n")
-	b.WriteString("# legacy single-provider shape, ...): " + docsConfigRef + "\n")
-	b.WriteString("# -- or `ubx init --full` for the same reference written inline.\n\n")
-
-	b.WriteString(nextStepComment(hasProvider(v), v.DynamicSource != "", providerShortName(v.DynamicSource)))
-	return b.String()
-}
-
-// renderConfigTemplateTOML is renderConfigTemplateHCL's TOML sibling.
-// Root-level (non-table) keys MUST come before any [table] header -- in
-// TOML, a bare key after a [table] section belongs to that table, not the
-// document root, regardless of blank lines between them (the same real
-// ordering constraint the original --full template already had to get
-// right).
-func renderConfigTemplateTOML(v configTemplateValues) string {
-	var b strings.Builder
-	b.WriteString("# .ubx/config.toml -- generated by `ubx init --format=toml`.\n")
-	b.WriteString("# CLI flags always override these; see " + docsConfigRef + ".\n")
-	b.WriteString("# Unknown keys warn, they don't fail -- safe to hand-edit.\n\n")
-
-	if v.Stack != "" {
-		fmt.Fprintf(&b, "stack = %q\n\n", v.Stack)
-	}
-
-	switch {
-	case v.ProviderPath != "":
-		b.WriteString("[provider]\n")
-		fmt.Fprintf(&b, "path = %q\n\n", v.ProviderPath)
-	case v.DynamicSource != "":
-		fmt.Fprintf(&b, "[providers.%s]\n", providerShortName(v.DynamicSource))
-		fmt.Fprintf(&b, "source  = %q\nversion = %q\n\n", v.DynamicSource, v.ProviderVersion)
-		if len(v.ProviderConfig) > 0 {
-			fmt.Fprintf(&b, "[provider_configs.%s]\n", providerShortName(v.DynamicSource))
-			for _, k := range sortedKeys(v.ProviderConfig) {
-				fmt.Fprintf(&b, "%s = %s\n", k, literalValue(v.ProviderConfig[k]))
-			}
-			b.WriteString("\n")
-		}
-	case v.Source != "":
-		b.WriteString("[thirdparty_providers]\n")
-		fmt.Fprintf(&b, "%q = %q\n\n", v.Source, v.ProviderVersion)
-		if len(v.ProviderConfig) > 0 {
-			fmt.Fprintf(&b, "[provider_configs.%q]\n", v.Source)
-			for _, k := range sortedKeys(v.ProviderConfig) {
-				fmt.Fprintf(&b, "%s = %s\n", k, literalValue(v.ProviderConfig[k]))
-			}
-			b.WriteString("\n")
-		}
-	default:
-		b.WriteString("# [thirdparty_providers]\n# \"hashicorp/aws\" = \"6.60.0\"\n#\n")
-		b.WriteString("# [provider_configs.\"hashicorp/aws\"]\n# region = \"us-east-1\"\n\n")
-	}
-
-	b.WriteString("# Full key reference (k8s_audit, ledger, intent, the\n")
-	b.WriteString("# legacy single-provider shape, ...): " + docsConfigRef + "\n")
-	b.WriteString("# -- or `ubx init --full` for the same reference written inline.\n\n")
-
-	b.WriteString(nextStepComment(hasProvider(v), v.DynamicSource != "", providerShortName(v.DynamicSource)))
-	return b.String()
-}
-
-// renderConfigTemplateYAML is renderConfigTemplateHCL's YAML sibling, in
-// strict mode's own spirit: every real value quoted explicitly, never
-// left as a bare token strict-mode parsing would otherwise have to judge.
-func renderConfigTemplateYAML(v configTemplateValues) string {
-	var b strings.Builder
-	b.WriteString("# .ubx/config.yaml -- generated by `ubx init --format=yaml`.\n")
-	b.WriteString("# CLI flags always override these; see " + docsConfigRef + ".\n")
-	b.WriteString("# Unknown keys warn, they don't fail -- safe to hand-edit.\n")
-	b.WriteString("# Strict mode: quote every value explicitly -- an unquoted numeric-looking\n")
-	b.WriteString("# value that would silently narrow (e.g. 6.60 -> 6.6) is a hard error.\n\n")
-
-	if v.Stack != "" {
-		fmt.Fprintf(&b, "stack: %s\n\n", literalValue(v.Stack))
-	}
-
-	switch {
-	case v.ProviderPath != "":
-		fmt.Fprintf(&b, "provider:\n  path: %s\n\n", literalValue(v.ProviderPath))
-	case v.Source != "":
-		fmt.Fprintf(&b, "thirdparty_providers:\n  %s: %s\n\n", literalValue(v.Source), literalValue(v.ProviderVersion))
-		if len(v.ProviderConfig) > 0 {
-			fmt.Fprintf(&b, "provider_configs:\n  %s:\n", literalValue(v.Source))
-			for _, k := range sortedKeys(v.ProviderConfig) {
-				fmt.Fprintf(&b, "    %s: %s\n", k, literalValue(v.ProviderConfig[k]))
-			}
-			b.WriteString("\n")
-		}
-	default:
-		b.WriteString("# thirdparty_providers:\n#   \"hashicorp/aws\": \"6.60.0\"\n\n")
-		b.WriteString("# provider_configs:\n#   \"hashicorp/aws\":\n#     region: \"us-east-1\"\n\n")
-	}
-
-	b.WriteString("# Full key reference (k8s_audit, ledger, intent, the\n")
-	b.WriteString("# legacy single-provider shape, ...): " + docsConfigRef + "\n")
-	b.WriteString("# -- or `ubx init --full` for the same reference written inline.\n\n")
-
-	b.WriteString(nextStepComment(hasProvider(v), v.DynamicSource != "", providerShortName(v.DynamicSource)))
-	return b.String()
-}
-
-// --- Full, exhaustive annotated templates (`ubx init --full`) --------------
-//
-// UBI-59: this is (modulo internal ticket numbers, stripped -- "generated
-// output" is user-facing, this project's own internal issue tracker
-// isn't) the same exhaustive, one-block-per-key reference the original
-// `ubx init` always wrote. It moved out of the default path because a
-// brand-new user's very first file was pure documentation with no
-// working provider in it -- it hasn't gone away; cli/config.mdx is now
-// its primary home, and --full is the same content for whoever wants it
-// inline instead of a browser tab.
-
-func renderConfigTemplateFullTOML(v configTemplateValues) string {
-	var b strings.Builder
-	b.WriteString("# .ubx/config.toml -- generated by `ubx init --format=toml --full`.\n")
-	b.WriteString("# CLI flags always override these; see " + docsConfigRef + ".\n")
-	b.WriteString("# Unknown keys warn, they don't fail -- safe to hand-edit.\n\n")
-
-	b.WriteString("# Default stack for commands that need one (e.g. `ubx scan`, `ubx verify`).\n")
-	if v.Stack != "" {
-		fmt.Fprintf(&b, "stack = %q\n", v.Stack)
-	} else {
-		b.WriteString("# stack = \"payments\"\n")
-	}
-	b.WriteString("\n")
-
-	b.WriteString("# Provider identity, legacy single-provider shape -- a local/dev escape hatch only;\n")
-	b.WriteString("# new stacks should prefer [thirdparty_providers] below instead.\n")
-	b.WriteString("[provider]\n")
-	switch {
-	case v.ProviderPath != "":
-		fmt.Fprintf(&b, "path = %q\n", v.ProviderPath)
-		b.WriteString("# source = \"hashicorp/aws\"\n")
-		b.WriteString("# version = \"6.54.0\"\n")
-	default:
-		b.WriteString("# path = \"/path/to/terraform-provider-aws\"\n")
-		b.WriteString("# source = \"hashicorp/aws\"\n")
-		b.WriteString("# version = \"6.54.0\"\n")
-	}
-	b.WriteString("\n")
-
-	b.WriteString("# Provider configuration for the legacy [provider] shape above.\n")
-	b.WriteString("[provider_config]\n")
-	b.WriteString("# region = \"us-east-1\"\n\n")
-
-	b.WriteString("# A stack's whole declared provider set -- source -> pinned version, explicit\n")
-	b.WriteString("# pins only. The modern, preferred shape for any stack, single- or\n")
-	b.WriteString("# multi-provider alike.\n")
-	if v.Source != "" {
-		b.WriteString("[thirdparty_providers]\n")
-		fmt.Fprintf(&b, "%q = %q\n\n", v.Source, v.ProviderVersion)
-	} else {
-		b.WriteString("# [thirdparty_providers]\n# \"hashicorp/aws\" = \"6.60.0\"\n\n")
-	}
-
-	b.WriteString("# Per-source provider configuration, for [thirdparty_providers] above.\n")
-	if v.Source != "" && len(v.ProviderConfig) > 0 {
-		fmt.Fprintf(&b, "[provider_configs.%q]\n", v.Source)
-		for _, k := range sortedKeys(v.ProviderConfig) {
-			fmt.Fprintf(&b, "%s = %s\n", k, literalValue(v.ProviderConfig[k]))
-		}
-		b.WriteString("\n")
-	} else {
-		b.WriteString("# [provider_configs.\"hashicorp/aws\"]\n# region = \"us-east-1\"\n\n")
-	}
-
-	b.WriteString("# EKS control-plane audit log attribution for kubernetes_*/helm_release\n")
-	b.WriteString("# drift -- entirely optional, no CLI flag equivalent. Absent or cluster unset\n")
-	b.WriteString("# means such a drift's attribution records audit_unattributed/not_configured,\n")
-	b.WriteString("# never blocking detection.\n")
-	b.WriteString("[k8s_audit]\n")
-	b.WriteString("# cluster = \"my-eks-cluster\"\n")
-	b.WriteString("# region = \"us-east-1\"\n")
-	b.WriteString("# log_group = \"/aws/eks/my-eks-cluster/cluster\"  # optional; defaults to this shape from cluster\n")
-	b.WriteString("\n")
-
-	b.WriteString("# Which LedgerStore backs this stack -- absent or \"git\" is today's exact\n")
-	b.WriteString("# in-repo directory behavior (--ledger-dir), unchanged. A stack name is\n")
-	b.WriteString("# always appended as a further path segment, never configured here.\n")
-	b.WriteString("[ledger]\n")
-	b.WriteString("# store = \"s3://acme-ledger/acme/prod/\"\n\n")
-
-	b.WriteString(nextStepComment(hasProvider(v), v.DynamicSource != "", providerShortName(v.DynamicSource)))
-	return b.String()
-}
-
-func renderConfigTemplateFullHCL(v configTemplateValues) string {
-	var b strings.Builder
-	b.WriteString("# .ubx/config.hcl -- generated by `ubx init --full` (HCL is the canonical format).\n")
-	b.WriteString("# CLI flags always override these; see " + docsConfigRef + ".\n")
-	b.WriteString("# Unknown keys warn, they don't fail -- safe to hand-edit.\n")
-	b.WriteString("# Literal values only: no variables, functions, or interpolation.\n\n")
-
-	b.WriteString("# Default stack for commands that need one (e.g. `ubx scan`, `ubx verify`).\n")
-	if v.Stack != "" {
-		fmt.Fprintf(&b, "stack = %s\n", literalValue(v.Stack))
-	} else {
-		b.WriteString("# stack = \"payments\"\n")
-	}
-	b.WriteString("\n")
-
-	b.WriteString("# Provider identity, legacy single-provider shape -- a local/dev escape hatch\n")
-	b.WriteString("# only; new stacks should prefer `thirdparty_providers` below instead.\n")
-	switch {
-	case v.ProviderPath != "":
-		fmt.Fprintf(&b, "provider = {\n  path = %s\n  # source = \"hashicorp/aws\"\n  # version = \"6.54.0\"\n}\n", literalValue(v.ProviderPath))
-	default:
-		b.WriteString("# provider = {\n#   path = \"/path/to/terraform-provider-aws\"\n#   source = \"hashicorp/aws\"\n#   version = \"6.54.0\"\n# }\n")
-	}
-	b.WriteString("\n")
-
-	b.WriteString("# Provider configuration for the legacy provider shape above.\n")
-	b.WriteString("# provider_config = {\n#   region = \"us-east-1\"\n# }\n\n")
-
-	b.WriteString("# A stack's whole declared provider set -- source -> pinned version, explicit\n")
-	b.WriteString("# pins only. The modern, preferred shape for any stack, single- or\n")
-	b.WriteString("# multi-provider alike.\n")
-	if v.Source != "" {
-		fmt.Fprintf(&b, "thirdparty_providers = {\n  %s = %s\n}\n\n", literalValue(v.Source), literalValue(v.ProviderVersion))
-	} else {
-		b.WriteString("# thirdparty_providers = {\n#   \"hashicorp/aws\" = \"6.60.0\"\n# }\n\n")
-	}
-
-	b.WriteString("# Per-source provider configuration, for `thirdparty_providers` above.\n")
-	if v.Source != "" && len(v.ProviderConfig) > 0 {
-		b.WriteString("provider_configs = {\n")
-		fmt.Fprintf(&b, "  %s = {\n", literalValue(v.Source))
-		for _, k := range sortedKeys(v.ProviderConfig) {
-			fmt.Fprintf(&b, "    %s = %s\n", k, literalValue(v.ProviderConfig[k]))
-		}
-		b.WriteString("  }\n}\n\n")
-	} else {
-		b.WriteString("# provider_configs = {\n#   \"hashicorp/aws\" = {\n#     region = \"us-east-1\"\n#   }\n# }\n\n")
-	}
-
-	b.WriteString("# EKS control-plane audit log attribution for kubernetes_*/helm_release\n")
-	b.WriteString("# drift -- entirely optional, no CLI flag equivalent. Absent or cluster unset\n")
-	b.WriteString("# means such a drift's attribution records audit_unattributed/not_configured,\n")
-	b.WriteString("# never blocking detection.\n")
-	b.WriteString("# k8s_audit = {\n#   cluster = \"my-eks-cluster\"\n#   region = \"us-east-1\"\n#   log_group = \"/aws/eks/my-eks-cluster/cluster\"\n# }\n\n")
-
-	b.WriteString("# Which LedgerStore backs this stack -- absent or \"git\" is today's exact\n")
-	b.WriteString("# in-repo directory behavior (--ledger-dir), unchanged. A stack name is\n")
-	b.WriteString("# always appended as a further path segment, never configured here.\n")
-	b.WriteString("# ledger = {\n#   store = \"s3://acme-ledger/acme/prod/\"\n# }\n\n")
-
-	b.WriteString(nextStepComment(hasProvider(v), v.DynamicSource != "", providerShortName(v.DynamicSource)))
-	return b.String()
-}
-
-func renderConfigTemplateFullYAML(v configTemplateValues) string {
-	var b strings.Builder
-	b.WriteString("# .ubx/config.yaml -- generated by `ubx init --format=yaml --full`.\n")
-	b.WriteString("# CLI flags always override these; see " + docsConfigRef + ".\n")
-	b.WriteString("# Unknown keys warn, they don't fail -- safe to hand-edit.\n")
-	b.WriteString("# Strict mode: quote every value explicitly -- an unquoted numeric-looking\n")
-	b.WriteString("# value that would silently narrow (e.g. 6.60 -> 6.6) is a hard error.\n\n")
-
-	b.WriteString("# Default stack for commands that need one (e.g. `ubx scan`, `ubx verify`).\n")
-	if v.Stack != "" {
-		fmt.Fprintf(&b, "stack: %s\n", literalValue(v.Stack))
-	} else {
-		b.WriteString("# stack: \"payments\"\n")
-	}
-	b.WriteString("\n")
-
-	b.WriteString("# Provider identity, legacy single-provider shape -- a local/dev escape hatch\n")
-	b.WriteString("# only; new stacks should prefer `thirdparty_providers` below instead.\n")
-	switch {
-	case v.ProviderPath != "":
-		fmt.Fprintf(&b, "provider:\n  path: %s\n  # source: \"hashicorp/aws\"\n  # version: \"6.54.0\"\n", literalValue(v.ProviderPath))
-	default:
-		b.WriteString("# provider:\n#   path: \"/path/to/terraform-provider-aws\"\n#   source: \"hashicorp/aws\"\n#   version: \"6.54.0\"\n")
-	}
-	b.WriteString("\n")
-
-	b.WriteString("# Provider configuration for the legacy provider shape above.\n")
-	b.WriteString("# provider_config:\n#   region: \"us-east-1\"\n\n")
-
-	b.WriteString("# A stack's whole declared provider set -- source -> pinned version, explicit\n")
-	b.WriteString("# pins only. The modern, preferred shape for any stack, single- or\n")
-	b.WriteString("# multi-provider alike.\n")
-	if v.Source != "" {
-		fmt.Fprintf(&b, "thirdparty_providers:\n  %s: %s\n\n", literalValue(v.Source), literalValue(v.ProviderVersion))
-	} else {
-		b.WriteString("# thirdparty_providers:\n#   \"hashicorp/aws\": \"6.60.0\"\n\n")
-	}
-
-	b.WriteString("# Per-source provider configuration, for `thirdparty_providers` above.\n")
-	if v.Source != "" && len(v.ProviderConfig) > 0 {
-		fmt.Fprintf(&b, "provider_configs:\n  %s:\n", literalValue(v.Source))
-		for _, k := range sortedKeys(v.ProviderConfig) {
-			fmt.Fprintf(&b, "    %s: %s\n", k, literalValue(v.ProviderConfig[k]))
-		}
-		b.WriteString("\n")
-	} else {
-		b.WriteString("# provider_configs:\n#   \"hashicorp/aws\":\n#     region: \"us-east-1\"\n\n")
-	}
-
-	b.WriteString("# EKS control-plane audit log attribution for kubernetes_*/helm_release\n")
-	b.WriteString("# drift -- entirely optional, no CLI flag equivalent. Absent or cluster unset\n")
-	b.WriteString("# means such a drift's attribution records audit_unattributed/not_configured,\n")
-	b.WriteString("# never blocking detection.\n")
-	b.WriteString("# k8s_audit:\n#   cluster: \"my-eks-cluster\"\n#   region: \"us-east-1\"\n#   log_group: \"/aws/eks/my-eks-cluster/cluster\"\n\n")
-
-	b.WriteString("# Which LedgerStore backs this stack -- absent or \"git\" is today's exact\n")
-	b.WriteString("# in-repo directory behavior (--ledger-dir), unchanged. A stack name is\n")
-	b.WriteString("# always appended as a further path segment, never configured here.\n")
-	b.WriteString("# ledger:\n#   store: \"s3://acme-ledger/acme/prod/\"\n\n")
-
-	b.WriteString(nextStepComment(hasProvider(v), v.DynamicSource != "", providerShortName(v.DynamicSource)))
-	return b.String()
-}
-
-// sortedKeys (configcascade.go) returns m's own keys, sorted --
-// determinism is a feature (CLAUDE.md's own standing rule): a provider
-// config is a Go map once decoded from --provider-config's JSON, and
-// writing it out must do so in a reproducible order, not whatever map
-// iteration happens to produce this run. Reused here unchanged, not
-// redefined -- genericTree is a type alias for map[string]any.
-
-// literalValue renders a decoded-JSON value (string, float64, bool --
-// the only types encoding/json ever produces from a flat
-// {"key":"value"} object) as a literal -- the identical syntax TOML,
-// HCL, and YAML's own double-quoted-scalar form all happen to share for
-// these three value kinds, so one renderer serves all three templates.
-func literalValue(v any) string {
-	switch t := v.(type) {
-	case string:
-		return fmt.Sprintf("%q", t)
-	case bool:
-		if t {
-			return "true"
-		}
-		return "false"
-	default:
-		return fmt.Sprintf("%v", t)
-	}
 }

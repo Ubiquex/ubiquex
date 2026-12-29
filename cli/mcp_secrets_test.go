@@ -141,7 +141,7 @@ func TestSecrets_ValueGoesOnlyToTheProvider(t *testing.T) {
 					return text
 				}
 				cli := func(args ...string) string {
-					out, err := runUbx(t, nil, append(args, "--ledger-dir", h.root)...)
+					out, err := runUbx(t, nil, append(args, "--ledger", h.root)...)
 					say("ubx "+args[0], out+errText(err))
 					return out
 				}
@@ -542,14 +542,14 @@ func TestCLI_SecretsBeforeApproval(t *testing.T) {
 	raw, _ := json.Marshal(intent)
 	file := filepath.Join(t.TempDir(), "intent.json")
 	writeFile(t, file, string(raw))
-	planned, err := runUbx(t, nil, "plan", file, "--ledger-dir", h.root)
+	planned, err := runUbx(t, nil, "plan", file, "--ledger", h.root)
 	if err != nil || !strings.Contains(planned, "$secret:other") {
 		t.Fatalf("ubx plan: %v\n%s", err, planned)
 	}
 	head := ledgerHead(t, h.root)
 
 	t.Setenv(otherVar, "")
-	out, err := runUbx(t, nil, "ship", mustExtractPlanHash(t, h.root, planned), "--yes", "--ledger-dir", h.root)
+	out, err := runUbx(t, nil, "ship", mustExtractPlanHash(t, h.root, planned), "--yes", "--ledger", h.root)
 	saysAll(t, "ubx ship", errText(err), []string{"nothing was accepted or applied", "the secret other", "not set, or is empty"})
 	if exitCode(err) != 2 || strings.Contains(out, "blast radius") {
 		t.Errorf("exit code %d\n%s", exitCode(err), out)
@@ -557,7 +557,7 @@ func TestCLI_SecretsBeforeApproval(t *testing.T) {
 	t.Setenv(otherVar, otherValue)
 
 	resolved := filepath.Join(t.TempDir(), "resolved.json")
-	if out, err := runUbx(t, nil, "resolve", file, "--out", resolved, "--ledger-dir", h.root); err != nil {
+	if out, err := runUbx(t, nil, "resolve", file, "--out", resolved, "--ledger", h.root); err != nil {
 		t.Fatalf("ubx resolve: %v\n%s", err, out)
 	}
 	good, err := os.ReadFile(resolved)
@@ -578,17 +578,17 @@ func TestCLI_SecretsBeforeApproval(t *testing.T) {
 		data, _ := json.Marshal(bad)
 		badFile := filepath.Join(t.TempDir(), "bad.json")
 		writeFile(t, badFile, string(data))
-		if _, err := runUbx(t, nil, "accept", badFile, "--ledger-dir", h.root); !strings.Contains(errText(err), c.says) {
+		if _, err := runUbx(t, nil, "accept", badFile, "--ledger", h.root); !strings.Contains(errText(err), c.says) {
 			t.Errorf("ubx accept, %s: %v", what, err)
 		}
 	}
 	if got := ledgerHead(t, h.root); got != head {
 		t.Errorf("the ledger moved to %s", got)
 	}
-	if out, err := runUbx(t, nil, "accept", resolved, "--ledger-dir", h.root); err != nil {
+	if out, err := runUbx(t, nil, "accept", resolved, "--ledger", h.root); err != nil {
 		t.Fatalf("ubx accept: %v\n%s", err, out)
 	}
-	if out, err := runUbx(t, nil, "ship", ledgerHead(t, h.root), "--ledger-dir", h.root); err != nil || !strings.Contains(atProvider(t, "b"), otherValue) {
+	if out, err := runUbx(t, nil, "ship", ledgerHead(t, h.root), "--ledger", h.root); err != nil || !strings.Contains(atProvider(t, "b"), otherValue) {
 		t.Errorf("ubx ship: %v\n%s", err, out)
 	}
 }
@@ -625,13 +625,13 @@ func TestCLI_RefusesTypedSecrets(t *testing.T) {
 			intent := filepath.Join(t.TempDir(), "intent.json")
 			writeFile(t, intent, `{"schema_version":1,"kind":"ubx:intent/v1","stack":"payments","intent":{"summary":"add b"},"resources":[`+
 				`{"type":"fake_widget","name":"b","op":"create","config":{"name":"b","password":"`+typed+`"}}]}`)
-			refused(t, h, cmd, intent, "--ledger-dir", h.root)
+			refused(t, h, cmd, intent, "--ledger", h.root)
 		})
 		t.Run(cmd+", SDK program", func(t *testing.T) {
 			requireDeno(t)
 			h := secretStack(t)
-			refused(t, h, cmd, filepath.Join(programs, "password_widget.ts"), "--ledger-dir", h.root)
-			if out, err := runUbx(t, nil, cmd, filepath.Join(programs, "secret_widget.ts"), "--ledger-dir", h.root, "--provider", fakeProviderBinary); err != nil {
+			refused(t, h, cmd, filepath.Join(programs, "password_widget.ts"), "--ledger", h.root)
+			if out, err := runUbx(t, nil, cmd, filepath.Join(programs, "secret_widget.ts"), "--ledger", h.root, "--provider", fakeProviderBinary); err != nil {
 				t.Errorf("a declared secret: %v\n%s", err, out)
 			}
 		})
@@ -645,6 +645,6 @@ func TestCLI_RefusesTypedSecrets(t *testing.T) {
 			t.Fatal(err)
 		}
 		id := appendAcceptedProposal(t, source, "payments", []core.IntentSource{{Kind: "document", Ref: program, ContentHash: fmt.Sprintf("sha256:%x", sha256.Sum256(b))}}).ID
-		refused(t, h, "promote", id, "--ledger-dir", source, "--to", h.root)
+		refused(t, h, "promote", id, "--from", source, "--to", h.root)
 	})
 }

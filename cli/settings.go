@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"cmp"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,48 +21,22 @@ import (
 // after it has to know which it was, except for what a text says
 // (Config.recorded).
 
-// openStack opens the ledger of a command, and returns the Config that the
-// command has to go by (goBy). stack is the one that the command is about,
-// from a flag, a plan or a document, or empty for the config's.
-func openStack(ctx context.Context, cmd *cobra.Command, ledgerDir, stack string, file *ResolvedConfig) (*core.Ledger, func() error, *Config, error) {
-	return openStackAt(ctx, cmd, ledgerDir, stack, cmp.Or(stack, file.Config.Stack), file)
-}
-
-// openStackAt is openStack for a ledger that a remote store has under at.
-func openStackAt(ctx context.Context, cmd *cobra.Command, ledgerDir, stack, at string, file *ResolvedConfig) (*core.Ledger, func() error, *Config, error) {
-	ledger, closeLedger, err := openLedgerForStack(ctx, ledgerDir, at, file.Config)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	cfg, err := goBy(cmd, ledger, stack, file)
-	if err != nil {
-		closeLedger()
-		return nil, nil, nil, err
-	}
-	return ledger, closeLedger, cfg, nil
-}
-
-// goesByIfNamed is what a command goes by (goBy) that opens the ledger later, or
-// not at all. A remote store can't be opened without the name of a stack, and
-// then it is the config. other is a name to try if nothing else says one.
-func goesByIfNamed(cmd *cobra.Command, ledgerDir, stack, other string, file *ResolvedConfig) (*Config, error) {
-	at := cmp.Or(stack, file.Config.Stack, other)
-	if at == "" && file.Config.Ledger.remote() {
-		return file.Config, nil
-	}
-	_, closeLedger, cfg, err := openStackAt(cmd.Context(), cmd, ledgerDir, stack, at, file)
-	if err != nil {
-		return nil, err
-	}
-	return cfg, closeLedger()
-}
-
 // goBy is what the commands take a stack's settings from: ledger's own if it
 // has any, and otherwise file, as it is. Settings in a ledger count alone.
 // Nothing in the file, no flag and no other name of the stack can say something
 // else beside them.
-func goBy(cmd *cobra.Command, ledger *core.Ledger, stack string, file *ResolvedConfig) (*Config, error) {
-	return goByWith(ledger, stack, file, func(of string) (*ResolvedConfig, error) { return file, refuseProviderFlags(cmd, of) })
+//
+// Without settings in the ledger there has to be a provider in the file, or a
+// flag that names one (noSettingsError).
+func goBy(cmd *cobra.Command, at ledgerPlace, ledger *core.Ledger, stack string, file *ResolvedConfig) (*Config, error) {
+	cfg, err := goByWith(ledger, stack, file, func(of string) (*ResolvedConfig, error) { return file, refuseProviderFlags(cmd, of) })
+	if err == nil && !cfg.recorded && !namesProvider(cfg) && len(providerFlagsGiven(cmd)) == 0 {
+		if name, nameErr := stackOf(ledger, at, cfg); stack == "" && nameErr == nil {
+			stack = name
+		}
+		return nil, &noSettingsError{at, stack}
+	}
+	return cfg, err
 }
 
 // goByWith is goBy without a command, for `ubx mcp`. beside is asked only if
@@ -89,19 +61,17 @@ func goByWith(ledger *core.Ledger, stack string, file *ResolvedConfig, beside fu
 		return nil, fmt.Errorf("the ledger has the settings of the stack %q, and a config file says something else. The ledger is right. %s. "+
 			"Remove from the file what is named here: ubx takes none of it from there any more. To change a setting, propose new settings, with the plan tool of ubx mcp, and have them approved", of, says)
 	}
-	cfg := settingsConfig(of, settings, file.Config)
+	cfg := settingsConfig(of, settings)
 	cfg.settingsFrom = from.ID
 	return cfg, nil
 }
 
-// settingsConfig is s as the Config that the rest of ubx works with. Where the
-// ledger is, and other ledgers are, is no setting, and comes from file.
-func settingsConfig(stack string, s *core.StackSettings, file *Config) *Config {
+// settingsConfig is s as the Config that the rest of ubx works with.
+func settingsConfig(stack string, s *core.StackSettings) *Config {
 	cfg := &Config{
 		recorded:            true,
 		Stack:               stack,
 		KnownDependents:     s.KnownDependents,
-		Ledger:              file.Ledger,
 		Providers:           map[string]map[string]any{},
 		ThirdpartyProviders: map[string]string{},
 		ProviderConfigs:     map[string]map[string]any{},
@@ -129,13 +99,17 @@ func settingsConfig(stack string, s *core.StackSettings, file *Config) *Config {
 // providerFlags name a provider, or say how it is set up.
 var providerFlags = []string{"provider", "source", "provider-version", "provider-config", "reverify-with", "reverify-source", "reverify-provider-version"}
 
-func refuseProviderFlags(cmd *cobra.Command, stack string) error {
-	var given []string
+func providerFlagsGiven(cmd *cobra.Command) (given []string) {
 	for _, name := range providerFlags {
 		if cmd.Flags().Changed(name) {
 			given = append(given, "--"+name)
 		}
 	}
+	return given
+}
+
+func refuseProviderFlags(cmd *cobra.Command, stack string) error {
+	given := providerFlagsGiven(cmd)
 	if len(given) == 0 {
 		return nil
 	}

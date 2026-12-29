@@ -497,7 +497,7 @@ func TestPlanSettings_OtherOnesAreApprovedMeanwhile(t *testing.T) {
 			t.Fatal("nobody was asked")
 		}
 	}
-	if out, err := runUbx(t, nil, "accept", newer, "--ledger-dir", s.root); err != nil {
+	if out, err := runUbx(t, nil, "accept", newer, "--ledger", s.root); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	close(held)

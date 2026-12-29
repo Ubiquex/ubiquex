@@ -29,7 +29,8 @@ import (
 type recordedStack struct {
 	root   string
 	ledger func() *core.Ledger
-	stack  []string // the flag, where a command can't find the stack without
+	at     string            // what --ledger takes for it: root, or an address
+	kept   map[string]string // the files of the plans, by hash, if at is an address
 
 	startedLog, configuredLog string
 
@@ -46,6 +47,7 @@ func newRecordedStack(t *testing.T) *recordedStack {
 	t.Setenv("HOME", t.TempDir())
 	logs := t.TempDir()
 	s := &recordedStack{root: t.TempDir(), startedLog: filepath.Join(logs, "started"), configuredLog: filepath.Join(logs, "configured"), gate: filepath.Join(logs, "gate")}
+	s.at = s.root
 	s.ledger = func() *core.Ledger { return core.Open(s.root) }
 	withConfigSearchDir(t, s.root)
 
@@ -92,7 +94,7 @@ func (s *recordedStack) settings(widgets, vault string, config core.ProviderSett
 // approve has a person approve the settings of payments with `ubx accept`.
 func (s *recordedStack) approve(t *testing.T, settings core.StackSettings) string {
 	t.Helper()
-	out, err := runUbx(t, nil, "accept", s.proposed(t, settings), "--ledger-dir", s.root)
+	out, err := runUbx(t, nil, "accept", s.proposed(t, settings), "--ledger", s.at)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -131,10 +133,7 @@ func intentOf(t *testing.T, stack string, resources ...any) string {
 // run is a command on the stack.
 func (s *recordedStack) run(t *testing.T, args ...string) (string, error) {
 	t.Helper()
-	if slices.Contains([]string{"scan", "ship", "stats", "verify", "render"}, args[0]) {
-		args = append(args, s.stack...)
-	}
-	return runUbx(t, nil, append(args, "--ledger-dir", s.root)...)
+	return runUbx(t, nil, append(args, "--ledger", s.at)...)
 }
 
 func (s *recordedStack) ok(t *testing.T, args ...string) string {
@@ -149,18 +148,41 @@ func (s *recordedStack) ok(t *testing.T, args ...string) string {
 // planned is the hash of a plan for resources.
 func (s *recordedStack) planned(t *testing.T, resources ...any) string {
 	t.Helper()
-	out := s.ok(t, "plan", intentOf(t, "payments", resources...), "--full-hashes")
+	file := filepath.Join(t.TempDir(), "plan.json")
+	out := s.ok(t, "plan", intentOf(t, "payments", resources...), "--full-hashes", "--out", file)
 	_, after, found := strings.Cut(out, "ubx-proposal: ")
 	if !found {
 		t.Fatal(out)
 	}
-	return strings.Fields(after)[0]
+	hash := strings.Fields(after)[0]
+	if s.kept != nil {
+		s.kept[hash] = file
+	}
+	return hash
+}
+
+// plan is the file of the plan hash.
+func (s *recordedStack) plan(hash string) string {
+	if s.kept != nil {
+		return s.kept[hash]
+	}
+	return planFilePath(s.root, hash)
+}
+
+// ship approves and applies the plan hash. One of a ledger in a store is only in
+// its file, and is accepted from there.
+func (s *recordedStack) ship(t *testing.T, hash string) {
+	t.Helper()
+	if s.kept != nil {
+		s.ok(t, "accept", s.plan(hash))
+	}
+	s.ok(t, "ship", hash, "--yes")
 }
 
 func (s *recordedStack) applied(t *testing.T, resources ...any) string {
 	t.Helper()
 	hash := s.planned(t, resources...)
-	s.ok(t, "ship", hash, "--yes")
+	s.ship(t, hash)
 	return hash
 }
 
@@ -190,14 +212,12 @@ func readAndRemove(t *testing.T, path string) string {
 	return string(raw)
 }
 
-// inARemoteStore has s's ledger in a store, and a config file that says where
-// that is and nothing else.
+// inARemoteStore has s's ledger in a store.
 func (s *recordedStack) inARemoteStore(t *testing.T) {
 	t.Helper()
-	name, bucket := remoteStoreFixture(t)
-	writeConfig(t, s.root, "[ledger]\nstore = \""+name+"\"\n")
-	s.stack = []string{"--stack", "payments"}
-	s.ledger = func() *core.Ledger { return core.OpenStoreForStack(ledgerstore.New(bucket), name, nil) }
+	address, bucket := remoteStoreFixture(t)
+	s.at, s.kept = address, map[string]string{}
+	s.ledger = func() *core.Ledger { return core.OpenStoreAt(ledgerstore.New(bucket), address) }
 }
 
 // TestCommands_TakeTheSettingsFromTheLedger: from an empty directory to an
@@ -221,7 +241,7 @@ func TestCommands_TakeTheSettingsFromTheLedger(t *testing.T) {
 			if got := s.configured(t); got[0] != "" {
 				t.Errorf("plan configured a provider with %s", got)
 			}
-			s.ok(t, "ship", created, "--yes")
+			s.ship(t, created)
 			is := func(what string) {
 				t.Helper()
 				if got := s.configured(t); !slices.Equal(got, []string{`{"region":"eu-west-1","retries":3}`}) {
@@ -241,7 +261,7 @@ func TestCommands_TakeTheSettingsFromTheLedger(t *testing.T) {
 
 			// Approved first, and applied by its id.
 			modified := s.planned(t, vaultAs("b", "modify", obj{"note": "two"}))
-			s.ok(t, "accept", modified)
+			s.ok(t, "accept", s.plan(modified))
 			s.ok(t, "ship", modified)
 			saysAll(t, "scan", s.ok(t, "scan", "--json"), []string{`"stack": "payments"`, `"clean": 2`})
 			saysAll(t, "verify", s.ok(t, "verify"), []string{"chain: intact"})
@@ -256,11 +276,11 @@ func TestCommands_TakeTheSettingsFromTheLedger(t *testing.T) {
 			// Another version, and nothing else is changed.
 			waits := s.planned(t, vaultAs("b", "modify", obj{"note": "three"}))
 			approved := s.planned(t, widgetAs("modify", "a", "test"))
-			s.ok(t, "accept", approved)
+			s.ok(t, "accept", s.plan(approved))
 			s.started(t)
 			s.approve(t, s.settings("1.5.0", "1.4.0", core.ProviderSettings{"region": "eu-west-1"}))
 			for what, args := range map[string][]string{
-				"accept of a plan":          {"accept", planFilePath(s.root, waits)},
+				"accept of a plan":          {"accept", s.plan(waits)},
 				"ship of a plan":            {"ship", waits, "--yes"},
 				"ship of what was approved": {"ship", approved},
 			} {
@@ -295,7 +315,7 @@ func (s *recordedStack) everyCommand(t *testing.T) map[string][]string {
 	s.started(t)
 	s.configured(t)
 	return map[string][]string{
-		"accept":          {"accept", planFilePath(s.root, hash)},
+		"accept":          {"accept", s.plan(hash)},
 		"plan":            {"plan", intent},
 		"providers check": {"providers", "check"},
 		"render":          {"render", "--sync-overrides"},
@@ -313,7 +333,7 @@ func recordedStackWithB(t *testing.T) *recordedStack {
 	t.Helper()
 	s := newRecordedStack(t)
 	settings := s.settings("1.4.0", "1.4.0", core.ProviderSettings{"region": "eu-west-1", "login": map[string]any{"user": "deploy", "entry": map[string]any{"$secret": map[string]any{"name": "vendor.token"}}}})
-	settings.KnownDependents = []string{"../dns", "../web"}
+	settings.KnownDependents = []string{"/stacks/dns", "/stacks/web"}
 	settings.K8sAudit = &core.K8sAudit{Cluster: "prod", Region: "eu-west-1"}
 	s.approve(t, settings)
 	t.Setenv("UBX_SECRET_VENDOR_TOKEN", vendorToken)
@@ -323,14 +343,14 @@ func recordedStackWithB(t *testing.T) *recordedStack {
 
 const vendorToken = "made-up-vendor-token-9f31"
 
-// TestCommands_AConfigThatSaysSomethingElse is refused by every command, with
-// a text that names it, before a provider is started. One that says the same,
+// TestCommands_AConfigThatSaysSomethingElse is refused by every command that
+// goes by the settings, with a text that names it, before a provider is started. One that says the same,
 // or less, is not in the way.
 func TestCommands_AConfigThatSaysSomethingElse(t *testing.T) {
 	s := recordedStackWithB(t)
 	const same = `
 stack = "payments"
-known_dependents = ["../web", "../dns"]
+known_dependents = ["/stacks/web", "/stacks/dns"]
 [k8s_audit]
 cluster = "prod"
 region = "eu-west-1"
@@ -418,6 +438,10 @@ user = "deploy"
 	writeConfig(t, s.root, "[thirdparty_providers]\n\"acme/widgets\" = \"1.5.0\"\n")
 	before := snapshot(t, s.root)
 	for name, args := range commands {
+		if name == "stats" || name == "verify" {
+			s.ok(t, args...) // they read the ledger, and nothing that a file could say
+			continue
+		}
 		refused(name, args, []string{`thirdparty_providers."acme/widgets" (`})
 	}
 	if got := changed(before, snapshot(t, s.root)); len(got) > 0 {
@@ -435,23 +459,6 @@ user = "deploy"
 	writeConfig(t, child, "stack = \"billing\"\n")
 	withConfigSearchDir(t, child)
 	refused("two files", commands["plan"], []string{filepath.Join(child, ".ubx", "config") + " differs in stack (", file + ` differs in thirdparty_providers`})
-}
-
-// TestCommands_WhoseStackIsNotNamed: a remote store can't be opened without a
-// name, and a state file has one too.
-func TestCommands_WhoseStackIsNotNamed(t *testing.T) {
-	s := newRecordedStack(t)
-	s.inARemoteStore(t)
-	s.approve(t, s.settings("1.4.0", "1.4.0", nil))
-	_, err := runUbx(t, nil, "providers", "check")
-	if exitCode(err) != 2 || !strings.Contains(errText(err), "without the name of the stack: pass --stack") {
-		t.Errorf("%v", err)
-	}
-	tfstate := filepath.Join(t.TempDir(), "payments.tfstate")
-	writeFile(t, tfstate, `{"version":4,"terraform_version":"1.9.0","resources":[{"mode":"managed","type":"fake_vault","name":"b","provider":"provider[\"registry.terraform.io/ubiquex/vault\"]","instances":[{"schema_version":0,"attributes":{"id":"vault-vault-b"}}]}]}`)
-	if out, err := runUbx(t, nil, "scan", "--all", "--tfstate", tfstate, "--out-dir", t.TempDir()); exitCode(err) == 2 || s.started(t) != "vault/1.4.0 widgets/1.4.0" {
-		t.Errorf("%v\n%s", err, out)
-	}
 }
 
 // approvesOnOutput approves settings the first time that a command prints says.
@@ -481,7 +488,7 @@ func TestShip_ReadsTheSettingsOnceNobodyCanChangeThem(t *testing.T) {
 	root := NewRootCmd()
 	root.SetOut(out)
 	root.SetErr(out)
-	root.SetArgs([]string{"ship", hash, "--yes", "--ledger-dir", s.root})
+	root.SetArgs([]string{"ship", hash, "--yes", "--ledger", s.root})
 	err := root.Execute()
 	if !errors.Is(err, core.ErrOtherProviderVersion) || out.approve != nil || s.started(t) != "" {
 		t.Errorf("%v\n%s", err, out)
@@ -505,7 +512,7 @@ func TestCommands_NothingElseNamesAProvider(t *testing.T) {
 	commands := s.everyCommand(t)
 	refused := func(what string, args []string, wants ...string) {
 		t.Helper()
-		out, err := runUbx(t, nil, append(slices.Clone(args), "--ledger-dir", s.root)...)
+		out, err := runUbx(t, nil, append(slices.Clone(args), "--ledger", s.at)...)
 		if exitCode(err) != 2 {
 			t.Errorf("%s ended with %d\n%s", what, exitCode(err), out)
 		}
@@ -525,7 +532,7 @@ func TestCommands_NothingElseNamesAProvider(t *testing.T) {
 			}
 		}
 		if cmd.Flags().Lookup("stack") != nil {
-			refused(name+" --stack", append(slices.Clone(args), "--stack", "billing"), `the ledger of the stack "payments"`, `The stack given is "billing"`)
+			t.Errorf("%s has --stack", name)
 		}
 	}
 	for _, name := range []string{"plan", "resolve"} {
@@ -738,7 +745,7 @@ func TestCommands_AValueWrittenOutInTheSettings(t *testing.T) {
 // stack with settings, and a neighbour's address still comes from there.
 func TestCommands_WhatIsNoSetting(t *testing.T) {
 	s := newRecordedStack(t)
-	writeConfig(t, s.root, "[intent]\nshow_defaults = false\n[ledger.external]\ndns = \"s3://made-up/dns\"\n")
+	writeConfig(t, s.root, "[intent]\nshow_defaults = false\n")
 	doc := func() string {
 		return jsonFile(t, obj{"schema_version": 1, "kind": "ubx:intent/v1", "stack": "payments", "resources": []any{vaultAs("b", "create", obj{})},
 			"intent": obj{"summary": "a change", "defaults": []any{obj{"text": "nobody said how many"}}}})
@@ -755,8 +762,8 @@ func TestCommands_WhatIsNoSetting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := goBy(NewRootCmd(), s.ledger(), "", file)
-	if err != nil || cfg.Ledger.External["dns"] != "s3://made-up/dns" || cfg.Intent.ShowDefaults != nil {
+	cfg, err := goBy(NewRootCmd(), inDir(s.root), s.ledger(), "", file)
+	if err != nil || cfg.Intent.ShowDefaults != nil {
 		t.Errorf("%+v %v", cfg, err)
 	}
 }
@@ -825,13 +832,13 @@ func TestPromote_TakesTheSettingsOfTheTarget(t *testing.T) {
 	source := t.TempDir()
 	id := appendAcceptedProposal(t, source, "payments", []core.IntentSource{{Kind: "document", Ref: sdkResolveTSEntryPath, ContentHash: sdkResolveTSContentHash}}).ID
 	s.approve(t, s.settings("1.5.0", "1.4.0", nil))
-	promote := []string{"promote", id, "--ledger-dir", source, "--to", s.root, "--timeout", "60s"}
+	promote := []string{"promote", id, "--from", source, "--to", s.root, "--timeout", "60s"}
 
 	out := ubx(t, promote...)
 	if got := s.started(t); got != "vault/1.4.0 widgets/1.5.0" {
 		t.Errorf("%s was started", got)
 	}
-	p, err := readPlanFile(s.root, mustExtractPlanHash(t, s.root, out))
+	p, err := readPlanFile(inDir(s.root), mustExtractPlanHash(t, s.root, out))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -840,7 +847,6 @@ func TestPromote_TakesTheSettingsOfTheTarget(t *testing.T) {
 	}
 	for want, args := range map[string][]string{
 		"--provider can't be used here": append(slices.Clone(promote), "--provider", fakeProviderBinary),
-		`The stack given is "billing"`:  append(slices.Clone(promote), "--to-stack", "billing"),
 	} {
 		if out, err := runUbx(t, nil, args...); exitCode(err) != 2 || !strings.Contains(errText(err), want) || s.started(t) != "" {
 			t.Errorf("%v\n%s", err, out)
@@ -853,15 +859,15 @@ func TestPromote_TakesTheSettingsOfTheTarget(t *testing.T) {
 	}
 }
 
-// TestGoBy_HasAllOfTheSettings, and from the file only where ledgers are.
+// TestGoBy_HasAllOfTheSettings, and nothing from the file.
 func TestGoBy_HasAllOfTheSettings(t *testing.T) {
 	s := recordedStackWithB(t)
-	writeConfig(t, s.root, "[ledger]\nstore = \"git\"\n[ledger.external]\ndns = \"../dns\"\n[intent]\nshow_defaults = false\n[sdk]\n")
+	writeConfig(t, s.root, "[intent]\nshow_defaults = false\n[sdk]\n")
 	file, err := LoadConfigResolved(os.Stderr)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := goBy(NewRootCmd(), s.ledger(), "", file)
+	got, err := goBy(NewRootCmd(), inDir(s.root), s.ledger(), "", file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -870,20 +876,25 @@ func TestGoBy_HasAllOfTheSettings(t *testing.T) {
 		t.Fatal(from, err)
 	}
 	want := &Config{
-		recorded: true, settingsFrom: settingsID(from), Stack: "payments", KnownDependents: []string{"../dns", "../web"},
-		Ledger:              file.Config.Ledger,
+		recorded: true, settingsFrom: settingsID(from), Stack: "payments", KnownDependents: []string{"/stacks/dns", "/stacks/web"},
 		Providers:           map[string]map[string]any{"vault": {"source": "ubiquex/vault", "version": "1.4.0"}},
 		ThirdpartyProviders: map[string]string{"acme/widgets": "1.4.0"},
 		ProviderConfigs:     map[string]map[string]any{"acme/widgets": {"region": "eu-west-1", "login": map[string]any{"user": "deploy", "entry": map[string]any{"$secret": map[string]any{"name": "vendor.token"}}}}},
 		Secrets:             map[string]SecretSource{"db_password": {Env: "UBX_SECRET_DB_PASSWORD"}, "vendor.token": {Env: "UBX_SECRET_VENDOR_TOKEN"}},
 		K8sAudit:            K8sAuditConfig{Cluster: "prod", Region: "eu-west-1"},
 	}
-	if !reflect.DeepEqual(got, want) || got.Ledger.External["dns"] != "../dns" {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
 	}
-	other, err := goBy(NewRootCmd(), core.Open(t.TempDir()), "", file)
-	if err != nil || other != file.Config {
-		t.Errorf("without settings the config counts as it is: %+v, %v", other, err)
+	// Without settings the file counts as it is, if it names a provider.
+	empty := inDir(t.TempDir())
+	other, err := goBy(NewRootCmd(), empty, core.Open(empty.dir), "", file)
+	if none := (*noSettingsError)(nil); !errors.As(err, &none) {
+		t.Errorf("%+v, %v", other, err)
+	}
+	file.Config.ThirdpartyProviders = map[string]string{"acme/widgets": "1.4.0"}
+	if other, err := goBy(NewRootCmd(), empty, core.Open(empty.dir), "", file); err != nil || other != file.Config {
+		t.Errorf("%+v, %v", other, err)
 	}
 }
 
@@ -906,7 +917,7 @@ func TestCommands_SettingsApprovedWhilePlanning(t *testing.T) {
 		t.Run(command, func(t *testing.T) {
 			s := newRecordedStack(t)
 			s.approve(t, s.settings("1.4.0", "1.4.0", nil))
-			args := []string{command, intentOf(t, "payments", widgetAs("create", "a", "prod")), "--ledger-dir", s.root}
+			args := []string{command, intentOf(t, "payments", widgetAs("create", "a", "prod")), "--ledger", s.root}
 			if command == "promote" {
 				requireDeno(t)
 				program, err := filepath.Abs(filepath.Join("testdata", "sdk_resolve", "secret_widget.ts"))
@@ -919,7 +930,7 @@ func TestCommands_SettingsApprovedWhilePlanning(t *testing.T) {
 				}
 				from := t.TempDir()
 				id := appendAcceptedProposal(t, from, "payments", []core.IntentSource{{Kind: "document", Ref: program, ContentHash: fmt.Sprintf("sha256:%x", sha256.Sum256(b))}}).ID
-				args = []string{command, id, "--ledger-dir", from, "--to", s.root}
+				args = []string{command, id, "--from", from, "--to", s.root}
 			}
 			newer := s.proposed(t, s.settings("1.5.0", "1.4.0", nil))
 			before := snapshot(t, s.root)
@@ -935,7 +946,7 @@ func TestCommands_SettingsApprovedWhilePlanning(t *testing.T) {
 				done <- answer{out, err}
 			}()
 			s.waitUntilStarted(t)
-			if out, err := runUbx(t, nil, "accept", newer, "--ledger-dir", s.root); err != nil {
+			if out, err := runUbx(t, nil, "accept", newer, "--ledger", s.root); err != nil {
 				t.Fatalf("%v\n%s", err, out)
 			}
 			if err := os.Remove(s.gate); err != nil {

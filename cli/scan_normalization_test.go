@@ -47,9 +47,9 @@ func TestScan_NullVsZeroValue_NotDrift(t *testing.T) {
 
 	out, err := runUbx(t, env, "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "payments", "--type", "fake_iamlike_resource", "--name", "role-1",
+		"--type", "fake_iamlike_resource", "--name", "role-1",
 		"--lookup", `{"id":"role-1","region":"eu-central-1","labels":{},"force_detach_policies":null,"inline_policy":null}`,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 	)
 	if err != nil {
 		t.Fatalf("expected no drift (exit 0), got err=%v\noutput: %s", err, out)
@@ -80,9 +80,9 @@ func TestScan_NullVsZeroValue_RealChangeStillDrifts(t *testing.T) {
 
 	out, err := runUbx(t, env, "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "payments", "--type", "fake_iamlike_resource", "--name", "role-2",
+		"--type", "fake_iamlike_resource", "--name", "role-2",
 		"--lookup", `{"id":"role-2","region":"eu-central-1","labels":{},"force_detach_policies":true,"inline_policy":null}`,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 	)
 	requireExitCode(t, err, 1, out)
 	if !strings.Contains(out, "force_detach_policies") {
@@ -119,9 +119,9 @@ func TestScan_GenerateProposal_FiltersNormalizationNoise_KeepsRealChangeVisible(
 	proposalPath := filepath.Join(t.TempDir(), "drift.json")
 	scanOut, err := runUbx(t, env, "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "payments", "--type", "fake_iamlike_resource", "--name", "role-3",
+		"--type", "fake_iamlike_resource", "--name", "role-3",
 		"--lookup", `{"id":"role-3","region":"eu-central-1","labels":{},"force_detach_policies":true,"inline_policy":null}`,
-		"--ledger-dir", ledgerDir, "--no-attribution",
+		"--ledger", ledgerDir, "--no-attribution",
 		"--propose", "adopt", "--out", proposalPath,
 	)
 	requireExitCode(t, err, 1, scanOut)

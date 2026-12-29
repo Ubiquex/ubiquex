@@ -40,18 +40,17 @@ func TestRevertPath_LiveEndToEnd(t *testing.T) {
 	adoptPath := filepath.Join(ledgerDir, "adopt.json")
 	if _, err := runUbx(t, nil, "scan",
 		"--provider", providerPath,
-		"--stack", "conformance",
 		"--type", "aws_s3_bucket",
 		"--name", bucket,
 		"--lookup", lookup,
 		"--provider-config", providerConfig,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--out", adoptPath,
 		"--no-attribution",
 	); err != nil {
 		t.Fatalf("ubx scan (adopt): %v", err)
 	}
-	if _, err := runUbx(t, nil, "accept", adoptPath, "--ledger-dir", ledgerDir); err != nil {
+	if _, err := runUbx(t, nil, "accept", adoptPath, "--ledger", ledgerDir); err != nil {
 		t.Fatalf("ubx accept (adopt): %v", err)
 	}
 
@@ -66,12 +65,11 @@ func TestRevertPath_LiveEndToEnd(t *testing.T) {
 	// proposal printed, per scan.go's "both" branch ordering.
 	bothOut, err := runUbx(t, nil, "scan",
 		"--provider", providerPath,
-		"--stack", "conformance",
 		"--type", "aws_s3_bucket",
 		"--name", bucket,
 		"--lookup", lookup,
 		"--provider-config", providerConfig,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--no-attribution",
 		"--propose", "both",
 	)
@@ -98,13 +96,13 @@ func TestRevertPath_LiveEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	acceptOut, err := runUbx(t, nil, "accept", revertPath, "--ledger-dir", ledgerDir)
+	acceptOut, err := runUbx(t, nil, "accept", revertPath, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx accept (revert): %v\noutput: %s", err, acceptOut)
 	}
 	revertID := mustExtractID(t, acceptOut)
 
-	planOut, err := runUbx(t, nil, "revert-plan", revertID, "--ledger-dir", ledgerDir)
+	planOut, err := runUbx(t, nil, "revert-plan", revertID, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx revert-plan: %v\noutput: %s", err, planOut)
 	}
@@ -128,12 +126,11 @@ func TestRevertPath_LiveEndToEnd(t *testing.T) {
 
 	cleanOut, err := runUbx(t, nil, "scan",
 		"--provider", providerPath,
-		"--stack", "conformance",
 		"--type", "aws_s3_bucket",
 		"--name", bucket,
 		"--lookup", lookup,
 		"--provider-config", providerConfig,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--no-attribution",
 	)
 	if err != nil {

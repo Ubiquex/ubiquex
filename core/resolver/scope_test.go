@@ -82,7 +82,7 @@ func TestResolve_WithLedgerScope_RefusesAnOutOfScopeCrossBeforeResolvingAnything
 }
 
 func TestResolve_WithLedgerScope_ChecksTheStackFormsDerivedAddress(t *testing.T) {
-	l := core.OpenStoreForStack(nil, testBase, nil)
+	l := core.OpenStoreAt(nil, testBase+"/payments/")
 	opens := countingOpener(t)
 	intent := intentFile("payments",
 		ri("aws_db_instance", "db", OpCreate, `{"vpc_id":{"$cross":{"stack":"networking","to":"billing.aws_vpc.main.id"}}}`),
@@ -193,9 +193,9 @@ func TestVerifyPinsWithin_ChecksTheStackThePinNames(t *testing.T) {
 func TestNoLedgerScope_RefusesEveryNeighbour(t *testing.T) {
 	const neighbour = "mem://acme-ledger/prod/networking/"
 	opened := countingOpener(t)
-	l := core.OpenStoreForStack(nil, "mem://acme-ledger/prod", nil)
+	l := core.OpenStoreAt(nil, "mem://acme-ledger/prod/payments/")
 	// Resolve is refused before it reads its own ledger, so this one can
-	// be empty. OpenStoreForStack is only here for the "stack" form.
+	// be empty. OpenStoreAt is only here for the "stack" form.
 	git := core.Open(t.TempDir())
 	const byDir = `{"$cross":{"ledger_dir":"` + neighbour + `","to":"networking.aws_vpc.main.id"}}`
 	const byStack = `{"$cross":{"stack":"networking","to":"networking.aws_vpc.main.id"}}`

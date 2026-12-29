@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -39,7 +40,7 @@ import (
 // ambiguity to review before resolving, by construction.
 func newPlanCmd() *cobra.Command {
 	var (
-		ledgerDir        string
+		ledgerFlag       string
 		providerPath     string
 		source           string
 		providerVersion  string
@@ -110,7 +111,11 @@ record the approval on its own and "ubx ship <hash>" later.`,
 				return &ExitCodeError{Code: 2, Err: errors.New("plan: pass one file argument, not both a positional file and --from-code")}
 			}
 			if modes == 0 {
-				candidates, derr := autodetectMedium(ledgerDir)
+				at, err := ledgerFor(cmd, "ledger", ledgerFlag)
+				if err != nil {
+					return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: %w", err)}
+				}
+				candidates, derr := autodetectMedium(cmp.Or(at.dir, "."))
 				if derr != nil {
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: no file argument given and the directory could not be searched for one: %w", derr)}
 				}
@@ -212,7 +217,7 @@ record the approval on its own and "ubx ship <hash>" later.`,
 
 			outWriter := cmd.OutOrStdout()
 
-			ledger, closeLedger, cfg, err := openStack(ctx, cmd, ledgerDir, intent.Stack, file)
+			at, ledger, closeLedger, cfg, err := openStack(ctx, cmd, ledgerFlag, intent.Stack, file)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: %w", err)}
 			}
@@ -228,7 +233,11 @@ record the approval on its own and "ubx ship <hash>" later.`,
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: %w", err)}
 			}
 
-			p, err := resolver.Resolve(ledger, providers, &intent, knownDependentsFor(cfg, knownDependents), append(inferOpIfGenerated(generated), resolver.WithLedgerScope(allowAllLedgers{ledger}), resolveSecrets(cfg))...)
+			dependents, err := knownDependentsFor(cfg, knownDependents)
+			if err != nil {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: %w", err)}
+			}
+			p, err := resolver.Resolve(ledger, providers, &intent, dependents, append(inferOpIfGenerated(generated), resolver.WithLedgerScope(allowAllLedgers{ledger}), resolveSecrets(cfg))...)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: %w", err)}
 			}
@@ -248,7 +257,7 @@ record the approval on its own and "ubx ship <hash>" later.`,
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: marshal proposal: %w", err)}
 			}
 
-			_, err = writePlanFile(ledgerDir, hash, data)
+			_, err = writePlanFile(at, hash, data)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: %w", err)}
 			}
@@ -265,7 +274,7 @@ record the approval on its own and "ubx ship <hash>" later.`,
 			// exists rather than being detected later. Never fails the
 			// command: tidiness, not correctness, matching how ship
 			// treats its own consumed-plan prune.
-			if n, perr := pruneUnshippablePlans(ledgerDir, ledger, intent.Stack, hash); perr != nil {
+			if n, perr := pruneUnshippablePlans(at, ledger, intent.Stack, hash); perr != nil {
 				fmt.Fprintf(cmd.ErrOrStderr(), "warning: plan: could not prune superseded plan file(s): %v\n", perr)
 			} else if n > 0 {
 				fmt.Fprintf(outWriter, "pruned %d superseded plan(s) the ledger has moved past\n", n)
@@ -319,19 +328,19 @@ record the approval on its own and "ubx ship <hash>" later.`,
 			// comment).
 			fmt.Fprintf(outWriter, "\n%s\n%s\n",
 				st.GreenBold(fmt.Sprintf("ubx-proposal: %s", displayHash(hash, st.fullHashes))),
-				st.GreenBold(fmt.Sprintf("next: %s", nextShipHint([]string{hash}, p.BlastRadius.Destroys > 0))))
+				st.GreenBold(fmt.Sprintf("next: %s", at.next(out, []string{hash}, p.BlastRadius.Destroys > 0))))
 			return nil
 		},
 	}
 
-	cmd.Flags().StringVar(&ledgerDir, "ledger-dir", ".", "root directory containing ledger/ and .ubx/ -- also where the plan is saved, at .ubx/plans/<hash>.json")
+	addLedgerFlag(cmd, &ledgerFlag)
 	cmd.Flags().StringVar(&providerPath, "provider", "", "path to the provider binary (mutually exclusive with --source)")
 	cmd.Flags().StringVar(&source, "source", "", "provider source address, e.g. hashicorp/aws (mutually exclusive with --provider; requires --provider-version)")
 	cmd.Flags().StringVar(&providerVersion, "provider-version", "", "explicit provider version to acquire (required with --source)")
-	cmd.Flags().StringVar(&out, "out", "", "additionally write the full resolved proposal here (the plan is always saved under .ubx/plans/ regardless)")
+	cmd.Flags().StringVar(&out, "out", "", "additionally write the full resolved proposal here (it is in .ubx/plans/ of the ledger's directory too. A ledger in a remote store has none, so this is the only copy)")
 	cmd.Flags().DurationVar(&timeout, "timeout", 120*time.Second, "timeout for provider/schema acquisition and SDK program evaluation -- one shared budget for the whole command")
 	cmd.Flags().StringArrayVar(&knownDependents, "known-dependent", nil,
-		"ledger_dir of a neighbor stack to check for cross-stack orphan references before destroying (repeatable; added to those that the stack has already)")
+		knownDependentUsage)
 	cmd.Flags().StringVar(&fromCode, "from-code", "", "evaluate a TypeScript (@ubx/sdk), Go (ubx-sdk-go), or Python (ubx_sdk) SDK program, dispatched by extension, instead of reading an intent file")
 	// --from-code is kept, hidden, as an alias for the positional form.
 	// It distinguishes nothing since UBI-224 removed the other authoring
@@ -531,14 +540,21 @@ func planReceiptHeader(st *styler, stack, source string) string {
 // fusion" amendment's own "hash-frozen" mental model) rather than any
 // human-chosen name, so `ubx ship <hash>` needs nothing but the hash `ubx
 // plan` already printed.
-func planFilePath(ledgerDir, hash string) string {
-	return filepath.Join(ledgerDir, ".ubx", "plans", hash+".json")
+func planFilePath(dir, hash string) string {
+	return filepath.Join(dir, ".ubx", "plans", hash+".json")
 }
 
 // writePlanFile saves a resolved proposal's already-marshaled JSON at its
 // own content hash's canonical path, creating .ubx/plans/ if needed.
-func writePlanFile(ledgerDir, hash string, data []byte) (string, error) {
-	path := planFilePath(ledgerDir, hash)
+//
+// A ledger in a remote store has no directory, and then nothing is kept and the
+// path is "". One beside the store would be a second place for what only the
+// store is for, and nobody else who uses that ledger would find it.
+func writePlanFile(at ledgerPlace, hash string, data []byte) (string, error) {
+	if at.remote() {
+		return "", nil
+	}
+	path := planFilePath(at.dir, hash)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", err
 	}
@@ -566,13 +582,16 @@ func writePlanFile(ledgerDir, hash string, data []byte) (string, error) {
 // Only this stack's plans are considered. Another stack's plans are
 // resolved against another ledger head entirely and say nothing about
 // this one.
-func pruneUnshippablePlans(ledgerDir string, ledger *core.Ledger, stack, keepHash string) (int, error) {
+func pruneUnshippablePlans(at ledgerPlace, ledger *core.Ledger, stack, keepHash string) (int, error) {
+	if at.remote() {
+		return 0, nil
+	}
 	head, err := ledger.Head()
 	if err != nil {
 		return 0, err
 	}
 
-	dir := filepath.Join(ledgerDir, ".ubx", "plans")
+	dir := filepath.Join(at.dir, ".ubx", "plans")
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -590,7 +609,7 @@ func pruneUnshippablePlans(ledgerDir string, ledger *core.Ledger, stack, keepHas
 		if hash == keepHash {
 			continue
 		}
-		p, err := readPlanFile(ledgerDir, hash)
+		p, err := readPlanFile(at, hash)
 		if err != nil {
 			// An unreadable plan is left alone deliberately. It may be
 			// mid-write by a concurrent `ubx plan`, and deleting a file
@@ -600,7 +619,7 @@ func pruneUnshippablePlans(ledgerDir string, ledger *core.Ledger, stack, keepHas
 		if p.Stack != stack || p.Parent == head {
 			continue
 		}
-		if err := os.Remove(planFilePath(ledgerDir, hash)); err != nil && !os.IsNotExist(err) {
+		if err := os.Remove(planFilePath(at.dir, hash)); err != nil && !os.IsNotExist(err) {
 			return pruned, err
 		}
 		pruned++
@@ -608,11 +627,22 @@ func pruneUnshippablePlans(ledgerDir string, ledger *core.Ledger, stack, keepHas
 	return pruned, nil
 }
 
+// removePlanFile removes st's copy of a plan that nobody can approve any more. A
+// ledger in a remote store has none.
+func (st *servedStack) removePlanFile(hash string) {
+	if !st.at.remote() {
+		_ = os.Remove(planFilePath(st.at.dir, hash))
+	}
+}
+
 // readPlanFile reads back a plan `ubx plan` saved, for `ubx ship <hash>`'s
 // own inline-accept fallback. A missing file is reported as-is (the
 // caller decides how to present "no such plan or accepted proposal").
-func readPlanFile(ledgerDir, hash string) (*core.Proposal, error) {
-	data, err := os.ReadFile(planFilePath(ledgerDir, hash))
+func readPlanFile(at ledgerPlace, hash string) (*core.Proposal, error) {
+	if at.remote() {
+		return nil, fmt.Errorf("%w: %w", errNoPlansKept, os.ErrNotExist)
+	}
+	data, err := os.ReadFile(planFilePath(at.dir, hash))
 	if err != nil {
 		return nil, err
 	}
@@ -642,20 +672,23 @@ var (
 // resolvePlanHash resolves ref -- a full content hash, or any unique
 // prefix of one (ubiquex-knowledge/records/retired/cli-output-spec.md principle 3, "short-form input
 // accepted wherever hashes are arguments") -- against the plan store at
-// ledgerDir/.ubx/plans/. The exact-hash case is a single stat+read, no
+// .ubx/plans/ in at. The exact-hash case is a single stat+read, no
 // directory listing at all; a prefix falls back to scanning every file
 // there. Returns the plan's own real full hash alongside its parsed
 // proposal, since a caller (ship.go's acceptPlanInline, accept.go's own
 // fallback) needs the real hash for its own integrity check and for
 // whatever it records, not just whatever ref the user happened to type.
-func resolvePlanHash(ledgerDir, ref string) (fullHash string, p *core.Proposal, err error) {
-	if exact, err := readPlanFile(ledgerDir, ref); err == nil {
+func resolvePlanHash(at ledgerPlace, ref string) (fullHash string, p *core.Proposal, err error) {
+	if at.remote() {
+		return "", nil, errNoPlansKept
+	}
+	if exact, err := readPlanFile(at, ref); err == nil {
 		return ref, exact, nil
 	} else if !os.IsNotExist(err) {
 		return "", nil, err
 	}
 
-	dir := filepath.Join(ledgerDir, ".ubx", "plans")
+	dir := filepath.Join(at.dir, ".ubx", "plans")
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -675,7 +708,7 @@ func resolvePlanHash(ledgerDir, ref string) (fullHash string, p *core.Proposal, 
 	case 0:
 		return "", nil, fmt.Errorf("%s: %w", ref, ErrPlanNotFound)
 	case 1:
-		p, err := readPlanFile(ledgerDir, matches[0])
+		p, err := readPlanFile(at, matches[0])
 		if err != nil {
 			return "", nil, err
 		}

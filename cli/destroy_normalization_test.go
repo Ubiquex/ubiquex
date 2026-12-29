@@ -68,9 +68,9 @@ func TestDestroy_ScanCleanButShipRefused_NormalizationNoise(t *testing.T) {
 	// report clean -- fix 1's own normalization.
 	scanOut, err := runUbx(t, env, "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "payments", "--type", "fake_widget", "--name", "role-1",
+		"--type", "fake_widget", "--name", "role-1",
 		"--lookup", `{"id":"role-1","name":"role-1"}`,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 	)
 	if err != nil {
 		t.Fatalf("ubx scan: expected clean (exit 0), got err=%v\noutput: %s", err, scanOut)
@@ -90,7 +90,7 @@ func TestDestroy_ScanCleanButShipRefused_NormalizationNoise(t *testing.T) {
 	// 3. `ubx ship --confirm-destroys --yes`: this is where the bug bit
 	// -- must succeed, not refuse the exact resource scan just confirmed
 	// was clean.
-	shipOut, err := runUbx(t, env, "ship", hash, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir, "--confirm-destroys", "--yes")
+	shipOut, err := runUbx(t, env, "ship", hash, "--provider", fakeProviderBinary, "--ledger", ledgerDir, "--confirm-destroys", "--yes")
 	if err != nil {
 		t.Fatalf("ubx ship: expected success, got err=%v\noutput: %s\n\n"+
 			"this is the exact divergence: scan said clean, ship refused the same untouched resource", err, shipOut)

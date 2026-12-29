@@ -21,7 +21,7 @@ func TestScanFleet_WalksMultipleAddresses_EachGetsItsOwnCard(t *testing.T) {
 	adoptViaCLI(t, ledgerDir, "payments", "fake_widget", "widget-b", `{"name":"widget-b","tags":{"env":"prod"}}`, adoptEnv)
 
 	driftEnv := []string{"FAKEPROVIDER_MODE=ok-v6", "FAKEPROVIDER_EXTRA_TAG=drift=byhand"}
-	out, err := runUbx(t, driftEnv, "scan", "--propose", "adopt", "--stack", "payments", "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir, "--no-attribution")
+	out, err := runUbx(t, driftEnv, "scan", "--propose", "adopt", "--provider", fakeProviderBinary, "--ledger", ledgerDir, "--no-attribution")
 	requireExitCode(t, err, 1, out)
 
 	if !strings.Contains(out, "payments.fake_widget.widget-a") || !strings.Contains(out, "payments.fake_widget.widget-b") {
@@ -38,7 +38,7 @@ func TestScanFleet_WalksMultipleAddresses_EachGetsItsOwnCard(t *testing.T) {
 	}
 
 	hash := mustExtractShipHash(t, out)
-	if _, _, err := resolvePlanHash(ledgerDir, hash); err != nil {
+	if _, _, err := resolvePlanHash(inDir(ledgerDir), hash); err != nil {
 		t.Fatalf("expected the card's own hash %s to resolve in the plan store: %v", hash, err)
 	}
 }
@@ -51,7 +51,7 @@ func TestScanFleet_AllClean_ExitZero(t *testing.T) {
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 	adoptViaCLI(t, ledgerDir, "payments", "fake_widget", "widget-clean", `{"name":"widget-clean","tags":{"env":"prod"}}`, env)
 
-	out, err := runUbx(t, env, "scan", "--stack", "payments", "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+	out, err := runUbx(t, env, "scan", "--provider", fakeProviderBinary, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("expected exit 0 for an all-clean fleet, got: %v\noutput: %s", err, out)
 	}
@@ -65,7 +65,7 @@ func TestScanFleet_AllClean_ExitZero(t *testing.T) {
 // own more thorough sibling, run from this file since it's the
 // fleet-walk's own dedicated home.
 func TestScanFleet_EmptyLedger_ReportsCleanly(t *testing.T) {
-	out, err := runUbx(t, nil, "scan", "--stack", "payments", "--ledger-dir", t.TempDir())
+	out, err := runUbx(t, nil, "scan", "--ledger", t.TempDir())
 	if err != nil {
 		t.Fatalf("expected exit 0 for an empty fleet, got: %v\noutput: %s", err, out)
 	}
@@ -78,7 +78,7 @@ func TestScanFleet_EmptyLedger_ReportsCleanly(t *testing.T) {
 // scan of the stack gives a card for each resource, and neither one JSON
 // document nor a single --out file.
 func TestScanFleet_JSON_Rejected(t *testing.T) {
-	_, err := runUbx(t, nil, "scan", "--propose", "both", "--stack", "payments", "--json", "--ledger-dir", t.TempDir())
+	_, err := runUbx(t, nil, "scan", "--propose", "both", "--json", "--ledger", t.TempDir())
 	if err == nil {
 		t.Fatal("expected --json to be rejected for a fleet-scoped scan")
 	}
@@ -88,7 +88,7 @@ func TestScanFleet_JSON_Rejected(t *testing.T) {
 }
 
 func TestScanFleet_Out_Rejected(t *testing.T) {
-	_, err := runUbx(t, nil, "scan", "--stack", "payments", "--out", "x.json", "--ledger-dir", t.TempDir())
+	_, err := runUbx(t, nil, "scan", "--out", "x.json", "--ledger", t.TempDir())
 	if err == nil {
 		t.Fatal("expected --out to be rejected for a fleet-scoped scan")
 	}
@@ -106,11 +106,11 @@ func TestScanFleet_ShipShortHash_EndToEnd(t *testing.T) {
 	adoptViaCLI(t, ledgerDir, "payments", "fake_widget", "widget-drifted", `{"name":"widget-drifted","tags":{"env":"prod"}}`, adoptEnv)
 
 	driftEnv := []string{"FAKEPROVIDER_MODE=ok-v6", "FAKEPROVIDER_EXTRA_TAG=drift=byhand"}
-	scanOut, err := runUbx(t, driftEnv, "scan", "--stack", "payments", "--propose", "revert", "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir, "--no-attribution")
+	scanOut, err := runUbx(t, driftEnv, "scan", "--propose", "revert", "--provider", fakeProviderBinary, "--ledger", ledgerDir, "--no-attribution")
 	requireExitCode(t, err, 1, scanOut)
 	hash := mustExtractShipHash(t, scanOut)
 
-	shipOut, err := runUbx(t, driftEnv, "ship", hash, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir, "--yes")
+	shipOut, err := runUbx(t, driftEnv, "ship", hash, "--provider", fakeProviderBinary, "--ledger", ledgerDir, "--yes")
 	if err != nil {
 		t.Fatalf("ubx ship %s: %v\noutput: %s", hash, err, shipOut)
 	}
@@ -130,6 +130,8 @@ func TestScanFleet_MultiProviderConfig_NoProviderFlagsNeeded(t *testing.T) {
 	writeMirrorProvider(t, mirrorDir, "fake", "widget", "0.1.0")
 	withConfigSearchDir(t, dir)
 	writeConfig(t, dir, `
+stack = "payments"
+
 [thirdparty_providers]
 "fake/widget" = "0.1.0"
 `)
@@ -138,7 +140,7 @@ func TestScanFleet_MultiProviderConfig_NoProviderFlagsNeeded(t *testing.T) {
 	adoptViaCLI(t, dir, "payments", "fake_widget", "widget-drifted", `{"name":"widget-drifted","tags":{"env":"prod"}}`, env)
 
 	driftEnv := append(append([]string{}, env...), "FAKEPROVIDER_EXTRA_TAG=drift=byhand")
-	out, err := runUbx(t, driftEnv, "scan", "--stack", "payments", "--ledger-dir", dir, "--no-attribution")
+	out, err := runUbx(t, driftEnv, "scan", "--ledger", dir, "--no-attribution")
 	requireExitCode(t, err, 1, out)
 	if !strings.Contains(out, "1 resource(s) scanned, 1 drifted") {
 		t.Fatalf("expected the aggregate summary line, got: %s", out)

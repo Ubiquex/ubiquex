@@ -7,22 +7,17 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// UBI-32: the MCP tools read `.ubx/config`'s own `[ledger]` table exactly
-// like the CLI does, so a served stack whose ledger is in a remote store is
-// read there and not from a git-local ledger beside its config.
-
-// servedRemoteRoot is remoteConfigDir whose config also names the stack,
-// as a served root's must, and a client connected to a server serving it.
-func servedRemoteRoot(t *testing.T, storeName string) *mcp.ClientSession {
+// servedRemote is a client connected to a server that serves the ledger at
+// address, with settings that have the fake provider.
+func servedRemote(t *testing.T, address string) *mcp.ClientSession {
 	t.Helper()
-	dir := remoteConfigDir(t, storeName)
-	writeConfig(t, dir, "stack = \"payments\"\n\n[provider]\npath = \""+fakeProviderBinary+"\"\n\n[ledger]\nstore = \""+storeName+"\"\n")
-	return connectMCPTestClientServing(t, dir)
+	mirrorFakeProvider(t)
+	recordSettings(t, openAt(t, address), "payments")
+	return connectMCPTestClientServing(t, address)
 }
 
 func TestMCPWhy_RemoteStore_ReadsFromStore(t *testing.T) {
-	storeName, _ := remoteStoreFixture(t)
-	session := servedRemoteRoot(t, storeName)
+	address, _ := remoteStoreFixture(t)
 
 	// Accept a real proposal directly against the shared bucket first --
 	// why's own job is reading it back, not creating it. A local
@@ -31,9 +26,10 @@ func TestMCPWhy_RemoteStore_ReadsFromStore(t *testing.T) {
 	// accepted.
 	proposalPath := filepath.Join(t.TempDir(), "proposal.json")
 	writeFile(t, proposalPath, draftProposalJSON)
-	if _, err := runUbx(t, nil, "accept", proposalPath, "--ledger-dir", "."); err != nil {
+	if _, err := runUbx(t, nil, "accept", proposalPath, "--ledger", address); err != nil {
 		t.Fatalf("seed accept: %v", err)
 	}
+	session := servedRemote(t, address)
 
 	const id = "3ac4ad60be63780420495d6f6dc16e06c206ad5960fa0a664facce27e73ec6ae"
 	var w whyServedJSON
@@ -48,8 +44,8 @@ func TestMCPWhy_RemoteStore_ReadsFromStore(t *testing.T) {
 // scan used.
 func TestMCPScan_RemoteStore_UsesTheConfiguredStore(t *testing.T) {
 	t.Setenv("FAKEPROVIDER_MODE", "ok-v6")
-	storeName, bucket := remoteStoreFixture(t)
-	session := servedRemoteRoot(t, storeName)
+	address, bucket := remoteStoreFixture(t)
+	session := servedRemote(t, address)
 
 	out, text := scanCall(t, session, map[string]any{
 		"type": "fake_widget", "name": "mcp-remote-fixture", "lookup": `{"name":"mcp-remote-fixture","tags":{"env":"prod"}}`,

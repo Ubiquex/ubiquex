@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -45,10 +46,8 @@ import (
 // resolve/plan's own "preview, not record" posture.
 func newPromoteCmd() *cobra.Command {
 	var (
-		ledgerDir       string
-		stack           string
+		from            string
 		to              string
-		toStack         string
 		providerPath    string
 		source          string
 		providerVersion string
@@ -58,11 +57,11 @@ func newPromoteCmd() *cobra.Command {
 	)
 
 	cmd := &cobra.Command{
-		Use:   "promote <proposal-id> --to <target-dir>",
+		Use:   "promote <proposal-id> --from <ledger> --to <ledger>",
 		Short: "Re-resolve an accepted proposal's own authoring source against a target environment, with promotion evidence",
 		Long: `Reads an accepted source proposal's own authoring source (an SDK program, named by its
-own intent.sources), re-derives the intent AGAIN against --to <target-dir>'s own config
-(providers, ledger store, live state) -- never copies the source proposal, which would be
+own intent.sources), re-derives the intent AGAIN against the stack whose ledger is --to
+(its own settings and live state) -- never copies the source proposal, which would be
 stale in the target by construction -- and stamps the result's intent.sources with an
 additive {"kind":"promotion","ref":"<source proposal id>","base":"<source stack base>"}
 entry.
@@ -88,9 +87,13 @@ outright (UBI-224 removed chat as an authoring medium, along with the re-resolut
 machinery a dialogue-sourced promotion depended on) -- the dialogue capture itself stays
 readable with the why tool of "ubx mcp", just not re-promotable.
 
+--from and --to are two ledgers, each a directory or the address of a remote store. The two
+stacks can have different names: the promoted change is one of the stack that --to is of.
+
 Never touches a ledger -- exactly like "ubx resolve"/"ubx plan", this only ever previews;
-the result is saved as a hash-addressed plan file under --to's own .ubx/plans/, ready for
-"ubx ship <hash>" or "ubx accept" against the target.`,
+the result is saved as a hash-addressed plan file under .ubx/plans/ of --to, ready for
+"ubx ship <hash>" or "ubx accept" against the target. If --to is in a remote store, that has no
+directory for plans, so --out says where the plan goes.`,
 		Args: cobra.ExactArgs(1),
 		// promote has no "finding" concept, the same audit outcome as
 		// resolve/plan (UBI-20 exit-code contract): it either resolves or
@@ -99,19 +102,20 @@ the result is saved as a hash-addressed plan file under --to's own .ubx/plans/, 
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if to == "" {
-				return &ExitCodeError{Code: 2, Err: errors.New("promote: --to <target-dir> is required")}
+				return &ExitCodeError{Code: 2, Err: errors.New("promote: --to is required: the ledger of the stack to promote to")}
 			}
-
-			sourceCfg, err := LoadConfig(cmd.ErrOrStderr())
+			target, err := placeOf(to)
 			if err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: --to: %w", err)}
 			}
-			applyStackDefault(cmd, &stack, sourceCfg)
+			if target.remote() && out == "" {
+				return &ExitCodeError{Code: 2, Err: errors.New("promote: --to is in a remote store, which has no directory for plans, so say with --out <file> where the plan goes")}
+			}
 
 			ctx, cancel := context.WithTimeout(cmd.Context(), timeout)
 			defer cancel()
 
-			sourceLedger, closeSource, err := openLedgerForStack(ctx, ledgerDir, stack, sourceCfg)
+			sourceAt, sourceLedger, closeSource, err := openLedgerNamed(cmd, "from", from)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}
 			}
@@ -121,14 +125,14 @@ the result is saved as a hash-addressed plan file under --to's own .ubx/plans/, 
 			// reported "proposal not found in ledger" for a hash the
 			// ledger does hold, which is worse than a validation error
 			// because it denies the proposal exists.
-			ref, refErr := resolveProposalPrefix(ledgerDir, args[0])
+			ref, refErr := resolveProposalPrefix(sourceLedger, args[0])
 			if refErr != nil {
 				ref = args[0]
 			}
 			p, err := sourceLedger.Read(ref)
 			if err != nil {
 				if errors.Is(err, core.ErrProposalNotFound) {
-					if _, planErr := readPlanFile(ledgerDir, args[0]); planErr == nil {
+					if _, planErr := readPlanFile(sourceAt, args[0]); planErr == nil {
 						return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %s is an unaccepted \"ubx plan\" draft, not an accepted proposal -- promotion evidence vouches for a proposal that went through the normal accept ceremony, so promote refuses to build on one that hasn't; accept it first (e.g. \"ubx ship %s\"), then promote the resulting id", args[0], args[0])}
 					}
 				}
@@ -140,13 +144,18 @@ the result is saved as a hash-addressed plan file under --to's own .ubx/plans/, 
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}
 			}
 
-			targetFile, err := loadConfigResolvedFromDir(to, cmd.ErrOrStderr())
+			targetFile, err := target.file(cmd.ErrOrStderr())
 			if err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: target %s: %w", to, err)}
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: target %s: %w", target, err)}
 			}
-			targetStack := p.Stack
-			if toStack != "" {
-				targetStack = toStack
+			targetLedger, closeTarget, targetCfg, err := openStackAt(ctx, cmd, target, "", targetFile)
+			if err != nil {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: target: %w", err)}
+			}
+			defer closeTarget()
+			targetStack, err := stackOf(targetLedger, target, targetCfg)
+			if err != nil {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: target: %w", err)}
 			}
 
 			var intent *resolver.IntentFile
@@ -184,12 +193,6 @@ the result is saved as a hash-addressed plan file under --to's own .ubx/plans/, 
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}
 			}
 
-			targetLedger, closeTarget, targetCfg, err := openStack(ctx, cmd, to, targetStack, targetFile)
-			if err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: target %s: %w", to, err)}
-			}
-			defer closeTarget()
-
 			providers, err := loadResolveProviders(ctx, cmd, targetCfg, &providerPath, &source, &providerVersion)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}
@@ -209,7 +212,11 @@ the result is saved as a hash-addressed plan file under --to's own .ubx/plans/, 
 			// promoting into a target that already held those addresses
 			// failed with ErrCreateTargetExists, which is every promotion
 			// after the first.
-			np, err := resolver.Resolve(targetLedger, providers, intent, knownDependentsFor(targetCfg, knownDependents), resolver.WithInferredOp(), resolver.WithLedgerScope(allowAllLedgers{targetLedger}), resolveSecrets(targetCfg))
+			dependents, err := knownDependentsFor(targetCfg, knownDependents)
+			if err != nil {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}
+			}
+			np, err := resolver.Resolve(targetLedger, providers, intent, dependents, resolver.WithInferredOp(), resolver.WithLedgerScope(allowAllLedgers{targetLedger}), resolveSecrets(targetCfg))
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}
 			}
@@ -217,14 +224,10 @@ the result is saved as a hash-addressed plan file under --to's own .ubx/plans/, 
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}
 			}
 
-			base, err := sourceStackBase(sourceLedger, ledgerDir)
-			if err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}
-			}
 			np.Intent.Sources = append(np.Intent.Sources, core.IntentSource{
 				Kind: "promotion",
 				Ref:  p.ID,
-				Base: base,
+				Base: sourceAt.String(),
 			})
 
 			hash, err := core.Hash(np)
@@ -235,7 +238,7 @@ the result is saved as a hash-addressed plan file under --to's own .ubx/plans/, 
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: marshal proposal: %w", err)}
 			}
-			planPath, err := writePlanFile(to, hash, data)
+			planPath, err := writePlanFile(target, hash, data)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}
 			}
@@ -247,28 +250,26 @@ the result is saved as a hash-addressed plan file under --to's own .ubx/plans/, 
 
 			outWriter := cmd.OutOrStdout()
 			st := newStyler(cmd)
-			fmt.Fprintf(outWriter, "promoted %s -> %s (%s)\n", st.Hash(p.ID), targetStack, to)
+			fmt.Fprintf(outWriter, "promoted %s -> %s (%s)\n", st.Hash(p.ID), targetStack, target)
 			// UBI-72's own show_defaults toggle is hardcoded true here --
 			// promote's own SDK path re-resolves fresh against the target's
 			// own live state/providers, so Intent.Assumptions/Defaults are
 			// always empty in practice; shown in full regardless, matching
 			// every other path's own posture, never silently collapsed.
 			renderPlanReceipt(outWriter, st, np, planReceiptHeader(st, np.Stack, ""), true, nil)
-			fmt.Fprintf(outWriter, "\nplan: %s\nubx-proposal: %s\nnext: %s\n", planPath, st.Blue(hash), nextShipHint([]string{hash}, np.BlastRadius.Destroys > 0))
+			fmt.Fprintf(outWriter, "\nplan: %s\nubx-proposal: %s\nnext: %s\n", cmp.Or(planPath, out), st.Blue(hash), target.next(out, []string{hash}, np.BlastRadius.Destroys > 0))
 			return nil
 		},
 	}
 
-	cmd.Flags().StringVar(&ledgerDir, "ledger-dir", ".", "root directory containing the SOURCE proposal's own ledger/ and .ubx/")
-	cmd.Flags().StringVar(&stack, "stack", "", "which stack's ledger to open the source proposal from -- required only when .ubx/config's [ledger] store is a remote store; unused for the default git store")
-	cmd.Flags().StringVar(&to, "to", "", "target environment's own directory, with its own ledger, settings and providers, independent of --ledger-dir (required)")
-	cmd.Flags().StringVar(&toStack, "to-stack", "", "target stack name, if it differs from the source proposal's own stack name (defaults to the source's own stack -- the common case: same stack, different environment directory)")
+	addPlaceFlag(cmd, &from, "from", "the ledger that has the proposal: a directory, or the address of a remote store. Without it, what "+ledgerVariable+" says, or else the working directory, if that has a ledger")
+	addPlaceFlag(cmd, &to, "to", "the ledger of the stack to promote to, which goes by its own settings: a directory, or the address of a remote store (required)")
 	cmd.Flags().StringVar(&providerPath, "provider", "", "path to the provider binary for the target (mutually exclusive with --source)")
 	cmd.Flags().StringVar(&source, "source", "", "provider source address for the target, e.g. hashicorp/aws (mutually exclusive with --provider; requires --provider-version; unused if --to's own config declares [thirdparty_providers])")
 	cmd.Flags().StringVar(&providerVersion, "provider-version", "", "explicit provider version to acquire for the target (required with --source)")
-	cmd.Flags().StringVar(&out, "out", "", "additionally write the full resolved proposal here (the plan is always saved under --to's own .ubx/plans/ regardless)")
+	cmd.Flags().StringVar(&out, "out", "", "additionally write the full resolved proposal here (required if --to is in a remote store, which has no directory for plans)")
 	cmd.Flags().DurationVar(&timeout, "timeout", 3*time.Minute, "timeout for re-evaluating the SDK program and for the target's own provider acquisition/schema fetch -- one shared budget for the whole command")
-	cmd.Flags().StringArrayVar(&knownDependents, "known-dependent", nil, "ledger_dir of a neighbor stack to check for cross-stack orphan references before destroying, in the TARGET's own graph (repeatable; added to those that the target stack has already)")
+	cmd.Flags().StringArrayVar(&knownDependents, "known-dependent", nil, knownDependentUsage)
 	return cmd
 }
 
@@ -350,18 +351,4 @@ func promoteSDKSource(ctx context.Context, authSource *core.IntentSource) (*reso
 		return nil, fmt.Errorf("parse evaluated intent: %w", err)
 	}
 	return &intent, nil
-}
-
-// sourceStackBase names the promotion source's own "base" (ubiquex-knowledge/docs/engine/schema.md's
-// own "Amendment: promotion evidence"): the remote LedgerStore address if
-// one is configured, or the source's own --ledger-dir for the default
-// git-local store, which carries no separate base-store concept of its
-// own -- either way, the "staging" half of why's own "promoted from
-// staging/8f3c…" rendering. A store address is recorded without
-// credentials (UBI-340).
-func sourceStackBase(l *core.Ledger, ledgerDir string) (string, error) {
-	if b := l.BaseStore(); b != "" {
-		return core.RecordedLedgerAddress(b)
-	}
-	return ledgerDir, nil
 }

@@ -8,17 +8,6 @@ import (
 	"testing"
 )
 
-func TestVerify_EmptyLedger(t *testing.T) {
-	ledgerDir := t.TempDir()
-	out, err := runUbx(t, nil, "verify", "--ledger-dir", ledgerDir)
-	if err != nil {
-		t.Fatalf("ubx verify: %v\noutput: %s", err, out)
-	}
-	if !strings.Contains(out, "0 proposal(s) checked") || !strings.Contains(out, "chain: intact") {
-		t.Fatalf("unexpected output: %s", out)
-	}
-}
-
 // acceptLocalProposal accepts a minimal draft (local acceptance) and
 // returns its own id and the ledger dir it landed in.
 func acceptLocalProposal(t *testing.T, ledgerDir, summary, parent string) string {
@@ -31,7 +20,7 @@ func acceptLocalProposal(t *testing.T, ledgerDir, summary, parent string) string
 		"cost_delta": {}, "blast_radius": {"creates": 0, "modifies": 0, "destroys": 0},
 		"status": "draft"
 	}`)
-	acceptOut, err := runUbx(t, nil, "accept", proposalPath, "--ledger-dir", ledgerDir)
+	acceptOut, err := runUbx(t, nil, "accept", proposalPath, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx accept: %v\noutput: %s", err, acceptOut)
 	}
@@ -43,7 +32,7 @@ func TestVerify_ValidChain_ExitsZero(t *testing.T) {
 	first := acceptLocalProposal(t, ledgerDir, "first", "")
 	acceptLocalProposal(t, ledgerDir, "second", first)
 
-	out, err := runUbx(t, nil, "verify", "--ledger-dir", ledgerDir)
+	out, err := runUbx(t, nil, "verify", "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx verify: %v\noutput: %s", err, out)
 	}
@@ -74,7 +63,7 @@ func TestVerify_TamperedProposal_ExitsOne(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	out, err := runUbx(t, nil, "verify", "--ledger-dir", ledgerDir)
+	out, err := runUbx(t, nil, "verify", "--ledger", ledgerDir)
 	requireExitCode(t, err, 1, out)
 	if !strings.Contains(out, "hash_mismatch") {
 		t.Fatalf("expected a hash_mismatch finding, got: %s", out)
@@ -91,7 +80,7 @@ func TestVerify_JSON_Shape(t *testing.T) {
 	ledgerDir := t.TempDir()
 	acceptLocalProposal(t, ledgerDir, "first", "")
 
-	out, err := runUbx(t, nil, "verify", "--ledger-dir", ledgerDir, "--json")
+	out, err := runUbx(t, nil, "verify", "--ledger", ledgerDir, "--json")
 	if err != nil {
 		t.Fatalf("ubx verify --json: %v\noutput: %s", err, out)
 	}

@@ -3,8 +3,6 @@ package cli
 import (
 	"context"
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -63,15 +61,14 @@ func storeGCFixtureOrphan(t *testing.T, store *ledgerstore.Store, parent, label 
 }
 
 func TestStoreGC_DryRunByDefault_ListsButNeverDeletes(t *testing.T) {
-	storeName, bucket := remoteStoreFixture(t)
-	remoteConfigDir(t, storeName)
+	address, bucket := remoteStoreFixture(t)
 
 	store := ledgerstore.New(bucket)
-	l := core.OpenStoreForStack(store, storeName, nil)
+	l := core.OpenStoreAt(store, address)
 	chained := storeGCFixtureAppend(t, l, "", "chained")
 	orphan := storeGCFixtureOrphan(t, store, chained.ID, "orphan")
 
-	out, err := runUbx(t, nil, "store", "gc", "--stack", "payments")
+	out, err := runUbx(t, nil, "store", "gc", "--ledger", address)
 	if err != nil {
 		t.Fatalf("store gc: %v\n%s", err, out)
 	}
@@ -90,15 +87,14 @@ func TestStoreGC_DryRunByDefault_ListsButNeverDeletes(t *testing.T) {
 }
 
 func TestStoreGC_Yes_DeletesOrphanOnly(t *testing.T) {
-	storeName, bucket := remoteStoreFixture(t)
-	remoteConfigDir(t, storeName)
+	address, bucket := remoteStoreFixture(t)
 
 	store := ledgerstore.New(bucket)
-	l := core.OpenStoreForStack(store, storeName, nil)
+	l := core.OpenStoreAt(store, address)
 	chained := storeGCFixtureAppend(t, l, "", "chained")
 	orphan := storeGCFixtureOrphan(t, store, chained.ID, "orphan")
 
-	out, err := runUbx(t, nil, "store", "gc", "--stack", "payments", "--yes")
+	out, err := runUbx(t, nil, "store", "gc", "--ledger", address, "--yes")
 	if err != nil {
 		t.Fatalf("store gc --yes: %v\n%s", err, out)
 	}
@@ -125,14 +121,13 @@ func TestStoreGC_Yes_DeletesOrphanOnly(t *testing.T) {
 }
 
 func TestStoreGC_NoOrphans_CleanMessage(t *testing.T) {
-	storeName, bucket := remoteStoreFixture(t)
-	remoteConfigDir(t, storeName)
+	address, bucket := remoteStoreFixture(t)
 
 	store := ledgerstore.New(bucket)
-	l := core.OpenStoreForStack(store, storeName, nil)
+	l := core.OpenStoreAt(store, address)
 	storeGCFixtureAppend(t, l, "", "chained")
 
-	out, err := runUbx(t, nil, "store", "gc", "--stack", "payments")
+	out, err := runUbx(t, nil, "store", "gc", "--ledger", address)
 	if err != nil {
 		t.Fatalf("store gc: %v\n%s", err, out)
 	}
@@ -143,35 +138,12 @@ func TestStoreGC_NoOrphans_CleanMessage(t *testing.T) {
 
 func TestStoreGC_GitLocalStore_RefusesClearly(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, ".ubx"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	// No [ledger] table at all -- the real, common default (git-local).
-	if err := os.WriteFile(filepath.Join(dir, ".ubx", "config"), []byte("stack = \"payments\"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	orig := configSearchStartDir
-	configSearchStartDir = func() (string, error) { return dir, nil }
-	t.Cleanup(func() { configSearchStartDir = orig })
-
-	out, err := runUbx(t, nil, "store", "gc")
+	storeGCFixtureAppend(t, core.Open(dir), "", "chained")
+	out, err := runUbx(t, nil, "store", "gc", "--ledger", dir)
 	if err == nil {
 		t.Fatalf("store gc against a git-local store: want a clear refusal, got success:\n%s", out)
 	}
-	if !strings.Contains(err.Error(), "git-local") || !strings.Contains(err.Error(), "git gc") {
+	if !strings.Contains(err.Error(), "is for one in a remote store") || !strings.Contains(err.Error(), "git gc") {
 		t.Fatalf("error %q does not clearly explain the git-local refusal and point at git gc", err)
-	}
-}
-
-func TestStoreGC_MissingStack_RefusesClearly(t *testing.T) {
-	storeName, _ := remoteStoreFixture(t)
-	remoteConfigDir(t, storeName)
-
-	out, err := runUbx(t, nil, "store", "gc")
-	if err == nil {
-		t.Fatalf("store gc with no --stack against a remote store: want a clear refusal, got success:\n%s", out)
-	}
-	if !strings.Contains(err.Error(), "--stack") {
-		t.Fatalf("error %q does not name --stack as the fix", err)
 	}
 }

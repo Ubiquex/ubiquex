@@ -540,7 +540,7 @@ func TestApplyWaits_AcceptedElsewhere(t *testing.T) {
 			w := g.timed()
 			answer := applying(context.Background(), g.session, p.ProposalHash)
 			w.hasBegun(t)
-			args, outcome := []string{by, p.ProposalHash, "--ledger-dir", g.root}, outcomeApplied
+			args, outcome := []string{by, p.ProposalHash, "--ledger", g.root}, outcomeApplied
 			if by == "ship" {
 				args, outcome = append(args, "--yes", "--provider", g.providerPath()), "already_applied"
 			}

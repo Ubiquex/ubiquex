@@ -36,7 +36,7 @@ type scanAllOptions struct {
 	Stack           string
 	Propose         string
 	OutDir          string
-	LedgerDir       string
+	Ledger          *core.Ledger
 	Config          *Config
 	ProviderPath    string
 	Source          string
@@ -70,9 +70,6 @@ func runScanAll(ctx context.Context, out io.Writer, opts scanAllOptions) error {
 	}
 
 	stack := opts.Stack
-	if stack == "" {
-		stack = stackFromStateFilename(opts.TFStatePath)
-	}
 
 	if opts.OutDir != "" {
 		if err := os.MkdirAll(opts.OutDir, 0o755); err != nil {
@@ -80,12 +77,7 @@ func runScanAll(ctx context.Context, out io.Writer, opts scanAllOptions) error {
 		}
 	}
 
-	ledger, closeLedger, err := openLedgerForStack(ctx, opts.LedgerDir, stack, opts.Config)
-	if err != nil {
-		return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --all: %w", err)}
-	}
-	defer closeLedger()
-
+	ledger := opts.Ledger
 	salt, err := ledger.Salt()
 	if err != nil {
 		return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --all: %w", err)}
@@ -280,19 +272,6 @@ func printSkipSummary(out io.Writer, skipped map[string]int) {
 	for _, reason := range reasons {
 		fmt.Fprintf(out, "%s: %d\n", reason, skipped[reason])
 	}
-}
-
-// stackFromStateFilename derives a default stack name from the state
-// file's own path when --stack isn't given: the basename with its
-// extension stripped ("prod.tfstate" -> "prod"), falling back to
-// "default" if that's empty or unusable.
-func stackFromStateFilename(path string) string {
-	base := filepath.Base(path)
-	stack := strings.TrimSuffix(base, filepath.Ext(base))
-	if stack == "" || stack == "." || stack == string(filepath.Separator) {
-		return "default"
-	}
-	return stack
 }
 
 // addressFilename renders addr as a filesystem-safe filename: anything

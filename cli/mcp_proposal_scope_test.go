@@ -81,7 +81,7 @@ func savePlan(t *testing.T, root string, p *core.Proposal) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := writePlanFile(root, hash, data); err != nil {
+	if _, err := writePlanFile(inDir(root), hash, data); err != nil {
 		t.Fatal(err)
 	}
 	return hash

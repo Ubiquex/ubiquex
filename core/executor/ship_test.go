@@ -2046,7 +2046,7 @@ func TestShip_CreateLandedThenProviderErrored_RecordsUnknownAndSaysSo(t *testing
 	if !strings.Contains(unverified.Detail, "ubx scan") {
 		t.Fatalf("unverified detail does not name the recovery: %q", unverified.Detail)
 	}
-	for _, want := range []string{addr.Stack, addr.Type, addr.Name} {
+	for _, want := range []string{addr.Type, addr.Name} {
 		if !strings.Contains(unverified.Detail, want) {
 			t.Fatalf("unverified detail is missing %q, so the recovery command cannot be run as printed: %q", want, unverified.Detail)
 		}

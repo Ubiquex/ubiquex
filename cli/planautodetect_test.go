@@ -93,7 +93,7 @@ export default stack("playground", () => {
 
 // TestPlanAutodetect_SingleDoc_PlansAutomatically is the end-to-end
 // proof: bare `ubx plan` (no --from-code, no positional argument) with
-// exactly one SDK program in --ledger-dir plans it automatically.
+// exactly one SDK program in the ledger's directory plans it automatically.
 func TestPlanAutodetect_SingleDoc_PlansAutomatically(t *testing.T) {
 	requireDeno(t)
 
@@ -103,7 +103,7 @@ func TestPlanAutodetect_SingleDoc_PlansAutomatically(t *testing.T) {
 	writeFile(t, filepath.Join(ledgerDir, "platform.ts"), autodetectSDKProgram)
 
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
-	out, err := runUbx(t, env, "plan", "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+	out, err := runUbx(t, env, "plan", "--provider", fakeProviderBinary, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("bare ubx plan with one auto-detected SDK program: %v\noutput: %s", err, out)
 	}
@@ -123,7 +123,7 @@ func TestPlanAutodetect_MultipleCandidates_ListsAndAsks(t *testing.T) {
 	writeFile(t, filepath.Join(ledgerDir, "platform.ts"), autodetectSDKProgram)
 	writeFile(t, filepath.Join(ledgerDir, "platform2.ts"), autodetectSDKProgram)
 
-	out, err := runUbx(t, nil, "plan", "--ledger-dir", ledgerDir)
+	out, err := runUbx(t, nil, "plan", "--ledger", ledgerDir)
 	requireExitCode(t, err, 2, "")
 	if !strings.Contains(err.Error(), "multiple SDK programs found") {
 		t.Fatalf("expected a multiple-SDK-programs-found error, got: %v\noutput: %s", err, out)
@@ -141,7 +141,7 @@ func TestPlanAutodetect_ReadmeOnly_StillRequiresInput(t *testing.T) {
 	ledgerDir := t.TempDir()
 	writeFile(t, filepath.Join(ledgerDir, "README.md"), "# This project\n\nNot an authoring doc.")
 
-	_, err := runUbx(t, nil, "plan", "--ledger-dir", ledgerDir)
+	_, err := runUbx(t, nil, "plan", "--ledger", ledgerDir)
 	requireExitCode(t, err, 2, "")
 	if !strings.Contains(err.Error(), "no SDK program found here") {
 		t.Fatalf("expected the ordinary no-input refusal, got: %v", err)
@@ -173,7 +173,7 @@ func TestPlanAutodetect_ConventionalEntryWinsOverOtherPrograms(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "stack.ts"), autodetectSDKProgram)
 
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
-	out, err := runUbx(t, env, "plan", "--provider", fakeProviderBinary, "--ledger-dir", dir)
+	out, err := runUbx(t, env, "plan", "--provider", fakeProviderBinary, "--ledger", dir)
 	if err != nil {
 		t.Fatalf("bare ubx plan with a conventional entry present: %v\noutput: %s", err, out)
 	}
@@ -195,7 +195,7 @@ func TestPlanAutodetect_NoConventionalEntry_StillRefusesAndTeaches(t *testing.T)
 	writeFile(t, filepath.Join(dir, "other.ts"), autodetectSDKProgram)
 
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
-	_, err := runUbx(t, env, "plan", "--provider", fakeProviderBinary, "--ledger-dir", dir)
+	_, err := runUbx(t, env, "plan", "--provider", fakeProviderBinary, "--ledger", dir)
 	requireExitCode(t, err, 2, "")
 	if !strings.Contains(err.Error(), "multiple SDK programs found") {
 		t.Fatalf("expected the ambiguity refusal, got: %v", err)
@@ -225,7 +225,7 @@ func TestPlanResolve_PositionalSDKProgram_NeedsNoFlag(t *testing.T) {
 			writeFile(t, entry, autodetectSDKProgram)
 
 			env := []string{"FAKEPROVIDER_MODE=ok-v6"}
-			out, err := runUbx(t, env, verb, entry, "--provider", fakeProviderBinary, "--ledger-dir", dir)
+			out, err := runUbx(t, env, verb, entry, "--provider", fakeProviderBinary, "--ledger", dir)
 			if err != nil {
 				t.Fatalf("ubx %s <program.ts> with no flag: %v\noutput: %s", verb, err, out)
 			}
@@ -252,7 +252,7 @@ func TestPlanResolve_FromCodeFlag_StillWorksButIsHidden(t *testing.T) {
 			writeFile(t, entry, autodetectSDKProgram)
 
 			env := []string{"FAKEPROVIDER_MODE=ok-v6"}
-			out, err := runUbx(t, env, verb, "--from-code", entry, "--provider", fakeProviderBinary, "--ledger-dir", dir)
+			out, err := runUbx(t, env, verb, "--from-code", entry, "--provider", fakeProviderBinary, "--ledger", dir)
 			if err != nil {
 				t.Fatalf("ubx %s --from-code still has to work: %v\noutput: %s", verb, err, out)
 			}
@@ -287,7 +287,7 @@ func TestPlan_PositionalIntentFile_StillReadsAsIntent(t *testing.T) {
 	})
 
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
-	out, err := runUbx(t, env, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger-dir", dir)
+	out, err := runUbx(t, env, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger", dir)
 	if err != nil {
 		t.Fatalf("ubx plan <intent.json>: %v\noutput: %s", err, out)
 	}
@@ -307,7 +307,7 @@ func TestPlanAutodetect_TwoLanguages_RefusesAndSaysWhy(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "stack.ts"), autodetectSDKProgram)
 	writeFile(t, filepath.Join(dir, "stack.go"), "package main\n\nimport (\n\tsdk \"github.com/ubiquex/ubx-sdk-go/runtime\"\n)\n\nfunc main() { _ = sdk.Main }\n")
 
-	_, err := runUbx(t, nil, "plan", "--ledger-dir", dir)
+	_, err := runUbx(t, nil, "plan", "--ledger", dir)
 	requireExitCode(t, err, 2, "")
 	msg := err.Error()
 	if !strings.Contains(msg, "stack.ts") || !strings.Contains(msg, "stack.go") {

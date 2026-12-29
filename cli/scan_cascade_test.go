@@ -6,26 +6,6 @@ import (
 	"testing"
 )
 
-// TestScan_MissingFlagsError_MentionsDiscover is UBI-49 finding #3's own
-// "the error's mode list is stale -- it omits --discover entirely" fix:
-// the enumerated alternatives now name every real scan mode.
-func TestScan_MissingFlagsError_MentionsDiscover(t *testing.T) {
-	dir := t.TempDir()
-	withConfigSearchDir(t, dir)
-	writeConfig(t, dir, "")
-
-	_, err := runUbx(t, nil, "scan", "--ledger-dir", dir)
-	if err == nil {
-		t.Fatal("expected an error with no --stack/--type/--name and no --all/--discover")
-	}
-	if !strings.Contains(err.Error(), "--discover") {
-		t.Errorf("error = %v, want it to mention --discover as an alternative mode", err)
-	}
-	if !strings.Contains(err.Error(), "--all") {
-		t.Errorf("error = %v, want it to still mention --all as an alternative mode", err)
-	}
-}
-
 // TestScan_UsesLedgerRecordedLookup_WhenFlagNotGiven is UBI-49 finding
 // #5's own acceptance test: an already-tracked address's recorded lookup
 // (core.Ledger.LastLookup, the same source scanfleet.go's walk already
@@ -44,16 +24,15 @@ func TestScan_UsesLedgerRecordedLookup_WhenFlagNotGiven(t *testing.T) {
 
 	scanOut, err := runUbx(t, env, "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "payments",
 		"--type", "fake_widget",
 		"--name", "widget1",
 		"--lookup", `{"name":"widget1","tags":{"env":"prod"}}`,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--out", filepath.Join(ledgerDir, "adopt.json"),
 	)
 	requireExitCode(t, err, 1, scanOut)
 
-	acceptOut, err := runUbx(t, env, "accept", filepath.Join(ledgerDir, "adopt.json"), "--ledger-dir", ledgerDir)
+	acceptOut, err := runUbx(t, env, "accept", filepath.Join(ledgerDir, "adopt.json"), "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx accept (adopt): %v\noutput: %s", err, acceptOut)
 	}
@@ -65,18 +44,17 @@ func TestScan_UsesLedgerRecordedLookup_WhenFlagNotGiven(t *testing.T) {
 	// "tags":{"env":"staging"}}.
 	scanOut2, err := runUbx(t, env, "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "payments",
 		"--type", "fake_widget",
 		"--name", "widget1",
 		"--lookup", `{"name":"widget1","tags":{"env":"staging"}}`,
 		"--propose", "adopt",
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--out", filepath.Join(ledgerDir, "drift.json"),
 		"--no-attribution",
 	)
 	requireExitCode(t, err, 1, scanOut2)
 
-	acceptOut2, err := runUbx(t, env, "accept", filepath.Join(ledgerDir, "drift.json"), "--ledger-dir", ledgerDir)
+	acceptOut2, err := runUbx(t, env, "accept", filepath.Join(ledgerDir, "drift.json"), "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx accept (drift): %v\noutput: %s", err, acceptOut2)
 	}
@@ -90,10 +68,9 @@ func TestScan_UsesLedgerRecordedLookup_WhenFlagNotGiven(t *testing.T) {
 	// real recorded lookup automatically.
 	scanOut3, err := runUbx(t, env, "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "payments",
 		"--type", "fake_widget",
 		"--name", "widget1",
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 	)
 	if err != nil {
 		t.Fatalf("ubx scan with no --lookup flag on a tracked address: %v\noutput: %s", err, scanOut3)
@@ -127,7 +104,7 @@ stack = "playground"
 		"--type", "fake_widget",
 		"--name", "widget1",
 		"--lookup", `{"name":"widget1"}`,
-		"--ledger-dir", dir,
+		"--ledger", dir,
 	)
 	requireExitCode(t, err, 1, out)
 	if !strings.Contains(out, "New resource found") {

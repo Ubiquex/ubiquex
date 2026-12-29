@@ -33,14 +33,14 @@ func TestAccept_ShortHashFromPlanStore_Accepts(t *testing.T) {
 		},
 	})
 
-	planOut, err := runUbx(t, env, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+	planOut, err := runUbx(t, env, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx plan: %v\noutput: %s", err, planOut)
 	}
 	fullHash := mustExtractPlanHash(t, ledgerDir, planOut)
 	hash := shortRef(fullHash)
 
-	acceptOut, err := runUbx(t, env, "accept", hash, "--ledger-dir", ledgerDir)
+	acceptOut, err := runUbx(t, env, "accept", hash, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx accept %s (plan-store short hash): %v\noutput: %s", hash, err, acceptOut)
 	}
@@ -61,7 +61,7 @@ func TestAccept_ShortHashFromPlanStore_Accepts(t *testing.T) {
 // name both interpretations (ubiquex-knowledge/records/retired/cli-output-spec.md principle 6).
 func TestAccept_GarbageArg_TeachingErrorNamesBothInterpretations(t *testing.T) {
 	ledgerDir := t.TempDir()
-	_, err := runUbx(t, nil, "accept", "not-a-real-file-or-hash", "--ledger-dir", ledgerDir)
+	_, err := runUbx(t, nil, "accept", "not-a-real-file-or-hash", "--ledger", ledgerDir)
 	if err == nil {
 		t.Fatal("expected an error for a garbage argument")
 	}

@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// TestScanFleet_TTY_ClosingSummary_StyledByOutcome: `ubx scan --stack`'s
+// TestScanFleet_TTY_ClosingSummary_StyledByOutcome: `ubx scan`'s
 // closing summary has a blank line before it and is bold throughout, the
 // whole line green when the run is clean, yellow and red per count otherwise
 // (UBI-76).
@@ -14,9 +14,9 @@ func TestScanFleet_TTY_ClosingSummary_StyledByOutcome(t *testing.T) {
 
 	cleanDir := t.TempDir()
 	adoptViaCLI(t, cleanDir, "payments", "fake_widget", "widget-fleet-clean", `{"name":"widget-fleet-clean","tags":{"env":"prod"}}`, adoptEnv)
-	cleanOut, err := runUbxTTY(t, "", []string{"FAKEPROVIDER_MODE=ok-v6", "NO_COLOR="}, "scan", "--ledger-dir", cleanDir, "--stack", "payments", "--provider", fakeProviderBinary, "--no-attribution")
+	cleanOut, err := runUbxTTY(t, "", []string{"FAKEPROVIDER_MODE=ok-v6", "NO_COLOR="}, "scan", "--ledger", cleanDir, "--provider", fakeProviderBinary, "--no-attribution")
 	if err != nil {
-		t.Fatalf("ubx scan --stack (clean): %v\noutput: %s", err, cleanOut)
+		t.Fatalf("ubx scan (clean): %v\noutput: %s", err, cleanOut)
 	}
 	wantCleanSummary := ansiBold + ansiGreen + "no drift: all 1 resource(s) in stack payments match the ledger" + ansiReset
 	if !strings.HasPrefix(cleanOut, "\n"+wantCleanSummary) {
@@ -25,7 +25,7 @@ func TestScanFleet_TTY_ClosingSummary_StyledByOutcome(t *testing.T) {
 
 	driftDir := t.TempDir()
 	adoptViaCLI(t, driftDir, "payments", "fake_widget", "widget-fleet-drifted", `{"name":"widget-fleet-drifted","tags":{"env":"prod"}}`, adoptEnv)
-	driftOut, err := runUbxTTY(t, "", []string{"FAKEPROVIDER_MODE=ok-v6", "FAKEPROVIDER_EXTRA_TAG=mutated=yes", "NO_COLOR="}, "scan", "--ledger-dir", driftDir, "--stack", "payments", "--provider", fakeProviderBinary, "--no-attribution")
+	driftOut, err := runUbxTTY(t, "", []string{"FAKEPROVIDER_MODE=ok-v6", "FAKEPROVIDER_EXTRA_TAG=mutated=yes", "NO_COLOR="}, "scan", "--ledger", driftDir, "--provider", fakeProviderBinary, "--no-attribution")
 	if err == nil {
 		t.Fatal("expected a non-zero exit for a drifted fleet scan")
 	}

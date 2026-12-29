@@ -58,7 +58,7 @@ func TestResolveAccept_SimpleCreate(t *testing.T) {
 	resolvedPath := filepath.Join(ledgerDir, "resolved.json")
 	resolveOut, err := runUbx(t, env, "resolve", intentPath,
 		"--provider", fakeProviderBinary,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--out", resolvedPath,
 	)
 	if err != nil {
@@ -76,7 +76,7 @@ func TestResolveAccept_SimpleCreate(t *testing.T) {
 		t.Fatalf("resolved proposal missing kind:change: %s", raw)
 	}
 
-	acceptOut, err := runUbx(t, env, "accept", resolvedPath, "--ledger-dir", ledgerDir)
+	acceptOut, err := runUbx(t, env, "accept", resolvedPath, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx accept (resolved): %v\noutput: %s", err, acceptOut)
 	}
@@ -112,7 +112,7 @@ func TestResolve_UnknownType(t *testing.T) {
 
 	_, err := runUbx(t, env, "resolve", intentPath,
 		"--provider", fakeProviderBinary,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 	)
 	requireExitCode(t, err, 2, "")
 	if !strings.Contains(err.Error(), "no such type") {
@@ -160,7 +160,7 @@ func TestResolve_HallucinatedAttributeNames_Refused(t *testing.T) {
 
 	_, err := runUbx(t, env, "resolve", intentPath,
 		"--provider", fakeProviderBinary,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 	)
 	requireExitCode(t, err, 2, "")
 	msg := err.Error()
@@ -186,21 +186,22 @@ func TestResolveAccept_CrossStackPin_StaleBlocksAccept(t *testing.T) {
 
 	// Seed the neighbor ("networking") ledger with a real adopted resource
 	// via the same scan/accept path every other CLI test uses.
+	done := named(t, "networking")
 	neighborAdopt := filepath.Join(neighborDir, "adopt.json")
 	scanOut, err := runUbx(t, env, "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "networking",
 		"--type", "fake_widget",
 		"--name", "vpc",
 		"--lookup", `{"name":"vpc","tags":{"env":"prod"}}`,
-		"--ledger-dir", neighborDir,
+		"--ledger", neighborDir,
 		"--out", neighborAdopt,
 	)
 	requireExitCode(t, err, 1, scanOut)
-	acceptOut, err := runUbx(t, env, "accept", neighborAdopt, "--ledger-dir", neighborDir)
+	acceptOut, err := runUbx(t, env, "accept", neighborAdopt, "--ledger", neighborDir)
 	if err != nil {
 		t.Fatalf("ubx accept (neighbor seed): %v\noutput: %s", err, acceptOut)
 	}
+	done()
 
 	// Resolve a proposal in "payments" that cross-references the
 	// neighbor's vpc.name -- this records the neighbor's CURRENT head as
@@ -230,7 +231,7 @@ func TestResolveAccept_CrossStackPin_StaleBlocksAccept(t *testing.T) {
 	resolvedPath := filepath.Join(stackDir, "resolved.json")
 	resolveOut, err := runUbx(t, env, "resolve", intentPath,
 		"--provider", fakeProviderBinary,
-		"--ledger-dir", stackDir,
+		"--ledger", stackDir,
 		"--out", resolvedPath,
 	)
 	if err != nil {
@@ -251,21 +252,20 @@ func TestResolveAccept_CrossStackPin_StaleBlocksAccept(t *testing.T) {
 	neighborAdopt2 := filepath.Join(neighborDir, "adopt2.json")
 	scanOut2, err := runUbx(t, env, "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "networking",
 		"--type", "fake_widget",
 		"--name", "subnet",
 		"--lookup", `{"name":"subnet"}`,
-		"--ledger-dir", neighborDir,
+		"--ledger", neighborDir,
 		"--out", neighborAdopt2,
 	)
 	requireExitCode(t, err, 1, scanOut2)
-	acceptOut2, err := runUbx(t, env, "accept", neighborAdopt2, "--ledger-dir", neighborDir)
+	acceptOut2, err := runUbx(t, env, "accept", neighborAdopt2, "--ledger", neighborDir)
 	if err != nil {
 		t.Fatalf("ubx accept (neighbor advance): %v\noutput: %s", err, acceptOut2)
 	}
 
 	// Now accepting the pinned proposal must be refused.
-	_, err = runUbx(t, env, "accept", resolvedPath, "--ledger-dir", stackDir)
+	_, err = runUbx(t, env, "accept", resolvedPath, "--ledger", stackDir)
 	requireExitCode(t, err, 1, "")
 	if !strings.Contains(err.Error(), "stale") {
 		t.Fatalf("expected a stale cross-stack pin error, got: %v", err)

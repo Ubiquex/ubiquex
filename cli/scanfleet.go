@@ -24,10 +24,10 @@ import (
 // the caller before ever reaching here) -- a fleet walk's own output is N
 // independent cards, not one document.
 
-func runScanFleet(ctx context.Context, out io.Writer, st *styler, ledger *core.Ledger, ledgerDir, stack, propose string, noAttribution bool, cfg *Config, providerPath, source, providerVersion, providerConfig string) error {
+func runScanFleet(ctx context.Context, out io.Writer, st *styler, ledger *core.Ledger, at ledgerPlace, stack, propose string, noAttribution bool, cfg *Config, providerPath, source, providerVersion, providerConfig string) error {
 	fleet, err := ledger.Fleet(stack)
 	if err != nil {
-		return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --stack %s: %w", stack, err)}
+		return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan stack %s: %w", stack, err)}
 	}
 	if len(fleet) == 0 {
 		noteNothingToScan(out, stack)
@@ -36,7 +36,7 @@ func runScanFleet(ctx context.Context, out io.Writer, st *styler, ledger *core.L
 
 	salt, err := ledger.Salt()
 	if err != nil {
-		return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --stack %s: %w", stack, err)}
+		return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan stack %s: %w", stack, err)}
 	}
 
 	var driftedCount, unreadableCount, proposalCount int
@@ -46,7 +46,7 @@ func runScanFleet(ctx context.Context, out io.Writer, st *styler, ledger *core.L
 	}
 	readers, err := commandReaders(ctx, withProviderFlags(cfg, providerPath, source, providerVersion), salt, newStackSecrets(cfg, envSecrets{}), providerConfig)
 	if err != nil {
-		return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --stack %s: %w", stack, err)}
+		return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan stack %s: %w", stack, err)}
 	}
 	defer readers.Close()
 
@@ -83,9 +83,9 @@ func runScanFleet(ctx context.Context, out io.Writer, st *styler, ledger *core.L
 		if prov.RecordedVersion != "" {
 			fmt.Fprintf(out, "%s: %s\n", e.Address, readThroughNote(prov.Through.Version, prov.RecordedVersion))
 		}
-		hashes, _, err := generateProposeSaveAndRender(ctx, out, st, ledger, ledgerDir, stack, e.Address, res, propose, noAttribution, cfg.K8sAudit, prov.Config, declaredSource(cfg, prov.Source))
+		hashes, _, err := generateProposeSaveAndRender(ctx, out, st, ledger, at, stack, e.Address, res, propose, noAttribution, cfg.K8sAudit, prov.Config, declaredSource(cfg, prov.Source))
 		if err != nil {
-			return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --stack %s: %w", stack, err)}
+			return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan stack %s: %w", stack, err)}
 		}
 		proposalCount += len(hashes)
 	}
@@ -98,11 +98,11 @@ func runScanFleet(ctx context.Context, out io.Writer, st *styler, ledger *core.L
 	case unreadableCount > 0:
 		fmt.Fprintln(out, st.forceBold(fmt.Sprintf("%d resource(s) scanned, %s, %d proposal(s) saved, %s",
 			len(fleet), st.Yellow(fmt.Sprintf("%d drifted", driftedCount)), proposalCount, st.Red(fmt.Sprintf("%d unreadable", unreadableCount)))))
-		return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --stack %s: %d resource(s) unreadable (see above)", stack, unreadableCount)}
+		return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan stack %s: %d resource(s) unreadable (see above)", stack, unreadableCount)}
 	case driftedCount > 0:
 		fmt.Fprintln(out, st.forceBold(fmt.Sprintf("%d resource(s) scanned, %s, %d proposal(s) saved",
 			len(fleet), st.Yellow(fmt.Sprintf("%d drifted", driftedCount)), proposalCount)))
-		return &ExitCodeError{Code: 1, Err: fmt.Errorf("scan --stack %s: %d resource(s) drifted, %q proposal(s) generated (see above)", stack, driftedCount, propose)}
+		return &ExitCodeError{Code: 1, Err: fmt.Errorf("scan stack %s: %d resource(s) drifted, %q proposal(s) generated (see above)", stack, driftedCount, propose)}
 	default:
 		fmt.Fprintln(out, st.GreenBold(fmt.Sprintf("no drift: all %d resource(s) in stack %s match the ledger", len(fleet), stack)))
 		return nil
@@ -117,7 +117,7 @@ func runScanFleet(ctx context.Context, out io.Writer, st *styler, ledger *core.L
 // concerns their own caller (newScanCmd's RunE) still handles alone --
 // jsonOut short-circuits before ever rendering a card at all, and --out
 // only ever makes sense for a single generated proposal.
-func generateProposeSaveAndRender(ctx context.Context, out io.Writer, st *styler, ledger *core.Ledger, ledgerDir, stack string, addr core.Address, res *core.ScanResult, propose string, noAttribution bool, k8sAudit K8sAuditConfig, providerConfig json.RawMessage, source string) ([]string, *core.Proposal, error) {
+func generateProposeSaveAndRender(ctx context.Context, out io.Writer, st *styler, ledger *core.Ledger, at ledgerPlace, stack string, addr core.Address, res *core.ScanResult, propose string, noAttribution bool, k8sAudit K8sAuditConfig, providerConfig json.RawMessage, source string) ([]string, *core.Proposal, error) {
 	var proposals []*core.Proposal
 	switch {
 	case res.Outcome == core.ScanNew:
@@ -192,7 +192,7 @@ func generateProposeSaveAndRender(ctx context.Context, out io.Writer, st *styler
 		if err != nil {
 			return nil, nil, fmt.Errorf("scan %s: %w", addr, err)
 		}
-		if _, err := writePlanFile(ledgerDir, hash, b); err != nil {
+		if _, err := writePlanFile(at, hash, b); err != nil {
 			return nil, nil, fmt.Errorf("scan %s: %w", addr, err)
 		}
 		hashes = append(hashes, hash)

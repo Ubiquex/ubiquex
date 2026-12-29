@@ -234,7 +234,7 @@ func TestSendAgain_ValueGoesOnlyToTheProvider(t *testing.T) {
 					seen.WriteString(toolTextContent(t, callTool(t, h.session, name, args)) + "\n")
 				}
 				cli := func(args ...string) {
-					out, err := runUbx(t, nil, append(args, "--ledger-dir", h.root)...)
+					out, err := runUbx(t, nil, append(args, "--ledger", h.root)...)
 					seen.WriteString(out + errText(err) + "\n")
 				}
 				output := captured(t, func() {
@@ -292,7 +292,7 @@ func TestPlan_SaysASecretMayBeNeeded(t *testing.T) {
 	writeFile(t, file, string(raw))
 	for _, value := range []string{pwValue, ""} {
 		t.Setenv(pwVar, value)
-		out, err := runUbx(t, nil, "plan", file, "--ledger-dir", h.root)
+		out, err := runUbx(t, nil, "plan", file, "--ledger", h.root)
 		if err != nil {
 			t.Fatalf("%v\n%s", err, out)
 		}
@@ -418,7 +418,7 @@ func TestSendAgain_ProviderMadeIt(t *testing.T) {
 			}
 			said = out.Note
 		} else {
-			out, err := runUbx(t, nil, "ship", plan.ProposalHash, "--provider", fakeProviderBinary, "--ledger-dir", h.root, "--yes")
+			out, err := runUbx(t, nil, "ship", plan.ProposalHash, "--provider", fakeProviderBinary, "--ledger", h.root, "--yes")
 			if err != nil {
 				t.Fatalf("%v\n%s", err, out)
 			}
@@ -555,7 +555,7 @@ func acceptScan(t *testing.T, h *changeHarness, more ...string) {
 func scanProposal(t *testing.T, h *changeHarness, more ...string) *core.Proposal {
 	t.Helper()
 	out := filepath.Join(t.TempDir(), "proposal.json")
-	msg, err := runUbx(t, nil, append([]string{"scan", "--provider", fakeProviderBinary, "--ledger-dir", h.root, "--stack", "payments", "--type", "fake_vault", "--name", "b", "--propose", "adopt", "--out", out}, more...)...)
+	msg, err := runUbx(t, nil, append([]string{"scan", "--provider", fakeProviderBinary, "--ledger", h.root, "--type", "fake_vault", "--name", "b", "--propose", "adopt", "--out", out}, more...)...)
 	raw, rerr := os.ReadFile(out)
 	if rerr != nil {
 		t.Fatalf("%v\n%s", err, msg)

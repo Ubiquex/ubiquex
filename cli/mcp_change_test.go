@@ -32,18 +32,34 @@ type changeHarness struct {
 }
 
 // pending puts p where the plan tool puts a plan it made: in the server's
-// memory, and in a file. The page takes nothing else, so this is how a test
+// memory, and in a file if its ledger is in a directory. The page takes nothing else, so this is how a test
 // shows it a plan that the plan tool would not make (ADR 0012).
 func (h *changeHarness) pending(t *testing.T, p *core.Proposal) string {
 	t.Helper()
 	st := h.served.byName[p.Stack]
-	hash := savePlan(t, st.Root, p)
-	data, err := os.ReadFile(planFilePath(st.Root, hash))
+	hash, err := core.Hash(p)
 	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.MarshalIndent(p, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writePlanFile(st.at, hash, data); err != nil {
 		t.Fatal(err)
 	}
 	st.addPlan(t, hash, data)
 	return hash
+}
+
+// waiting is the plan of stack that waits for approval as hash.
+func (h *changeHarness) waiting(t *testing.T, stack, hash string) *core.Proposal {
+	t.Helper()
+	p, ok, err := h.served.byName[stack].waitingPlan(context.Background(), hash)
+	if err != nil || !ok {
+		t.Fatalf("plan %s does not wait: %v", hash, err)
+	}
+	return p
 }
 
 // addPlan has a plan wait for approval that the plan tool did not make.
@@ -300,7 +316,7 @@ func TestMCPChange_PlanRefuseApproveApply(t *testing.T) {
 		t.Fatalf("applied resource not in state: %s", st.State)
 	}
 
-	out, err := runUbx(t, nil, "verify", "--ledger-dir", h.root)
+	out, err := runUbx(t, nil, "verify", "--ledger", h.root)
 	if err != nil || !strings.Contains(out, "(loopback): VERIFIED") {
 		t.Fatalf("ubx verify on the result: %v\n%s", err, out)
 	}

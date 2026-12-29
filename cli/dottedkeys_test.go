@@ -204,7 +204,7 @@ func TestDrift_DottedKey(t *testing.T) {
 			}
 			id, want := accepted(t, h, p), now
 			if propose == "revert" {
-				ubx(t, "ship", id, "--provider", fakeProviderBinary, "--yes", "--ledger-dir", h.root)
+				ubx(t, "ship", id, "--provider", fakeProviderBinary, "--yes", "--ledger", h.root)
 				want = was
 			}
 			if got := asHeld(t, inAPI(t)["tags"]); got != asHeld(t, want) {

@@ -20,11 +20,10 @@ func TestScanPropose_ShipShortHash_ZeroManualFileHandling(t *testing.T) {
 	// no --out, no hand-authored file, nothing but the CLI's own stdout.
 	scanOut, err := runUbx(t, env, "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "payments",
 		"--type", "fake_widget",
 		"--name", "widget-e2e",
 		"--lookup", `{"name":"widget-e2e","tags":{"env":"prod"}}`,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 	)
 	requireExitCode(t, err, 1, scanOut)
 	if !strings.Contains(scanOut, "saved to plan store") {
@@ -35,7 +34,7 @@ func TestScanPropose_ShipShortHash_ZeroManualFileHandling(t *testing.T) {
 	// Adoption proposals are accept-only (nothing to actually apply), so
 	// this is ubx accept's own plan-store fallback (finding #6's other
 	// half) -- not ubx ship, which only handles drift_revert/change.
-	acceptOut, err := runUbx(t, env, "accept", hash, "--ledger-dir", ledgerDir)
+	acceptOut, err := runUbx(t, env, "accept", hash, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx accept %s (plan-store hash, no file path involved): %v\noutput: %s", hash, err, acceptOut)
 	}
@@ -49,7 +48,7 @@ func TestScanPropose_Revert_ShipShortHash_AppliesAgainstLedger(t *testing.T) {
 	hash := mustExtractShipHash(t, out)
 
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
-	shipOut, err := runUbx(t, env, "ship", hash, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir, "--yes")
+	shipOut, err := runUbx(t, env, "ship", hash, "--provider", fakeProviderBinary, "--ledger", ledgerDir, "--yes")
 	if err != nil {
 		t.Fatalf("ubx ship %s (plan-store short hash from scan --propose): %v\noutput: %s", hash, err, shipOut)
 	}

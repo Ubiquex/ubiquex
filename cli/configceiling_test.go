@@ -201,42 +201,6 @@ func TestCascadeCeiling_Row18_UserGlobalUnknownKeyAlsoRefusedLoudly(t *testing.T
 	}
 }
 
-// --- row 19 ----------------------------------------------------------------
-
-func TestCascadeCeiling_Row19_UserGlobalInitFormatWorks(t *testing.T) {
-	home := t.TempDir()
-	writeCascadeFile(t, home, "config", `init_format = "yaml"`)
-	withUserHomeDir(t, home)
-
-	projectDir := t.TempDir()
-	withConfigSearchDir(t, projectDir)
-
-	out, err := runUbx(t, nil, "init", "--dir", projectDir)
-	if err != nil {
-		t.Fatalf("ubx init: %v\noutput: %s", err, out)
-	}
-	if _, statErr := os.Stat(filepath.Join(projectDir, ".ubx", "config.yaml")); statErr != nil {
-		t.Fatalf("expected .ubx/config.yaml to be written (init_format from user-global config), got: %v", statErr)
-	}
-}
-
-func TestCascadeCeiling_Row19_ExplicitFormatFlagStillWins(t *testing.T) {
-	home := t.TempDir()
-	writeCascadeFile(t, home, "config", `init_format = "yaml"`)
-	withUserHomeDir(t, home)
-
-	projectDir := t.TempDir()
-	withConfigSearchDir(t, projectDir)
-
-	out, err := runUbx(t, nil, "init", "--dir", projectDir, "--format", "toml")
-	if err != nil {
-		t.Fatalf("ubx init: %v\noutput: %s", err, out)
-	}
-	if _, statErr := os.Stat(filepath.Join(projectDir, ".ubx", "config.toml")); statErr != nil {
-		t.Fatalf("expected .ubx/config.toml (explicit --format beats user-global init_format), got: %v", statErr)
-	}
-}
-
 // --- row 20 ------------------------------------------------------------------
 
 func TestCascadeCeiling_Row20_ProvenanceRendersRootMarkerCeiling(t *testing.T) {

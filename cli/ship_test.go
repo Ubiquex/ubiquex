@@ -153,7 +153,7 @@ func TestPruneUnshippablePlans(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := writePlanFile(dir, hash, data); err != nil {
+		if _, err := writePlanFile(inDir(dir), hash, data); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -163,7 +163,7 @@ func TestPruneUnshippablePlans(t *testing.T) {
 	write("otherstack", "billing", "")   // another stack entirely: not ours to judge
 	write("thenewone", "payments", head) // the plan just written
 
-	n, err := pruneUnshippablePlans(dir, ledger, "payments", "thenewone")
+	n, err := pruneUnshippablePlans(inDir(dir), ledger, "payments", "thenewone")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func TestPruneUnshippablePlans(t *testing.T) {
 		{"otherstack", true},
 		{"thenewone", true},
 	} {
-		_, err := readPlanFile(dir, c.hash)
+		_, err := readPlanFile(inDir(dir), c.hash)
 		got := err == nil
 		if got != c.want {
 			switch c.hash {
@@ -207,14 +207,14 @@ func TestPruneUnshippablePlans_NeverPrunesTheOneJustWritten(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := writePlanFile(dir, "justwritten", data); err != nil {
+	if _, err := writePlanFile(inDir(dir), "justwritten", data); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := pruneUnshippablePlans(dir, ledger, "payments", "justwritten"); err != nil {
+	if _, err := pruneUnshippablePlans(inDir(dir), ledger, "payments", "justwritten"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readPlanFile(dir, "justwritten"); err != nil {
+	if _, err := readPlanFile(inDir(dir), "justwritten"); err != nil {
 		t.Error("the plan just written was pruned, so `ubx plan` would report a plan that no longer exists")
 	}
 }
@@ -225,10 +225,10 @@ func TestPruneUnshippablePlans_LeavesUnreadableFilesAlone(t *testing.T) {
 	dir := t.TempDir()
 	ledger := core.Open(dir)
 
-	if _, err := writePlanFile(dir, "garbage", []byte("{not json")); err != nil {
+	if _, err := writePlanFile(inDir(dir), "garbage", []byte("{not json")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pruneUnshippablePlans(dir, ledger, "payments", ""); err != nil {
+	if _, err := pruneUnshippablePlans(inDir(dir), ledger, "payments", ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(planFilePath(dir, "garbage")); err != nil {

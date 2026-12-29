@@ -98,10 +98,9 @@ func TestScanAll_LiveEndToEnd(t *testing.T) {
 
 	onboardOut, err := runUbx(t, nil, "scan", "--all",
 		"--tfstate", statePath,
-		"--stack", "onboard-live",
 		"--provider", providerPath,
 		"--provider-config", `{"region":"us-east-1"}`,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--out-dir", outDir,
 	)
 	if err != nil {
@@ -119,17 +118,17 @@ func TestScanAll_LiveEndToEnd(t *testing.T) {
 		t.Fatalf("got %d proposal files, want 2", len(entries))
 	}
 	for _, e := range entries {
-		if _, err := runUbx(t, nil, "accept", filepath.Join(outDir, e.Name()), "--ledger-dir", ledgerDir); err != nil {
+		if _, err := runUbx(t, nil, "accept", filepath.Join(outDir, e.Name()), "--ledger", ledgerDir); err != nil {
 			t.Fatalf("ubx accept %s: %v", e.Name(), err)
 		}
 	}
 
-	scanOut, err := runUbx(t, nil, "scan", "--stack", "onboard-live",
-		"--ledger-dir", ledgerDir,
+	scanOut, err := runUbx(t, nil, "scan",
+		"--ledger", ledgerDir,
 		"--provider", providerPath, "--provider-config", `{"region":"us-east-1"}`,
 	)
 	if err != nil {
-		t.Fatalf("ubx scan --stack (expected clean): %v\noutput: %s", err, scanOut)
+		t.Fatalf("ubx scan (expected clean): %v\noutput: %s", err, scanOut)
 	}
 	if !strings.Contains(scanOut, "no drift: all 2 resource(s)") {
 		t.Fatalf("expected both onboarded resources reported clean, got: %s", scanOut)

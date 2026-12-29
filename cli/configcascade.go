@@ -378,7 +378,7 @@ var knownTopLevelKeys = map[string]bool{
 	"provider": true, "provider_config": true,
 	"providers": true, "thirdparty_providers": true, "provider_configs": true,
 	"dynamic_providers": true, "dynamic_provider_groups": true,
-	"k8s_audit": true, "ledger": true, "root": true,
+	"k8s_audit": true, "root": true,
 	"intent": true, "known_dependents": true, "secrets": true,
 }
 
@@ -387,11 +387,11 @@ var knownTopLevelKeys = map[string]bool{
 // generic "unknown key" warning would read as a typo.
 var retiredTopLevelKeys = map[string]string{
 	"blueprints": "blueprints were removed in ADR 0008, so this table is no longer read and can be deleted",
+	"ledger":     "where the ledger is, is said with --ledger or " + ledgerVariable + ", and for `ubx mcp` with --serve",
 }
 
 var knownProviderKeys = map[string]bool{"path": true, "source": true, "version": true}
 var knownK8sAuditKeys = map[string]bool{"cluster": true, "region": true, "log_group": true}
-var knownLedgerKeys = map[string]bool{"store": true, "external": true}
 
 // knownIntentKeys is IntentConfig's own known shape -- UBI-224 removed
 // adapter/model/key_ref/auth/vertex along with the intent-provider
@@ -417,6 +417,7 @@ func warnUnknownKeys(tree genericTree, file string, warnOut io.Writer) {
 	for _, k := range sortedKeys(tree) {
 		if why, retired := retiredTopLevelKeys[k]; retired {
 			fmt.Fprintf(warnOut, "warning: %s: config key %q is ignored: %s\n", file, k, why)
+			delete(tree, k) // an address can have a login, and `ubx config` prints what is left
 			continue
 		}
 		if !knownTopLevelKeys[k] {
@@ -428,8 +429,6 @@ func warnUnknownKeys(tree genericTree, file string, warnOut io.Writer) {
 			warnUnknownSubKeys(tree[k], file, "provider", knownProviderKeys, warnOut)
 		case "k8s_audit":
 			warnUnknownSubKeys(tree[k], file, "k8s_audit", knownK8sAuditKeys, warnOut)
-		case "ledger":
-			warnUnknownSubKeys(tree[k], file, "ledger", knownLedgerKeys, warnOut)
 		case "intent":
 			warnUnknownSubKeys(tree[k], file, "intent", knownIntentKeys, warnOut)
 		}

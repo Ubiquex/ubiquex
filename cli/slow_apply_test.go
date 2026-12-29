@@ -418,7 +418,7 @@ func shipping(g *applyGate, clock executor.Clock, args ...string) <-chan applyAn
 		root.SetOut(printed)
 		root.SetErr(printed)
 		root.SetIn(strings.NewReader(""))
-		root.SetArgs(append([]string{"ship", "--provider", g.providerPath(), "--ledger-dir", g.root}, args...))
+		root.SetArgs(append([]string{"ship", "--provider", g.providerPath(), "--ledger", g.root}, args...))
 		err := root.ExecuteContext(executor.WithClock(context.Background(), clock))
 		out <- applyAnswer{text: printed.String(), err: err}
 	}()

@@ -48,13 +48,13 @@ func TestShip_TTY_TypedYes_Accepts(t *testing.T) {
 			{"type": "fake_widget", "name": "widget1", "op": "create", "config": map[string]interface{}{"name": "widget1"}},
 		},
 	})
-	planOut, err := runUbx(t, env, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+	planOut, err := runUbx(t, env, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx plan: %v\noutput: %s", err, planOut)
 	}
 	hash := mustExtractPlanHash(t, ledgerDir, planOut)
 
-	shipOut, err := runUbxTTY(t, "yes\n", env, "ship", hash, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+	shipOut, err := runUbxTTY(t, "yes\n", env, "ship", hash, "--provider", fakeProviderBinary, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx ship (typed yes): %v\noutput: %s", err, shipOut)
 	}
@@ -83,14 +83,14 @@ func TestShip_TTY_TypedSomethingElse_DeclinesCleanly(t *testing.T) {
 			{"type": "fake_widget", "name": "widget1", "op": "create", "config": map[string]interface{}{"name": "widget1"}},
 		},
 	})
-	planOut, err := runUbx(t, env, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+	planOut, err := runUbx(t, env, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx plan: %v\noutput: %s", err, planOut)
 	}
 	hash := mustExtractPlanHash(t, ledgerDir, planOut)
 	ledgerHeadBefore := readLedgerHead(t, ledgerDir)
 
-	shipOut, err := runUbxTTY(t, "nope\n", env, "ship", hash, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+	shipOut, err := runUbxTTY(t, "nope\n", env, "ship", hash, "--provider", fakeProviderBinary, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("expected a clean exit 0 on decline, got: %v\noutput: %s", err, shipOut)
 	}
@@ -124,13 +124,13 @@ func TestShip_NonTTY_NoYes_RefusesWithTeachingError(t *testing.T) {
 			{"type": "fake_widget", "name": "widget1", "op": "create", "config": map[string]interface{}{"name": "widget1"}},
 		},
 	})
-	planOut, err := runUbx(t, env, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+	planOut, err := runUbx(t, env, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx plan: %v\noutput: %s", err, planOut)
 	}
 	hash := mustExtractPlanHash(t, ledgerDir, planOut)
 
-	_, err = runUbx(t, env, "ship", hash, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+	_, err = runUbx(t, env, "ship", hash, "--provider", fakeProviderBinary, "--ledger", ledgerDir)
 	requireExitCode(t, err, 2, "")
 	if !strings.Contains(err.Error(), "--yes") || !strings.Contains(err.Error(), "not an interactive terminal") {
 		t.Fatalf("expected a teaching error naming --yes, got: %v", err)
@@ -153,14 +153,14 @@ func TestShip_Bare_ResolvesLatestPlanForStack(t *testing.T) {
 			{"type": "fake_widget", "name": "widget1", "op": "create", "config": map[string]interface{}{"name": "widget1"}},
 		},
 	})
-	planOut, err := runUbx(t, env, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+	planOut, err := runUbx(t, env, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx plan: %v\noutput: %s", err, planOut)
 	}
 	hash := mustExtractPlanHash(t, ledgerDir, planOut)
 
 	// --yes approves without asking, so it takes no plan that nobody named.
-	refused, err := runUbx(t, env, "ship", "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir, "--yes")
+	refused, err := runUbx(t, env, "ship", "--provider", fakeProviderBinary, "--ledger", ledgerDir, "--yes")
 	if exitCode(err) != 2 || !strings.Contains(err.Error(), "ubx ship "+shortRef(hash)+" --yes") {
 		t.Fatalf("ubx ship --yes without a hash: %v\noutput: %s", err, refused)
 	}
@@ -168,7 +168,7 @@ func TestShip_Bare_ResolvesLatestPlanForStack(t *testing.T) {
 		t.Fatalf("the refused plan: %v", err)
 	}
 
-	shipOut, err := runUbxTTY(t, "yes\n", env, "ship", "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+	shipOut, err := runUbxTTY(t, "yes\n", env, "ship", "--provider", fakeProviderBinary, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx ship (bare): %v\noutput: %s", err, shipOut)
 	}
@@ -187,8 +187,10 @@ func TestShip_Bare_ResolvesLatestPlanForStack(t *testing.T) {
 }
 
 // TestShip_Bare_MultipleStacks_NonTTY_RefusesWithList proves multiple
-// distinct stacks' worth of unshipped plans are never guessed between.
+// distinct stacks' worth of unshipped plans are never guessed between, where
+// nothing says which stack the ledger is of.
 func TestShip_Bare_MultipleStacks_NonTTY_RefusesWithList(t *testing.T) {
+	noConfig(t)
 	ledgerDir := t.TempDir()
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 
@@ -203,12 +205,12 @@ func TestShip_Bare_MultipleStacks_NonTTY_RefusesWithList(t *testing.T) {
 				{"type": "fake_widget", "name": "widget1", "op": "create", "config": map[string]interface{}{"name": "widget1"}},
 			},
 		})
-		if out, err := runUbx(t, env, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir); err != nil {
+		if out, err := runUbx(t, env, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger", ledgerDir); err != nil {
 			t.Fatalf("ubx plan (%s): %v\noutput: %s", stack, err, out)
 		}
 	}
 
-	out, err := runUbx(t, env, "ship", "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+	out, err := runUbx(t, env, "ship", "--provider", fakeProviderBinary, "--ledger", ledgerDir)
 	requireExitCode(t, err, 2, out)
 	if !strings.Contains(out, "multiple stacks have unshipped plans") {
 		t.Fatalf("expected the multi-stack candidate list, got: %s", out)
@@ -225,7 +227,7 @@ func TestShip_Bare_MultipleStacks_NonTTY_RefusesWithList(t *testing.T) {
 // gets a clear, specific error rather than a confusing one.
 func TestShip_Bare_NoPlansAtAll_ErrorsCleanly(t *testing.T) {
 	ledgerDir := t.TempDir()
-	_, err := runUbx(t, nil, "ship", "--ledger-dir", ledgerDir)
+	_, err := runUbx(t, nil, "ship", "--ledger", ledgerDir)
 	requireExitCode(t, err, 2, "")
 	if !strings.Contains(err.Error(), "no plans in .ubx/plans/") {
 		t.Fatalf("expected a clear empty-plan-store error, got: %v", err)

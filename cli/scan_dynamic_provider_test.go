@@ -65,7 +65,7 @@ source = "ubiquex/fake"
 		"--type", "fake_widget",
 		"--name", "widget1",
 		"--lookup", `{"name":"widget1"}`,
-		"--ledger-dir", dir,
+		"--ledger", dir,
 	)
 
 	// The regression: a [providers]-only stack used to fall straight past
@@ -102,7 +102,7 @@ source = "ubiquex/fake"
 		"--type", "nonexistent_thing",
 		"--name", "whatever",
 		"--lookup", `{"name":"whatever"}`,
-		"--ledger-dir", dir,
+		"--ledger", dir,
 	)
 	if err == nil {
 		t.Fatalf("expected an unknown-type refusal, got success: %s", out)

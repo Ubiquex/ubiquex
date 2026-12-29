@@ -37,7 +37,7 @@ func TestShip_ShortHash_ResolvesUniquePrefix(t *testing.T) {
 		},
 	})
 
-	planOut, err := runUbx(t, env, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+	planOut, err := runUbx(t, env, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx plan: %v\noutput: %s", err, planOut)
 	}
@@ -47,7 +47,7 @@ func TestShip_ShortHash_ResolvesUniquePrefix(t *testing.T) {
 		t.Fatalf("shortRef(%q) = %q, want a 12-char prefix", fullHash, short)
 	}
 
-	shipOut, err := runUbx(t, env, "ship", short, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir, "--yes")
+	shipOut, err := runUbx(t, env, "ship", short, "--provider", fakeProviderBinary, "--ledger", ledgerDir, "--yes")
 	if err != nil {
 		t.Fatalf("ubx ship %s (short hash): %v\noutput: %s", short, err, shipOut)
 	}
@@ -67,14 +67,14 @@ func TestResolvePlanHash_AmbiguousPrefix_Errors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := writePlanFile(ledgerDir, "abc123one", data); err != nil {
+	if _, err := writePlanFile(inDir(ledgerDir), "abc123one", data); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := writePlanFile(ledgerDir, "abc123two", data); err != nil {
+	if _, err := writePlanFile(inDir(ledgerDir), "abc123two", data); err != nil {
 		t.Fatal(err)
 	}
 
-	_, _, err = resolvePlanHash(ledgerDir, "abc123")
+	_, _, err = resolvePlanHash(inDir(ledgerDir), "abc123")
 	if err == nil {
 		t.Fatal("expected an ambiguous-prefix error")
 	}
@@ -91,7 +91,7 @@ func TestResolvePlanHash_AmbiguousPrefix_Errors(t *testing.T) {
 // one exists) reports ErrPlanNotFound rather than a raw stat/read error.
 func TestResolvePlanHash_NotFound_ErrorsCleanly(t *testing.T) {
 	ledgerDir := t.TempDir()
-	if _, _, err := resolvePlanHash(ledgerDir, "nosuchhash"); !errors.Is(err, ErrPlanNotFound) {
+	if _, _, err := resolvePlanHash(inDir(ledgerDir), "nosuchhash"); !errors.Is(err, ErrPlanNotFound) {
 		t.Fatalf("err = %v, want ErrPlanNotFound (no .ubx/plans/ at all)", err)
 	}
 
@@ -100,10 +100,10 @@ func TestResolvePlanHash_NotFound_ErrorsCleanly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := writePlanFile(ledgerDir, "abcdef123456", data); err != nil {
+	if _, err := writePlanFile(inDir(ledgerDir), "abcdef123456", data); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := resolvePlanHash(ledgerDir, "zzz"); !errors.Is(err, ErrPlanNotFound) {
+	if _, _, err := resolvePlanHash(inDir(ledgerDir), "zzz"); !errors.Is(err, ErrPlanNotFound) {
 		t.Fatalf("err = %v, want ErrPlanNotFound (prefix matches nothing)", err)
 	}
 }

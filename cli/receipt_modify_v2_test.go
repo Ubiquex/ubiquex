@@ -40,15 +40,15 @@ func TestPlan_ModifyReceipt_HeaderIndentFormat(t *testing.T) {
 		},
 	})
 	resolvedPath := filepath.Join(ledgerDir, "seed-resolved.json")
-	if _, err := runUbx(t, env, "resolve", seedPath, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir, "--out", resolvedPath); err != nil {
+	if _, err := runUbx(t, env, "resolve", seedPath, "--provider", fakeProviderBinary, "--ledger", ledgerDir, "--out", resolvedPath); err != nil {
 		t.Fatalf("seed resolve: %v", err)
 	}
-	acceptOut, err := runUbx(t, env, "accept", resolvedPath, "--ledger-dir", ledgerDir)
+	acceptOut, err := runUbx(t, env, "accept", resolvedPath, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("seed accept: %v", err)
 	}
 	id := mustExtractID(t, acceptOut)
-	if _, err := runUbx(t, env, "ship", id, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir, "--yes"); err != nil {
+	if _, err := runUbx(t, env, "ship", id, "--provider", fakeProviderBinary, "--ledger", ledgerDir, "--yes"); err != nil {
 		t.Fatalf("seed ship: %v", err)
 	}
 
@@ -66,7 +66,7 @@ func TestPlan_ModifyReceipt_HeaderIndentFormat(t *testing.T) {
 		},
 	})
 
-	out, err := runUbx(t, env, "plan", modifyPath, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+	out, err := runUbx(t, env, "plan", modifyPath, "--provider", fakeProviderBinary, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx plan: %v\noutput: %s", err, out)
 	}

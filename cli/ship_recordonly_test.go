@@ -33,9 +33,9 @@ func TestShip_AdoptionProposal_InlineAccept_RecordOnlySucceeds(t *testing.T) {
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 
 	scanOut, err := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary, "--stack", "payments", "--type", "fake_widget", "--name", "widget-new",
+		"--provider", fakeProviderBinary, "--type", "fake_widget", "--name", "widget-new",
 		"--lookup", `{"name":"widget-new"}`,
-		"--ledger-dir", ledgerDir, "--no-attribution",
+		"--ledger", ledgerDir, "--no-attribution",
 	)
 	requireExitCode(t, err, 1, scanOut)
 	if !strings.Contains(scanOut, "New resource found") {
@@ -43,7 +43,7 @@ func TestShip_AdoptionProposal_InlineAccept_RecordOnlySucceeds(t *testing.T) {
 	}
 	hash := mustExtractShipHash(t, scanOut)
 
-	shipOut, err := runUbx(t, env, "ship", hash, "--ledger-dir", ledgerDir, "--yes")
+	shipOut, err := runUbx(t, env, "ship", hash, "--ledger", ledgerDir, "--yes")
 	if err != nil {
 		t.Fatalf("ubx ship <adoption-hash>: %v\noutput: %s", err, shipOut)
 	}
@@ -69,13 +69,13 @@ func TestShip_DriftAdoptProposal_AlreadyAccepted_RecordOnlySucceeds(t *testing.T
 
 	driftEnv := []string{"FAKEPROVIDER_MODE=ok-v6", "FAKEPROVIDER_EXTRA_TAG=drift=byhand"}
 	scanOut, err := runUbx(t, driftEnv, "scan",
-		"--provider", fakeProviderBinary, "--stack", "payments", "--type", "fake_widget", "--name", "widget-drift",
+		"--provider", fakeProviderBinary, "--type", "fake_widget", "--name", "widget-drift",
 		"--lookup", `{"name":"widget-drift","tags":{"env":"prod"}}`,
-		"--ledger-dir", ledgerDir, "--no-attribution",
+		"--ledger", ledgerDir, "--no-attribution",
 		"--propose", "adopt", "--out", ledgerDir+"/drift.json",
 	)
 	requireExitCode(t, err, 1, scanOut)
-	acceptOut, err := runUbx(t, adoptEnv, "accept", ledgerDir+"/drift.json", "--ledger-dir", ledgerDir)
+	acceptOut, err := runUbx(t, adoptEnv, "accept", ledgerDir+"/drift.json", "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx accept (drift_adopt): %v", err)
 	}
@@ -88,7 +88,7 @@ func TestShip_DriftAdoptProposal_AlreadyAccepted_RecordOnlySucceeds(t *testing.T
 	// it).
 	id := mustExtractAcceptedID(t, acceptOut)
 
-	shipOut, err := runUbx(t, adoptEnv, "ship", id, "--ledger-dir", ledgerDir)
+	shipOut, err := runUbx(t, adoptEnv, "ship", id, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx ship <already-accepted drift_adopt id>: %v\noutput: %s", err, shipOut)
 	}

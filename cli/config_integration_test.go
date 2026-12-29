@@ -23,7 +23,7 @@ func TestScan_HonorsConfigStack(t *testing.T) {
 		"--type", "fake_widget",
 		"--name", "config-stack-widget",
 		"--lookup", `{"name":"config-stack-widget"}`,
-		"--ledger-dir", t.TempDir(),
+		"--ledger", t.TempDir(),
 		"--no-attribution",
 	)
 	requireExitCode(t, err, 1, out)
@@ -32,57 +32,34 @@ func TestScan_HonorsConfigStack(t *testing.T) {
 	}
 }
 
-func TestScan_CLIStackOverridesConfig(t *testing.T) {
-	setUpConfig(t, `stack = "config-stack"`)
-	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
-
-	out, err := runUbx(t, env, "scan",
-		"--stack", "cli-stack",
-		"--provider", fakeProviderBinary,
-		"--type", "fake_widget",
-		"--name", "override-widget",
-		"--lookup", `{"name":"override-widget"}`,
-		"--ledger-dir", t.TempDir(),
-		"--no-attribution",
-	)
-	requireExitCode(t, err, 1, out)
-	if !strings.Contains(out, "cli-stack.fake_widget.override-widget") {
-		t.Fatalf("expected the explicit --stack to win over config, got: %s", out)
-	}
-	if strings.Contains(out, "config-stack.") {
-		t.Fatalf("config's stack must not have been used, got: %s", out)
-	}
-}
-
-func TestScan_MissingStackErrorsWhenNeitherCLINorConfigSupplyOne(t *testing.T) {
+// TestScan_NothingSaysTheName of a stack whose ledger is empty.
+func TestScan_NothingSaysTheName(t *testing.T) {
 	setUpConfig(t, "[k8s_audit]\ncluster = \"acme\"\n") // present, but no stack key
 	_, err := runUbx(t, nil, "scan",
 		"--provider", fakeProviderBinary,
 		"--type", "fake_widget",
 		"--name", "no-stack-widget",
-		"--ledger-dir", t.TempDir(),
+		"--ledger", t.TempDir(),
 	)
 	if err == nil {
-		t.Fatal("expected an error: no --stack given and config has none either")
+		t.Fatal("expected an error: nothing names the stack")
 	}
-	if !strings.Contains(err.Error(), "scan requires --stack") {
-		t.Fatalf("expected the usual required-flags error, got: %v", err)
-	}
+	saysAll(t, "the refusal", err.Error(), []string{"nothing says what the stack", "ubx mcp --serve", "ubx init"})
 }
 
 func TestScan_HonorsConfigProviderPath(t *testing.T) {
 	setUpConfig(t, `
+stack = "payments"
 [provider]
 path = "`+fakeProviderBinary+`"
 `)
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 
 	out, err := runUbx(t, env, "scan",
-		"--stack", "payments",
 		"--type", "fake_widget",
 		"--name", "config-provider-widget",
 		"--lookup", `{"name":"config-provider-widget"}`,
-		"--ledger-dir", t.TempDir(),
+		"--ledger", t.TempDir(),
 		"--no-attribution",
 	)
 	requireExitCode(t, err, 1, out)
@@ -102,7 +79,7 @@ oops_a_typo = true
 		"--type", "fake_widget",
 		"--name", "warn-widget",
 		"--lookup", `{"name":"warn-widget"}`,
-		"--ledger-dir", t.TempDir(),
+		"--ledger", t.TempDir(),
 		"--no-attribution",
 	)
 	requireExitCode(t, err, 1, out)

@@ -31,7 +31,7 @@ func (g *applyGate) providerPath() string {
 func (g *applyGate) refusedEverywhere(t *testing.T, id string, code int, wants ...string) {
 	t.Helper()
 	g.refused(t, id, wants...)
-	_, err := runUbx(t, nil, "ship", id, "--yes", "--provider", g.providerPath(), "--ledger-dir", g.root)
+	_, err := runUbx(t, nil, "ship", id, "--yes", "--provider", g.providerPath(), "--ledger", g.root)
 	if exitCode(err) != code {
 		t.Errorf("ubx ship: exit code %d, want %d: %v", exitCode(err), code, err)
 	}
@@ -104,7 +104,7 @@ func TestApprovedCreate_ResumesWhatItCreatedItself(t *testing.T) {
 	}
 	unblock()
 	g.refusedEverywhere(t, other, 1, "payments.fake_widget.b", hash)
-	ubx(t, "ship", hash, "--confirm-create-again", "payments.fake_widget.last", "--provider", g.providerPath(), "--ledger-dir", g.root)
+	ubx(t, "ship", hash, "--confirm-create-again", "payments.fake_widget.last", "--provider", g.providerPath(), "--ledger", g.root)
 	if got := madeAtProvider(t); got != "b last" {
 		t.Errorf("the provider holds %q", got)
 	}
@@ -134,7 +134,7 @@ func TestPlan_NamesApprovedChangesNotApplied(t *testing.T) {
 
 	intent := filepath.Join(t.TempDir(), "intent.json")
 	writeFile(t, intent, strings.Replace(intentDoc("create", "b-three", "prod"), `"name":"a"`, `"name":"b"`, 1))
-	out := ubx(t, "plan", intent, "--provider", fakeProviderBinary, "--full-hashes", "--ledger-dir", h.root)
+	out := ubx(t, "plan", intent, "--provider", fakeProviderBinary, "--full-hashes", "--ledger", h.root)
 	if !strings.Contains(out, "already approved, and not applied yet:\n    payments.fake_widget.b: proposal "+first+" is to create it") {
 		t.Errorf("ubx plan:\n%s", out)
 	}
@@ -192,7 +192,7 @@ func TestTwoEntriesForOneAddress_IsRefused(t *testing.T) {
 				{"accept", hash, "--confirm-destroys"},
 				{"ship", hash, "--yes", "--confirm-destroys", "--provider", g.providerPath()},
 			} {
-				out, err := runUbx(t, nil, append(args, "--ledger-dir", g.root)...)
+				out, err := runUbx(t, nil, append(args, "--ledger", g.root)...)
 				if exitCode(err) != 2 || !strings.Contains(errText(err), says) || strings.Contains(out, "accepted") {
 					t.Errorf("ubx %s: exit code %d, want 2: %v\n%s", args[0], exitCode(err), err, out)
 				}
@@ -237,7 +237,7 @@ func TestTwoKeysForOneField_IsRefused(t *testing.T) {
 			{"accept", hash, "--confirm-destroys"},
 			{"ship", hash, "--yes", "--confirm-destroys", "--provider", g.providerPath()},
 		} {
-			_, err := runUbx(t, nil, append(args, "--ledger-dir", g.root)...)
+			_, err := runUbx(t, nil, append(args, "--ledger", g.root)...)
 			// A create's own keys are part of the hash, so an edited plan
 			// file may be refused for that first.
 			if exitCode(err) != 2 || !strings.Contains(errText(err), c.says) && !strings.Contains(errText(err), "stale or corrupted plan file") {
@@ -272,9 +272,9 @@ func TestAccept_PrintsWhatPlanPrints(t *testing.T) {
 		"resources":[{"type":"fake_widget","name":"new","op":"create","config":{"name":"brand-new","tags":{"env":"prod"}}},
 			{"type":"fake_widget","name":"mine","op":"modify","config":{"name":"renamed"}}],
 		"destroys":["payments.fake_widget.other"]}`)
-	planned := ubx(t, "plan", intent, "--provider", fakeProviderBinary, "--ledger-dir", g.root)
+	planned := ubx(t, "plan", intent, "--provider", fakeProviderBinary, "--ledger", g.root)
 	file := planFilePath(g.root, mustExtractPlanHash(t, g.root, planned))
-	out := ubx(t, "accept", file, "--confirm-destroys", "--ledger-dir", g.root)
+	out := ubx(t, "accept", file, "--confirm-destroys", "--ledger", g.root)
 	for _, want := range []string{"Accept  payments · change", "+ fake_widget.new create", "brand-new", "~ payments.fake_widget.mine change", "renamed", "- payments.fake_widget.other destroy", "no dependent stacks were checked"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("ubx accept does not print %q:\n%s", want, out)
@@ -308,7 +308,7 @@ func adoptionOf(t *testing.T, root, name, state, lookup string) *core.Proposal {
 func TestAccept_PrintsHowAnAdoptedResourceIsFound(t *testing.T) {
 	g := twoWidgets(t)
 	adoption := adoptionOf(t, g.root, "found", `{"id":"i-1","name":"n-1"}`, `{"id": "i-9", "name": "n-1"}`)
-	out := ubx(t, "accept", planFilePath(g.root, savePlan(t, g.root, adoption)), "--ledger-dir", g.root)
+	out := ubx(t, "accept", planFilePath(g.root, savePlan(t, g.root, adoption)), "--ledger", g.root)
 	saysAll(t, "an adoption", out, []string{"Accept  payments · adoption", `payments.fake_widget.found  lookup: {"id":"i-9","name":"n-1"}`, `id: "i-1"`, `name: "n-1"`})
 
 	p := stackChange("payments", ledgerHead(t, g.root), "x")
@@ -316,7 +316,7 @@ func TestAccept_PrintsHowAnAdoptedResourceIsFound(t *testing.T) {
 	p.Delta = core.Delta{Modifies: []core.Modification{{Target: paymentsAddr("fake_widget", "found"),
 		Before: map[string]json.RawMessage{"name": json.RawMessage(`"n-1"`)}, After: map[string]json.RawMessage{"name": json.RawMessage(`"n-2"`)}}}}
 	p.Resolution.Inputs = []core.ResolutionInput{{Kind: "live_state", Resource: "payments.fake_widget.found", ObservedHash: "sha256:1", Lookup: json.RawMessage(`{"id":"i-9","name":"n-2"}`)}}
-	out = ubx(t, "accept", planFilePath(g.root, savePlan(t, g.root, p)), "--ledger-dir", g.root)
+	out = ubx(t, "accept", planFilePath(g.root, savePlan(t, g.root, p)), "--ledger", g.root)
 	saysAll(t, "a drift_adopt", out, []string{"~ payments.fake_widget.found change", `payments.fake_widget.found  lookup: {"id":"i-9","name":"n-2"}`})
 }
 
@@ -343,7 +343,7 @@ func TestAccept_RefusesWhatItMayNotRecord(t *testing.T) {
 	} {
 		hash, head := savePlan(t, g.root, c.p), ledgerHead(t, g.root)
 		for _, args := range [][]string{{"accept", planFilePath(g.root, hash)}, {"accept", hash}, {"ship", hash, "--yes", "--provider", g.providerPath()}} {
-			if _, err := runUbx(t, nil, append(args, "--ledger-dir", g.root)...); exitCode(err) != c.code || !strings.Contains(errText(err), c.says) {
+			if _, err := runUbx(t, nil, append(args, "--ledger", g.root)...); exitCode(err) != c.code || !strings.Contains(errText(err), c.says) {
 				t.Errorf("%s, ubx %s: exit code %d, want %d and %q: %v", c.name, args[0], exitCode(err), c.code, c.says, err)
 			}
 		}
@@ -354,7 +354,7 @@ func TestAccept_RefusesWhatItMayNotRecord(t *testing.T) {
 	for what, changes := range outsidePayments(t, g.root, g.addr, "billing.fake_widget.invoice") {
 		hash := savePlan(t, g.root, changes)
 		for _, args := range [][]string{{"accept", hash, "--confirm-destroys"}, {"ship", hash, "--yes", "--confirm-destroys", "--provider", g.providerPath()}} {
-			if _, err := runUbx(t, nil, append(args, "--ledger-dir", g.root)...); exitCode(err) != 2 || !strings.Contains(errText(err), `is not in stack "payments"`) {
+			if _, err := runUbx(t, nil, append(args, "--ledger", g.root)...); exitCode(err) != 2 || !strings.Contains(errText(err), `is not in stack "payments"`) {
 				t.Errorf("one that %s, ubx %s: exit code %d: %v", what, args[0], exitCode(err), err)
 			}
 		}
@@ -406,7 +406,7 @@ func TestMCPPlan_DropsTheOldestWaitingPlan(t *testing.T) {
 
 func readPlan(t *testing.T, root, hash string) *core.Proposal {
 	t.Helper()
-	p, err := readPlanFile(root, hash)
+	p, err := readPlanFile(inDir(root), hash)
 	if err != nil {
 		t.Fatal(err)
 	}

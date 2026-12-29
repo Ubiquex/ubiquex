@@ -49,8 +49,7 @@ var errShipDeclined = errors.New("ship: declined")
 // unwanted ceremony on top of a decision already made deliberately.
 func newShipCmd() *cobra.Command {
 	var (
-		ledgerDir       string
-		stack           string
+		ledgerFlag      string
 		providerPath    string
 		source          string
 		providerVersion string
@@ -74,11 +73,10 @@ $computed marker pointing at it. This is the one ubx command that changes real i
 accept, scan, revert-plan, resolve and plan only ever read or record.
 
 <hash> is optional: omitted, it resolves to the most recent unshipped plan for the
-resolved stack (--stack, or config's own default) -- shown explicitly before anything happens, never
+ledger's stack -- shown explicitly before anything happens, never
 silently guessed. That takes the prompt below, so with --yes the hash is required: whoever saved the
-newest plan may not be who approves it. If plans for more than one stack exist and --stack wasn't given, nothing is
-guessed between stacks either: a TTY is prompted to choose, a non-TTY is refused with the same
-list as a teaching error.
+newest plan may not be who approves it. A ledger in a remote store has no directory for plans, so the
+hash is required there, of a change that is accepted already.
 
 <hash>, given or resolved, is looked up two ways, in order: first as an already-accepted proposal
 id in this stack's ledger (the four-verb ceremony's own path -- "ubx accept" ran separately,
@@ -154,12 +152,16 @@ consistency shows its own work instead of sitting silent.`,
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: %w", err)}
 			}
-			opened, closeLedger, cfg, err := openStack(cmd.Context(), cmd, ledgerDir, stack, file)
+			at, err := ledgerFor(cmd, "ledger", ledgerFlag)
+			if err != nil {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: %w", err)}
+			}
+			// What is shipped can be the ledger's first settings.
+			opened, closeLedger, cfg, noSettings, err := openStackAnyway(cmd.Context(), cmd, at, "", file)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: %w", err)}
 			}
 			defer closeLedger()
-			applyStackDefault(cmd, &stack, cfg)
 			// One ship is one operation (UBI-325): the gate, executor.Ship's
 			// own gate and its state folds read through this view, so each
 			// ledger entry is hashed against its id once rather than once
@@ -174,7 +176,9 @@ consistency shows its own work instead of sitting silent.`,
 			if len(args) == 1 {
 				hashArg = args[0]
 			} else {
-				resolved, err := resolveBareShipTarget(cmd, ledgerDir, stack)
+				// Without a name, whatever stack the plans are of.
+				stack, _ := stackOf(ledger, at, cfg)
+				resolved, err := resolveBareShipTarget(cmd, at, stack)
 				if err != nil {
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: %w", err)}
 				}
@@ -208,7 +212,7 @@ consistency shows its own work instead of sitting silent.`,
 				// unlike before, this is no longer silent -- the receipt
 				// renders again and a typed "yes" is the real
 				// approval (or --yes, for automation).
-				draft, fullHash, verr := resolveAndValidatePlan(ledger, ledgerDir, hashArg, confirmDestroys)
+				draft, fullHash, verr := resolveAndValidatePlan(ledger, at, hashArg, confirmDestroys)
 				if verr != nil {
 					return &ExitCodeError{Code: acceptErrorCode(verr), Err: fmt.Errorf("ship: %w", verr)}
 				}
@@ -231,6 +235,9 @@ consistency shows its own work instead of sitting silent.`,
 				// proposal's resolution IS its acceptance, it never launches
 				// anything, and demanding a provider for one would refuse a
 				// flow that has always worked without.
+				if noSettings != nil && draft.Kind != core.KindSettings {
+					return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: nothing was accepted or applied: %w", noSettings)}
+				}
 				if draft.Kind == core.KindDriftRevert || draft.Kind == core.KindChange {
 					if perr := preflightProviderRoute(cmd, cfg, providerPath, source, providerVersion); perr != nil {
 						return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: %w", perr)}
@@ -274,7 +281,7 @@ consistency shows its own work instead of sitting silent.`,
 				// remove the now-consumed plan file never fails the ship
 				// itself, it just means "latest" might offer a stale
 				// candidate next time, worth a warning, not a hard stop.
-				if err := os.Remove(planFilePath(ledgerDir, fullHash)); err != nil && !os.IsNotExist(err) {
+				if err := os.Remove(planFilePath(at.dir, fullHash)); err != nil && !os.IsNotExist(err) {
 					fmt.Fprintf(cmd.ErrOrStderr(), "warning: ship: could not prune consumed plan file: %v\n", err)
 				}
 				fmt.Fprintf(out, "accepted %s (stack %s) via local plan\n", st.Hash(accepted.ID), accepted.Stack)
@@ -313,7 +320,7 @@ consistency shows its own work instead of sitting silent.`,
 			defer release()
 			// Other settings can have been approved while this waited for an
 			// answer. From here on they stay as they are (LockForAcceptance).
-			if cfg, err = goBy(cmd, ledger, stack, file); err != nil {
+			if cfg, err = goBy(cmd, at, ledger, p.Stack, file); err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: nothing was applied: %w", err)}
 			}
 			providers = stackProviders(cfg, declaredPath, declaredSource, declaredVersion)
@@ -418,8 +425,7 @@ consistency shows its own work instead of sitting silent.`,
 		},
 	}
 
-	cmd.Flags().StringVar(&ledgerDir, "ledger-dir", ".", "root directory containing ledger/ and .ubx/")
-	cmd.Flags().StringVar(&stack, "stack", "", "which stack's ledger to open -- required only when .ubx/config's [ledger] store is a remote store (a bare proposal id carries no stack of its own to derive it from); also which stack's plans are considered for a bare ship with no hash")
+	addLedgerFlag(cmd, &ledgerFlag)
 	cmd.Flags().StringVar(&providerPath, "provider", "", "path to the provider binary (mutually exclusive with --source)")
 	cmd.Flags().StringVar(&source, "source", "", "provider source address, e.g. hashicorp/aws (mutually exclusive with --provider; requires --provider-version)")
 	cmd.Flags().StringVar(&providerVersion, "provider-version", "", "explicit provider version to acquire (required with --source)")
@@ -485,14 +491,17 @@ func newShipPool(ctx context.Context, cfg *Config, secrets *stackSecrets, salt [
 // all fast-fail checks that must run before ever asking a human to type
 // "yes" -- there's no point rendering a receipt and prompting for
 // something this will refuse regardless of the answer.
-func resolveAndValidatePlan(ledger *core.Ledger, ledgerDir, hash string, confirmDestroys bool) (draft *core.Proposal, fullHash string, err error) {
+func resolveAndValidatePlan(ledger *core.Ledger, at ledgerPlace, hash string, confirmDestroys bool) (draft *core.Proposal, fullHash string, err error) {
 	// resolvePlanHash (UBI-49 finding #6) accepts hash as either a full
 	// content hash or a unique prefix of one -- whatever `ubx scan
 	// --propose` printed as its own short "next: ubx
 	// ship <shorthash>" handoff, not just plan.go's own full-hash output.
-	fullHash, draft, err = resolvePlanHash(ledgerDir, hash)
+	fullHash, draft, err = resolvePlanHash(at, hash)
 	if refusesPlanFile(err) {
 		return nil, "", err
+	}
+	if errors.Is(err, errNoPlansKept) {
+		return nil, "", fmt.Errorf("no accepted proposal %s in this stack's ledger, and %w", hash, err)
 	}
 	if err != nil {
 		return nil, "", fmt.Errorf("no accepted proposal %s in this stack's ledger, and no plan file matching it in .ubx/plans/: %w", hash, err)
@@ -509,7 +518,7 @@ func resolveAndValidatePlan(ledger *core.Ledger, ledgerDir, hash string, confirm
 		return nil, "", err
 	}
 	if computedHash != fullHash {
-		return nil, "", fmt.Errorf("plan file at %s hashes to %s, not %s -- stale or corrupted plan file", planFilePath(ledgerDir, fullHash), computedHash, fullHash)
+		return nil, "", fmt.Errorf("plan file at %s hashes to %s, not %s -- stale or corrupted plan file", planFilePath(at.dir, fullHash), computedHash, fullHash)
 	}
 
 	if err := checkDestroysConfirmed(draft, confirmDestroys); err != nil {
@@ -571,6 +580,10 @@ func confirmAndAccept(cmd *cobra.Command, ledger *core.Ledger, cfg *Config, st *
 	// and a race between the two still lands there.
 	if head, err := ledger.Head(); err == nil && head != draft.Parent {
 		return nil, staleplanError(ledger, draft)
+	}
+	// What follows shows the ledgers that a destroy checked.
+	if err := draft.CheckNoCredentials(); err != nil {
+		return nil, err
 	}
 	// Nobody is asked to approve what Ship would then refuse (UBI-339).
 	if err := ledger.VerifyPlan(draft, providers); err != nil {
@@ -760,13 +773,16 @@ type planCandidate struct {
 	P    *core.Proposal
 }
 
-// listPlanFiles reads every plan currently in ledgerDir's own plan store.
+// listPlanFiles reads every plan currently in at's own plan store.
 // A file that fails to parse is skipped, never fatal for the whole
 // listing -- the plan store is never the canonical source of truth (the
 // ledger is), so one corrupted entry is that entry's own problem, not a
 // reason to refuse listing every other valid one.
-func listPlanFiles(ledgerDir string) ([]planCandidate, error) {
-	dir := filepath.Join(ledgerDir, ".ubx", "plans")
+func listPlanFiles(at ledgerPlace) ([]planCandidate, error) {
+	if at.remote() {
+		return nil, errNoPlansKept
+	}
+	dir := filepath.Join(at.dir, ".ubx", "plans")
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -780,7 +796,7 @@ func listPlanFiles(ledgerDir string) ([]planCandidate, error) {
 			continue
 		}
 		hash := strings.TrimSuffix(e.Name(), ".json")
-		p, err := readPlanFile(ledgerDir, hash)
+		p, err := readPlanFile(at, hash)
 		if err != nil {
 			continue
 		}
@@ -798,8 +814,11 @@ func listPlanFiles(ledgerDir string) ([]planCandidate, error) {
 // DISTINCT stacks with unshipped plans is a real, ordinary situation,
 // never guessed between: a TTY is prompted to choose, a non-TTY is
 // refused with the identical list as a teaching error.
-func resolveBareShipTarget(cmd *cobra.Command, ledgerDir, stack string) (string, error) {
-	candidates, err := listPlanFiles(ledgerDir)
+func resolveBareShipTarget(cmd *cobra.Command, at ledgerPlace, stack string) (string, error) {
+	candidates, err := listPlanFiles(at)
+	if errors.Is(err, errNoPlansKept) {
+		return "", fmt.Errorf("say which change to ship, by its hash: %w", err)
+	}
 	if err != nil {
 		return "", fmt.Errorf("list plan store: %w", err)
 	}
@@ -823,16 +842,8 @@ func resolveBareShipTarget(cmd *cobra.Command, ledgerDir, stack string) (string,
 			// saved" when the truth is "something was saved under a
 			// different name".
 			//
-			// The two names come from different places and nothing
-			// reconciles them. `ubx plan` files a plan under the STACK
-			// THE DOCUMENT DECLARES (intent.Stack, which an SDK program
-			// declares in its own source). Bare `ubx ship`
-			// looks it up by the stack .ubx/config declares
-			// (applyStackDefault). Those agreeing is a convention, not
-			// something enforced, and when they disagree a perfectly
-			// shippable plan is invisible with no hint that it exists.
-			// Found with five shippable plans on disk and this error
-			// reporting none of them.
+			// A plan of another stack can't be shipped to a ledger with
+			// settings. It can lie here if it was made before those.
 			return "", fmt.Errorf("no unshipped plans for stack %q in .ubx/plans/%s", stack, otherStacksNote(candidates, stack))
 		}
 		return reportLatest(out, forStack), nil
@@ -851,7 +862,7 @@ func resolveBareShipTarget(cmd *cobra.Command, ledgerDir, stack string) (string,
 		tj, _ := parseResolvedAt(candidates[j].P)
 		return ti.After(tj)
 	})
-	fmt.Fprintln(out, "multiple stacks have unshipped plans -- pass --stack, or choose one:")
+	fmt.Fprintln(out, "multiple stacks have unshipped plans -- choose one:")
 	for i, c := range candidates {
 		age := "unknown age"
 		if t, ok := parseResolvedAt(c.P); ok {
@@ -860,7 +871,7 @@ func resolveBareShipTarget(cmd *cobra.Command, ledgerDir, stack string) (string,
 		fmt.Fprintf(out, "  [%d] %s  %s  %s  %s\n", i+1, shortRef(c.Hash), c.P.Stack, c.P.Kind, age)
 	}
 	if !isTerminal(cmd.InOrStdin()) {
-		return "", fmt.Errorf("%d plans span more than one stack -- pass --stack or an explicit hash (non-interactive, refusing to guess)", len(stacks))
+		return "", fmt.Errorf("%d plans span more than one stack -- pass the hash of the one that you mean (non-interactive, refusing to guess)", len(stacks))
 	}
 	fmt.Fprintf(out, "Ship which plan? [1-%d]: ", len(candidates))
 	scanner := bufio.NewScanner(cmd.InOrStdin())
@@ -1676,10 +1687,6 @@ func writeUnverifiedBlock(out io.Writer, st *styler, ev executor.ProgressEvent) 
 // otherStacksNote lists the stacks that DO have plans, for the case where
 // the requested one has none. Empty when there is nothing useful to add,
 // so the message stays short in the genuinely-empty case.
-//
-// The --stack flag is named rather than a config edit, because it is the
-// one-command way to act on this without changing anything durable, and
-// because the mismatch is as often a wrong config as a wrong document.
 func otherStacksNote(candidates []planCandidate, want string) string {
 	seen := map[string]bool{}
 	var others []string
@@ -1699,6 +1706,6 @@ func otherStacksNote(candidates []planCandidate, want string) string {
 	for i, o := range others {
 		quoted[i] = strconv.Quote(o)
 	}
-	return fmt.Sprintf(" -- %d plan(s) here belong to %s instead; a plan is filed under the stack its own document declares, and this one looked for those of %q. Pass --stack %s to ship one of those",
-		len(candidates), strings.Join(quoted, ", "), want, quoted[0])
+	return fmt.Sprintf(" -- %d plan(s) here belong to %s instead; a plan is filed under the stack its own document declares, and this is the ledger of %q",
+		len(candidates), strings.Join(quoted, ", "), want)
 }

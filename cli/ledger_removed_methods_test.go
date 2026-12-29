@@ -109,7 +109,7 @@ func TestLedger_RemovedAcceptanceMethodsStillRead(t *testing.T) {
 	}
 
 	// ubx verify: intact, exit 0, both reported as from a removed method.
-	out, err := runUbx(t, nil, "verify", "--ledger-dir", dir)
+	out, err := runUbx(t, nil, "verify", "--ledger", dir)
 	if err != nil {
 		t.Fatalf("ubx verify must not fail on a removed method's records: %v\n%s", err, out)
 	}
@@ -137,7 +137,7 @@ func TestLedger_RemovedAcceptanceMethodsStillRead(t *testing.T) {
 			} `json:"checks"`
 		} `json:"acceptance"`
 	}
-	jsonOut, err := runUbx(t, nil, "verify", "--ledger-dir", dir, "--json")
+	jsonOut, err := runUbx(t, nil, "verify", "--ledger", dir, "--json")
 	if err != nil {
 		t.Fatalf("ubx verify --json: %v\n%s", err, jsonOut)
 	}
@@ -165,7 +165,7 @@ func TestLedger_RemovedAcceptanceMethodsStillRead(t *testing.T) {
 	}
 
 	// ubx stats: shown, and marked.
-	out, err = runUbx(t, nil, "stats", "--ledger-dir", dir)
+	out, err = runUbx(t, nil, "stats", "--ledger", dir)
 	if err != nil || !strings.Contains(out, "pr_merge (removed method): 1") || !strings.Contains(out, "pr_review (removed method): 1") {
 		t.Fatalf("ubx stats: %v\n%s", err, out)
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"slices"
@@ -175,6 +176,11 @@ func (s *StackSettings) check() error {
 	}
 	if err := checkSortedSet("known_dependents", s.KnownDependents); err != nil {
 		return err
+	}
+	for _, ref := range s.KnownDependents {
+		if !strings.Contains(ref, "://") && !filepath.IsAbs(ref) {
+			return fmt.Errorf("known_dependents has %q. It has to be the whole address of a ledger, as stacks returns it: a directory from the root on, or the address of a remote store", ref)
+		}
 	}
 	if s.K8sAudit != nil && s.K8sAudit.Cluster == "" {
 		return errors.New("k8s_audit has no cluster")

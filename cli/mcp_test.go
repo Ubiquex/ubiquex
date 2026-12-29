@@ -112,22 +112,22 @@ func buildFixtureLedger(t *testing.T) (ledgerDir string, addr, proposalID string
 // t.TempDir() happens to land.
 func buildFixtureLedgerAt(t *testing.T, dir string) (ledgerDir string, addr, proposalID string) {
 	t.Helper()
+	defer named(t, "payments")()
 	ledgerDir = dir
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 	adoptPath := filepath.Join(ledgerDir, "adopt.json")
 
 	if _, err := runUbx(t, env, "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "payments",
 		"--type", "fake_widget",
 		"--name", "mcp-fixture",
 		"--lookup", `{"name":"mcp-fixture","tags":{"env":"prod"}}`,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--out", adoptPath,
 	); exitCode(err) != 1 {
 		t.Fatalf("fixture scan (adopt): %v", err)
 	}
-	acceptOut, err := runUbx(t, env, "accept", adoptPath, "--ledger-dir", ledgerDir)
+	acceptOut, err := runUbx(t, env, "accept", adoptPath, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("fixture accept: %v", err)
 	}

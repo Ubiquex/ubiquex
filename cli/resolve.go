@@ -34,7 +34,7 @@ import (
 // SchemaInspector answers Computed/Sensitive/HasType questions against.
 func newResolveCmd() *cobra.Command {
 	var (
-		ledgerDir       string
+		ledgerFlag      string
 		providerPath    string
 		source          string
 		providerVersion string
@@ -148,7 +148,7 @@ hash, run "ubx plan --full-hashes" instead: it resolves the same input and print
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("resolve: %w", err)}
 			}
 
-			ledger, closeLedger, cfg, err := openStack(ctx, cmd, ledgerDir, intent.Stack, file)
+			_, ledger, closeLedger, cfg, err := openStack(ctx, cmd, ledgerFlag, intent.Stack, file)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("resolve: %w", err)}
 			}
@@ -159,7 +159,11 @@ hash, run "ubx plan --full-hashes" instead: it resolves the same input and print
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("resolve: %w", err)}
 			}
 
-			p, err := resolver.Resolve(ledger, providers, &intent, knownDependentsFor(cfg, knownDependents), append(inferOpIfGenerated(generated), resolver.WithLedgerScope(allowAllLedgers{ledger}), resolveSecrets(cfg))...)
+			dependents, err := knownDependentsFor(cfg, knownDependents)
+			if err != nil {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("resolve: %w", err)}
+			}
+			p, err := resolver.Resolve(ledger, providers, &intent, dependents, append(inferOpIfGenerated(generated), resolver.WithLedgerScope(allowAllLedgers{ledger}), resolveSecrets(cfg))...)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("resolve: %w", err)}
 			}
@@ -189,14 +193,14 @@ hash, run "ubx plan --full-hashes" instead: it resolves the same input and print
 		},
 	}
 
-	cmd.Flags().StringVar(&ledgerDir, "ledger-dir", ".", "root directory containing ledger/ and .ubx/")
+	addLedgerFlag(cmd, &ledgerFlag)
 	cmd.Flags().StringVar(&providerPath, "provider", "", "path to the provider binary (mutually exclusive with --source)")
 	cmd.Flags().StringVar(&source, "source", "", "provider source address, e.g. hashicorp/aws (mutually exclusive with --provider; requires --provider-version)")
 	cmd.Flags().StringVar(&providerVersion, "provider-version", "", "explicit provider version to acquire (required with --source)")
 	cmd.Flags().StringVar(&out, "out", "", "write the resolved proposal here instead of stdout")
 	cmd.Flags().DurationVar(&timeout, "timeout", 120*time.Second, "timeout for launching the provider and fetching its schema, and evaluating an SDK program -- one shared budget for the whole command, not per sub-operation")
 	cmd.Flags().StringArrayVar(&knownDependents, "known-dependent", nil,
-		"ledger_dir of a neighbor stack to check for cross-stack orphan references before destroying (repeatable; added to those that the stack has already)")
+		knownDependentUsage)
 	cmd.Flags().StringVar(&fromCode, "from-code", "", "evaluate a TypeScript (@ubx/sdk), Go (ubx-sdk-go), or Python (ubx_sdk) SDK program, dispatched by extension, instead of reading an intent file (mutually exclusive with the positional argument)")
 	// --from-code is kept, hidden, as an alias for the positional form.
 	// It distinguishes nothing since UBI-224 removed the other authoring

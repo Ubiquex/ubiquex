@@ -50,11 +50,10 @@ func TestScan_RedactsSensitiveAttribute_AdoptionAndDriftBothDirections(t *testin
 	adoptPath := filepath.Join(ledgerDir, "adopt.json")
 	scanOut, err := runUbx(t, adoptEnv, "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "payments",
 		"--type", "fake_secret_resource",
 		"--name", "widget1",
 		"--lookup", `{"id":"widget1"}`,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--out", adoptPath,
 	)
 	requireExitCode(t, err, 1, scanOut)
@@ -63,7 +62,7 @@ func TestScan_RedactsSensitiveAttribute_AdoptionAndDriftBothDirections(t *testin
 	}
 	requireNoSecretMaterial(t, adoptPath, secretV1, secretV2)
 
-	acceptOut, err := runUbx(t, adoptEnv, "accept", adoptPath, "--ledger-dir", ledgerDir)
+	acceptOut, err := runUbx(t, adoptEnv, "accept", adoptPath, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx accept (adopt): %v\noutput: %s", err, acceptOut)
 	}
@@ -73,11 +72,10 @@ func TestScan_RedactsSensitiveAttribute_AdoptionAndDriftBothDirections(t *testin
 	// drift -- redaction must not make every scan look like a change.
 	scanOut2, err := runUbx(t, adoptEnv, "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "payments",
 		"--type", "fake_secret_resource",
 		"--name", "widget1",
 		"--lookup", `{"id":"widget1"}`,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 	)
 	if err != nil {
 		t.Fatalf("ubx scan (unchanged secret): %v\noutput: %s", err, scanOut2)
@@ -91,11 +89,10 @@ func TestScan_RedactsSensitiveAttribute_AdoptionAndDriftBothDirections(t *testin
 	driftPath := filepath.Join(ledgerDir, "drift.json")
 	scanOut3, err := runUbx(t, driftEnv, "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "payments",
 		"--type", "fake_secret_resource",
 		"--name", "widget1",
 		"--lookup", `{"id":"widget1"}`,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--propose", "adopt",
 		"--out", driftPath,
 		"--no-attribution",
@@ -131,7 +128,7 @@ func TestScan_RedactsSensitiveAttribute_AdoptionAndDriftBothDirections(t *testin
 		t.Fatalf("expected the persisted lookup key to be exactly {\"id\":\"widget1\"}, got: %s", lookup)
 	}
 
-	acceptOut2, err := runUbx(t, driftEnv, "accept", driftPath, "--ledger-dir", ledgerDir)
+	acceptOut2, err := runUbx(t, driftEnv, "accept", driftPath, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx accept (drift): %v\noutput: %s", err, acceptOut2)
 	}
@@ -182,7 +179,7 @@ func TestScanAll_SummaryReportsRedactionCount(t *testing.T) {
 	env := append(append([]string{}, sensitiveEnv...), "FAKEPROVIDER_MUTATE_ATTR=api_key", "FAKEPROVIDER_MUTATE_VALUE=onboarded-secret")
 
 	out, err := runUbx(t, env, "scan", "--all", "--tfstate", statePath,
-		"--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+		"--provider", fakeProviderBinary, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx scan --all: %v\noutput: %s", err, out)
 	}

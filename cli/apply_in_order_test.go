@@ -46,12 +46,12 @@ func TestApprovedChange_StoppedByADriftRecord(t *testing.T) {
 	g := twoWidgets(t)
 	id := g.planApproved(t, renameWidget("mine", "renamed"))
 	drifted := filepath.Join(t.TempDir(), "drift.json")
-	printed, err := runUbx(t, []string{"FAKEPROVIDER_EXTRA_TAG=by=hand"}, "scan", "--propose", "adopt", "--provider", fakeProviderBinary, "--stack", "payments", "--type", "fake_widget", "--name", "mine",
-		"--ledger-dir", g.root, "--out", drifted)
+	printed, err := runUbx(t, []string{"FAKEPROVIDER_EXTRA_TAG=by=hand"}, "scan", "--propose", "adopt", "--provider", fakeProviderBinary, "--type", "fake_widget", "--name", "mine",
+		"--ledger", g.root, "--out", drifted)
 	if exitCode(err) > 1 {
 		t.Fatalf("ubx scan: %v\n%s", err, printed)
 	}
-	ubx(t, "accept", drifted, "--ledger-dir", g.root)
+	ubx(t, "accept", drifted, "--ledger", g.root)
 	g.refusedEverywhere(t, id, 1, "payments.fake_widget.mine", "proposal "+ledgerHead(t, g.root)+" has recorded a drift of it since")
 }
 
@@ -73,7 +73,7 @@ func TestApply_OneAtATime(t *testing.T) {
 	saysAll(t, "apply", callToolError(t, g.session, "apply", map[string]any{"stack": "payments", "proposal_hash": accepted}),
 		[]string{"not applied", running, "This call changed nothing", "It is not one of this server's, so what it is doing is not known here", "Call apply again in a few minutes, with the same proposal_hash"})
 	ship := func(id string) (string, error) {
-		return runUbxTTY(t, "yes\n", nil, "ship", id, "--provider", g.providerPath(), "--ledger-dir", g.root)
+		return runUbxTTY(t, "yes\n", nil, "ship", id, "--provider", g.providerPath(), "--ledger", g.root)
 	}
 	if _, err := ship(accepted); exitCode(err) != 1 || !strings.Contains(errText(err), running) || !strings.Contains(errText(err), "ubx ship "+accepted) {
 		t.Errorf("ubx ship of an accepted change: %v", err)
@@ -92,7 +92,7 @@ func TestApply_OneAtATime(t *testing.T) {
 	g.why(t, map[string]any{"subject": "payments.fake_widget.mine"})
 	callTool(t, g.session, "state", map[string]any{"stack": "payments"})
 	g.plan(t, createWidget("new"))
-	ubx(t, "verify", "--ledger-dir", g.root)
+	ubx(t, "verify", "--ledger", g.root)
 
 	release()
 	if out := g.apply(t, accepted); out.Outcome != outcomeApplied {
@@ -127,7 +127,7 @@ func TestCreate_MisspelledConfigIsNotAccepted(t *testing.T) {
 		t.Errorf("Accept: %v", err)
 	}
 	for _, args := range [][]string{{"accept", hash}, {"accept", planFilePath(g.root, hash)}, {"ship", hash, "--yes", "--provider", g.providerPath()}} {
-		if printed, err := runUbx(t, nil, append(args, "--ledger-dir", g.root)...); err == nil || !strings.Contains(errText(err), want) {
+		if printed, err := runUbx(t, nil, append(args, "--ledger", g.root)...); err == nil || !strings.Contains(errText(err), want) {
 			t.Errorf("ubx %s: %v\n%s", args[0], err, printed)
 		}
 	}

@@ -75,17 +75,17 @@ func resolveAcceptShip(t *testing.T, dir, ledgerDir string, env []string, intent
 		t.Fatal(err)
 	}
 	resolvedPath := filepath.Join(dir, name+"-resolved.json")
-	resolveOut, err := runUbx(t, env, "resolve", intentPath, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir, "--out", resolvedPath, "--timeout", "60s")
+	resolveOut, err := runUbx(t, env, "resolve", intentPath, "--provider", fakeProviderBinary, "--ledger", ledgerDir, "--out", resolvedPath, "--timeout", "60s")
 	if err != nil {
 		t.Fatalf("ubx resolve (%s): %v\noutput: %s", name, err, resolveOut)
 	}
-	acceptCmd := append([]string{"accept", resolvedPath, "--ledger-dir", ledgerDir}, acceptArgs...)
+	acceptCmd := append([]string{"accept", resolvedPath, "--ledger", ledgerDir}, acceptArgs...)
 	acceptOut, err := runUbx(t, env, acceptCmd...)
 	if err != nil {
 		t.Fatalf("ubx accept (%s): %v\noutput: %s", name, err, acceptOut)
 	}
 	changeID := mustExtractID(t, acceptOut)
-	shipOut, err := runUbx(t, env, "ship", changeID, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+	shipOut, err := runUbx(t, env, "ship", changeID, "--provider", fakeProviderBinary, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx ship (%s): %v\noutput: %s", name, err, shipOut)
 	}
@@ -197,12 +197,12 @@ func parseRestorePlan(t *testing.T, ledgerDir, restoreID string) (string, restor
 // and ships a resolved restore proposal for real.
 func acceptShipRestore(t *testing.T, ledgerDir string, env []string, restoreID string) {
 	t.Helper()
-	acceptOut, err := runUbx(t, env, "accept", restoreID, "--ledger-dir", ledgerDir, "--confirm-destroys")
+	acceptOut, err := runUbx(t, env, "accept", restoreID, "--ledger", ledgerDir, "--confirm-destroys")
 	if err != nil {
 		t.Fatalf("ubx accept (restore): %v\noutput: %s", err, acceptOut)
 	}
 	acceptedID := mustExtractID(t, acceptOut)
-	shipOut, err := runUbx(t, env, "ship", acceptedID, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+	shipOut, err := runUbx(t, env, "ship", acceptedID, "--provider", fakeProviderBinary, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx ship (restore): %v\noutput: %s", err, shipOut)
 	}

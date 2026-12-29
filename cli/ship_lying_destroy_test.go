@@ -39,15 +39,15 @@ func TestShip_LyingDestroy_ResolvesFailed_NeverDestroyed(t *testing.T) {
 
 	adoptOut, err := runUbx(t, env, "scan",
 		"--provider", fakeProviderBinary,
-		"--stack", "payments", "--type", "fake_widget", "--name", "lying-widget",
+		"--type", "fake_widget", "--name", "lying-widget",
 		"--lookup", `{"id":"lying-widget"}`,
-		"--ledger-dir", ledgerDir,
+		"--ledger", ledgerDir,
 		"--out", filepath.Join(ledgerDir, "adopt.json"),
 	)
 	if exitCode(err) != 1 {
 		t.Fatalf("ubx scan (adopt): %v\noutput: %s", err, adoptOut)
 	}
-	if _, err := runUbx(t, env, "accept", filepath.Join(ledgerDir, "adopt.json"), "--ledger-dir", ledgerDir); err != nil {
+	if _, err := runUbx(t, env, "accept", filepath.Join(ledgerDir, "adopt.json"), "--ledger", ledgerDir); err != nil {
 		t.Fatalf("ubx accept (adopt): %v", err)
 	}
 
@@ -62,11 +62,11 @@ func TestShip_LyingDestroy_ResolvesFailed_NeverDestroyed(t *testing.T) {
 	}`)
 	resolvedPath := filepath.Join(ledgerDir, "destroy-resolved.json")
 	if _, err := runUbx(t, env, "resolve", intentPath,
-		"--provider", fakeProviderBinary, "--ledger-dir", ledgerDir, "--out", resolvedPath); err != nil {
+		"--provider", fakeProviderBinary, "--ledger", ledgerDir, "--out", resolvedPath); err != nil {
 		t.Fatalf("ubx resolve: %v", err)
 	}
 
-	acceptOut, err := runUbx(t, env, "accept", resolvedPath, "--ledger-dir", ledgerDir, "--confirm-destroys")
+	acceptOut, err := runUbx(t, env, "accept", resolvedPath, "--ledger", ledgerDir, "--confirm-destroys")
 	if err != nil {
 		t.Fatalf("ubx accept --confirm-destroys: %v\noutput: %s", err, acceptOut)
 	}
@@ -77,7 +77,7 @@ func TestShip_LyingDestroy_ResolvesFailed_NeverDestroyed(t *testing.T) {
 	// marked, so the resource stays reachable on the next ReadResource --
 	// exactly the real google_pubsub_topic shape.
 	shipEnv := []string{"FAKEPROVIDER_MODE=ok-v6", "FAKEPROVIDER_APPLY_MODE=lying-destroy"}
-	shipOut, err := runUbx(t, shipEnv, "ship", destroyID, "--provider", fakeProviderBinary, "--ledger-dir", ledgerDir)
+	shipOut, err := runUbx(t, shipEnv, "ship", destroyID, "--provider", fakeProviderBinary, "--ledger", ledgerDir)
 	if exitCode(err) != 1 {
 		t.Fatalf("ubx ship against a lying provider: want exit 1 (an outcome other than fully applied), got %v\noutput: %s", err, shipOut)
 	}
