@@ -103,11 +103,10 @@ func TestOnlyInputsAboutTheResourceCount(t *testing.T) {
 	}
 }
 
-// TestLastLookup_PassesOverPlansThatCopiedADataSource: a ledger written
-// before UBI-339 holds proposals whose lookup for the resource is the data
-// source's. LastLookup and Fleet still give the resource's own, and
-// VerifyPlan tells those proposals from the ones that are right.
-func TestLastLookup_PassesOverPlansThatCopiedADataSource(t *testing.T) {
+// TestLastLookup_IsTheResourcesOwn, and not that of a data source with the same
+// address. LastLookup and Fleet agree about it after each kind of proposal, and
+// VerifyPlan refuses one that has another.
+func TestLastLookup_IsTheResourcesOwn(t *testing.T) {
 	l := Open(t.TempDir())
 	addr := Address{Stack: "payments", Type: "fake_widget", Name: "logs"}
 	const at = "2026-12-25T00:00:00Z"
@@ -171,8 +170,7 @@ func TestLastLookup_PassesOverPlansThatCopiedADataSource(t *testing.T) {
 	read(`{"id":"theirs","region":"eu"}`)
 	want("only a data source", "")
 
-	// A resource whose create recorded no lookup: the plan's can only have
-	// come from the data source.
+	// A resource whose create recorded no lookup.
 	noLookup := change(KindChange, `{"region":"eu","id":"theirs"}`)
 	verify("nothing recorded for the resource", noLookup, true)
 
@@ -189,12 +187,16 @@ func TestLastLookup_PassesOverPlansThatCopiedADataSource(t *testing.T) {
 		verify(string(kind)+" draft", wrong, kind != KindDriftAdopt)
 		wrong = acceptForTest(t, l, wrong)
 		verify(string(kind)+" accepted", wrong, kind != KindDriftAdopt)
+		if kind == KindDriftAdopt {
+			// A scan can be told how to find the resource. This one was, with
+			// what finds the data source too.
+			want("scanned with another lookup", `{"id":"theirs","region":"eu"}`)
+			acceptForTest(t, l, change(KindDriftAdopt, own))
+		}
 		want("after a wrong "+string(kind), own)
 		verify("a right "+string(kind), change(kind, own), false)
 	}
 
-	// A lookup no data source used is taken as it is: a scan can be told
-	// how to find the resource.
 	acceptForTest(t, l, change(KindDriftAdopt, `{"id":"moved"}`))
 	want("scanned with another lookup", `{"id":"moved"}`)
 

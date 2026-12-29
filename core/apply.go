@@ -136,10 +136,7 @@ func (ra *ResourceApply) LastState() (state ResourceState, ok bool) {
 // schema in scope (cli/stateadapter.go's ApplyResourceChange, the same
 // place that already redacts Sensitive attributes for the identical
 // reason) computes the list and passes it in. nil is always a legal,
-// honest value (the shippedCreateFold legacy-fallback call site, below,
-// has no live schema to consult for an apply record that predates the
-// Lookup field at all) -- this degrades to the old id-only behavior,
-// never fails.
+// honest value, for a caller that has no schema: then it is the id alone.
 //
 // Returns nil if nothing at all could be derived -- an honest "can't
 // derive a lookup," never a guess.
@@ -185,9 +182,8 @@ func DeriveLookupFromResult(result json.RawMessage, requiredAttrNames []string) 
 // shippedCreateFold is the shared per-(proposal, address) apply-record
 // fold every UBI-29 discovery path (FoldState, Fleet, ProposalsForAddress,
 // LastObservedHash, LastObservationTime) uses: a specific resource's own
-// real applied result, its recorded lookup key (falling back to
-// DeriveLookupFromResult for an apply record that predates the Lookup
-// field), and the exact moment it reached applied. found is true only if
+// real applied result, its recorded lookup key, nil if the provider returned
+// nothing to derive one from, and the exact moment it reached applied. found is true only if
 // this resource's own MOST RECENT transition is ResourceApplied --
 // independent of whether the enclosing multi-resource ApplyRecord itself
 // has been sealed (a resource's own completion and its attempt's overall
@@ -229,15 +225,6 @@ func (l *Ledger) shippedCreateFold(proposalID string, addr Address) (result, loo
 	}
 	if !hasState || lastState != ResourceApplied {
 		return nil, nil, "", false, nil
-	}
-	if len(lookup) == 0 {
-		// No live schema to consult here -- an apply record old enough
-		// to predate the Lookup field at all has no concrete schema in
-		// scope to derive requiredAttrNames from; nil degrades to the
-		// original id-only behavior, an honest, accepted limitation for
-		// this specific legacy-data path (DeriveLookupFromResult's own
-		// doc comment).
-		lookup = DeriveLookupFromResult(result, nil)
 	}
 	return result, lookup, appliedAt, true, nil
 }
@@ -312,9 +299,8 @@ func (l *Ledger) shippedDestroyFold(proposalID string, addr Address) (outcome st
 // whatever a proposal's own resolution.inputs carried (frozen at resolve
 // time, before this modify even shipped) and never consulted an apply
 // record for anything but a create. Empty, not an error, if this
-// proposal's own modify never shipped (found is false) or shipped before
-// UBI-238 (an apply record that predates the Lookup-on-modify fix) --
-// LastLookup's own caller already falls back correctly either way.
+// proposal's own modify never shipped (found is false), or if a read confirmed
+// it after a call whose result was unknown. Then the one from before it stays.
 func (l *Ledger) shippedModifyFold(proposalID string, addr Address) (lookup json.RawMessage, found bool, err error) {
 	attempts, err := l.applyAttempts(proposalID)
 	if err != nil {
@@ -377,9 +363,8 @@ type ApplyRecord struct {
 	Attempt       int64  `json:"attempt"`
 	// AcceptanceTier says how the acceptance this attempt executed on was
 	// checked before anything ran (ADR 0009 part 3):
-	// AcceptanceTierLoopback or AcceptanceTierConvenience. Empty only on
-	// records written before the check existed. Hashed, like every other
-	// field but id.
+	// AcceptanceTierLoopback or AcceptanceTierConvenience. Hashed, like every
+	// other field but id.
 	AcceptanceTier string `json:"acceptance_tier,omitempty"`
 
 	// ProviderPrograms is the program that ran as each of ubx's own providers

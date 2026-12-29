@@ -22,9 +22,9 @@ type AdoptedLookup struct {
 // found. Every other kind repeats what the ledger holds, and has none. The
 // addresses in p's delta come first. After them comes any other that p has an
 // input about: no verb writes one, but the ledger takes a lookup from it all
-// the same (lookupTrail.planned).
+// the same (lookupOver).
 func (p *Proposal) AdoptedLookups() ([]AdoptedLookup, error) {
-	if p.Kind != KindAdoption && p.Kind != KindDriftAdopt {
+	if !p.Kind.recordsLookup() {
 		return nil, nil
 	}
 	var addrs []Address

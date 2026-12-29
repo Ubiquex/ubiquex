@@ -630,8 +630,7 @@ func holdsSensitive(schema SchemaInspector, typeName, path string) bool {
 }
 
 // resolveCross resolves one $cross marker's inner
-// {"ledger_dir": "...", "to": "..."} (the legacy, forever-supported,
-// explicit-path shape) or {"stack": "...", "to": "..."} (UBI-32 Arc B's
+// {"ledger_dir": "...", "to": "..."} (the explicit-path shape) or {"stack": "...", "to": "..."} (UBI-32 Arc B's
 // own "resolve by NAME against the base," ubiquex-knowledge/records/retired/architecture.md --
 // Addressing) into the neighbor's own already-applied, already-concrete
 // FoldState (ubiquex-knowledge/docs/engine/resolver.md's own "Cross-stack refs" section),

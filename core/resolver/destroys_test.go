@@ -132,7 +132,7 @@ func applied(t *testing.T, l *core.Ledger, p *core.Proposal, results map[core.Ad
 	}
 	const at = "2026-12-26T00:00:00Z"
 	for addr, result := range results {
-		rec.Resources = append(rec.Resources, &core.ResourceApply{Address: addr, Transitions: []core.Transition{{State: core.ResourceApplied, At: at}}, ProviderResult: result})
+		rec.Resources = append(rec.Resources, &core.ResourceApply{Address: addr, Transitions: []core.Transition{{State: core.ResourceApplied, At: at}}, ProviderResult: result, Lookup: core.DeriveLookupFromResult(result, nil)})
 	}
 	if _, err := l.SealApply(rec, core.ApplySummary{Outcome: "applied", StartedAt: at, FinishedAt: at, ResourcesApplied: 1}); err != nil {
 		t.Fatal(err)

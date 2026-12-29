@@ -253,8 +253,8 @@ type Modification struct {
 	// does not change, by path like BeforeSecrets (UBI-355). If the provider
 	// gives no value for one of them when the change is applied, the secret
 	// is sent again as it was, and whoever approves the change approves that.
-	// VerifyPlan checks what is here. A plan from before this field has none,
-	// and is refused only if it turns out to need one.
+	// VerifyPlan checks what is here. One that is missing, because somebody
+	// edited the plan file, is refused only if it turns out to be needed.
 	UnchangedSecrets map[string]json.RawMessage `json:"unchanged_secrets,omitempty"`
 
 	// Sources is what produced this change, the same shape a create

@@ -235,7 +235,7 @@ func (l *Ledger) LastObservationTime(addr Address) (t time.Time, found bool, err
 			if ferr != nil {
 				return time.Time{}, false, fmt.Errorf("last observation time: %w", ferr)
 			}
-			if !shipped || appliedAt == "" {
+			if !shipped {
 				continue
 			}
 			parsed, perr := time.Parse(time.RFC3339, appliedAt)
@@ -355,8 +355,7 @@ type foldResult struct {
 	CreatedBy *Proposal
 	Found     bool
 	// ProviderSource is the provider source of the last applied create or
-	// modify that names one, "" if there is none: a resource that was only
-	// adopted, or last changed before proposals recorded it.
+	// modify, "" for a resource that was only adopted.
 	ProviderSource string
 	// Secrets is what SecretReferences returns, each with the fingerprint of
 	// what was last sent from it.

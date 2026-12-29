@@ -1070,12 +1070,11 @@ func (h resourceHistory) unresolved() bool {
 // that actually applied it captured.
 //
 // Its state is folded the same way, for the same reason. An attempt that
-// ends at pending asked the provider for nothing, so it can't settle what
-// became of an earlier call, and the address stays unresolved (UBI-350).
-// Before, such an attempt was taken at its word: the next one found a
-// destroyed resource gone and recorded that ubx had not destroyed it, and
-// refused a modify that had landed as drift. ubx no longer ends an attempt
-// that way (recorder.stopped), and ledgers hold ones that did.
+// ends at pending, because ubx was killed there, asked the provider for
+// nothing. So it can't settle what became of an earlier call, and the address
+// stays unresolved (UBI-350). Taken at its word, the next one would find a
+// destroyed resource gone and record that ubx had not destroyed it, or refuse a
+// modify that had landed as drift.
 func foldResourceHistory(attempts []*core.ApplyRecord, addr core.Address) resourceHistory {
 	var h resourceHistory
 	target := addr.String()

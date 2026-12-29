@@ -49,8 +49,8 @@ type BlameEntry struct {
 	// empty AND the setting proposal actually attempted attribution and
 	// came back empty (never populated for a proposal kind that never
 	// attempts attribution at all, e.g. a plain shipped change) --
-	// UnattributedBackend is empty for the legacy "cloudtrail_unattributed"
-	// kind (which predates needing one; it only ever meant CloudTrail) and
+	// UnattributedBackend is empty for the "cloudtrail_unattributed"
+	// kind, which only ever means CloudTrail, and
 	// names the platform for the generalized "audit_unattributed" kind.
 	UnattributedReason  string
 	UnattributedBackend string
@@ -158,11 +158,7 @@ func Blame(l *Ledger, addr Address) (*BlameResult, error) {
 				}
 				current = seed
 				provenance = map[string]leafProvenance{}
-				setAt := appliedAt
-				if setAt == "" {
-					setAt = p.Resolution.ResolvedAt
-				}
-				stampGenesis(current, p, setAt, provenance)
+				stampGenesis(current, p, appliedAt, provenance)
 				found = true
 				destroyed = false
 				destroyedBy = nil
