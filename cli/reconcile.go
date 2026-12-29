@@ -260,7 +260,7 @@ func versionNote(r *reconcileRead) string {
 	if r.found.ReadVersion == "" {
 		return ""
 	}
-	return fmt.Sprintf("The ledger recorded the resource with version %s of the provider, and it was read with %s, which the stack's config pins now. A difference can come from that, with nobody having changed anything. ", r.found.RecordedVersion, r.found.ReadVersion)
+	return fmt.Sprintf("The ledger recorded the resource with version %s of the provider, and it was read with %s, which the stack pins now. A difference can come from that, with nobody having changed anything. ", r.found.RecordedVersion, r.found.ReadVersion)
 }
 
 func keepsSensitive(p *core.Proposal) bool {

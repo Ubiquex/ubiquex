@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -98,6 +100,61 @@ func (s *Secrets) Fill(source, typeName string, block Block, salt []byte, state 
 	}
 	filled, err = json.Marshal(m)
 	return filled, uses, err
+}
+
+// FillSettings is config, a provider's own settings, with every reference to a
+// declared secret replaced by the secret's value. Unlike Fill it takes one
+// anywhere: nothing records these settings again, and not every provider says
+// which of them are sensitive.
+func (s *Secrets) FillSettings(config json.RawMessage) (json.RawMessage, error) {
+	var decoded any
+	if err := decodeNumbers(config, &decoded); err != nil {
+		return nil, fmt.Errorf("decode: %w", err)
+	}
+	filled, err := s.fill(decoded)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(filled)
+}
+
+// WrittenOut lists what the schema of the provider source, block, calls
+// sensitive in config, its own settings, and what has a value there instead of
+// a reference to a secret. The paths are sorted, and no value is in them.
+func WrittenOut(source string, block Block, config json.RawMessage) ([]string, error) {
+	var decoded any
+	if err := decodeNumbers(config, &decoded); err != nil {
+		return nil, fmt.Errorf("decode: %w", err)
+	}
+	m, _ := decoded.(map[string]any)
+	var paths []string
+	err := SensitivityOf(source, "", block).Each(m, func(holder map[string]any, name, path string) error {
+		if holdsWrittenOut(holder[name]) {
+			paths = append(paths, path)
+		}
+		return nil
+	})
+	slices.Sort(paths)
+	return paths, err
+}
+
+// holdsWrittenOut reports whether something in v is neither a reference to a
+// secret nor empty.
+func holdsWrittenOut(v any) bool {
+	if _, ok := secretName(v); ok {
+		return false
+	}
+	switch t := v.(type) {
+	case nil:
+		return false
+	case string:
+		return t != ""
+	case map[string]any:
+		return slices.ContainsFunc(slices.Collect(maps.Values(t)), holdsWrittenOut)
+	case []any:
+		return slices.ContainsFunc(t, holdsWrittenOut)
+	}
+	return true
 }
 
 // planned is a request's object, and which of its attributes are filled in

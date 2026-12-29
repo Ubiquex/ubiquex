@@ -153,3 +153,30 @@ func TestSecrets_Hide(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// TestSecrets_FillSettings: a reference anywhere in a provider's settings
+// becomes the value, and nothing else changes.
+func TestSecrets_FillSettings(t *testing.T) {
+	got, err := declaredSecrets().FillSettings(json.RawMessage(`{"id":12345678901234567890,"a":[{"b":{"$secret":{"name":"tok"}}}],"c":{"$secret":{"name":"pw"}}}`))
+	if want := `{"a":[{"b":"made-up-token"}],"c":"made-up \"pass\" \u0026 word","id":12345678901234567890}`; err != nil || string(got) != want {
+		t.Errorf("%s, %v", got, err)
+	}
+	if got, err := declaredSecrets().FillSettings(json.RawMessage(`{"a":{"$secret":{"name":"other"}}}`)); err == nil || got != nil {
+		t.Errorf("%s, %v", got, err)
+	}
+}
+
+// TestWrittenOut names each sensitive setting with a value, and no value.
+func TestWrittenOut(t *testing.T) {
+	for config, want := range map[string][]string{
+		`{"password":"a","pin":0,"name":"n"}`:                                                   {"password", "pin"},
+		`{"password":{"$secret":{"name":"pw"}},"keys":{"a":{"$secret":{"name":"tok"}},"b":""}}`: nil,
+		`{"password":"","keys":{},"login":null}`:                                                nil,
+		`{"login":[{"user":"u","token":"a"}],"keys":{"a":{"$secret":{"name":"tok"}},"b":"c"}}`:  {"keys", "login.0.token"},
+		`null`: nil,
+	} {
+		if got, err := WrittenOut("", secretsBlock, json.RawMessage(config)); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %v, %v", config, got, err)
+		}
+	}
+}

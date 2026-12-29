@@ -143,7 +143,7 @@ func runScanDiscover(ctx context.Context, out io.Writer, opts scanDiscoverOption
 	// unless there's something to read" posture.
 	if adoptableCount > 0 {
 		secrets := newStackSecrets(opts.Config, envSecrets{})
-		if len(opts.Providers) > 0 || len(opts.Config.Providers) > 0 {
+		if len(opts.Providers) > 0 || hasProviderTable(opts.Config) {
 			pool, err = newProviderPool(salt, secrets, opts.Providers, opts.Config.Providers, opts.ProviderConfigs)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --discover: %w", err)}

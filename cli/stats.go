@@ -37,13 +37,12 @@ func newStatsCmd() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, err := LoadConfig(cmd.ErrOrStderr())
+			file, err := LoadConfigResolved(cmd.ErrOrStderr())
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("stats: %w", err)}
 			}
-			applyStackDefault(cmd, &stack, cfg)
 
-			opts := core.StatsOptions{Stack: stack}
+			var opts core.StatsOptions
 			if sinceFlag != "" {
 				since, err := time.Parse(time.RFC3339, sinceFlag)
 				if err != nil {
@@ -59,11 +58,13 @@ func newStatsCmd() *cobra.Command {
 				opts.Until = &until
 			}
 
-			ledger, closeLedger, err := openLedgerForStack(cmd.Context(), ledgerDir, stack, cfg)
+			ledger, closeLedger, cfg, err := openStack(cmd.Context(), cmd, ledgerDir, stack, file)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("stats: %w", err)}
 			}
 			defer closeLedger()
+			applyStackDefault(cmd, &stack, cfg)
+			opts.Stack = stack
 
 			result, err := core.Stats(ledger, opts)
 			if err != nil {

@@ -22,7 +22,7 @@ import (
 // attributeDrift recognizes it (errors.Is) and records
 // audit_unattributed/not_configured instead of the generic not_logged
 // every other newAttributionBackend failure produces.
-var errK8sAuditNotConfigured = errors.New("k8s_audit: not configured in .ubx/config")
+var errK8sAuditNotConfigured = errors.New("k8s_audit: the stack does not say which cluster's log to read")
 
 // attributeDrift best-effort attaches audit-log attribution (UBI-10, and
 // UBI-21's generalization to a per-provider-source backend registry) to a

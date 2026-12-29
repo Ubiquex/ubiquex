@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/core/executor"
@@ -73,8 +74,50 @@ func (a stateReaderAdapter) Configure(ctx context.Context, providerSchema any, c
 	if !ok {
 		return fmt.Errorf("stateReaderAdapter: unexpected provider schema type %T", providerSchema)
 	}
+	if a.stack != nil && a.stack.recorded {
+		var err error
+		if config, err = a.withSecrets(ctx, ps.Block, config); err != nil {
+			return a.secrets.Clean(err)
+		}
+	}
 	a.secrets.Learn(a.source, "", ps.Block, a.salt, config)
 	return a.secrets.Clean(a.p.Configure(ctx, ps, config))
+}
+
+// withSecrets is config, the settings that the ledger has for a provider, with
+// the value of each secret that they refer to. This is the only place that has
+// both, and what it returns goes to the provider and nowhere else. The values are
+// known from here on, so they are taken out of what the provider says.
+func (a stateReaderAdapter) withSecrets(ctx context.Context, block provider.Block, config json.RawMessage) (json.RawMessage, error) {
+	if err := refuseWrittenOut(a.source, block, config); err != nil {
+		return nil, err
+	}
+	names, err := secretsInSettings(config)
+	if err != nil || len(names) == 0 {
+		return config, err
+	}
+	if err := a.stack.read(ctx, names); err != nil {
+		return nil, fmt.Errorf("the provider %s was not set up: %w", a.source, err)
+	}
+	return a.secrets.FillSettings(config)
+}
+
+// refuseWrittenOut refuses settings of a provider, from the ledger, that have
+// the value of a secret in them. Only the schema knows it for a setting whose
+// name doesn't say so (core.StackSettings), so it is asked when the provider is
+// first used, and before it is configured.
+func refuseWrittenOut(source string, block provider.Block, config any) error {
+	raw, err := json.Marshal(config)
+	if err != nil {
+		return err
+	}
+	paths, err := provider.WrittenOut(source, block, raw)
+	if err != nil || len(paths) == 0 {
+		return err
+	}
+	return fmt.Errorf("the settings of the provider %s in the ledger have a value written out for %s, and its schema says that this is sensitive. The provider was not configured. "+
+		"Replace the value at the provider, because the ledger keeps this one for good. Then propose settings that refer to a secret there, as {\"$secret\": {\"name\": \"...\"}}, and have them approved",
+		source, strings.Join(paths, ", "))
 }
 
 func (a stateReaderAdapter) ReadResource(ctx context.Context, resourceSchema any, typeName string, currentState json.RawMessage) (json.RawMessage, error) {

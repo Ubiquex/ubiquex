@@ -140,7 +140,7 @@ the result is saved as a hash-addressed plan file under --to's own .ubx/plans/, 
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}
 			}
 
-			targetCfg, err := loadConfigFromDir(to, cmd.ErrOrStderr())
+			targetFile, err := loadConfigResolvedFromDir(to, cmd.ErrOrStderr())
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: target %s: %w", to, err)}
 			}
@@ -184,16 +184,16 @@ the result is saved as a hash-addressed plan file under --to's own .ubx/plans/, 
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}
 			}
 
+			targetLedger, closeTarget, targetCfg, err := openStack(ctx, cmd, to, targetStack, targetFile)
+			if err != nil {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: target %s: %w", to, err)}
+			}
+			defer closeTarget()
+
 			providers, err := loadResolveProviders(ctx, cmd, targetCfg, &providerPath, &source, &providerVersion)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}
 			}
-
-			targetLedger, closeTarget, err := openLedgerForStack(ctx, to, targetStack, targetCfg)
-			if err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}
-			}
-			defer closeTarget()
 
 			// targetCfg, not sourceCfg: this resolve runs against the
 			// target ledger, so a destroy in it orphans whoever depends
@@ -258,14 +258,14 @@ the result is saved as a hash-addressed plan file under --to's own .ubx/plans/, 
 
 	cmd.Flags().StringVar(&ledgerDir, "ledger-dir", ".", "root directory containing the SOURCE proposal's own ledger/ and .ubx/")
 	cmd.Flags().StringVar(&stack, "stack", "", "which stack's ledger to open the source proposal from -- required only when .ubx/config's [ledger] store is a remote store; unused for the default git store")
-	cmd.Flags().StringVar(&to, "to", "", "target environment's own directory -- its own .ubx/config, ledger, and providers, independent of --ledger-dir (required)")
+	cmd.Flags().StringVar(&to, "to", "", "target environment's own directory, with its own ledger, settings and providers, independent of --ledger-dir (required)")
 	cmd.Flags().StringVar(&toStack, "to-stack", "", "target stack name, if it differs from the source proposal's own stack name (defaults to the source's own stack -- the common case: same stack, different environment directory)")
 	cmd.Flags().StringVar(&providerPath, "provider", "", "path to the provider binary for the target (mutually exclusive with --source)")
 	cmd.Flags().StringVar(&source, "source", "", "provider source address for the target, e.g. hashicorp/aws (mutually exclusive with --provider; requires --provider-version; unused if --to's own config declares [thirdparty_providers])")
 	cmd.Flags().StringVar(&providerVersion, "provider-version", "", "explicit provider version to acquire for the target (required with --source)")
 	cmd.Flags().StringVar(&out, "out", "", "additionally write the full resolved proposal here (the plan is always saved under --to's own .ubx/plans/ regardless)")
 	cmd.Flags().DurationVar(&timeout, "timeout", 3*time.Minute, "timeout for re-evaluating the SDK program and for the target's own provider acquisition/schema fetch -- one shared budget for the whole command")
-	cmd.Flags().StringArrayVar(&knownDependents, "known-dependent", nil, "ledger_dir of a neighbor stack to check for cross-stack orphan references before destroying, in the TARGET's own graph (repeatable; adds to the TARGET .ubx/config's own known_dependents list rather than replacing it)")
+	cmd.Flags().StringArrayVar(&knownDependents, "known-dependent", nil, "ledger_dir of a neighbor stack to check for cross-stack orphan references before destroying, in the TARGET's own graph (repeatable; added to those that the target stack has already)")
 	return cmd
 }
 

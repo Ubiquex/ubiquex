@@ -86,7 +86,7 @@ hash, run "ubx plan --full-hashes" instead: it resolves the same input and print
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, err := LoadConfig(cmd.ErrOrStderr())
+			file, err := LoadConfigResolved(cmd.ErrOrStderr())
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("resolve: %w", err)}
 			}
@@ -148,16 +148,16 @@ hash, run "ubx plan --full-hashes" instead: it resolves the same input and print
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("resolve: %w", err)}
 			}
 
-			providers, err := loadResolveProviders(ctx, cmd, cfg, &providerPath, &source, &providerVersion)
-			if err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("resolve: %w", err)}
-			}
-
-			ledger, closeLedger, err := openLedgerForStack(ctx, ledgerDir, intent.Stack, cfg)
+			ledger, closeLedger, cfg, err := openStack(ctx, cmd, ledgerDir, intent.Stack, file)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("resolve: %w", err)}
 			}
 			defer closeLedger()
+
+			providers, err := loadResolveProviders(ctx, cmd, cfg, &providerPath, &source, &providerVersion)
+			if err != nil {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("resolve: %w", err)}
+			}
 
 			p, err := resolver.Resolve(ledger, providers, &intent, knownDependentsFor(cfg, knownDependents), append(inferOpIfGenerated(generated), resolver.WithLedgerScope(allowAllLedgers{ledger}), resolveSecrets(cfg))...)
 			if err != nil {
@@ -193,7 +193,7 @@ hash, run "ubx plan --full-hashes" instead: it resolves the same input and print
 	cmd.Flags().StringVar(&out, "out", "", "write the resolved proposal here instead of stdout")
 	cmd.Flags().DurationVar(&timeout, "timeout", 120*time.Second, "timeout for launching the provider and fetching its schema, and evaluating an SDK program -- one shared budget for the whole command, not per sub-operation")
 	cmd.Flags().StringArrayVar(&knownDependents, "known-dependent", nil,
-		"ledger_dir of a neighbor stack to check for cross-stack orphan references before destroying (repeatable; adds to .ubx/config's own known_dependents list rather than replacing it)")
+		"ledger_dir of a neighbor stack to check for cross-stack orphan references before destroying (repeatable; added to those that the stack has already)")
 	cmd.Flags().StringVar(&fromCode, "from-code", "", "evaluate a TypeScript (@ubx/sdk), Go (ubx-sdk-go), or Python (ubx_sdk) SDK program, dispatched by extension, instead of reading an intent file (mutually exclusive with the positional argument)")
 	// --from-code is kept, hidden, as an alias for the positional form.
 	// It distinguishes nothing since UBI-224 removed the other authoring
@@ -338,6 +338,9 @@ type stackSchema struct {
 // agree.
 func loadStackSchemas(ctx context.Context, cfg *Config, secrets *stackSecrets, providerPath, source, providerVersion string) (loaded []stackSchema, err error) {
 	resolved := resolveProviderPrecedence(cfg)
+	if len(resolved) == 0 && cfg.recorded {
+		return nil, errNoProviderInSettings
+	}
 	if len(resolved) > 0 {
 		keys := make([]string, 0, len(resolved))
 		for k := range resolved {
@@ -360,6 +363,11 @@ func loadStackSchemas(ctx context.Context, cfg *Config, secrets *stackSecrets, p
 			schemas, err := fetchThirdpartySchema(ctx, r.Source, r.Version, secrets)
 			if err != nil {
 				return nil, err
+			}
+			if cfg.recorded && schemas.Provider != nil {
+				if err := refuseWrittenOut(r.Source, schemas.Provider.Block, cfg.ProviderConfigs[r.Source]); err != nil {
+					return nil, err
+				}
 			}
 			out = append(out, stackSchema{Source: r.Source, Version: r.Version, Schemas: schemas})
 		}

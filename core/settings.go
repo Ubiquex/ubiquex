@@ -125,6 +125,12 @@ var (
 	privateKeyBlock = "PRIVATE KEY-----"
 )
 
+// SecretVariable is the environment variable that has the value of the secret
+// name of a stack whose ledger has its settings.
+func SecretVariable(name string) string {
+	return "UBX_SECRET_" + notInAVariable.ReplaceAllString(strings.ToUpper(name), "_")
+}
+
 // check refuses settings that nobody should be asked to approve. It goes by the
 // settings alone: no provider is asked, because none may be downloaded or
 // started before the approval.
@@ -153,10 +159,9 @@ func (s *StackSettings) check() error {
 		if !settingsSecret.MatchString(name) {
 			return fmt.Errorf("secrets: %q can't be the name of a secret, which has only letters, digits, _, - and .", name)
 		}
-		// The value comes from a variable whose name follows from the secret's.
-		as := notInAVariable.ReplaceAllString(strings.ToUpper(name), "_")
+		as := SecretVariable(name)
 		if other, taken := variable[as]; taken {
-			return fmt.Errorf("secrets %s and %s would get their value from the same environment variable. Give one of them another name", other, name)
+			return fmt.Errorf("secrets %s and %s would get their value from the same environment variable, %s. Give one of them another name", other, name, as)
 		}
 		variable[as] = name
 	}
@@ -351,6 +356,22 @@ func (l *Ledger) Settings(stack string) (*StackSettings, *Proposal, error) {
 	}
 	s, from := settingsIn(chain, stack)
 	return s, from, nil
+}
+
+// SettingsOfLedger is Settings for whoever does not know yet whose ledger this
+// is: one with settings is one stack's (checkSettings). stack is empty, and s
+// is nil, if it has none.
+func (l *Ledger) SettingsOfLedger() (stack string, s *StackSettings, err error) {
+	chain, err := l.Chain()
+	if err != nil {
+		return "", nil, fmt.Errorf("settings: %w", err)
+	}
+	for _, p := range slices.Backward(chain) {
+		if p.Kind == KindSettings && p.Settings != nil {
+			return p.Stack, &p.Settings.After, nil
+		}
+	}
+	return "", nil, nil
 }
 
 func settingsIn(chain []*Proposal, stack string) (*StackSettings, *Proposal) {

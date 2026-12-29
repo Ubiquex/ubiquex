@@ -505,3 +505,19 @@ func TestSettings_AnEntryWithNoneInIt(t *testing.T) {
 	}
 	acceptSettings(t, l, StackSettings{Secrets: []string{"b"}})
 }
+
+// TestSecretVariable: every name has a variable that a shell can set, and two
+// names of one stack never have the same.
+func TestSecretVariable(t *testing.T) {
+	for name, want := range map[string]string{
+		"db_password": "UBX_SECRET_DB_PASSWORD", "vendor.token": "UBX_SECRET_VENDOR_TOKEN", "Api-Key/2": "UBX_SECRET_API_KEY_2", "clé": "UBX_SECRET_CL_",
+	} {
+		if got := SecretVariable(name); got != want {
+			t.Errorf("%s: %s, want %s", name, got, want)
+		}
+	}
+	s := StackSettings{Secrets: []string{"vendor.token", "vendor-token"}}
+	if _, err := Open(t.TempDir()).ProposeSettings("payments", s, "two"); err == nil || !strings.Contains(err.Error(), "UBX_SECRET_VENDOR_TOKEN") {
+		t.Errorf("%v", err)
+	}
+}

@@ -381,7 +381,7 @@ func unattributedReason(reason, backend string) string {
 	case core.ReasonNoAuditLog:
 		return "ubx has no audit log to read for this provider"
 	case core.ReasonNotConfigured:
-		return "no audit log was read: the config does not say where it is"
+		return "no audit log was read: the stack does not say where it is"
 	case core.ReasonNoMatchingEvent:
 		return "no matching " + log + " event found in the correlation window"
 	case core.ReasonDeliveryWindow:

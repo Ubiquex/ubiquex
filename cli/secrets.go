@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"regexp"
 	"slices"
@@ -20,7 +21,9 @@ import (
 )
 
 // SecretSource is where the value of one declared secret comes from
-// (ADR 0013), an entry of .ubx/config's [secrets] table:
+// (ADR 0013). A stack whose ledger has its settings has no choice there
+// (core.SecretVariable). For any other it is an entry of .ubx/config's
+// [secrets] table:
 //
 //	[secrets]
 //	db_password = { env = "PAYMENTS_DB_PASSWORD" }
@@ -96,8 +99,8 @@ func withoutFileContents(path string, err error) error {
 // its environment (envSecrets). A program that runs the MCP server can have them
 // come from somewhere else (ADR 0015).
 type SecretValues interface {
-	// Value is the value now of the secret that stack's .ubx/config declares
-	// as name, with source. ok is false if it has none. An error says that
+	// Value is the value now of the secret that stack declares as name, with
+	// source. ok is false if it has none. An error says that
 	// this is not known. Its text is shown to nobody, because it could hold
 	// the value, so log what has to be known.
 	Value(ctx context.Context, stack, name string, source SecretSource) (value string, ok bool, err error)
@@ -145,6 +148,9 @@ func secretNames(cfg *Config) []string {
 
 // resolveSecrets lets Resolve take references to the secrets cfg declares.
 func resolveSecrets(cfg *Config) resolver.ResolveOption {
+	if cfg.recorded {
+		return resolver.WithSecretsInSettings(secretNames(cfg))
+	}
 	return resolver.WithSecrets(secretNames(cfg))
 }
 
@@ -221,7 +227,11 @@ func maybeSecretsNote(ctx context.Context, cfg *Config, p *core.Proposal) string
 	if len(notSet) == 0 {
 		return ""
 	}
-	return "there is no value here now for " + nameSecrets(notSet) + ". " + maybeNeeded
+	says := "there is no value here now for " + nameSecrets(notSet)
+	if cfg.recorded {
+		says += " (" + variablesOf(notSet) + ")"
+	}
+	return says + ". " + maybeNeeded
 }
 
 // maybeNeeded is said of a secret without a value that a plan may need.
@@ -244,7 +254,7 @@ func checkSecretsDeclared(cfg *Config, p *core.Proposal) error {
 	if len(unknown) == 0 {
 		return nil
 	}
-	return fmt.Errorf("the change refers to %s, which the stack's .ubx/config does not declare. %s", nameSecrets(unknown), resolver.DeclaredSecrets(secretNames(cfg)))
+	return fmt.Errorf("the change refers to %s. %s", notDeclared(unknown, cfg.recorded), resolver.DeclaredSecrets(secretNames(cfg), cfg.recorded))
 }
 
 // checkSecretsReady is checkSecretsDeclared that also refuses a change whose
@@ -262,12 +272,39 @@ func checkSecretsReady(ctx context.Context, cfg *Config, p *core.Proposal) error
 		return err
 	}
 	if len(unset) > 0 {
-		return fmt.Errorf("the change needs %s, %s", nameSecrets(unset), notSetHere)
+		return fmt.Errorf("the change needs %s", withoutValue(unset, cfg.recorded))
 	}
-	return nil
+	return newStackSecrets(cfg, envSecrets{}).readyFor(cfg.ProviderConfigs)
 }
 
-const notSetHere = "whose environment variable is not set, or is empty, where ubx runs. The stack's .ubx/config says which variable it is"
+// withoutValue is names, for a text that says that they have no value here. A
+// config file can give a variable any name, and that is in the file. recorded
+// is Config.recorded.
+func withoutValue(names []string, recorded bool) string {
+	if !recorded {
+		return nameSecrets(names) + ", whose environment variable is not set, or is empty, where ubx runs. The stack's .ubx/config says which variable it is"
+	}
+	if len(names) == 1 {
+		return nameSecrets(names) + ", which has no value where ubx runs: " + variablesOf(names) + " is not set, or is empty"
+	}
+	return nameSecrets(names) + ", which have no value where ubx runs: " + variablesOf(names) + " are not set, or are empty"
+}
+
+func variablesOf(names []string) string {
+	variables := make([]string, len(names))
+	for i, name := range names {
+		variables[i] = core.SecretVariable(name)
+	}
+	return strings.Join(variables, ", ")
+}
+
+// notDeclared is names, for a text that says that the stack has no such secret.
+func notDeclared(names []string, recorded bool) string {
+	if recorded {
+		return nameSecrets(names) + ", which the stack's settings do not name"
+	}
+	return nameSecrets(names) + ", which the stack's .ubx/config does not declare"
+}
 
 func nameSecrets(names []string) string {
 	if len(names) == 1 {
@@ -287,10 +324,11 @@ func nameSecrets(names []string) string {
 // sends. The rest is only looked for. If all was before the first read, then
 // that takes the values from it, so that the source is asked once.
 type stackSecrets struct {
-	stack   string
-	sources map[string]SecretSource
-	values  SecretValues
-	known   *provider.Secrets // what was sent, or came back as sensitive
+	stack    string
+	sources  map[string]SecretSource
+	recorded bool // Config.recorded
+	values   SecretValues
+	known    *provider.Secrets // what was sent, or came back as sensitive
 
 	once     sync.Once
 	declared provider.Secrets // every declared value, see all
@@ -306,7 +344,53 @@ type secretValue struct {
 }
 
 func newStackSecrets(cfg *Config, values SecretValues) *stackSecrets {
-	return &stackSecrets{stack: cfg.Stack, sources: cfg.Secrets, values: values, known: &provider.Secrets{}}
+	return &stackSecrets{stack: cfg.Stack, sources: cfg.Secrets, recorded: cfg.recorded, values: values, known: &provider.Secrets{}}
+}
+
+// readyFor refuses configs, the settings of the stack's providers, if one of
+// them refers to a secret that has no value here. It is asked before the first
+// provider is started that will be configured, and about all of them. Only the
+// settings in a ledger have such a reference.
+func (s *stackSecrets) readyFor(configs map[string]map[string]any) error {
+	if !s.recorded {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), readTimeout)
+	defer cancel()
+	for _, source := range slices.Sorted(maps.Keys(configs)) {
+		names, err := secretsInSettings(configs[source])
+		if err != nil {
+			return fmt.Errorf("the settings of the provider %s: %w", source, err)
+		}
+		var unset []string
+		for _, name := range names {
+			_, ok, err := valueOf(ctx, s.values, s.stack, name, s.sources[name])
+			if err != nil {
+				return err
+			}
+			if !ok {
+				unset = append(unset, name)
+			}
+		}
+		if len(unset) > 0 {
+			return fmt.Errorf("the settings of the provider %s need %s", source, withoutValue(unset, true))
+		}
+	}
+	return nil
+}
+
+// secretsInSettings are the names of the secrets that settings, a provider's,
+// refer to.
+func secretsInSettings(settings any) ([]string, error) {
+	raw, err := json.Marshal(settings)
+	if err != nil {
+		return nil, err
+	}
+	names, ok := core.SecretNames(raw)
+	if !ok {
+		return nil, errors.New("something in them has the key $secret and is no reference to a secret")
+	}
+	return names, nil
 }
 
 func (s *stackSecrets) option(ctx context.Context) executor.ShipOption {
@@ -341,10 +425,10 @@ func (s *stackSecrets) read(ctx context.Context, names []string) error {
 	}
 	var says []string
 	if len(undeclared) > 0 {
-		says = append(says, nameSecrets(undeclared)+", which the stack's .ubx/config does not declare")
+		says = append(says, notDeclared(undeclared, s.recorded))
 	}
 	if len(unset) > 0 {
-		says = append(says, nameSecrets(unset)+", "+notSetHere)
+		says = append(says, withoutValue(unset, s.recorded))
 	}
 	if len(says) > 0 {
 		return errors.New("it needs " + strings.Join(says, "; and "))

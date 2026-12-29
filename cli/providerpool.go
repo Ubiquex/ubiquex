@@ -32,6 +32,7 @@ import (
 // provider.
 type providerPool struct {
 	mu            sync.Mutex
+	recorded      bool                       // the rest is from the settings in the stack's ledger (Config.recorded)
 	versions      map[string]string          // source -> pinned version, from [thirdparty_providers]
 	dynamic       map[string]map[string]any  // key -> [providers.<key>] params, ubx's own
 	configs       map[string]json.RawMessage // source/key -> resolved provider_config JSON, from [provider_configs]
@@ -71,6 +72,9 @@ var newDynamicLaunch = newDynamicProviderLaunchFunc
 // which case Get behaves exactly as it always has. secrets are the ones that
 // the stack declares.
 func newProviderPool(salt []byte, secrets *stackSecrets, versions map[string]string, dynamic map[string]map[string]any, configs map[string]map[string]any) (*providerPool, error) {
+	if err := secrets.readyFor(configs); err != nil {
+		return nil, err
+	}
 	resolvedConfigs := make(map[string]json.RawMessage, len(configs))
 	for source, cfg := range configs {
 		b, err := json.Marshal(cfg)
@@ -80,6 +84,7 @@ func newProviderPool(salt []byte, secrets *stackSecrets, versions map[string]str
 		resolvedConfigs[source] = b
 	}
 	return &providerPool{
+		recorded:      secrets.recorded,
 		versions:      versions,
 		dynamic:       dynamic,
 		configs:       resolvedConfigs,
@@ -122,6 +127,9 @@ func (p *providerPool) Get(ctx context.Context, source, version string) (executo
 	defer p.mu.Unlock()
 
 	now, declared := declaredNow(p.tables(), source)
+	if !declared && p.recorded {
+		return nil, nil, fmt.Errorf("provider %q is not in the stack's settings", source)
+	}
 	if !declared {
 		return nil, nil, fmt.Errorf("provider %q is not declared in this stack's [thirdparty_providers] config", source)
 	}
@@ -227,6 +235,9 @@ func (p *providerPool) Close() error {
 // Sorted names keep the result (and therefore any ErrAmbiguousType's own
 // "checked:" listing) in reproducible order.
 func declaredProvidersForInference(ctx context.Context, pool *providerPool, stack core.StackProviders) ([]resolver.DeclaredProvider, error) {
+	if len(stack) == 0 { // only the settings in a ledger are a table without one
+		return nil, errNoProviderInSettings
+	}
 	declared := make([]resolver.DeclaredProvider, 0, len(stack))
 	for _, name := range slices.Sorted(maps.Keys(stack)) {
 		ref := stack[name]

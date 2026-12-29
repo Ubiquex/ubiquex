@@ -158,7 +158,7 @@ func (r *restorer) refused() error {
 		sort.Strings(r.unsendable)
 		errs = append(errs, fmt.Errorf("%w: %s. The ledger keeps the name of a secret and never a value. "+
 			"Set the attribute from a secret that the stack's .ubx/config declares, in a change of your own: %s. %s",
-			ErrNotRestorable, strings.Join(r.unsendable, "; "), secretForm(r.declared), DeclaredSecrets(r.declared)))
+			ErrNotRestorable, strings.Join(r.unsendable, "; "), secretForm(r.declared), DeclaredSecrets(r.declared, false)))
 	}
 	return errors.Join(errs...)
 }

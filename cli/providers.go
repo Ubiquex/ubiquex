@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"regexp"
@@ -26,7 +27,7 @@ import (
 func newProvidersCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "providers",
-		Short: "Check and update this stack's own pinned [thirdparty_providers] versions against the real Terraform Registry",
+		Short: "Check this stack's pinned Terraform providers for newer versions in the real Terraform Registry",
 	}
 	cmd.AddCommand(newProvidersCheckCmd())
 	return cmd
@@ -79,23 +80,26 @@ func newProvidersCmd() *cobra.Command {
 // reusable primitive earns its own existence for.
 func newProvidersCheckCmd() *cobra.Command {
 	var (
-		write   bool
-		timeout time.Duration
+		ledgerDir string
+		stack     string
+		write     bool
+		timeout   time.Duration
 	)
 
 	cmd := &cobra.Command{
 		Use:   "check",
-		Short: "Query the real Terraform Registry for a newer version of every provider declared in [thirdparty_providers]",
-		Long: `Reads .ubx/config's own [thirdparty_providers] table (the same source of truth "ubx resolve"/"ubx ship" already
-read) and queries the real, unauthenticated Terraform Registry "list versions" endpoint
+		Short: "Query the real Terraform Registry for a newer version of every Terraform provider that the stack has",
+		Long: `Takes the providers of the stack from where "ubx resolve"/"ubx ship" take them, which is the settings in its ledger,
+or .ubx/config's own [thirdparty_providers] table if the ledger has none. It queries the real, unauthenticated Terraform Registry "list versions" endpoint
 (https://registry.terraform.io/v1/providers/:namespace/:type/versions -- UBI-99's own proven, live-verified call
 shape) for each declared provider's own latest real release, excluding pre-releases.
 
 Exit code as for "ubx scan" (UBI-20): 0 if every pin is already current,
 1 if a newer version is available for at least one provider (a real, actionable signal a CI workflow can branch
-on -- never a hard failure on its own), 2 on a real error (registry unreachable, no [thirdparty_providers] declared, ...).
+on -- never a hard failure on its own), 2 on a real error (registry unreachable, no provider declared, ...).
 
---write additionally rewrites the affected provider's own version pin, IN PLACE, in whichever real file the
+With settings in the ledger, a new version has to be approved like any other change of them, so --write is refused.
+Without, --write additionally rewrites the affected provider's own version pin, IN PLACE, in whichever real file the
 cascade's own provenance names as that key's source -- a targeted substitution preserving every other line
 untouched, never a full re-serialization of the file (which would silently drop comments/formatting). Never
 commits, never opens a PR, never touches git at all -- that stays the caller's own job (a real GitHub Actions
@@ -109,7 +113,20 @@ well-scoped thing, the caller owns the surrounding workflow" posture.`,
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("providers check: %w", err)}
 			}
-			if len(rc.Config.ThirdpartyProviders) == 0 {
+			cfg, err := goesByIfNamed(cmd, ledgerDir, stack, "", rc)
+			if err != nil {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("providers check: %w", err)}
+			}
+			if cfg.recorded && write {
+				return &ExitCodeError{Code: 2, Err: errors.New("providers check: --write changes a config file, and the settings of this stack are in its ledger. Propose settings with the new version and have them approved")}
+			}
+			if cfg.recorded && len(cfg.ThirdpartyProviders) == 0 {
+				return &ExitCodeError{Code: 2, Err: errors.New("providers check: the stack's settings have no Terraform provider, so there is none to check")}
+			}
+			if store := cfg.Ledger.Store; len(cfg.ThirdpartyProviders) == 0 && store != "" && store != "git" && stack == "" && cfg.Stack == "" {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("providers check: no [thirdparty_providers] declared in .ubx/config, and the settings in a remote ledger can't be read without the name of the stack: pass --stack")}
+			}
+			if len(cfg.ThirdpartyProviders) == 0 {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("providers check: no [thirdparty_providers] declared in .ubx/config -- declare at least one source to check")}
 			}
 
@@ -123,8 +140,8 @@ well-scoped thing, the caller owns the surrounding workflow" posture.`,
 			}
 
 			var anyNewer bool
-			for _, source := range sortedProviderSources(rc.Config.ThirdpartyProviders) {
-				pinned := rc.Config.ThirdpartyProviders[source]
+			for _, source := range sortedProviderSources(cfg.ThirdpartyProviders) {
+				pinned := cfg.ThirdpartyProviders[source]
 
 				parsed, err := provider.ParseSource(source)
 				if err != nil {
@@ -166,6 +183,8 @@ well-scoped thing, the caller owns the surrounding workflow" posture.`,
 		},
 	}
 
+	cmd.Flags().StringVar(&ledgerDir, "ledger-dir", ".", "root directory containing ledger/ and .ubx/")
+	cmd.Flags().StringVar(&stack, "stack", "", "which stack -- needed only for a remote [ledger] store, if .ubx/config does not name it")
 	cmd.Flags().BoolVar(&write, "write", false, "rewrite each newer-version provider's own pin in place, in the real file its cascade provenance names -- never commits, never opens a PR")
 	cmd.Flags().DurationVar(&timeout, "timeout", 30*time.Second, "timeout for querying the registry, applied per provider, not once for the whole command")
 
