@@ -185,6 +185,44 @@ func TestClear_NothingShowsWhatTheLedgerHoldsInClear(t *testing.T) {
 	}
 }
 
+// TestClear_AListFromANewerUbx is not written without what this ubx does not
+// know of it. It is used as it is, as long as there is nothing to add.
+func TestClear_AListFromANewerUbx(t *testing.T) {
+	h, _, _ := clearStack(t)
+	path := filepath.Join(h.root, ".ubx", "sensitive.json")
+	const some = `{"comment": "made up", "later": {"fake_vault": ["note"]}, "types": {"fake_vault": ["password"]}}`
+	writeFile(t, path, some)
+	before := snapshot(t, h.root)
+	says := []string{"newer ubx", `"later"`, "Upgrade ubx", vaultAddr}
+	refused := func(what, msg string) {
+		t.Helper()
+		saysAll(t, what, msg, says)
+		if strings.Contains(msg, "Clear-") {
+			t.Errorf("%s shows a value: %s", what, msg)
+		}
+	}
+	refused("the scan tool", fmt.Sprint(scanned(t, h)))
+	refused("the plan tool", callToolError(t, h.session, "plan", planArgs("payments", change("the note", vault("modify", map[string]any{"note": "two"})))))
+	out, err := runUbx(t, nil, "scan", "--provider", fakeProviderBinary, "--stack", "payments", "--ledger-dir", h.root)
+	if err == nil {
+		t.Errorf("ubx scan went through:\n%s", out)
+	}
+	refused("ubx scan", out+errText(err))
+	if got := changed(before, snapshot(t, h.root)); len(got) > 0 {
+		t.Errorf("a refused call left %v", got)
+	}
+
+	all := strings.Replace(some, `["password"]`, `["password", "one.token"]`, 1)
+	writeFile(t, path, all)
+	places := core.Open(h.root)
+	if err := places.LearnSensitive(map[string][]string{"fake_vault": {"password", "one.token"}}); err != nil {
+		t.Error(err)
+	}
+	if held := snapshot(t, h.root)[filepath.Join(".ubx", "sensitive.json")]; held != all {
+		t.Errorf("the list is now %s", held)
+	}
+}
+
 // TestClear_TheResourceCanStillBeChanged: it can be modified, given a declared
 // secret and destroyed, and nothing that is written on the way repeats the
 // value.
