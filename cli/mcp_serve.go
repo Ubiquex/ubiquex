@@ -158,6 +158,8 @@ func loadServedStacks(serve []string, parts serverParts, warnOut io.Writer) (*se
 		switch {
 		case given != "" && name != "" && given != name:
 			return nil, fmt.Errorf("--serve %s: the stack there is called %q, and not %q. A stack keeps its name, so leave the name out, or name the ledger that you mean", at, name, given)
+		case given == "" && errors.Is(err, core.ErrLedgerFromBefore):
+			return nil, fmt.Errorf("--serve %s: %w", at, err)
 		case name == "" && err != nil && given == "":
 			return nil, fmt.Errorf("--serve %s: the ledger could not be asked for the name of its stack: %w. To start without asking, give the name: --serve <name>=%s", at, err, at)
 		case name == "" && err != nil, name == "" && given != "" && parts.Ledger != nil:

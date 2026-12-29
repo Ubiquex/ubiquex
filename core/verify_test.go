@@ -410,34 +410,3 @@ func TestVerifyChain_WellFormedRedacted_NotFlagged(t *testing.T) {
 		t.Fatalf("ChainIntact = false, want true: findings=%+v", result.Findings)
 	}
 }
-
-// row: mixed schema versions -- a schema_version:1 proposal (create-only,
-// exactly the shape Validate has always allowed pre-v2, per ubiquex-knowledge/docs/engine/schema.md)
-// chained with a schema_version:2 one must verify identically either way;
-// nothing in VerifyChain assumes a fixed version.
-func TestVerifyChain_MixedSchemaVersions(t *testing.T) {
-	l := Open(t.TempDir())
-
-	v1 := sampleProposal()
-	v1.SchemaVersion = 1
-	acceptedV1, err := Accept(l, v1)
-	if err != nil {
-		t.Fatalf("accept v1: %v", err)
-	}
-
-	v2 := sampleProposal()
-	v2.SchemaVersion = SchemaVersion
-	v2.Intent.Summary = "a v2 proposal chained after a v1 one"
-	v2.Parent = acceptedV1.ID
-	if _, err := Accept(l, v2); err != nil {
-		t.Fatalf("accept v2: %v", err)
-	}
-
-	result, err := VerifyChain(l)
-	if err != nil {
-		t.Fatalf("VerifyChain: %v", err)
-	}
-	if !result.ChainIntact || result.ProposalsChecked != 2 || len(result.Findings) != 0 {
-		t.Fatalf("result = %+v, want 2 proposals, intact, no findings", result)
-	}
-}

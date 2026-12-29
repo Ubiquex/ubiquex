@@ -14,7 +14,7 @@ import (
 // with the destroy_target resolution input core.Validate now requires
 // (ubiquex-knowledge/docs/engine/schema.md's "Amendment: destroys").
 const destroyProposalJSON = `{
-	"schema_version": 2,
+	"schema_version": 1,
 	"stack": "payments",
 	"parent": "",
 	"kind": "change",

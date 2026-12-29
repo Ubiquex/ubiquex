@@ -35,12 +35,16 @@ var ErrInvalidProposal = errors.New("invalid proposal")
 //   - every address in the delta is in the proposal's own stack
 //     (CheckOwnStack), and has one entry that says one thing
 //     (CheckEntries);
-//   - every path of an attribute has one reading (validatePaths).
+//   - every path of an attribute has one reading (validatePaths);
+//   - its version is the one that this ubx reads (SchemaVersion).
 //
 // Accept calls Validate before hashing: a proposal that fails validation
 // must never make it into the ledger, and shouldn't spend a hash on
 // content already known to violate these rules.
 func Validate(p *Proposal) error {
+	if p.SchemaVersion != SchemaVersion {
+		return fmt.Errorf("%w: its schema_version is %d, and this ubx writes %d. Plan the change again", ErrInvalidProposal, p.SchemaVersion, SchemaVersion)
+	}
 	if err := validateModifiesHaveResolutionInputs(p); err != nil {
 		return fmt.Errorf("%w: %v", ErrInvalidProposal, err)
 	}

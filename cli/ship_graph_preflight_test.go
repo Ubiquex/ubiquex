@@ -39,7 +39,7 @@ func TestShip_DanglingDependency_RefusesBeforeAccepting(t *testing.T) {
 		t.Fatal(err)
 	}
 	proposal := map[string]interface{}{
-		"schema_version": 2,
+		"schema_version": 1,
 		"stack":          "payments",
 		"parent":         "",
 		"kind":           "change",

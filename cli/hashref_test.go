@@ -57,7 +57,7 @@ func TestShortHash_AmbiguousPrefixNamesCandidates(t *testing.T) {
 	dir := t.TempDir()
 	writeTwoProposalsSharingAPrefix(t, dir)
 
-	_, err := resolveProposalPrefix(core.Open(dir), "fa18")
+	_, err := resolveProposalPrefix(core.Open(dir), "fcf4")
 	if err == nil {
 		t.Fatal("expected an ambiguous prefix to refuse")
 	}
@@ -68,7 +68,7 @@ func TestShortHash_AmbiguousPrefixNamesCandidates(t *testing.T) {
 		t.Errorf("expected the count named, got: %v", err)
 	}
 	// Both candidates must appear, or the reader cannot act on it.
-	for _, want := range []string{"fa18d", "fa186"} {
+	for _, want := range []string{"fcf44", "fcf40"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("expected candidate %s named, got: %v", want, err)
 		}
@@ -81,11 +81,11 @@ func TestShortHash_LongerPrefixDisambiguates(t *testing.T) {
 	dir := t.TempDir()
 	writeTwoProposalsSharingAPrefix(t, dir)
 
-	got, err := resolveProposalPrefix(core.Open(dir), "fa18d")
+	got, err := resolveProposalPrefix(core.Open(dir), "fcf44")
 	if err != nil {
 		t.Fatalf("a unique prefix should resolve: %v", err)
 	}
-	if !strings.HasPrefix(got, "fa18d") {
+	if !strings.HasPrefix(got, "fcf44") {
 		t.Errorf("resolved to %s, which does not carry the prefix", got)
 	}
 }
@@ -125,19 +125,19 @@ func TestIsHexRef(t *testing.T) {
 
 func writeTwoProposalsSharingAPrefix(t *testing.T, dir string) {
 	t.Helper()
-	// Two proposals whose ids share "fa18" and diverge at the fifth
+	// Two proposals whose ids share "fcf4" and diverge at the fifth
 	// character, chained so Chain() walks both. Ids used to be invented
 	// ("abcd0…", "abcd1…"); Ledger.Read now refuses an entry that does not
 	// hash to its id (ADR 0009 part 1), so these are real. The second
-	// summary, "second 1971", is the first in a search over "second N"
+	// summary, "second 7454", is the first in a search over "second N"
 	// whose id shares four characters with the first proposal's.
 	const (
-		a = "fa18d90c00a9029a81bc6ecc1bdbb3ca67958adf7aa7524fd6567ece4d9b2bdf"
-		b = "fa1869827dc1d1003f8764ad264b45548ecc41dcb26a5c0df947a175554d1bb5"
+		a = "fcf449754c8c4c8c5372a69ecf6c4e26e3aeb3bd6115721ad9dfd76a4d734397"
+		b = "fcf40c014ef3eb8026e90c572c0ac0a7be27c86d2065deb086fe15988832268a"
 	)
 	entries := map[string]string{
-		a: `{"schema_version":2,"id":"` + a + `","stack":"payments","kind":"adoption","parent":"","intent":{"summary":"first"},"status":"accepted"}`,
-		b: `{"schema_version":2,"id":"` + b + `","stack":"payments","kind":"adoption","parent":"` + a + `","intent":{"summary":"second 1971"},"status":"accepted"}`,
+		a: `{"schema_version":1,"id":"` + a + `","stack":"payments","kind":"adoption","parent":"","intent":{"summary":"first"},"status":"accepted"}`,
+		b: `{"schema_version":1,"id":"` + b + `","stack":"payments","kind":"adoption","parent":"` + a + `","intent":{"summary":"second 7454"},"status":"accepted"}`,
 	}
 	props := filepath.Join(dir, "ledger", "proposals")
 	if err := os.MkdirAll(props, 0o755); err != nil {

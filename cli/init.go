@@ -284,6 +284,9 @@ func settingsFromFlags(sources []string, region string) (map[string]any, error) 
 func runResetLedger(cmd *cobra.Command, dir string, force bool) error {
 	out := cmd.OutOrStdout()
 	ledger := core.Open(dir)
+	if err := ledger.CheckVersion(); err != nil {
+		return &ExitCodeError{Code: 2, Err: fmt.Errorf("init --reset-ledger: %w", err)}
+	}
 
 	head, headErr := ledger.Head()
 	healthy := false

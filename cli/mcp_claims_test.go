@@ -721,7 +721,7 @@ func TestMCP_ServedToolsAgreeWhetherAnythingIsServed(t *testing.T) {
 }
 
 const billingEntry = `{
-  "schema_version": 2, "id": "ID", "stack": "billing", "parent": "PARENT", "kind": "change",
+  "schema_version": 1, "id": "ID", "stack": "billing", "parent": "PARENT", "kind": "change",
   "intent": {"summary": "a billing widget in the same ledger"},
   "delta": {"creates": [{"stack": "billing", "type": "fake_widget", "name": "invoice", "config": {"name": "invoice"}}]},
   "resolution": {"resolved_at": "2026-08-01T09:00:00Z"},

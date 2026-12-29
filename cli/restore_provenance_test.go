@@ -9,7 +9,7 @@ import (
 // restoreProvEntry is a create of payments.fake_widget.a whose author said where
 // the resource came from.
 const restoreProvEntry = `{
-  "schema_version": 2,
+  "schema_version": 1,
   "id": "ID",
   "stack": "payments",
   "parent": "",

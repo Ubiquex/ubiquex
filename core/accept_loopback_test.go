@@ -229,7 +229,7 @@ func TestStageRender_IdempotentAndCreateOnly(t *testing.T) {
 // exact shape written before UBI-294 (no rendered_hash key at all) reads,
 // verifies, and keeps its meaning.
 func TestLedger_ReadsEntryWrittenBeforeRenderedHash(t *testing.T) {
-	const preChange = `{"schema_version":2,"id":"ID","stack":"payments","parent":"","kind":"change",` +
+	const preChange = `{"schema_version":1,"id":"ID","stack":"payments","parent":"","kind":"change",` +
 		`"intent":{"summary":"postgres for payments","sources":[{"kind":"document","ref":"d-99f2","content_hash":"sha256:abc"}]},` +
 		`"delta":{"creates":[{"stack":"payments","type":"aws_db_instance","name":"payments-db","config":{"engine":"postgres"}}]},` +
 		`"resolution":{"resolved_at":"2026-07-10T00:00:00Z"},"cost_delta":{"monthly_usd":59},` +

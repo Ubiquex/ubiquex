@@ -65,7 +65,7 @@ func TestModificationSources_RoundTrip(t *testing.T) {
 // declared as a non-pointer struct or a zero-length non-nil slice.
 func TestModificationSources_AbsentIsByteIdentical(t *testing.T) {
 	// The bytes a pre-UBI-281 ubx would have written: no sources key.
-	old := []byte(`{"schema_version":2,"kind":"change","stack":"s",` +
+	old := []byte(`{"schema_version":1,"kind":"change","stack":"s",` +
 		`"intent":{"summary":"x"},` +
 		`"delta":{"modifies":[{"target":{"stack":"s","type":"t","name":"m"}}]}}`)
 
@@ -100,7 +100,7 @@ func TestModificationSources_AbsentIsByteIdentical(t *testing.T) {
 // SchemaVersion, by the rule the destroys amendment established. A strict
 // decode is what names the real condition.
 func TestModificationSources_StrictDecodeSeesIt(t *testing.T) {
-	withField := []byte(`{"schema_version":2,"kind":"change","stack":"s",` +
+	withField := []byte(`{"schema_version":1,"kind":"change","stack":"s",` +
 		`"delta":{"modifies":[{"target":{"stack":"s","type":"t","name":"m"},` +
 		`"sources":[{"kind":"issue","ref":"bp:sha256:bbb"}]}]}}`)
 
@@ -109,7 +109,7 @@ func TestModificationSources_StrictDecodeSeesIt(t *testing.T) {
 	if err := json.Unmarshal(withField, &lenient); err != nil {
 		t.Fatal(err)
 	}
-	if lenient.SchemaVersion != 2 {
+	if lenient.SchemaVersion != 1 {
 		t.Fatalf("an additive field must not move SchemaVersion, got %d", lenient.SchemaVersion)
 	}
 

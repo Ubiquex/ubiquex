@@ -16,12 +16,9 @@ import (
 // any other object's, over the same canonical bytes.
 const applyHashDomainPrefix = "ubx:apply:v1\n"
 
-// ApplyRecordSchemaVersion is the current schema_version for ApplyRecord
-// objects (ubiquex-knowledge/docs/engine/schema.md -- "Amendment: apply records").
-//
-// 2 is UBI-357: the paths that Secrets, SentAgainUnchanged and NotKnown have
-// are read as attrpath writes them, a key with a dot in it quoted.
-const ApplyRecordSchemaVersion = 2
+// ApplyRecordSchemaVersion is the schema_version of an ApplyRecord, as
+// SchemaVersion is that of a Proposal.
+const ApplyRecordSchemaVersion = 1
 
 // ResourceState is one state in the executor's per-resource failure-state
 // machine (ubiquex-knowledge/docs/engine/executor.md).
@@ -507,6 +504,9 @@ var (
 // is refused and not dropped: without it the record no longer hashes to its id,
 // as if somebody had changed it, and what it says of an apply is not all there.
 func decodeApplyRecord(raw []byte) (*ApplyRecord, error) {
+	if err := checkVersion(raw, ApplyRecordSchemaVersion, lastApplyVersionBefore, ErrApplyRecordNewerFormat); err != nil {
+		return nil, err
+	}
 	var r ApplyRecord
 	if err := json.Unmarshal(raw, &r); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrCorruptApplyRecord, err)

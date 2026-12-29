@@ -27,7 +27,7 @@ func TestWarnIfNewerLedgerFormat_NamesTheField(t *testing.T) {
 
 	// What a future ubx might write: valid, well-formed, and carrying a
 	// field these structs do not declare.
-	newer := []byte(`{"schema_version":2,"kind":"change","stack":"s",` +
+	newer := []byte(`{"schema_version":1,"kind":"change","stack":"s",` +
 		`"delta":{"modifies":[{"target":{"stack":"s","type":"t","name":"m"},` +
 		`"some_future_field":"x"}]}}`)
 
@@ -82,7 +82,7 @@ func TestWarnIfNewerLedgerFormat_SilentOnAKnownLedger(t *testing.T) {
 // advisories, which is its own kind of silence.
 func TestWarnIfNewerLedgerFormat_OncePerProcess(t *testing.T) {
 	buf := swapLedgerWarn(t)
-	newer := []byte(`{"schema_version":2,"kind":"change","stack":"s","some_future_field":1}`)
+	newer := []byte(`{"schema_version":1,"kind":"change","stack":"s","some_future_field":1}`)
 	for i := 0; i < 50; i++ {
 		warnIfNewerLedgerFormat(newer, "abcdef0123456789")
 	}

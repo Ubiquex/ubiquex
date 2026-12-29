@@ -249,7 +249,7 @@ func TestMCPWhy_DescriptionStaysTrue(t *testing.T) {
 }
 
 const driftAdoptionEntry = `{
-  "schema_version": 2, "id": "ID", "stack": "demo", "parent": "", "kind": "adoption",
+  "schema_version": 1, "id": "ID", "stack": "demo", "parent": "", "kind": "adoption",
   "intent": {"summary": "adopt w"},
   "delta": {"creates": [{"stack": "demo", "type": "fake_widget", "name": "w", "state": {"id": "w-1", "name": "w", "size": 1}}]},
   "resolution": {"resolved_at": "2026-08-01T09:00:00Z", "inputs": [{"kind": "live_state", "resource": "demo.fake_widget.w", "observed_hash": "sha256:01"}]},
@@ -260,7 +260,7 @@ const driftAdoptionEntry = `{
 }`
 
 const driftAdoptEntry = `{
-  "schema_version": 2, "id": "ID", "stack": "demo", "parent": "PARENT", "kind": "drift_adopt",
+  "schema_version": 1, "id": "ID", "stack": "demo", "parent": "PARENT", "kind": "drift_adopt",
   "intent": {"summary": "w was resized in the console", "sources": [
     {"kind": "cloudtrail", "event_id": "e-1", "event_name": "ResizeWidget", "event_time": "2026-08-02T08:00:00Z", "actor_arn": "arn:aws:iam::1:user/dana"}
   ]},

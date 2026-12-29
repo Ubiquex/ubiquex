@@ -8,25 +8,11 @@ import (
 	"strings"
 )
 
-// SchemaVersion is the current schema_version for Proposal objects. The
-// ledger is forever; any change to hashed-content shape requires bumping
-// this and providing a migration (ubiquex-knowledge/docs/engine/schema.md Ratification note).
-//
-// Bumped 1 -> 2 (2026-07-17, UBI-30, ubiquex-knowledge/docs/engine/schema.md "Amendment: destroys"):
-// Delta.Destroys' own element shape changed from a bare Address to
-// DestroyEntry (address + full folded state + depends_on) -- a real,
-// hashed-content shape change, not an additive field. The migration cost
-// is genuinely near-zero, checked rather than assumed: core.Validate has
-// forbidden a non-empty delta.destroys unconditionally for every proposal
-// kind this codebase has ever produced, since before this shape existed --
-// there is no real ledger entry anywhere with the old bare-Address shape
-// populated to migrate.
-//
-// Bumped 2 -> 3 (UBI-357): a path has one reading. In Delta.Modifies, a key
-// with a dot in it is quoted: tags["app.kubernetes.io/name"]. Every other
-// path is what it was. A proposal with a lower version stays as it is and is
-// read by oldpaths.go.
-const SchemaVersion = 3
+// SchemaVersion is the schema_version of a Proposal. A field that is added, and
+// that an entry without it hashes the same without, does not change it. Anything
+// else that a hashed entry has in another form does, and then ubx has to read both
+// (ubiquex-knowledge/docs/engine/schema.md). checkVersion says which number is next.
+const SchemaVersion = 1
 
 // Proposal is the typed proposal object per ubiquex-knowledge/docs/engine/schema.md §Proposal.
 type Proposal struct {
@@ -318,11 +304,9 @@ type ProviderRef struct {
 }
 
 // DestroyEntry is one element of Delta.Destroys (ubiquex-knowledge/docs/engine/schema.md —
-// "Amendment: destroys", UBI-30) — re-pinned from a bare Address
-// (2026-07-10 draft) to this richer shape, a real hashed-content shape
-// change (SchemaVersion 1 -> 2).
+// "Amendment: destroys", UBI-30).
 //
-// Address is unchanged in shape, now nested rather than being the whole
+// Address is nested and not the whole
 // element (deltaSortKey, canonical.go, reads it the same way it already
 // reads Modification.Target).
 //

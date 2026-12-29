@@ -108,15 +108,7 @@ directory for plans, so --out says where the plan goes.`,
 			}
 			defer closeSource()
 
-			// Resolve a prefix before reading. Reading args[0] directly
-			// reported "proposal not found in ledger" for a hash the
-			// ledger does hold, which is worse than a validation error
-			// because it denies the proposal exists.
-			ref, refErr := resolveProposalPrefix(sourceLedger, args[0])
-			if refErr != nil {
-				ref = args[0]
-			}
-			p, err := sourceLedger.Read(ref)
+			p, err := readProposal(sourceLedger, args[0])
 			if err != nil {
 				if errors.Is(err, core.ErrProposalNotFound) {
 					if _, planErr := readPlanFile(sourceAt, args[0]); planErr == nil {

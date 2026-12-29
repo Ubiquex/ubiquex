@@ -51,7 +51,7 @@ func writeStacksLedger(t *testing.T, stacks ...string) (root string, payments, b
 		name := fmt.Sprintf("%s-%d", stack, i)
 		at := fmt.Sprintf("2026-08-%02dT09:00:00Z", i+1)
 		entry := fmt.Sprintf(`{
-  "schema_version": 2, "id": "ID", "stack": %q, "parent": %q, "kind": "change",
+  "schema_version": 1, "id": "ID", "stack": %q, "parent": %q, "kind": "change",
   "intent": {"summary": "add %s"},
   "delta": {"creates": [{"stack": %q, "type": "fake_widget", "name": %q, "config": {"name": %q}}]},
   "resolution": {"resolved_at": %q},
