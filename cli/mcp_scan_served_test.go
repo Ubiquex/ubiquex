@@ -69,7 +69,7 @@ func adoptIn(t *testing.T, l *core.Ledger, addr core.Address, state, lookup stri
 	p.BlastRadius = core.BlastRadius{}
 	p.Delta.Creates = []json.RawMessage{node}
 	p.Resolution.Inputs = []core.ResolutionInput{{Kind: "live_state", Resource: addr.String(), ObservedHash: hash, Lookup: json.RawMessage(lookup)}}
-	if _, err := core.Accept(l, p); err != nil {
+	if _, err := acceptAfter(t, l, p); err != nil {
 		t.Fatal(err)
 	}
 }

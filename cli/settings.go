@@ -12,7 +12,7 @@ import (
 // Config is the settings of a stack as the rest of ubx works with them. They are
 // in its ledger, and nowhere else
 // (ubiquex-knowledge/decisions/0019-no-config-file.md). Without any it has the
-// name of the stack at most.
+// name of the stack at most, and its ledger has nothing in it.
 type Config struct {
 	Stack           string
 	KnownDependents []string // the ledgers of stacks that may need a resource of this one
@@ -26,15 +26,15 @@ type Config struct {
 	ThirdpartyProviders map[string]string
 	ProviderConfigs     map[string]map[string]any
 
-	// settingsFrom is the proposal that has these settings, or "" if there are
-	// none.
+	// settingsFrom is the proposal that has these settings, or "" if the ledger
+	// has nothing in it.
 	settingsFrom string
 }
 
 // goBy is what everything takes a stack's settings from: ledger, which can have
-// none. stack is the name that something else gives the stack, or "".
+// nothing in it. stack is the name that something else gives the stack, or "".
 func goBy(ledger *core.Ledger, stack string) (*Config, error) {
-	from, err := ledger.SettingsOfLedger()
+	from, err := ledger.Settings()
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +80,7 @@ const settingsUsed = "The settings are in effect: ubx goes by them from now on, 
 
 // noteNewSettings says so if p has settings.
 func noteNewSettings(out io.Writer, p *core.Proposal) {
-	if p.Kind == core.KindSettings && p.Settings != nil {
+	if p.Kind == core.KindSettings {
 		fmt.Fprintln(out, settingsUsed)
 	}
 }
@@ -93,14 +93,14 @@ var errNoProviderInSettings = errors.New("the stack's settings have no provider.
 func (cfg *Config) checkHasProvider() error {
 	switch {
 	case cfg.settingsFrom == "":
-		return fmt.Errorf("stack %s has no provider: its ledger has no settings. Call plan with settings first, and have the human approve it: %s", cmp.Or(cfg.Stack, "<name>"), settingsInputShape)
+		return fmt.Errorf("stack %s has no provider: its ledger has nothing in it. Call plan with settings first, and have the human approve it: %s", cmp.Or(cfg.Stack, "<name>"), settingsInputShape)
 	case len(cfg.ThirdpartyProviders)+len(cfg.Providers) == 0:
 		return errNoProviderInSettings
 	}
 	return nil
 }
 
-// noSettingsError refuses a ledger that has no settings.
+// noSettingsError refuses a ledger with nothing in it.
 type noSettingsError struct {
 	at    ledgerPlace
 	stack string // or "" if nothing says
@@ -108,7 +108,7 @@ type noSettingsError struct {
 
 func (e *noSettingsError) Error() string {
 	at := e.at.arg()
-	return fmt.Sprintf("the ledger at %s has no settings. They are what says which providers the stack has, and nothing is downloaded or started before they are approved. "+
+	return fmt.Sprintf("the ledger at %s has nothing in it. It begins with the settings of the stack, which say which providers it has, and nothing is downloaded or started before they are approved. "+
 		"To propose them, run `ubx init --ledger %s --name %s --provider <source>`, for example with ubiquex/aws, or connect an AI agent to `ubx mcp --serve %s` and have it plan them", e.at, at, cmp.Or(e.stack, "<name>"), at)
 }
 

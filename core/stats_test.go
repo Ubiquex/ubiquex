@@ -26,18 +26,18 @@ func TestStats_EmptyLedger(t *testing.T) {
 
 func TestStats_SingleProposal_TotalAndByKind(t *testing.T) {
 	l := Open(t.TempDir())
-	if _, err := Accept(l, sampleProposal()); err != nil {
+	if _, err := acceptIn(l, sampleProposal()); err != nil {
 		t.Fatalf("Accept: %v", err)
 	}
 	result, err := Stats(l, StatsOptions{})
 	if err != nil {
 		t.Fatalf("Stats: %v", err)
 	}
-	if result.TotalProposals != 1 || result.ByKind[KindChange] != 1 {
-		t.Fatalf("result = %+v, want 1 total, 1 change", result)
+	if result.TotalProposals != 2 || result.ByKind[KindSettings] != 1 || result.ByKind[KindChange] != 1 {
+		t.Fatalf("result = %+v, want 2 total, 1 settings, 1 change", result)
 	}
-	if result.AcceptanceMethod["local"] != 1 {
-		t.Fatalf("AcceptanceMethod = %+v, want local:1", result.AcceptanceMethod)
+	if result.AcceptanceMethod["local"] != 2 {
+		t.Fatalf("AcceptanceMethod = %+v, want local:2", result.AcceptanceMethod)
 	}
 	if result.DriftEvents != 0 {
 		t.Fatalf("DriftEvents = %d, want 0 (a plain change proposal is not drift)", result.DriftEvents)
@@ -51,7 +51,7 @@ func TestStats_DriftOpen_CountedUnresolved(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateProposal: %v", err)
 	}
-	if _, err := Accept(l, drift); err != nil {
+	if _, err := acceptIn(l, drift); err != nil {
 		t.Fatalf("Accept: %v", err)
 	}
 
@@ -77,7 +77,7 @@ func TestStats_DriftAdopted_SupersededByLaterDrift_Resolved(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateProposal (first drift): %v", err)
 	}
-	if _, err := Accept(l, first); err != nil {
+	if _, err := acceptIn(l, first); err != nil {
 		t.Fatalf("Accept (first drift): %v", err)
 	}
 
@@ -91,7 +91,7 @@ func TestStats_DriftAdopted_SupersededByLaterDrift_Resolved(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateProposal (second drift): %v", err)
 	}
-	if _, err := Accept(l, second); err != nil {
+	if _, err := acceptIn(l, second); err != nil {
 		t.Fatalf("Accept (second drift): %v", err)
 	}
 
@@ -119,7 +119,7 @@ func TestStats_DriftAdoptThenRevert_Resolved(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateProposal: %v", err)
 	}
-	if _, err := Accept(l, adopt); err != nil {
+	if _, err := acceptIn(l, adopt); err != nil {
 		t.Fatalf("Accept (adopt): %v", err)
 	}
 
@@ -136,7 +136,7 @@ func TestStats_DriftAdoptThenRevert_Resolved(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateRevertProposal: %v", err)
 	}
-	if _, err := Accept(l, revert); err != nil {
+	if _, err := acceptIn(l, revert); err != nil {
 		t.Fatalf("Accept (revert): %v", err)
 	}
 
@@ -160,7 +160,7 @@ func TestStats_StandaloneRevert_CountsAsOwnResolvedEvent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateRevertProposal: %v", err)
 	}
-	if _, err := Accept(l, revert); err != nil {
+	if _, err := acceptIn(l, revert); err != nil {
 		t.Fatalf("Accept (revert): %v", err)
 	}
 
@@ -193,7 +193,7 @@ func TestStats_StaleSiblingProposal_NeverCounted(t *testing.T) {
 	// Only the adopt is accepted -- the revert becomes stale the moment
 	// that happens (its own Parent no longer matches head) and is never
 	// appended.
-	if _, err := Accept(l, adopt); err != nil {
+	if _, err := acceptIn(l, adopt); err != nil {
 		t.Fatalf("Accept (adopt): %v", err)
 	}
 
@@ -201,8 +201,8 @@ func TestStats_StaleSiblingProposal_NeverCounted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Stats: %v", err)
 	}
-	if result.TotalProposals != 2 { // the original adoption + the drift_adopt
-		t.Fatalf("TotalProposals = %d, want 2 (adoption + the one accepted drift_adopt; the stale revert sibling must never appear)", result.TotalProposals)
+	if result.TotalProposals != 3 { // the settings + the original adoption + the drift_adopt
+		t.Fatalf("TotalProposals = %d, want 3 (settings + adoption + the one accepted drift_adopt; the stale revert sibling must never appear)", result.TotalProposals)
 	}
 	if result.DriftEvents != 1 || result.DriftOpen != 1 {
 		t.Fatalf("result = %+v, want exactly 1 open drift event, counted once", result)
@@ -220,7 +220,7 @@ func TestStats_DestroyedAddress_ExcludedFromOpen(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateProposal: %v", err)
 	}
-	if _, err := Accept(l, drift); err != nil {
+	if _, err := acceptIn(l, drift); err != nil {
 		t.Fatalf("Accept (drift): %v", err)
 	}
 
@@ -258,7 +258,7 @@ func TestStats_UnattributedDrift_LowersCoverageNotResolution(t *testing.T) {
 		t.Fatalf("GenerateProposal: %v", err)
 	}
 	drift.Intent.Sources = append(drift.Intent.Sources, IntentSource{Kind: "cloudtrail_unattributed", Reason: "delivery_window"})
-	if _, err := Accept(l, drift); err != nil {
+	if _, err := acceptIn(l, drift); err != nil {
 		t.Fatalf("Accept: %v", err)
 	}
 
@@ -290,7 +290,7 @@ func TestStats_AttributedDrift_RaisesCoverage(t *testing.T) {
 	drift.Intent.Sources = append(drift.Intent.Sources, IntentSource{
 		Kind: "cloudtrail", ActorARN: "arn:aws:iam::123:user/alice", EventTime: "2026-07-20T00:00:00Z",
 	})
-	if _, err := Accept(l, drift); err != nil {
+	if _, err := acceptIn(l, drift); err != nil {
 		t.Fatalf("Accept: %v", err)
 	}
 
@@ -318,7 +318,7 @@ func TestStats_TimeToDecision(t *testing.T) {
 		Inputs:     []ResolutionInput{{Kind: "live_state", Resource: testAddr().String(), ObservedHash: "sha256:abc"}},
 	}
 	p.BlastRadius = BlastRadius{}
-	accepted, err := Accept(l, p)
+	accepted, err := acceptIn(l, p)
 	if err != nil {
 		t.Fatalf("Accept: %v", err)
 	}
@@ -344,7 +344,7 @@ func TestStats_TimeToDecision(t *testing.T) {
 
 func TestStats_SinceUntilWindow(t *testing.T) {
 	l := Open(t.TempDir())
-	if _, err := Accept(l, sampleProposal()); err != nil {
+	if _, err := acceptIn(l, sampleProposal()); err != nil {
 		t.Fatalf("Accept: %v", err)
 	}
 
@@ -362,59 +362,7 @@ func TestStats_SinceUntilWindow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Stats: %v", err)
 	}
-	if result2.TotalProposals != 1 {
-		t.Fatalf("TotalProposals = %d, want 1 (accepted after --since)", result2.TotalProposals)
-	}
-}
-
-func TestStats_StackFilter(t *testing.T) {
-	l := Open(t.TempDir())
-	payments := sampleProposal()
-	if _, err := Accept(l, payments); err != nil {
-		t.Fatalf("Accept (payments): %v", err)
-	}
-	networking := sampleProposal()
-	networking.Stack = "networking"
-	networking.Parent = payments.ID
-	networking.Intent.Summary = "networking change"
-	networking.Delta.Creates = []json.RawMessage{json.RawMessage(`{"stack":"networking","type":"aws_vpc","name":"main","config":{}}`)}
-	if _, err := Accept(l, networking); err != nil {
-		t.Fatalf("Accept (networking): %v", err)
-	}
-
-	result, err := Stats(l, StatsOptions{Stack: "networking"})
-	if err != nil {
-		t.Fatalf("Stats: %v", err)
-	}
-	if result.TotalProposals != 1 {
-		t.Fatalf("TotalProposals = %d, want 1 (networking only)", result.TotalProposals)
-	}
-}
-
-// Mixed schema_version proposals in the same chain must fold correctly --
-// Stats never branches on schema_version at all, confirmed by inspection,
-// this test proves it doesn't choke on a mix either.
-func TestStats_MixedSchemaVersions(t *testing.T) {
-	l := Open(t.TempDir())
-	v1 := sampleProposal()
-	v1.SchemaVersion = 1
-	accepted, err := Accept(l, v1)
-	if err != nil {
-		t.Fatalf("Accept (v1): %v", err)
-	}
-	v2 := sampleProposal()
-	v2.SchemaVersion = SchemaVersion
-	v2.Parent = accepted.ID
-	v2.Intent.Summary = "v2 proposal"
-	if _, err := Accept(l, v2); err != nil {
-		t.Fatalf("Accept (v2): %v", err)
-	}
-
-	result, err := Stats(l, StatsOptions{})
-	if err != nil {
-		t.Fatalf("Stats: %v", err)
-	}
-	if result.TotalProposals != 2 {
-		t.Fatalf("TotalProposals = %d, want 2", result.TotalProposals)
+	if result2.TotalProposals != 2 {
+		t.Fatalf("TotalProposals = %d, want 2 (both accepted after --since)", result2.TotalProposals)
 	}
 }

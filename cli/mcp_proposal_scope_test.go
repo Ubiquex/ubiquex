@@ -18,11 +18,9 @@ import (
 // it resolves among the named stack's proposals or is refused, in the
 // words used for an id that exists nowhere.
 //
-// MCP serves no ledger whose chain holds a second stack (ADR 0011), but
-// the filter is still reached: billing's plan files can be in payments'
-// plans directory, and billing's entries can be in payments' ledger
-// directory without being on its chain, as a merge or a restored head
-// leaves them. Read finds those by id like any other.
+// A ledger has no entry of a second stack. The plans directory is beside it, and
+// another ledger can have been there before, so billing's plan files can be in
+// payments' one.
 
 // nobodysID is a well-formed proposal id that is in no ledger.
 var nobodysID = strings.Repeat("e", 64)
@@ -93,37 +91,16 @@ func savePlan(t *testing.T, root string, p *core.Proposal) string {
 	return hash
 }
 
-// billingIn puts billing in root's ledger directory and plans directory in
-// every form an id can name: an approved change, a record-only adoption,
-// and a pending plan on the current head. The two entries are not on the
-// chain: root's head is put back to what it was.
-func billingIn(t *testing.T, root string) map[string]string {
+// billingIn puts a plan of billing in root's plans directory, made on the current
+// head, and returns its hash.
+func billingIn(t *testing.T, root string) string {
 	t.Helper()
-	lock := filepath.Join(root, ".ubx", "ledger.lock")
-	head, err := os.ReadFile(lock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	approved := approveOnLoopback(t, root, "billing", "invoice")
-	adoption := stackChange("billing", ledgerHead(t, root), "adopted")
-	adoption.Kind = core.KindAdoption
-	adoption.BlastRadius = core.BlastRadius{}
-	adoption.Delta.Creates = []json.RawMessage{json.RawMessage(`{"stack":"billing","type":"fake_widget","name":"adopted","state":{"id":"a-1","name":"adopted"}}`)}
-	recorded, err := core.Accept(core.Open(root), adoption)
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, lock, string(head))
-	return map[string]string{
-		"approved change":      approved,
-		"record-only adoption": recorded.ID,
-		"pending plan":         savePlan(t, root, stackChange("billing", ledgerHead(t, root), "waiting")),
-	}
+	return savePlan(t, root, stackChange("billing", ledgerHead(t, root), "waiting"))
 }
 
 func TestMCPApply_AnotherStacksProposalIsRefused(t *testing.T) {
 	g := newApplyGate(t)
-	ids := billingIn(t, g.root)
+	id := billingIn(t, g.root)
 
 	refusal := func(id string) string {
 		msg := callToolError(t, g.session, "apply", map[string]any{"stack": "payments", "proposal_hash": id})
@@ -131,17 +108,15 @@ func TestMCPApply_AnotherStacksProposalIsRefused(t *testing.T) {
 	}
 	before := snapshot(t, g.root)
 	want := refusal(nobodysID)
-	for what, id := range ids {
-		if got := refusal(id); got != want {
-			t.Errorf("billing's %s is refused differently from an unknown id:\n%s\n%s", what, got, want)
-		}
-		attempts, err := core.Open(g.root).ApplyAttempts(id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(attempts) != 0 {
-			t.Errorf("a refused apply of billing's %s wrote %d apply record(s)", what, len(attempts))
-		}
+	if got := refusal(id); got != want {
+		t.Errorf("billing's plan is refused differently from an unknown id:\n%s\n%s", got, want)
+	}
+	attempts, err := core.Open(g.root).ApplyAttempts(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(attempts) != 0 {
+		t.Errorf("a refused apply of billing's plan wrote %d apply record(s)", len(attempts))
 	}
 	if strings.Contains(want, "billing") {
 		t.Errorf("the refusal names the other stack: %s", want)
@@ -165,7 +140,7 @@ func TestMCPApply_AnotherStacksProposalIsRefused(t *testing.T) {
 
 func TestMCPWhy_AnotherStacksProposalIsNotFound(t *testing.T) {
 	root, _ := servedFixtureStack(t)
-	ids := billingIn(t, root)
+	id := billingIn(t, root)
 	h := newChangeHarnessFor(t, root, "")
 
 	refusal := func(subject string) string {
@@ -177,10 +152,8 @@ func TestMCPWhy_AnotherStacksProposalIsNotFound(t *testing.T) {
 		if strings.Contains(want, "billing") {
 			t.Errorf("the refusal names the other stack: %s", want)
 		}
-		for what, id := range ids {
-			if got := refusal(id[:n]); got != want {
-				t.Errorf("why on billing's %s (%d characters) is refused differently from an unknown id:\n%s\n%s", what, n, got, want)
-			}
+		if got := refusal(id[:n]); got != want {
+			t.Errorf("why on billing's plan (%d characters) is refused differently from an unknown id:\n%s\n%s", n, got, want)
 		}
 	}
 
@@ -222,29 +195,25 @@ func collide(t *testing.T, a, b func(name string) *core.Proposal) (pa, pb *core.
 	return nil, nil, ""
 }
 
-// TestMCPWhy_AnotherStacksPrefixIsNotAmbiguous: a prefix payments' and
-// billing's proposals share means payments' one, whichever of the two is
-// in the ledger and whichever is a plan. Two of payments' own are
-// still ambiguous. With billing in the ledger MCP refuses the call, so
-// every case asks resolveServedRef directly, and why as well where the
-// ledger is payments' alone.
+// TestMCPWhy_AnotherStacksPrefixIsNotAmbiguous: a prefix that a proposal of payments
+// and a plan of billing share means payments' one. Two of payments' own are still
+// ambiguous.
 func TestMCPWhy_AnotherStacksPrefixIsNotAmbiguous(t *testing.T) {
 	for _, c := range []struct {
-		name, ledger, plan string
-		ambiguous          bool
+		name, plan string
+		ambiguous  bool
 	}{
-		{"billing in the ledger, payments pending", "billing", "payments", false},
-		{"payments in the ledger, billing pending", "payments", "billing", false},
-		{"both payments'", "payments", "payments", true},
+		{"billing pending", "billing", false},
+		{"both payments'", "payments", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			root, _ := servedFixtureStack(t)
 			head := ledgerHead(t, root)
 			h := newChangeHarnessFor(t, root, "")
 			entry, plan, prefix := collide(t,
-				func(name string) *core.Proposal { return stackChange(c.ledger, head, name) },
+				func(name string) *core.Proposal { return stackChange("payments", head, name) },
 				func(name string) *core.Proposal { return stackChange(c.plan, head, name) })
-			accepted, err := core.Accept(core.Open(root), entry)
+			accepted, err := acceptAfter(t, core.Open(root), entry)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -265,14 +234,8 @@ func TestMCPWhy_AnotherStacksPrefixIsNotAmbiguous(t *testing.T) {
 				return
 			}
 			want := accepted.ID
-			if c.plan == "payments" {
-				want = planHash
-			}
 			if err != nil || got != want {
 				t.Fatalf("%s resolved to %s (%v), want payments' own %s", prefix, got, err, want)
-			}
-			if c.ledger != "payments" {
-				return
 			}
 			if w := h.why(t, map[string]any{"subject": prefix}); w.Subject.Proposal != want {
 				t.Fatalf("why %s resolved to %s, want payments' own %s", prefix, w.Subject.Proposal, want)
@@ -287,7 +250,7 @@ func TestMCPWhy_AnotherStacksPrefixIsNotAmbiguous(t *testing.T) {
 // render either.
 func TestMCPApproval_AnotherStacksProposalIsNotShown(t *testing.T) {
 	root, _ := servedFixtureStack(t)
-	ids := billingIn(t, root)
+	id := billingIn(t, root)
 	h := newChangeHarnessFor(t, root, "")
 	open := func(id string) (int, string) {
 		status, body := getPage(t, h.page.URL()+"/approve/payments/"+id)
@@ -299,10 +262,8 @@ func TestMCPApproval_AnotherStacksProposalIsNotShown(t *testing.T) {
 	if wantStatus != http.StatusNotFound || strings.Contains(want, "billing") {
 		t.Fatalf("an unknown hash: status %d\n%s", wantStatus, want)
 	}
-	for what, id := range ids {
-		if status, body := open(id); status != wantStatus || body != want {
-			t.Errorf("billing's %s under payments' name: status %d\n%s", what, status, body)
-		}
+	if status, body := open(id); status != wantStatus || body != want {
+		t.Errorf("billing's plan under payments' name: status %d\n%s", status, body)
 	}
 	if got := changed(before, snapshot(t, root)); len(got) != 0 {
 		t.Errorf("opening the page changed the stack root: %v", got)

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/ubiquex/ubiquex/core"
+	"github.com/ubiquex/ubiquex/internal/ledgertest"
 )
 
 // A create referencing an unchanged resource used to leave a dangling
@@ -210,7 +211,7 @@ func TestDroppedRef_IsRecorded(t *testing.T) {
 		t.Fatalf("%+v", refs)
 	}
 	queue, dlq := core.Address{Stack: "payments", Type: "aws_db_instance", Name: "queue"}, core.Address{Stack: "payments", Type: "aws_db_instance", Name: "dlq"}
-	accepted, err := core.Accept(l, p)
+	accepted, err := ledgertest.Accept(l, p)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/ubiquex/ubiquex/approval"
-	"github.com/ubiquex/ubiquex/core"
 )
 
 // UBI-383. A person starts ubx mcp on an empty directory, and the stack begins
@@ -410,8 +409,6 @@ func TestNewStack_BesideOthers(t *testing.T) {
 func TestNewStack_WaysToStart(t *testing.T) {
 	s := newRecordedStack(t)
 	s.approve(t, s.settings("1.4.0", "1.4.0", nil))
-	before := t.TempDir() // it has a change in its ledger and no settings
-	copyLedgerFromBefore(t, before)
 	one, other, isFile, noHead, withEquals := t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "file"), t.TempDir(), filepath.Join(t.TempDir(), "a=b")
 	writeFile(t, isFile, "")
 	if err := os.MkdirAll(filepath.Join(noHead, "ledger", "proposals"), 0o755); err != nil {
@@ -429,20 +426,18 @@ func TestNewStack_WaysToStart(t *testing.T) {
 		unnamed string
 		refused []string
 	}{
-		"an empty directory":                       {serve: []string{one}, unnamed: one},
-		"one with a name":                          {serve: []string{"web=" + one}, names: []string{"web"}},
-		"two with names":                           {serve: []string{"web=" + one, "dns=" + other}, names: []string{"dns", "web"}},
-		"two, and one has a name":                  {serve: []string{"web=" + one, other}, names: []string{"web"}, unnamed: other},
-		"beside a stack that is there":             {serve: []string{one, s.root}, names: []string{"payments"}, unnamed: one},
-		"a stack with its own name":                {serve: []string{"payments=" + s.root}, names: []string{"payments"}},
-		"a directory with a = in its name":         {serve: []string{withEquals}, unnamed: withEquals},
-		"one from here with a = in its name":       {serve: []string{"a=b"}, unnamed: withEquals},
-		"a name for one with a = in its name":      {serve: []string{"web=" + withEquals}, names: []string{"web"}},
-		"one from before, by what the ledger says": {serve: []string{before}, names: []string{"payments"}},
+		"an empty directory":                  {serve: []string{one}, unnamed: one},
+		"one with a name":                     {serve: []string{"web=" + one}, names: []string{"web"}},
+		"two with names":                      {serve: []string{"web=" + one, "dns=" + other}, names: []string{"dns", "web"}},
+		"two, and one has a name":             {serve: []string{"web=" + one, other}, names: []string{"web"}, unnamed: other},
+		"beside a stack that is there":        {serve: []string{one, s.root}, names: []string{"payments"}, unnamed: one},
+		"a stack with its own name":           {serve: []string{"payments=" + s.root}, names: []string{"payments"}},
+		"a directory with a = in its name":    {serve: []string{withEquals}, unnamed: withEquals},
+		"one from here with a = in its name":  {serve: []string{"a=b"}, unnamed: withEquals},
+		"a name for one with a = in its name": {serve: []string{"web=" + withEquals}, names: []string{"web"}},
 
 		"two without names":                     {serve: []string{one, other}, refused: []string{one, other, "both new stacks", "--serve <name>="}},
 		"another name than the settings have":   {serve: []string{"web=" + s.root}, refused: []string{`is called "payments", and not "web"`}},
-		"another name than the entries have":    {serve: []string{"web=" + before}, refused: []string{`is called "payments", and not "web"`}},
 		"a name that can't be one":              {serve: []string{"pay.ments=" + one}, refused: []string{"can't be the name of a stack"}},
 		"no name before the =":                  {serve: []string{"=" + one}, unnamed: one},
 		"one name twice":                        {serve: []string{"web=" + one, "web=" + other}, refused: []string{`"web" is named by both`}},
@@ -477,34 +472,6 @@ func TestNewStack_WaysToStart(t *testing.T) {
 	}
 	hasNothing(t, "after all of them", one)
 	hasNothing(t, "after all of them", other)
-}
-
-// copyLedgerFromBefore makes root a stack whose ledger has a change and no settings, as
-// one from before has it.
-func copyLedgerFromBefore(t *testing.T, root string) {
-	t.Helper()
-	adoptForTestCLI(t, core.Open(root), paymentsAddr("fake_widget", "mcp-fixture"), json.RawMessage(`{"id":"w-1","name":"mcp-fixture"}`))
-}
-
-// TestNewStack_OneFromBeforeIsNot: a ledger with entries and no settings gets
-// them in the same way, and the name stays.
-func TestNewStack_OneFromBeforeIsNot(t *testing.T) {
-	s := newRecordedStack(t)
-	copyLedgerFromBefore(t, s.root)
-	h := s.served(t)
-	if got := h.stacks(t); len(got) != 1 || got[0].New || got[0].Name != "payments" || len(got[0].Resources) != 1 {
-		t.Fatalf("%+v", got)
-	}
-	saysAll(t, "schema", callToolError(t, h.session, "schema", obj{"stack": "payments"}), []string{"stack payments has no provider", "Call plan with settings first"})
-	saysAll(t, "another name", callToolError(t, h.session, "plan", settingsArgs("web", vaultOnly)), []string{`"web" is not served here`})
-	h.settled(t, vaultOnly)
-	if got := h.versions(t); got != "vault 1.4.0" {
-		t.Errorf("schema answers from %s", got)
-	}
-	h.applied(t, vaultAs("b", "create", obj{"note": "one"}))
-	if got := h.stacks(t); got[0].Name != "payments" || len(got[0].Resources) != 2 {
-		t.Errorf("%+v", got)
-	}
 }
 
 // TestNewStack_InTheWorkingDirectory: without --serve it has to have a .ubx/, so

@@ -18,23 +18,9 @@ type FleetEntry struct {
 	AcceptedAt string          // "" if the latest touching proposal was somehow never accepted (shouldn't happen via Accept/AcceptFromMerge, kept defensive)
 	Lookup     json.RawMessage // the most recently recorded lookup key for Address, the same one LastLookup returns; nil if none was ever recorded
 
-	// Provider is ubiquex-knowledge/docs/engine/schema.md's own "Amendment: the provider field
-	// returns" (UBI-43), read back the same "most recent wins, falling
-	// back to the shipped create's own recorded value" way Lookup already
-	// is: a KindChange proposal's own Delta.Modifies/Delta.Destroys entry
-	// for Address, if the winning proposal's own latest touch names one
-	// directly, else whichever provider originally created Address (a
-	// later drift_adopt/drift_revert never carries one at all --
-	// core/scan.go's own Modification entries never populate it -- so
-	// falling through here is the common case for any address that's ever
-	// drifted after its own creation, not an edge case). Nil for a
-	// resource this ledger only ever adopted or drift-recorded, or one
-	// created before this amendment -- see ubiquex-knowledge/docs/engine/executor.md's own
-	// "Scan/status/fleet" section for how a caller is expected to handle
-	// that: attribute it to the stack's single provider, or, for a
-	// genuinely multi-provider stack, infer it fresh by type against the
-	// declared set (the same
-	// mechanism core/resolver already uses for a brand-new resource).
+	// Provider is the one that the last change to Address names, or else the
+	// one that created it: a drift_adopt and a drift_revert name none. It is nil
+	// for a resource that was only ever adopted or drift-recorded.
 	Provider *ProviderRef
 }
 
@@ -42,9 +28,7 @@ type FleetEntry struct {
 // canonical address string: one an applied change created, or an adoption
 // recorded, that no applied destroy has removed since (UBI-336). It is the
 // set of addresses FoldState finds, and everything that lists resources
-// lists it. If stack is non-empty, only addresses in that stack are
-// returned; otherwise those of every stack the ledger holds are (one
-// git-local ledger can hold several stacks' proposals).
+// lists it.
 //
 // A resolution.inputs entry does not make an address a resource. A change
 // records one for each data source it read, whether or not it was ever
@@ -54,12 +38,12 @@ type FleetEntry struct {
 // (UBI-349): an applied create, modify or drift_revert, an adoption, or
 // adopted drift. One that was approved and never applied, or whose apply
 // failed or was refused, changed nothing and is not named.
-func (l *Ledger) Fleet(stack string) ([]FleetEntry, error) {
+func (l *Ledger) Fleet() ([]FleetEntry, error) {
 	chain, err := l.Chain()
 	if err != nil {
 		return nil, fmt.Errorf("fleet: %w", err)
 	}
-	resources, err := l.resourcesOverChain(chain, stack)
+	resources, err := l.resourcesOverChain(chain)
 	if err != nil {
 		return nil, fmt.Errorf("fleet: %w", err)
 	}
@@ -73,7 +57,7 @@ func (l *Ledger) Fleet(stack string) ([]FleetEntry, error) {
 			Kind:       r.latest.Kind,
 			ProposalID: r.latest.ID,
 			AcceptedAt: r.acceptedAt(),
-			Lookup:     r.trail.lookup,
+			Lookup:     r.lookup,
 			Provider:   r.provider(),
 		})
 	}
@@ -85,11 +69,11 @@ func (l *Ledger) Fleet(stack string) ([]FleetEntry, error) {
 type ledgerResource struct {
 	addr        Address
 	live        bool
-	latest      *Proposal    // the last one that took effect on it
-	named       *Proposal    // the last change to it while it was live, applied or not. A drift record names none for what it changes
-	createdWith *ProviderRef // the provider of its last applied create
-	destroyedBy string       // the applied destroy that removed it, "" while it is live
-	trail       lookupTrail
+	latest      *Proposal       // the last one that took effect on it
+	named       *Proposal       // the last change to it while it was live, applied or not. A drift record names none for what it changes
+	createdWith *ProviderRef    // the provider of its last applied create
+	destroyedBy string          // the applied destroy that removed it, "" while it is live
+	lookup      json.RawMessage // the last one recorded for it
 }
 
 func (r *ledgerResource) acceptedAt() string {
@@ -112,11 +96,8 @@ func (r *ledgerResource) provider() *ProviderRef {
 // its order (creates, then destroys), so an address is live here exactly
 // when that fold finds it: TestFleet_IsWhatFoldStateFinds.
 //
-// Each trail follows LastLookup's rule (UBI-335): within one proposal, the
-// key its apply recorded for a shipped create or modify, or else the first
-// one its inputs about the resource carry, which is the key from before it
-// was applied.
-func (l *Ledger) resourcesOverChain(chain []*Proposal, stack string) ([]*ledgerResource, error) {
+// Each lookup follows LastLookup's rule (lookupOver).
+func (l *Ledger) resourcesOverChain(chain []*Proposal) ([]*ledgerResource, error) {
 	// known also holds addresses that only an input or a destroy names.
 	known := map[Address]*ledgerResource{}
 	at := func(addr Address) *ledgerResource {
@@ -128,21 +109,15 @@ func (l *Ledger) resourcesOverChain(chain []*Proposal, stack string) ([]*ledgerR
 		return r
 	}
 	for _, p := range chain {
-		for _, in := range p.Resolution.Inputs {
-			if addr, ok := ParseAddress(in.Resource); ok {
-				at(addr).trail.read(in)
-			}
-		}
-		planned := map[Address]bool{}
+		recorded := map[Address]bool{}
 		for _, in := range p.Resolution.Inputs {
 			addr, ok := ParseAddress(in.Resource)
 			if !ok || !in.AboutResource() {
 				continue
 			}
 			r := at(addr)
-			if len(in.Lookup) > 0 && !planned[addr] {
-				r.trail.planned(p, in)
-				planned[addr] = true
+			if p.Kind.recordsLookup() && len(in.Lookup) > 0 && !recorded[addr] {
+				r.lookup, recorded[addr] = in.Lookup, true
 			}
 			if r.live {
 				if p.Kind == KindChange {
@@ -164,7 +139,9 @@ func (l *Ledger) resourcesOverChain(chain []*Proposal, stack string) ([]*ledgerR
 				if !shipped {
 					continue
 				}
-				r.trail.applied(lookup)
+				if len(lookup) > 0 {
+					r.lookup = lookup
+				}
 				if r.live {
 					r.latest = p
 				}
@@ -192,7 +169,9 @@ func (l *Ledger) resourcesOverChain(chain []*Proposal, stack string) ([]*ledgerR
 			}
 			r := at(addr)
 			r.live, r.latest, r.named, r.destroyedBy, r.createdWith = true, p, p, "", createNodeProvider(raw)
-			r.trail.applied(lookup)
+			if len(lookup) > 0 {
+				r.lookup = lookup
+			}
 		}
 		for i := range p.Delta.Destroys {
 			addr := p.Delta.Destroys[i].Address
@@ -211,9 +190,6 @@ func (l *Ledger) resourcesOverChain(chain []*Proposal, stack string) ([]*ledgerR
 	for addr, r := range known {
 		if !r.live && r.destroyedBy == "" {
 			continue // never a resource here
-		}
-		if stack != "" && addr.Stack != stack {
-			continue
 		}
 		// An address no one can write down, such as one whose type holds
 		// a dot, cannot be asked for either.
@@ -254,45 +230,24 @@ func nodeProviderForAddress(p *Proposal, addr Address) *ProviderRef {
 	return nil
 }
 
-// LastLookup returns the most recently recorded lookup key for addr — a
-// shipped create's or shipped modify's own fresh, post-apply lookup takes
-// precedence over a proposal's own resolution.inputs entry (frozen at
-// resolve time, before that same proposal ever shipped), which is only
-// ever a fallback for a not-yet-shipped proposal or a legacy apply record
-// that predates lookup capture entirely. Added for core/resolver (UBI-30,
-// ubiquex-knowledge/docs/engine/schema.md's "Amendment: destroys"): a delta.destroys entry's own
-// resolution.inputs["destroy_target"] requires a Lookup, and a destroy
-// target is, by construction, already-ledgered (ubiquex-knowledge/docs/engine/resolver.md's own
-// resolve-time presence validation) — its lookup key was already recorded
-// when it was first observed/adopted/shipped, so this never derives a new
-// one at need-time (Slice 3's own lesson, reused again). found is false if
-// addr was never given a lookup key at all (an ancient apply record
-// predating UBI-29, with no derivable "id" either) — distinct from "addr
-// was never recorded," which is a FoldState/resolver concern, not this
-// function's.
+// LastLookup returns the lookup last recorded for addr: how the resource there is
+// found. An adoption or a drift_adopt records the one it was read with, and an
+// applied create or modify the one the resource has from then on. A modify can
+// change an attribute that the provider needs to find the resource, so the one
+// from before it won't do (UBI-238).
 //
-// UBI-238: the modify half of this precedence is new. Before this, a
-// modify's own resolution.inputs entry was checked and returned FIRST,
-// unconditionally, for every proposal -- never reaching shippedModifyFold
-// at all, so a modify's own fresh post-apply lookup (core/executor's
-// shipModifyNode, since UBI-238) could never actually surface here. A
-// resource type whose provider-required lookup key includes an attribute
-// a modify can change (see ubiquex-knowledge/records/retired/architecture.md's own "Lookup keys must
-// be derivable from immutable attributes" invariant) would accumulate a
-// lookup frozen at create time forever, and every later freshness check
-// would compare against it -- confirmed live, fake_widget's own
-// degenerate constant "id" forcing its mutable "name" into that role.
+// found is false if none was recorded. A provider can return nothing for a create
+// that would identify the resource (DeriveLookupFromResult).
 //
-// A data source's lookup is never returned for a resource with the same
-// address, nor is one that an earlier plan took from there (UBI-339).
+// A data source's lookup is never returned for a resource with the same address
+// (UBI-339).
 func (l *Ledger) LastLookup(addr Address) (lookup json.RawMessage, found bool, err error) {
 	chain, err := l.Chain()
 	if err != nil {
 		return nil, false, fmt.Errorf("last lookup: %w", err)
 	}
-	trail, err := l.lookupTrailOver(chain, addr)
-	if err != nil {
+	if lookup, err = l.lookupOver(chain, addr); err != nil {
 		return nil, false, fmt.Errorf("last lookup: %w", err)
 	}
-	return trail.lookup, len(trail.lookup) > 0, nil
+	return lookup, len(lookup) > 0, nil
 }

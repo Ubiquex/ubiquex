@@ -136,7 +136,7 @@ func TestFoldState_OverRedactedValues(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateProposal (adopt): %v", err)
 	}
-	if _, err := Accept(l, p); err != nil {
+	if _, err := acceptIn(l, p); err != nil {
 		t.Fatalf("Accept (adopt): %v", err)
 	}
 
@@ -169,7 +169,7 @@ func TestFoldState_OverRedactedValues(t *testing.T) {
 	if !IsRedactedValue(mod.Before["password"]) || !IsRedactedValue(mod.After["password"]) {
 		t.Fatalf("expected both before/after to be $redacted markers, got before=%s after=%s", mod.Before["password"], mod.After["password"])
 	}
-	if _, err := Accept(l, p); err != nil {
+	if _, err := acceptIn(l, p); err != nil {
 		t.Fatalf("Accept (drift): %v", err)
 	}
 
@@ -219,7 +219,7 @@ func TestFoldState_MultiLevelDrift(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateProposal (adopt): %v", err)
 	}
-	if _, err := Accept(l, p); err != nil {
+	if _, err := acceptIn(l, p); err != nil {
 		t.Fatalf("Accept (adopt): %v", err)
 	}
 
@@ -233,7 +233,7 @@ func TestFoldState_MultiLevelDrift(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateProposal (drift 1): %v", err)
 	}
-	if _, err := Accept(l, p); err != nil {
+	if _, err := acceptIn(l, p); err != nil {
 		t.Fatalf("Accept (drift 1): %v", err)
 	}
 
@@ -256,7 +256,7 @@ func TestFoldState_MultiLevelDrift(t *testing.T) {
 	if string(mod.After["versioning"]) != "false" {
 		t.Fatalf("after[versioning] = %s, want false", mod.After["versioning"])
 	}
-	if _, err := Accept(l, p); err != nil {
+	if _, err := acceptIn(l, p); err != nil {
 		t.Fatalf("Accept (drift 2): %v", err)
 	}
 
@@ -297,7 +297,7 @@ func TestLedger_ProposalsForAddress_ChainOrder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateProposal (adopt): %v", err)
 	}
-	if _, err := Accept(l, p1); err != nil {
+	if _, err := acceptIn(l, p1); err != nil {
 		t.Fatalf("Accept (adopt): %v", err)
 	}
 
@@ -311,7 +311,7 @@ func TestLedger_ProposalsForAddress_ChainOrder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateProposal (drift): %v", err)
 	}
-	accepted2, err := Accept(l, p2)
+	accepted2, err := acceptIn(l, p2)
 	if err != nil {
 		t.Fatalf("Accept (drift): %v", err)
 	}
@@ -358,7 +358,7 @@ func TestLedger_LastObservedHash_IsolatedPerAddress(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateProposal a: %v", err)
 	}
-	if _, err := Accept(l, pA); err != nil {
+	if _, err := acceptIn(l, pA); err != nil {
 		t.Fatalf("Accept a: %v", err)
 	}
 

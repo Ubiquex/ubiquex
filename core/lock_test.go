@@ -142,17 +142,18 @@ func TestGitLedgerStore_LockStaleFromKilledProcess(t *testing.T) {
 // accepts" case end to end, through Accept/Append rather than the lock
 // primitive directly: two proposals racing to append against the same
 // ledger must serialize, not corrupt the chain -- exactly one succeeds
-// with parent "", the other must see the moved head and fail with
+// with the same parent, the other must see the moved head and fail with
 // ErrParentMismatch, never a torn/duplicated ledger.lock head file.
 func TestLedgerAppend_TwoConcurrentAccepts(t *testing.T) {
 	ledgerDir := t.TempDir()
 	l := Open(ledgerDir)
 
+	settings := begun(t, l, "payments")
 	newDraft := func(summary string) *Proposal {
 		return &Proposal{
 			SchemaVersion: SchemaVersion,
 			Stack:         "payments",
-			Parent:        "",
+			Parent:        settings,
 			Kind:          KindChange,
 			Intent:        Intent{Summary: summary},
 			Resolution:    Resolution{ResolvedAt: "2026-07-16T00:00:00Z"},
@@ -168,7 +169,7 @@ func TestLedgerAppend_TwoConcurrentAccepts(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			_, err := Accept(l, proposals[i])
+			_, err := acceptIn(l, proposals[i])
 			results[i] = err
 		}(i)
 	}

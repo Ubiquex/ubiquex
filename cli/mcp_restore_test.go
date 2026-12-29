@@ -3,7 +3,6 @@ package cli
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"maps"
 	"net/http"
 	"net/url"
@@ -105,7 +104,6 @@ func radius(p planJSON) [3]int64 {
 
 // TestPlan_ExactlyOneKind: the member that is there says what the plan is.
 // None, both or another one is refused, and so is a call without a summary.
-// The input from before UBI-317 is refused with the new one shown.
 func TestPlan_ExactlyOneKind(t *testing.T) {
 	h := newChangeHarness(t)
 	before := snapshot(t, h.root)
@@ -124,7 +122,6 @@ func TestPlan_ExactlyOneKind(t *testing.T) {
 		"another action":      {obj{"summary": "s", "reconcile": obj{"address": h.addr, "action": "adopt"}}, []string{`keep or undo, got "adopt"`, `"reconcile": {"address"`}},
 		"with a reconcile":    {obj{"summary": "s", "restore": obj{"to": "abcd"}, "reconcile": obj{"address": h.addr, "action": "keep"}}, []string{"restore and reconcile were given", "only one"}},
 		"all three":           {obj{"summary": "s", "change": obj{"resources": resources}, "restore": obj{"to": "abcd"}, "reconcile": obj{"address": h.addr, "action": "keep"}}, []string{"change, restore and reconcile were given"}},
-		"the old input":       {obj{"intent": createWidgetB}, []string{"does not take intent any more", `"summary": `, `"change": {"resources": [...], "destroys": [...]}`, `"restore": {"to": `}},
 		"the old one inside":  {obj{"summary": "s", "change": createWidgetB}, []string{"summary in intent", `"summary": `, `"change": {`}},
 		"another stack's":     {obj{"summary": "s", "change": obj{"stack": "billing", "resources": resources}}, []string{`names stack "billing"`}},
 		"a misspelled member": {obj{"summary": "s", "change": obj{"resource": resources}}, []string{"resource"}},
@@ -317,8 +314,8 @@ func TestPlanRestore_NothingToDo(t *testing.T) {
 }
 
 // TestPlanRestore_ToIsAnIDOrAPrefix: an id or a unique prefix of one of the
-// stack's own proposals, and nothing else. An alias, another stack's id and
-// one that nobody has get the same words.
+// stack's own proposals, and nothing else. Another stack's id and one that nobody
+// has get the same words.
 func TestPlanRestore_ToIsAnIDOrAPrefix(t *testing.T) {
 	h := vaultStack(t)
 	created := vaultApplied(t, h, change("add b", vault("create", obj{"note": "one"})))
@@ -329,59 +326,33 @@ func TestPlanRestore_ToIsAnIDOrAPrefix(t *testing.T) {
 			t.Errorf("%s: %s", to, p.Render)
 		}
 	}
-	writeFile(t, filepath.Join(h.root, ".ubx", "aliases.json"), `{"schema_version": 1, "aliases": {"payments": {"beefcafe": {"head": "`+created+`"}}}}`)
 	pending := h.plan(t, change("change it", vault("modify", obj{"note": "three"}))).ProposalHash
 	other := newChangeHarness(t)
 	others := other.planApproved(t, createWidgetB)
 	words := func(to string) string { return strings.ReplaceAll(h.restoreError(t, to), to, "ID") }
 	nobodys := words(strings.Repeat("0123", 16))
-	for name, to := range map[string]string{"an alias": "beefcafe", "another stack's": others, "a prefix of another stack's": others[:12], "a plan": pending} {
+	for name, to := range map[string]string{"another stack's": others, "a prefix of another stack's": others[:12], "a plan": pending} {
 		if got := words(to); got != nobodys {
 			t.Errorf("%s:\n%s\nand for one that does not exist:\n%s", name, got, nobodys)
 		}
 	}
-	saysAll(t, "the refusal", nobodys, []string{"has no proposal ID", "Aliases are not accepted", "history"})
+	saysAll(t, "the refusal", nobodys, []string{"has no proposal ID", "history"})
 	for _, to := range []string{"", "  ", created[:3]} {
 		saysAll(t, "too short", h.restoreError(t, to), []string{"fewer than 4 characters"})
 	}
 }
 
-// TestRestoreTarget_SharedLedger: in a ledger that holds two stacks, another
-// one's proposals are not found, and don't make a prefix ambiguous. Two of
-// the stack's own do.
-func TestRestoreTarget_SharedLedger(t *testing.T) {
-	l := core.Open(t.TempDir())
-	parent := ""
-	// add appends a proposal of stack whose id begins with prefix.
-	add := func(stack, prefix string) string {
-		t.Helper()
-		for i := 0; ; i++ {
-			p := &core.Proposal{SchemaVersion: core.SchemaVersion, Stack: stack, Parent: parent, Kind: core.KindChange, Intent: core.Intent{Summary: fmt.Sprint(i)},
-				Resolution: core.Resolution{ResolvedAt: "2026-12-20T00:00:00Z"}, CostDelta: core.CostDelta{MonthlyUSD: json.RawMessage(`0`)}}
-			hash, err := core.Hash(p)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if strings.HasPrefix(hash, prefix) {
-				parent = acceptedUnchecked(t, l, p).ID
-				return parent
-			}
-		}
+// TestRestoreTarget_TwoWithOnePrefix: a prefix that two proposals share names
+// neither.
+func TestRestoreTarget_TwoWithOnePrefix(t *testing.T) {
+	dir := t.TempDir()
+	writeTwoProposalsSharingAPrefix(t, dir)
+	l := core.Open(dir)
+	if got, err := restoreTarget(l, "payments", "b2e39"); err != nil || !strings.HasPrefix(got.ID, "b2e39") {
+		t.Errorf("one: %v, %v", got, err)
 	}
-	own := add("payments", "")
-	others := add("billing", own[:minRefLen])
-	if got, err := restoreTarget(l, "payments", own[:minRefLen]); err != nil || got.ID != own {
-		t.Errorf("beside another stack's: %v, %v", got, err)
-	}
-	_, err := restoreTarget(l, "payments", others)
-	_, nobody := restoreTarget(l, "payments", strings.Repeat("0", 64))
-	if err == nil || nobody == nil || strings.ReplaceAll(err.Error(), others, "ID") != strings.ReplaceAll(nobody.Error(), strings.Repeat("0", 64), "ID") {
-		t.Errorf("another stack's: %v\none that does not exist: %v", err, nobody)
-	}
-	second := add("payments", own[:minRefLen])
-	_, err = restoreTarget(l, "payments", own[:minRefLen])
-	if !errors.Is(err, ErrRefAmbiguous) || !strings.Contains(err.Error(), own) || !strings.Contains(err.Error(), second) || strings.Contains(err.Error(), others) {
-		t.Errorf("two of its own: %v", err)
+	if _, err := restoreTarget(l, "payments", "b2e3"); !errors.Is(err, ErrRefAmbiguous) || !strings.Contains(err.Error(), "b2e39") || !strings.Contains(err.Error(), "b2e3c") {
+		t.Errorf("two: %v", err)
 	}
 }
 

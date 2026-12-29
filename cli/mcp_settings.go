@@ -38,6 +38,16 @@ func sameProviders(one, other *Config) bool {
 // approved.
 var errSettingsChanged = errors.New("other settings of the stack were approved while this was planned, and it was planned with the old ones. Nothing was planned. Plan it again")
 
+// checkPlanned is what p has to satisfy once it is worked out, before anything
+// keeps or shows it: its settings are the stack's (checkMadeWith), and it has no
+// login that somebody wrote into a source of the change or of a resource.
+func checkPlanned(cfg *Config, ledger *core.Ledger, p *core.Proposal) error {
+	if err := p.CheckNoCredentials(); err != nil {
+		return err
+	}
+	return checkMadeWith(cfg, ledger, p)
+}
+
 // checkMadeWith refuses p if it was not made with the settings that the stack had
 // where p was made, in the ledger. cfg is what p was made with. If settings are approved after p has
 // taken its place there, it can't be approved any more, and nothing is wrong.
@@ -64,7 +74,7 @@ func settingsID(p *core.Proposal) string {
 // settingsInEffect is what a person or an agent is told about p, which has
 // settings and is approved: whether the stack goes by them.
 func settingsInEffect(ledger *core.Ledger, p *core.Proposal) (string, error) {
-	newest, err := ledger.SettingsOfLedger()
+	newest, err := ledger.Settings()
 	if err != nil {
 		return "", err
 	}

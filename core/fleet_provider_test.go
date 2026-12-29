@@ -38,7 +38,7 @@ func shipChangeCreateWithProviderForTest(t *testing.T, l *Ledger, addr Address, 
 		BlastRadius:   BlastRadius{Creates: 1},
 		Status:        StatusDraft,
 	}
-	accepted, err := Accept(l, p)
+	accepted, err := acceptIn(l, p)
 	if err != nil {
 		t.Fatalf("accept change: %v", err)
 	}
@@ -76,7 +76,7 @@ func TestFleet_Provider_FromShippedCreate(t *testing.T) {
 	result := json.RawMessage(`{"id":"db-main","arn":"arn:aws:rds:us-east-1:1:db:main"}`)
 	shipChangeCreateWithProviderForTest(t, l, addr, result, &ProviderRef{Source: "hashicorp/aws", Version: "6.60.0"})
 
-	entries, err := l.Fleet("")
+	entries, err := l.Fleet()
 	if err != nil {
 		t.Fatalf("Fleet: %v", err)
 	}
@@ -123,11 +123,11 @@ func TestFleet_Provider_FromModify(t *testing.T) {
 		BlastRadius: BlastRadius{Modifies: 1},
 		Status:      StatusDraft,
 	}
-	if _, err := Accept(l, modify); err != nil {
+	if _, err := acceptIn(l, modify); err != nil {
 		t.Fatalf("accept modify: %v", err)
 	}
 
-	entries, err := l.Fleet("")
+	entries, err := l.Fleet()
 	if err != nil {
 		t.Fatalf("Fleet: %v", err)
 	}
@@ -148,11 +148,11 @@ func TestFleet_Provider_NilForAdoptedResource(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateProposal: %v", err)
 	}
-	if _, err := Accept(l, adopt); err != nil {
+	if _, err := acceptIn(l, adopt); err != nil {
 		t.Fatalf("Accept (drift_adopt): %v", err)
 	}
 
-	entries, err := l.Fleet("")
+	entries, err := l.Fleet()
 	if err != nil {
 		t.Fatalf("Fleet: %v", err)
 	}
@@ -193,11 +193,11 @@ func TestFleet_Provider_PersistsThroughLaterDrift(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateProposal: %v", err)
 	}
-	if _, err := Accept(l, drift); err != nil {
+	if _, err := acceptIn(l, drift); err != nil {
 		t.Fatalf("Accept (drift_adopt): %v", err)
 	}
 
-	entries, err := l.Fleet("")
+	entries, err := l.Fleet()
 	if err != nil {
 		t.Fatalf("Fleet: %v", err)
 	}
@@ -243,14 +243,14 @@ func TestFleet_Provider_FromAcceptedUnshippedDestroy(t *testing.T) {
 		BlastRadius: BlastRadius{Destroys: 1},
 		Status:      StatusDraft,
 	}
-	if _, err := Accept(l, destroy); err != nil {
+	if _, err := acceptIn(l, destroy); err != nil {
 		t.Fatalf("accept destroy: %v", err)
 	}
 
 	// Not yet shipped -- FoldState's own tombstone-fold never fires, so
 	// this address is still fully visible in Fleet, now showing the
 	// pending destroy's own (freshly re-inferred) provider.
-	entries, err := l.Fleet("")
+	entries, err := l.Fleet()
 	if err != nil {
 		t.Fatalf("Fleet: %v", err)
 	}

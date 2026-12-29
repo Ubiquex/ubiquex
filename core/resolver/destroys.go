@@ -86,8 +86,7 @@ func destroyAddrSet(byKey map[string]core.Address) map[string]bool {
 // multi-provider stacks" input, threaded through from resolveOnce: each
 // destroy target's own provider is inferred fresh against the currently
 // declared set (by its own Address.Type), never inherited from whichever
-// provider originally created it -- no proposal recorded that historically
-// before this amendment, and trusting stale history over the stack's own
+// provider originally created it -- trusting stale history over the stack's own
 // current declaration would be exactly the silent-drift risk this project
 // exists to catch. destroys[] entries carry no per-entry provider hint
 // (ubiquex-knowledge/docs/engine/schema.md's own amendment scopes that escape hatch to

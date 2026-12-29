@@ -82,7 +82,7 @@ func WalkPinChain(ctx context.Context, p *core.Proposal, scope LedgerScope) ([]P
 			if err != nil {
 				return fmt.Errorf("walk pin chain for %s: %w", in.Resource, err)
 			}
-			neighbor, closeNeighbor, err := scope.OpenNeighbour(ctx, stack, in.LedgerDir, false)
+			neighbor, closeNeighbor, err := scope.OpenNeighbour(ctx, stack, in.LedgerDir)
 			if err != nil {
 				return fmt.Errorf("walk pin chain for %s: %w", in.Resource, err)
 			}

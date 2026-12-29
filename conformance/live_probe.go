@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ubiquex/ubiquex/core"
+	"github.com/ubiquex/ubiquex/internal/ledgertest"
 	"github.com/ubiquex/ubiquex/provider"
 )
 
@@ -172,7 +173,7 @@ func ProbeDriftLive(ctx context.Context, l *core.Ledger, cfg LiveReadProbeConfig
 	if err != nil {
 		return nil, fmt.Errorf("generate adopt proposal: %w", err)
 	}
-	if _, err := core.Accept(l, proposal); err != nil {
+	if _, err := ledgertest.Accept(l, proposal); err != nil {
 		return nil, fmt.Errorf("accept adopt: %w", err)
 	}
 

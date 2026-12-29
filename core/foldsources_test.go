@@ -42,7 +42,7 @@ func adoptWithSourcesForTest(t *testing.T, l *Ledger, addr Address, state json.R
 	if err != nil {
 		t.Fatal(err)
 	}
-	accepted, err := Accept(l, &Proposal{
+	accepted, err := acceptIn(l, &Proposal{
 		SchemaVersion: SchemaVersion,
 		Stack:         addr.Stack,
 		Parent:        head,
@@ -79,7 +79,7 @@ func shipDeclaredModifyForTest(t *testing.T, l *Ledger, addr Address, before, af
 	if err != nil {
 		t.Fatal(err)
 	}
-	accepted, err := Accept(l, &Proposal{
+	accepted, err := acceptIn(l, &Proposal{
 		SchemaVersion: SchemaVersion,
 		Stack:         addr.Stack,
 		Parent:        head,
@@ -141,7 +141,7 @@ func acceptDriftAdoptForTest(t *testing.T, l *Ledger, addr Address, before, afte
 	if err != nil {
 		t.Fatal(err)
 	}
-	accepted, err := Accept(l, &Proposal{
+	accepted, err := acceptIn(l, &Proposal{
 		SchemaVersion: SchemaVersion,
 		Stack:         addr.Stack,
 		Parent:        head,

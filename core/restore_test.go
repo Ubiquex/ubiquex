@@ -66,13 +66,6 @@ func TestVerifyPlan_RestoreTarget(t *testing.T) {
 			}
 		})
 	}
-	t.Run("another stack's", func(t *testing.T) {
-		l, _ := ledger(t)
-		other := adoptForTest(t, l, Address{Stack: "billing", Type: "fake_widget", Name: "a"}, json.RawMessage(`{"name":"x"}`))
-		if err := l.VerifyPlan(restoreOf(t, l, other), nil); !errors.Is(err, ErrDisagreesWithLedger) {
-			t.Errorf("got %v", err)
-		}
-	})
 }
 
 // TestVerifyPlan_RestoreTargetAppliedSince: a draft that says its target

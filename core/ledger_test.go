@@ -16,7 +16,7 @@ func TestLedger_AcceptAppendAndRead(t *testing.T) {
 	l := Open(dir)
 
 	p := sampleProposal()
-	accepted, err := Accept(l, p)
+	accepted, err := acceptIn(l, p)
 	if err != nil {
 		t.Fatalf("Accept: %v", err)
 	}
@@ -63,7 +63,7 @@ func TestLedger_GenesisRequiresEmptyParent(t *testing.T) {
 	p := sampleProposal()
 	p.Parent = "0000000000000000000000000000000000000000000000000000000000000000" // 68 chars: not a real parent, but a fresh ledger's head is "" either way
 
-	if _, err := Accept(l, p); !errors.Is(err, ErrParentMismatch) {
+	if _, err := acceptIn(l, p); !errors.Is(err, ErrParentMismatch) {
 		t.Fatalf("got %v, want ErrParentMismatch", err)
 	}
 }
@@ -73,14 +73,14 @@ func TestLedger_ParentMismatchRejected(t *testing.T) {
 	l := Open(dir)
 
 	first := sampleProposal()
-	if _, err := Accept(l, first); err != nil {
+	if _, err := acceptIn(l, first); err != nil {
 		t.Fatalf("Accept(first): %v", err)
 	}
 
 	second := sampleProposal()
 	second.Intent.Summary = "a second, unrelated change"
-	second.Parent = "" // stale: should be first's ID by now
-	if _, err := Accept(l, second); !errors.Is(err, ErrParentMismatch) {
+	second.Parent = first.Parent // stale: should be first's ID by now
+	if _, err := acceptIn(l, second); !errors.Is(err, ErrParentMismatch) {
 		t.Fatalf("got %v, want ErrParentMismatch", err)
 	}
 }
@@ -90,7 +90,7 @@ func TestLedger_ChainedAcceptSucceeds(t *testing.T) {
 	l := Open(dir)
 
 	first := sampleProposal()
-	acceptedFirst, err := Accept(l, first)
+	acceptedFirst, err := acceptIn(l, first)
 	if err != nil {
 		t.Fatalf("Accept(first): %v", err)
 	}
@@ -98,7 +98,7 @@ func TestLedger_ChainedAcceptSucceeds(t *testing.T) {
 	second := sampleProposal()
 	second.Intent.Summary = "a second, unrelated change"
 	second.Parent = acceptedFirst.ID
-	acceptedSecond, err := Accept(l, second)
+	acceptedSecond, err := acceptIn(l, second)
 	if err != nil {
 		t.Fatalf("Accept(second): %v", err)
 	}
@@ -117,7 +117,7 @@ func TestLedger_DuplicateProposalRejected(t *testing.T) {
 	l := Open(dir)
 
 	p := sampleProposal()
-	accepted, err := Accept(l, p)
+	accepted, err := acceptIn(l, p)
 	if err != nil {
 		t.Fatalf("Accept: %v", err)
 	}
@@ -278,7 +278,7 @@ func TestAccept_RejectsAlreadyAccepted(t *testing.T) {
 	p := sampleProposal()
 	p.ID = "already-has-an-id"
 
-	if _, err := Accept(l, p); !errors.Is(err, ErrAlreadyAccepted) {
+	if _, err := acceptIn(l, p); !errors.Is(err, ErrAlreadyAccepted) {
 		t.Fatalf("got %v, want ErrAlreadyAccepted", err)
 	}
 }
@@ -288,7 +288,7 @@ func TestAccept_RejectsAlreadyAccepted(t *testing.T) {
 func TestLedger_ReadRefusesAlteredEntry(t *testing.T) {
 	dir := t.TempDir()
 	l := Open(dir)
-	accepted, err := Accept(l, sampleProposal())
+	accepted, err := acceptIn(l, sampleProposal())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -332,7 +332,7 @@ func TestLedger_ReadRefusesAlteredEntry(t *testing.T) {
 func TestLedger_ReadRefusesRewrittenIDField(t *testing.T) {
 	dir := t.TempDir()
 	l := Open(dir)
-	accepted, err := Accept(l, sampleProposal())
+	accepted, err := acceptIn(l, sampleProposal())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -360,7 +360,7 @@ func TestLedger_ReadRefusesNewerFormatEntry(t *testing.T) {
 
 	dir := t.TempDir()
 	l := Open(dir)
-	accepted, err := Accept(l, sampleProposal())
+	accepted, err := acceptIn(l, sampleProposal())
 	if err != nil {
 		t.Fatal(err)
 	}

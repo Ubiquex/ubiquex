@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ubiquex/ubiquex/core"
+	"github.com/ubiquex/ubiquex/internal/ledgertest"
 )
 
 // --- fakeApplierPool: a real multi-entry ApplierPool, for hermetic tests
@@ -331,7 +332,7 @@ func TestShip_PerProviderFreshness_OneProviderDriftsOtherDoesNot(t *testing.T) {
 		BlastRadius: core.BlastRadius{Modifies: 2},
 		Status:      core.StatusDraft,
 	}
-	p, err := core.Accept(l, draft)
+	p, err := ledgertest.Accept(l, draft)
 	if err != nil {
 		t.Fatalf("accept: %v", err)
 	}

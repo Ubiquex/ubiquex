@@ -138,11 +138,11 @@ func loadServedSet(serve []string, parts serverParts, warnOut io.Writer) (*serve
 }
 
 // loadServedStacks resolves each value of --serve. A stack has its name from the
-// settings in its ledger, or else from what the ledger has, since that name is the only handle an agent gets. One whose ledger has
+// settings in its ledger, since that name is the only handle an agent gets. One whose ledger has
 // nothing in it is new. It has the name that --serve gives it, and one
 // can be without until it is planned (mcp_new_stack.go). Two ledgers naming the same
-// stack are refused rather than one silently shadowing the other, and so is any
-// ledger that holds more than its one stack (checkServedLedgers).
+// stack are refused rather than one silently shadowing the other, and so are two
+// names for one ledger (checkServedLedgers).
 //
 // No message has a value of --serve as it was given: an address can have a login.
 func loadServedStacks(serve []string, parts serverParts, warnOut io.Writer) (*servedStacks, error) {
@@ -153,7 +153,6 @@ func loadServedStacks(serve []string, parts serverParts, warnOut io.Writer) (*se
 		if err != nil {
 			return nil, fmt.Errorf("--serve: %w", err)
 		}
-		at.noteConfigFile(warnOut)
 		name, err := nameFromLedger(context.Background(), at, parts)
 		switch {
 		case given != "" && name != "" && given != name:
@@ -302,41 +301,6 @@ func realPath(p string) string {
 	return abs
 }
 
-// ownProposals is the proposals in ps that are stack's own, in order. A
-// git-local ledger's address lookup also finds another stack's proposal
-// that only read the resource through a $cross (UBI-333).
-func ownProposals(ps []*core.Proposal, stack string) []*core.Proposal {
-	var own []*core.Proposal
-	for _, p := range ps {
-		if p.Stack == stack {
-			own = append(own, p)
-		}
-	}
-	return own
-}
-
-// readStackProposal reads a proposal an MCP call or the approval page
-// names by id, if it is stack's. One git-local ledger can hold several
-// stacks' proposals, and an id is a name like any other: it resolves
-// among the named stack's proposals or is refused (ADR 0010's 2026-12-24
-// amendment, UBI-332). An id that is another stack's gets the error of
-// one that is nobody's, word for word, so it does not say which it was.
-// An entry altered after it was written keeps core.ErrLedgerEntryAltered,
-// whoever's it was: its stack field is as untrusted as the rest of it.
-//
-// core.Ledger.Read itself stays unscoped: the CLI, where a person names
-// the ledger, reads any proposal in it.
-func readStackProposal(ledger *core.Ledger, stack, id string) (*core.Proposal, error) {
-	p, err := ledger.Read(id)
-	if err != nil && !errors.Is(err, core.ErrProposalNotFound) {
-		return nil, err
-	}
-	if err != nil || p.Stack != stack {
-		return nil, fmt.Errorf("stack %s has no proposal %s: %w", stack, id, core.ErrProposalNotFound)
-	}
-	return p, nil
-}
-
 // secrets are the ones that the stack declares, for one use of its providers.
 func (st *stackInCall) secrets() *stackSecrets {
 	return newStackSecrets(st.Cfg, st.set.parts.Secrets)
@@ -413,7 +377,7 @@ const stacksToolDescription = "List the stacks this server serves, with each one
 	"ledger is the directory that has the stack's ledger, or its address in a remote store, and either is read the same way from any stack here. It never contains credentials: any in the address that this server was given are left out. root is that directory too, and a ledger in a remote store has none. " +
 	"A $cross in a plan may read only these stacks, each from its own ledger, and a pending plan whose cross-stack pin names any other stack or ledger cannot be approved. " +
 	"The one exception: a destroy also reads the ledgers this stack's own settings list as known_dependents, only to refuse a destroy that would orphan something there. " +
-	"A stack is served only from a ledger that holds that stack and no other. If a stack's ledger comes to hold another stack's proposals, every call that opens it is refused, " +
+	"A ledger is one stack's. If another stack's ledger comes to be where one of these is served from, every call that opens it is refused, " +
 	"and so is a $cross or pin that reads it; no tool can change that, so tell the person who runs this server. " +
 	"A stack with new set to true has nothing in its ledger yet, and next says how it begins: plan with settings comes first, and until a human has approved that every other tool refuses it in the same words. " +
 	"Its name is empty if nobody has said one: the stack in that plan names it, for good once it is approved. Nothing is written to its ledger before that. " +
@@ -442,7 +406,7 @@ func registerStacksTool(server *mcp.Server, served *servedStacks) {
 		}
 		for _, name := range names {
 			st := served.named(name)
-			ledger, closeLedger, err := st.openLedgerToFold(ctx)
+			ledger, closeLedger, err := st.openLedger(ctx)
 			if err != nil {
 				return nil, nil, fmt.Errorf("stack %s: %w", name, err)
 			}
@@ -468,7 +432,7 @@ func stackEntry(ledger *core.Ledger, st *servedStack, includeDestroyed bool) (*s
 	if err != nil {
 		return nil, err
 	}
-	addresses, err := ledger.AddressesAt(head, st.Name, includeDestroyed)
+	addresses, err := ledger.AddressesAt(head, includeDestroyed)
 	if err != nil {
 		return nil, err
 	}
@@ -517,7 +481,7 @@ func registerStateTool(server *mcp.Server, served *servedStacks) {
 			"It can be another version than the one in the stack's settings now, which is what schema answers from. An adopted resource has none until a change to it is approved. summary.proposals_total counts every proposal the stack has recorded, so a stack with no live " +
 			"resources can still have a history: if it has proposals and no resources, call history to see what happened. Reads the ledger only; it never contacts a provider, so it cannot say whether live " +
 			"infrastructure still matches. For that, call scan. The state is what ubx last recorded. An attribute that the provider does not return is there as ubx sent it, and nothing has checked it since. " +
-			"A sensitive value is returned as a fingerprint. That includes one an older ubx recorded in the clear, once a scan or plan of this stack has found it; until then it is returned as stored.",
+			"A sensitive value is returned as a fingerprint. That includes one that the ledger holds in the clear, because somebody typed it into a plan file, or the provider's schema did not call the attribute sensitive then, once a scan or plan of this stack has found it; until then it is returned as stored.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in stateToolInput) (*mcp.CallToolResult, any, error) {
 		st, err := served.get(ctx, in.Stack)
 		if err != nil {
@@ -539,7 +503,7 @@ func registerStateTool(server *mcp.Server, served *servedStacks) {
 		if addr.Stack != st.Name {
 			return nil, nil, fmt.Errorf("address %s belongs to stack %q, not %q", in.Address, addr.Stack, st.Name)
 		}
-		ledger, closeLedger, err := st.openLedgerToFold(ctx)
+		ledger, closeLedger, err := st.openLedger(ctx)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -551,7 +515,7 @@ func registerStateTool(server *mcp.Server, served *servedStacks) {
 		if !found {
 			return nil, nil, fmt.Errorf("stack %s holds no live resource at %s. Call stacks to see the addresses it does hold", st.Name, in.Address)
 		}
-		fleet, err := ledger.Fleet(st.Name)
+		fleet, err := ledger.Fleet()
 		if err != nil {
 			return nil, nil, err
 		}
@@ -642,7 +606,7 @@ func registerSchemaTool(server *mcp.Server, served *servedStacks) {
 		}
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		defer cancel()
-		ledger, closeLedger, err := served.openLedgerToFold(ctx)
+		ledger, closeLedger, err := served.openLedger(ctx)
 		if err != nil {
 			return nil, nil, err
 		}

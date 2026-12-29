@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ubiquex/ubiquex/core"
+	"github.com/ubiquex/ubiquex/internal/ledgertest"
 )
 
 // seedLedgerWithLookup mirrors seedLedger (above) but also records a
@@ -48,7 +49,7 @@ func seedLedgerWithLookup(t *testing.T, l *core.Ledger, addr core.Address, state
 		CostDelta: core.CostDelta{MonthlyUSD: json.RawMessage(`0`)},
 		Status:    core.StatusDraft,
 	}
-	if _, err := core.Accept(l, p); err != nil {
+	if _, err := ledgertest.Accept(l, p); err != nil {
 		t.Fatalf("seed ledger: accept: %v", err)
 	}
 }
@@ -115,7 +116,7 @@ func acceptApplied(t *testing.T, l *core.Ledger, p *core.Proposal, addrs ...core
 		}
 		results[addr] = state
 	}
-	accepted, err := core.Accept(l, p)
+	accepted, err := ledgertest.Accept(l, p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +132,7 @@ func applied(t *testing.T, l *core.Ledger, p *core.Proposal, results map[core.Ad
 	}
 	const at = "2026-12-26T00:00:00Z"
 	for addr, result := range results {
-		rec.Resources = append(rec.Resources, &core.ResourceApply{Address: addr, Transitions: []core.Transition{{State: core.ResourceApplied, At: at}}, ProviderResult: result})
+		rec.Resources = append(rec.Resources, &core.ResourceApply{Address: addr, Transitions: []core.Transition{{State: core.ResourceApplied, At: at}}, ProviderResult: result, Lookup: core.DeriveLookupFromResult(result, nil)})
 	}
 	if _, err := l.SealApply(rec, core.ApplySummary{Outcome: "applied", StartedAt: at, FinishedAt: at, ResourcesApplied: 1}); err != nil {
 		t.Fatal(err)
@@ -492,7 +493,7 @@ func recordUnrelatedDriftAdopt(t *testing.T, l *core.Ledger, addr core.Address) 
 		CostDelta: core.CostDelta{MonthlyUSD: json.RawMessage(`0`)},
 		Status:    core.StatusDraft,
 	}
-	if _, err := core.Accept(l, p); err != nil {
+	if _, err := ledgertest.Accept(l, p); err != nil {
 		t.Fatalf("recordUnrelatedDriftAdopt: accept: %v", err)
 	}
 }
@@ -565,7 +566,7 @@ func TestResolve_CrossStackOrphanCheck_Refused(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve cross-stack consumer: %v", err)
 	}
-	if _, err := core.Accept(neighbor, crossResolved); err != nil {
+	if _, err := ledgertest.Accept(neighbor, crossResolved); err != nil {
 		t.Fatalf("accept cross-stack consumer: %v", err)
 	}
 

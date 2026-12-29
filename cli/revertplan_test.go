@@ -98,6 +98,7 @@ func TestRevertPlan_RejectsUnacceptedProposal(t *testing.T) {
 	p := &core.Proposal{
 		SchemaVersion: core.SchemaVersion,
 		Stack:         "s",
+		Parent:        begun(t, ledger, "s"),
 		Kind:          core.KindDriftRevert,
 		Intent:        core.Intent{Summary: "x"},
 		Resolution:    core.Resolution{ResolvedAt: "2026-07-11T00:00:00Z"},

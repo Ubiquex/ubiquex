@@ -36,15 +36,11 @@ func checkVersion(raw []byte, now, lastBefore int64, newer error) error {
 	return ErrLedgerFromBefore
 }
 
-// CheckVersion refuses l if its newest entry is one that this ubx does not read:
-// from before v0.1.0, or of a newer ubx. It is for what works on a ledger without
-// reading its entries.
+// CheckVersion refuses l if it is from before v0.1.0, or has an entry of a newer
+// ubx. It is for what works on a ledger without reading its entries, and says
+// nothing about one that is damaged.
 func (l *Ledger) CheckVersion() error {
-	head, err := l.Head()
-	if err != nil || head == "" {
-		return nil // no entry says a version
-	}
-	if _, err = l.Read(head); errors.Is(err, ErrLedgerFromBefore) || errors.Is(err, ErrLedgerEntryNewerFormat) {
+	if _, err := l.Chain(); errors.Is(err, ErrLedgerFromBefore) || errors.Is(err, ErrLedgerEntryNewerFormat) {
 		return err
 	}
 	return nil

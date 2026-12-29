@@ -286,7 +286,6 @@ func TestMCPApply_DescriptionClaimsAreTested(t *testing.T) {
 		{"the stored page the human was shown still hashes to the acceptance's rendered_hash", "TestMCPApply_RefusesRewrittenRenderedHash"},
 		{"what the change says is there now agrees with the ledger as it was when the change was planned", "TestMCPApply_RefusesAPlanThatDisagreesWithTheLedger"},
 		{"the lookup that finds it, its observed_hash, the before values of a modify or the state of a destroy", "TestMCPApply_RefusesAPlanThatDisagreesWithTheLedger"},
-		{"the lookup that finds it", "TestMCPApply_RefusesADataSourcesLookup"},
 		{"as it was when the change was planned", "TestMCPApply_ResumesWhatWentThrough"},
 		{"and its provider source, unless the ledger recorded no provider or the stack no longer declares that one", "TestPlan_ProviderSourceIsTheLedgers"},
 		{"The ledger has to hold the resource as live", "TestMCPApply_RefusesAPlanThatDisagreesWithTheLedger"},
@@ -324,7 +323,7 @@ func TestMCPApply_DescriptionClaimsAreTested(t *testing.T) {
 		t.Fatal("apply is not listed")
 	}
 	var sources strings.Builder
-	for _, f := range []string{"mcp_apply_verify_test.go", "mcp_change_test.go", "mcp_one_stack_test.go", "datasource_lookup_test.go", "plan_agrees_test.go", "interrupted_apply_test.go", "apply_in_order_test.go", "mcp_cancel_test.go", "slow_apply_test.go"} {
+	for _, f := range []string{"mcp_apply_verify_test.go", "mcp_change_test.go", "mcp_one_stack_test.go", "plan_agrees_test.go", "interrupted_apply_test.go", "apply_in_order_test.go", "mcp_cancel_test.go", "slow_apply_test.go"} {
 		b, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)

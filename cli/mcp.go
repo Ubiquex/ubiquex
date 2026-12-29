@@ -46,7 +46,7 @@ const (
 		"Without --serve, the ledger that " + ledgerVariable + " names, or else the working directory, if it holds .ubx/. " +
 		"Every tool sees only the served stacks: none takes a path, and a $cross or cross-stack pin outside them is refused. " +
 		"The one exception is a destroy's known_dependents check, which reads what a served stack's own settings list. " +
-		"A stack is served only from a ledger that holds that stack and no other: the server does not start on a ledger several stacks share, or if two stacks named have one ledger, and refuses a call if a ledger becomes shared later. ubx verify and ubx stats read such a ledger"
+		"A ledger is one stack's: the server does not start if two names are for one, and it refuses a call if another stack's ledger is there later"
 )
 
 func newMCPCmd() *cobra.Command {
@@ -129,11 +129,9 @@ are, at the registry and in the releases of ubx's schemas. The stack keeps the n
 gives it. To say the name here, or to start several new stacks at once, use
 --serve payments=~/stacks/payments. The server does not start if the ledger there has another name.
 
-A stack is served only from a ledger that holds that stack and no other. A git-local ledger can hold
-several stacks' proposals in one chain; the server exits non-zero before the handshake if a served one
-does, or if two of the served stacks have the same ledger. It checks again each time a tool or the
-approval page opens a ledger, and refuses the call if the ledger has become shared since. ubx verify and
-ubx stats still read a shared ledger.
+A ledger is one stack's. The server exits non-zero before the handshake if two of the served stacks
+have the same ledger. It looks at whose ledger it is each time a tool or the approval page opens one,
+and refuses the call if another stack's is there now.
 
 Every tool sees only the served stacks. None takes a path; a $cross in plan may read only a served
 stack, from that stack's own ledger, and is refused, before anything is resolved, when it names any
@@ -159,8 +157,7 @@ No tool takes a path to a stack. A stack's settings are its providers, the names
 known dependents and where its Kubernetes audit log is. They are in its ledger and nowhere else, and each call reads
 them there: settings that a human approves count from the next call on, without a restart, and a call
 goes by the same ones from its beginning to its end. apply reads them once no other apply can run.
-A ledger without settings, as an older ubx left it, still has its history and its state. schema, scan and
-every plan but the one for its settings wait until those are approved.
+A new stack has none: schema, scan and every plan but the one for its settings wait until those are approved.
 
 The value of a secret in the settings comes from this server's environment, from UBX_SECRET_<NAME>.
 

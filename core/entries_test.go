@@ -1,7 +1,6 @@
 package core
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -221,7 +220,7 @@ func TestCreate_MisspelledKeyIsRefused(t *testing.T) {
 				t.Errorf("%s: %v, want %q", name, err, want)
 			}
 		}
-		if _, err := Accept(l, p); !errors.Is(err, ErrMisspelledKey) {
+		if _, err := acceptIn(l, p); !errors.Is(err, ErrMisspelledKey) {
 			t.Errorf("Accept, %s: %v", wrong, err)
 		}
 	}
@@ -232,29 +231,6 @@ func TestCreate_MisspelledKeyIsRefused(t *testing.T) {
 		t.Error(err)
 	}
 
-	// One that is in a ledger already, as an older ubx accepted it.
-	old := propose(strings.Replace(good, `"config":`, `"Config":`, 1))
-	var err error
-	if old.ID, err = Hash(old); err != nil {
-		t.Fatal(err)
-	}
-	data, err := json.Marshal(old)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx := context.Background()
-	if err := l.store.WriteProposalIfAbsent(ctx, old.ID, data); err != nil {
-		t.Fatal(err)
-	}
-	if err := l.store.AdvanceHead(ctx, "", old.ID); err != nil {
-		t.Fatal(err)
-	}
-	if chain, err := l.Chain(); err != nil || len(chain) != 1 || string(chain[0].Delta.Creates[0]) != string(old.Delta.Creates[0]) {
-		t.Errorf("reading it back: %d entries, %v", len(chain), err)
-	}
-	if err := l.VerifyPlan(old, nil); !errors.Is(err, ErrMisspelledKey) {
-		t.Errorf("applying it: %v", err)
-	}
 }
 
 func TestUnappliedChanges(t *testing.T) {

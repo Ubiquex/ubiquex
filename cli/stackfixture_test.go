@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
@@ -54,11 +55,36 @@ func runInstead(t *testing.T, path string) {
 func withSettings(t *testing.T, dir, stack string, change ...func(*core.StackSettings)) {
 	t.Helper()
 	l := ledgerAt(t, dir)
-	if has, err := l.SettingsOfLedger(); err != nil {
+	if has, err := l.Settings(); err != nil {
 		t.Fatal(err)
 	} else if has == nil {
 		recordSettings(t, l, stack, change...)
 	}
+}
+
+// begun gives l settings of stack if there is nothing in it, and returns its head.
+func begun(t *testing.T, l *core.Ledger, stack string) string {
+	t.Helper()
+	head, err := l.Head()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if head == "" {
+		recordSettings(t, l, stack)
+		if head, err = l.Head(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return head
+}
+
+// acceptAfter is core.Accept, after begun if p has no parent.
+func acceptAfter(t *testing.T, l *core.Ledger, p *core.Proposal) (*core.Proposal, error) {
+	t.Helper()
+	if p.Parent == "" {
+		p.Parent = begun(t, l, p.Stack)
+	}
+	return core.Accept(l, p)
 }
 
 // recordSettings has a person approve settings of stack with the fake provider,
@@ -202,7 +228,7 @@ func connectServed(t *testing.T, served *servedStacks) *mcp.ClientSession {
 	return session
 }
 
-// writeConfig writes a config file as an older ubx read it, in dir.
+// writeConfig writes the file that `ubx sdk gen` reads, in dir.
 func writeConfig(t *testing.T, dir, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Join(dir, ".ubx"), 0o755); err != nil {
@@ -220,4 +246,18 @@ func errText(err error) string {
 		return ""
 	}
 	return err.Error()
+}
+
+// saidOn runs ubx, and gives what it wrote on each of the two.
+func saidOn(t *testing.T, args ...string) (stdout, stderr string, err error) {
+	t.Helper()
+	ensureFakeProviderStateDir(t)
+	var out, errs bytes.Buffer
+	root := NewRootCmd()
+	root.SetOut(&out)
+	root.SetErr(&errs)
+	root.SetIn(strings.NewReader(""))
+	root.SetArgs(args)
+	err = root.Execute()
+	return out.String(), errs.String(), err
 }

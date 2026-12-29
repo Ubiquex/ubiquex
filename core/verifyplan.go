@@ -24,8 +24,7 @@ var ErrDisagreesWithLedger = errors.New("this proposal disagrees with the ledger
 // Compared for every resource it modifies or destroys, which the ledger must
 // hold as live:
 //
-//   - The lookup, with the one the ledger recorded. This also refuses a
-//     plan from before UBI-339 that copied a data source's lookup.
+//   - The lookup, with the one the ledger recorded.
 //   - The observed_hash, with that of the recorded state.
 //   - The state a destroy carries, or the before values of a modify, with
 //     the recorded state.
@@ -70,12 +69,11 @@ var ErrDisagreesWithLedger = errors.New("this proposal disagrees with the ledger
 // A reconcile has to do what it says it does (checkReconcile). A restore has to name a proposal that its stack had then, and a draft of one
 // what has become of it (checkRestore).
 //
-// A ledger that has settings is one stack's. New settings have to say what the
-// ledger does about the ones before, and may not leave out a provider that a live
+// New settings have to say what the ledger does about the ones before, and may not leave out a provider that a live
 // resource needs (checkSettings, UBI-382).
 //
-// CheckOwnStack and CheckEntries are part of it, because a proposal may have
-// been accepted before Validate made those two checks.
+// CheckOwnStack and CheckEntries are part of it, because Validate has not seen a
+// draft yet when somebody is about to be shown it.
 //
 // Every resolution input about the target is compared, so two that
 // disagree with each other are refused.
@@ -426,7 +424,7 @@ func (l *Ledger) disagreements(chain []*Proposal, p *Proposal, t planTarget, sta
 	if !fold.Found {
 		return []string{"the ledger holds no live resource there"}, nil
 	}
-	trail, err := l.lookupTrailOver(chain, t.addr)
+	lookup, err := l.lookupOver(chain, t.addr)
 	if err != nil {
 		return nil, err
 	}
@@ -442,7 +440,6 @@ func (l *Ledger) disagreements(chain []*Proposal, p *Proposal, t planTarget, sta
 		if in.Resource != target {
 			continue
 		}
-		trail.read(in)
 		if in.AboutResource() {
 			inputs = append(inputs, in)
 			destroyTarget = destroyTarget || in.Kind == "destroy_target"
@@ -453,7 +450,7 @@ func (l *Ledger) disagreements(chain []*Proposal, p *Proposal, t planTarget, sta
 	}
 
 	// What a scan has just read is compared with p's other inputs only.
-	lookup, hash := trail.lookup, stateHash
+	hash := stateHash
 	if p.Kind == KindDriftRevert || p.Kind == KindDriftAdopt {
 		hash = inputs[0].ObservedHash
 	}
@@ -472,8 +469,6 @@ func (l *Ledger) disagreements(chain []*Proposal, p *Proposal, t planTarget, sta
 	for _, in := range inputs {
 		if len(lookup) == 0 && p.Kind != KindDriftAdopt {
 			say("the ledger has no lookup for the resource")
-		} else if trail.misdirected(in.Lookup) && p.Kind != KindDriftAdopt {
-			say("its lookup is a data source's lookup, for a data source with the same address")
 		} else if len(lookup)+len(in.Lookup) > 0 && !SameLookup(in.Lookup, lookup) {
 			say("its lookup differs")
 		}

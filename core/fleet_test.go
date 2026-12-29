@@ -8,7 +8,7 @@ import (
 
 func TestFleet_EmptyLedger(t *testing.T) {
 	l := Open(t.TempDir())
-	entries, err := l.Fleet("")
+	entries, err := l.Fleet()
 	if err != nil {
 		t.Fatalf("Fleet: %v", err)
 	}
@@ -23,11 +23,11 @@ func TestFleet_LatestProposalWinsPerAddress(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateProposal: %v", err)
 	}
-	if _, err := Accept(l, adopt); err != nil {
+	if _, err := acceptIn(l, adopt); err != nil {
 		t.Fatalf("Accept (drift_adopt): %v", err)
 	}
 
-	entries, err := l.Fleet("")
+	entries, err := l.Fleet()
 	if err != nil {
 		t.Fatalf("Fleet: %v", err)
 	}
@@ -54,66 +54,6 @@ func TestFleet_LatestProposalWinsPerAddress(t *testing.T) {
 	}
 }
 
-func TestFleet_MultiStack(t *testing.T) {
-	dir := t.TempDir()
-	l := Open(dir)
-
-	// Two different stacks, sharing the same ledger directory --
-	// ubiquex-knowledge/records/retired/architecture.md's confirmed (not assumed) finding that this
-	// chains correctly since GenerateProposal always reads the live head.
-	fpPayments := &fakeProvider{state: json.RawMessage(`{"id":"a","tags":{"env":"prod"}}`)}
-	addrPayments := Address{Stack: "payments", Type: "aws_s3_bucket", Name: "a"}
-	resPayments, err := RunScan(context.Background(), fpPayments, l, ScanRequest{Address: addrPayments, CurrentState: json.RawMessage(`{"id":"a"}`)})
-	if err != nil {
-		t.Fatalf("RunScan (payments): %v", err)
-	}
-	proposalPayments, err := GenerateProposal(l, "payments", resPayments)
-	if err != nil {
-		t.Fatalf("GenerateProposal (payments): %v", err)
-	}
-	if _, err := Accept(l, proposalPayments); err != nil {
-		t.Fatalf("Accept (payments): %v", err)
-	}
-
-	fpNetwork := &fakeProvider{state: json.RawMessage(`{"id":"b","tags":{"env":"prod"}}`)}
-	addrNetwork := Address{Stack: "network", Type: "aws_s3_bucket", Name: "b"}
-	resNetwork, err := RunScan(context.Background(), fpNetwork, l, ScanRequest{Address: addrNetwork, CurrentState: json.RawMessage(`{"id":"b"}`)})
-	if err != nil {
-		t.Fatalf("RunScan (network): %v", err)
-	}
-	proposalNetwork, err := GenerateProposal(l, "network", resNetwork)
-	if err != nil {
-		t.Fatalf("GenerateProposal (network): %v", err)
-	}
-	if _, err := Accept(l, proposalNetwork); err != nil {
-		t.Fatalf("Accept (network): %v", err)
-	}
-
-	all, err := l.Fleet("")
-	if err != nil {
-		t.Fatalf("Fleet(\"\"): %v", err)
-	}
-	if len(all) != 2 {
-		t.Fatalf("got %d entries across both stacks, want 2", len(all))
-	}
-
-	onlyPayments, err := l.Fleet("payments")
-	if err != nil {
-		t.Fatalf("Fleet(\"payments\"): %v", err)
-	}
-	if len(onlyPayments) != 1 || onlyPayments[0].Address != addrPayments {
-		t.Fatalf("Fleet(\"payments\") = %+v, want exactly [%+v]", onlyPayments, addrPayments)
-	}
-
-	onlyNetwork, err := l.Fleet("network")
-	if err != nil {
-		t.Fatalf("Fleet(\"network\"): %v", err)
-	}
-	if len(onlyNetwork) != 1 || onlyNetwork[0].Address != addrNetwork {
-		t.Fatalf("Fleet(\"network\") = %+v, want exactly [%+v]", onlyNetwork, addrNetwork)
-	}
-}
-
 func TestFleet_SortedByAddress(t *testing.T) {
 	dir := t.TempDir()
 	l := Open(dir)
@@ -129,12 +69,12 @@ func TestFleet_SortedByAddress(t *testing.T) {
 		if err != nil {
 			t.Fatalf("GenerateProposal (%s): %v", name, err)
 		}
-		if _, err := Accept(l, p); err != nil {
+		if _, err := acceptIn(l, p); err != nil {
 			t.Fatalf("Accept (%s): %v", name, err)
 		}
 	}
 
-	entries, err := l.Fleet("")
+	entries, err := l.Fleet()
 	if err != nil {
 		t.Fatalf("Fleet: %v", err)
 	}
@@ -168,16 +108,10 @@ func TestFleet_SkipsUnparseableAddressString(t *testing.T) {
 		},
 		Status: StatusAccepted,
 	}
-	id, err := Hash(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p.ID = id
-	if err := l.Append(p); err != nil {
-		t.Fatal(err)
-	}
+	begun(t, l, p.Stack)
+	putIn(t, l, p)
 
-	entries, err := l.Fleet("")
+	entries, err := l.Fleet()
 	if err != nil {
 		t.Fatalf("Fleet: %v", err)
 	}

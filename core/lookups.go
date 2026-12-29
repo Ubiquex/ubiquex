@@ -79,84 +79,27 @@ func decodeAsWritten(raw json.RawMessage) (v any, err error) {
 	return v, err
 }
 
-// lookupTrail follows one address along the chain, oldest proposal first:
-// the lookup last recorded for the resource there, and every lookup a data
-// source at the same address was read with.
-type lookupTrail struct {
-	lookup json.RawMessage
-	reads  []json.RawMessage
+// recordsLookup reports whether accepting a proposal of kind k records the
+// lookups of its inputs. An adoption and a drift_adopt say how someone found a
+// resource. Every other kind repeats what the ledger has (VerifyPlan), and its
+// apply records what the resource has from then on.
+func (k ProposalKind) recordsLookup() bool {
+	return k == KindAdoption || k == KindDriftAdopt
 }
 
-// misdirected reports whether a planned lookup is a data source's and not
-// the resource's. Before UBI-339 LastLookup returned a data source's
-// lookup for a resource with the same address, and a plan copied it.
-//
-// A plan that is right cannot be mistaken for one. It copies the lookup
-// the ledger had for the resource, so the two differ only if the ledger
-// has recorded another since, and then the plan is out of date.
-func (t *lookupTrail) misdirected(planned json.RawMessage) bool {
-	if SameLookup(planned, t.lookup) {
-		return false
-	}
-	for _, read := range t.reads {
-		if SameLookup(planned, read) {
-			return true
-		}
-	}
-	return false
-}
-
-func (t *lookupTrail) read(in ResolutionInput) {
-	if in.Kind == inputKindDataSource && len(in.Lookup) > 0 {
-		t.reads = append(t.reads, in.Lookup)
-	}
-}
-
-// planned takes the lookup in, p's input about the resource, carries. An
-// adoption and a drift_adopt say how someone found the resource, so theirs
-// is new. One that p copied from a data source is left out all the same,
-// unless p is an adoption: that may well be of the object a data source
-// read before.
-//
-// A change or a drift_revert has nothing new to say. It copies the lookup
-// the ledger had, and one that differs is a plan edited by hand
-// (VerifyPlan), which a ledger from before UBI-345 can hold. So a ledger
-// that holds such a proposal still gives the resource's own.
-func (t *lookupTrail) planned(p *Proposal, in ResolutionInput) {
-	switch {
-	case len(in.Lookup) == 0:
-		return
-	case p.Kind == KindAdoption:
-	case t.misdirected(in.Lookup):
-		return
-	case p.Kind != KindDriftAdopt && len(t.lookup) > 0:
-		return
-	}
-	t.lookup = in.Lookup
-}
-
-// applied takes the lookup an apply recorded, if it recorded one.
-func (t *lookupTrail) applied(lookup json.RawMessage) {
-	if len(lookup) > 0 {
-		t.lookup = lookup
-	}
-}
-
-// lookupTrailOver follows addr over chain. Within one proposal a later
-// step wins: its input, its applied modify, its applied create.
-func (l *Ledger) lookupTrailOver(chain []*Proposal, addr Address) (lookupTrail, error) {
-	var t lookupTrail
+// lookupOver is the lookup last recorded for addr over chain, oldest proposal
+// first. Within one proposal a later step wins: its input, its applied modify,
+// its applied create.
+func (l *Ledger) lookupOver(chain []*Proposal, addr Address) (json.RawMessage, error) {
+	var lookup json.RawMessage
 	target := addr.String()
 	for _, p := range chain {
-		for _, in := range p.Resolution.Inputs {
-			if in.Resource == target {
-				t.read(in)
-			}
-		}
-		for _, in := range p.Resolution.Inputs {
-			if in.Resource == target && in.AboutResource() && len(in.Lookup) > 0 {
-				t.planned(p, in)
-				break
+		if p.Kind.recordsLookup() {
+			for _, in := range p.Resolution.Inputs {
+				if in.Resource == target && in.AboutResource() && len(in.Lookup) > 0 {
+					lookup = in.Lookup
+					break
+				}
 			}
 		}
 		if !p.Kind.NeedsApply() {
@@ -166,26 +109,26 @@ func (l *Ledger) lookupTrailOver(chain []*Proposal, addr Address) (lookupTrail, 
 			if p.Delta.Modifies[i].Target != addr {
 				continue
 			}
-			lookup, shipped, err := l.shippedModifyFold(p.ID, addr)
+			applied, _, err := l.shippedModifyFold(p.ID, addr)
 			if err != nil {
-				return t, err
+				return nil, err
 			}
-			if shipped {
-				t.applied(lookup)
+			if len(applied) > 0 {
+				lookup = applied
 			}
 		}
 		for _, raw := range p.Delta.Creates {
 			if a, ok := createNodeAddress(raw); !ok || a != addr || !isChangeCreateNode(raw) {
 				continue
 			}
-			_, lookup, _, shipped, err := l.shippedCreateFold(p.ID, addr)
+			_, applied, _, _, err := l.shippedCreateFold(p.ID, addr)
 			if err != nil {
-				return t, err
+				return nil, err
 			}
-			if shipped {
-				t.applied(lookup)
+			if len(applied) > 0 {
+				lookup = applied
 			}
 		}
 	}
-	return t, nil
+	return lookup, nil
 }

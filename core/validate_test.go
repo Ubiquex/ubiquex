@@ -184,7 +184,7 @@ func TestAccept_RejectsInvalidProposalBeforeHashing(t *testing.T) {
 	p.Delta.Modifies = []Modification{modificationFor(addr)}
 	// Missing resolution.inputs entry for the modification.
 
-	_, err := Accept(l, p)
+	_, err := acceptIn(l, p)
 	if !errors.Is(err, ErrInvalidProposal) {
 		t.Fatalf("got %v, want ErrInvalidProposal", err)
 	}

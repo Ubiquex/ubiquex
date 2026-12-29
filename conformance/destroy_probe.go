@@ -8,6 +8,7 @@ import (
 
 	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/core/executor"
+	"github.com/ubiquex/ubiquex/internal/ledgertest"
 	"github.com/ubiquex/ubiquex/provider"
 )
 
@@ -151,7 +152,7 @@ func probeAdopt(ctx context.Context, l *core.Ledger, salt []byte, timeout time.D
 	if err != nil {
 		return fmt.Errorf("generate adopt proposal: %w", err)
 	}
-	if _, err := core.Accept(l, proposal); err != nil {
+	if _, err := ledgertest.Accept(l, proposal); err != nil {
 		return fmt.Errorf("accept adopt: %w", err)
 	}
 	return nil
@@ -190,7 +191,7 @@ func acceptDestroyProposal(l *core.Ledger, addr core.Address, state, lookup json
 		BlastRadius: core.BlastRadius{Destroys: 1},
 		Status:      core.StatusDraft,
 	}
-	return core.Accept(l, p)
+	return ledgertest.Accept(l, p)
 }
 
 // destroyLiedOutcome is the exact, literal ReconciliationAttempt.Outcome

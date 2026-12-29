@@ -182,15 +182,7 @@ func (c *markerCheck) walk(v interface{}, p place) {
 
 // literal refuses a string like "$ref:payments.aws_vpc.main.id". In JSON it has
 // to have an address, because a document can have a text that starts like that.
-// An older ubx listed what a stack has as "@payments.aws_vpc.main.id", for a
-// document that ubx no longer reads.
 func (c *markerCheck) literal(s string, p place) {
-	if rest, is := strings.CutPrefix(s, "@"); is {
-		if parts := strings.Split(rest, "."); len(parts) > 3 && c.knows(parts[1]) {
-			c.say(p, ErrMarkerStringLiteral, "a string that starts with \"@\" is not a reference. Write %s", c.refForm(p.shows(rest)))
-		}
-		return
-	}
 	for _, key := range markerKeys {
 		rest, is := strings.CutPrefix(s, key+":")
 		if !is {

@@ -125,26 +125,15 @@ func proposeFirstSettings(cmd *cobra.Command, at ledgerPlace, name string, sourc
 		return err
 	}
 	defer closeLedger()
-	has, err := ledger.SettingsOfLedger()
+	has, err := ledger.Settings()
 	if err != nil {
 		return err
 	}
 	if has != nil {
 		return fmt.Errorf("the ledger at %s has the settings of stack %q already. To change them, start `ubx mcp --serve %s` and have an agent plan it", at, has.Stack, at.arg())
 	}
-	others, err := stacksIn(ledger)
-	if err != nil {
+	if err := checkNewRoot(at); err != nil {
 		return err
-	}
-	if len(others) == 0 {
-		if err := checkNewRoot(at); err != nil {
-			return err
-		}
-	}
-	for _, other := range others {
-		if other != name {
-			return fmt.Errorf("the ledger at %s has proposals of stack %q, so it can't be the ledger of %q. A ledger is one stack's", at, other, name)
-		}
 	}
 	inTerminal := isTerminal(cmd.InOrStdin())
 	if !inTerminal && at.remote() && outFile == "" {

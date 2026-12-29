@@ -38,8 +38,7 @@ var noChannelError = errors.New("this server serves no stacks, so nothing can be
 // hash this server did not make is not pending whether or not a file is
 // there for it (ADR 0012). Every check `ubx ship` runs on a plan before its
 // approval runs here before a human is asked to approve, so a page can
-// never offer something that could not then ship. A hash that is another
-// stack's is not pending here, exactly as one that is nobody's (UBI-332).
+// never offer something that could not then ship.
 func pendingLookup(served *servedStacks) approval.Lookup {
 	return func(ctx context.Context, stack, hash string) (*approval.Pending, error) {
 		st, err := served.find(ctx, stack)
@@ -53,9 +52,9 @@ func pendingLookup(served *servedStacks) approval.Lookup {
 		if err != nil {
 			return nil, err
 		}
-		if p, err := readStackProposal(ledger, st.Name, hash); err == nil {
+		if p, err := ledger.Read(hash); err == nil {
 			pending := &approval.Pending{Ledger: ledger, Close: closeLedger, Accepted: p, Awaited: st.waits.awaited(hash)}
-			if p.Kind == core.KindSettings && p.Settings != nil {
+			if p.Kind == core.KindSettings {
 				if pending.Effect, err = settingsInEffect(ledger, p); err != nil {
 					closeLedger()
 					return nil, err
@@ -200,11 +199,11 @@ var planToolDescription = "Propose a change to a served stack. This is the one p
 	"A destroy waits until what refers to the resource is destroyed, or changed so that it does not refer to it. " +
 	"If something in the stack that the change leaves alone would refer to nothing after a destroy, the plan is refused and names it and the attribute. Destroy it too, or modify it in the same change. " +
 	"A depends_on counts as well, until one of the two is destroyed or a change that destroys the one modifies the other. " +
-	"This goes by what the ledger recorded. A change that an older ubx planned has it only for resources of the same change, so a destroy can miss one from before. " +
+	"This goes by what the ledger recorded, so a value that was typed instead of taken with $ref does not count. " +
 	"A depends_on on a resource that is there already is recorded too, and render says so under the one that needs it. " +
 	"If a resource that a value was taken from with $ref, or that a depends_on names, is destroyed after the plan was made, or has another value there, the plan is refused at approval and by apply. " +
 	"restore takes the stack back to what its ledger had at restore.to: what was there then and is gone is created, what differs is modified, and what was added since is destroyed. " +
-	"restore.to is one of this stack's own proposals, by its id or a unique prefix of it. Aliases are not accepted, and another stack's id is refused in the same words as one that does not exist. " +
+	"restore.to is one of this stack's own proposals, by its id or a unique prefix of it. Another stack's id is refused in the same words as one that does not exist. " +
 	"What the stack had then counts only changes that took effect: one that failed or was never applied has no part in it. The ledger's order counts, which is the order of approval: a change approved before restore.to is part of it even if it was applied later. " +
 	"The settings of the stack are not restored: it works with the providers that the stack has now, and if the settings have changed since restore.to, render says so. " +
 	"A restore needs a declared secret for every sensitive attribute it has to set, because the ledger keeps the name it was set from and never the value. " +
@@ -290,7 +289,6 @@ func renamedNext(renamed []string) string {
 }
 
 func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval.Channel) {
-	server.AddReceivingMiddleware(refuseOldPlanInput)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "plan",
 		Description: planToolDescription,
@@ -341,7 +339,7 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 		if err != nil {
 			return nil, nil, fmt.Errorf("plan: %w", err)
 		}
-		if err := checkMadeWith(st.Cfg, ledger, p); err != nil {
+		if err := checkPlanned(st.Cfg, ledger, p); err != nil {
 			return nil, nil, fmt.Errorf("plan: %w", err)
 		}
 		hash, err := core.Hash(p)
@@ -399,7 +397,7 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 
 		unapplied, err := ledger.UnappliedChanges(p, st.providers())
 		if p.Settings != nil {
-			unapplied, err = ledger.StoppedChanges(st.Name, st.providers(), declaredProviders(after))
+			unapplied, err = ledger.StoppedChanges(st.providers(), declaredProviders(after))
 		}
 		if err != nil {
 			return nil, nil, fmt.Errorf("plan: %w", err)
@@ -615,7 +613,7 @@ func registerApplyTool(server *mcp.Server, served *servedStacks, channel approva
 		// walk. The view lives for this call only.
 		ledger := opened.Operation()
 
-		p, err := readStackProposal(ledger, st.Name, in.ProposalHash)
+		p, err := ledger.Read(in.ProposalHash)
 		if errors.Is(err, core.ErrProposalNotFound) {
 			return nil, nil, notApprovedError(ctx, st, channel, in.ProposalHash)
 		}
@@ -666,6 +664,10 @@ func registerApplyTool(server *mcp.Server, served *servedStacks, channel approva
 
 // applyProposal applies p, whose turn it is, and returns what the call does.
 func applyProposal(ctx context.Context, served *servedStack, ledger *core.Ledger, p *core.Proposal, out applyJSON, running *runningApply) (any, error) {
+	// Before the lock, which makes files.
+	if err := ledger.CheckVersion(); err != nil {
+		return nil, fmt.Errorf("not applied: %w", err)
+	}
 	// One apply of a stack at a time (UBI-353), and what follows is read
 	// with the lock held.
 	ledger, release, err := ledger.LockApply()
@@ -912,7 +914,7 @@ func servedPlanDeclined(served *servedStacks) approval.Decline {
 			return err
 		}
 		defer closeLedger()
-		if _, err := readStackProposal(ledger, st.Name, hash); err == nil {
+		if _, err := ledger.Read(hash); err == nil {
 			return approval.ErrAlreadyApproved
 		} else if !errors.Is(err, core.ErrProposalNotFound) {
 			return err

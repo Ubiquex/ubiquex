@@ -105,7 +105,7 @@ func TestMCPScan_SaysWhoMadeTheDrift(t *testing.T) {
 			if got := p.Intent.Sources; len(got) != 1 || got[0].Kind != tt.source.Kind || got[0].Reason != tt.source.Reason || got[0].Backend != tt.source.Backend {
 				t.Errorf("it records %+v, want %+v", got, tt.source)
 			}
-			accepted, err := core.Accept(core.Open(root), p)
+			accepted, err := acceptAfter(t, core.Open(root), p)
 			if err != nil {
 				t.Fatal(err)
 			}

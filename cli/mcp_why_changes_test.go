@@ -59,7 +59,7 @@ func appendDelta(t *testing.T, root string, kind core.ProposalKind, d core.Delta
 	for _, d := range d.Destroys {
 		p.Resolution.Inputs = append(p.Resolution.Inputs, core.ResolutionInput{Kind: "destroy_target", Resource: d.Address.String(), ObservedHash: "sha256:01", Lookup: json.RawMessage(`{"id":"b"}`)})
 	}
-	if _, err := core.Accept(core.Open(root), p); err != nil {
+	if _, err := acceptAfter(t, core.Open(root), p); err != nil {
 		t.Fatal(err)
 	}
 	return ledgerHead(t, root)
@@ -265,22 +265,6 @@ func TestMCPWhy_CreateThatNeverHappened(t *testing.T) {
 	}
 }
 
-// TestNeverCreated_OnlyTheNamedStacksProposals: MCP refuses a ledger that
-// holds two stacks (ADR 0011), so the filter is tested directly. A
-// proposal of another stack that creates the address is not mentioned.
-func TestNeverCreated_OnlyTheNamedStacksProposals(t *testing.T) {
-	root := t.TempDir()
-	p := stackChange("billing", "", "x")
-	p.Delta.Creates = []json.RawMessage{widgetNode("a", `{"name":"a"}`)}
-	acceptedUnchecked(t, core.Open(root), p)
-	for stack, want := range map[string]bool{"payments": false, "billing": true} {
-		err := neverCreated(core.Open(root), &servedStack{Name: stack}, paymentsAddr("fake_widget", "a"))
-		if (err != nil) != want {
-			t.Errorf("as %s: %v", stack, err)
-		}
-	}
-}
-
 // TestMCPWhy_ApprovedOnThePageIsNotApplied is the same through the gate: a
 // human approved, and nobody has called apply.
 func TestMCPWhy_ApprovedOnThePageIsNotApplied(t *testing.T) {
@@ -464,7 +448,7 @@ func TestMCPWhy_ADataSourceIsNotTheResource(t *testing.T) {
 	adopted := ledgerHead(t, root)
 	p := stackChange("payments", adopted, "b")
 	p.Resolution.Inputs = []core.ResolutionInput{{Kind: "data_source", Resource: a.String(), ObservedHash: "sha256:01"}}
-	if _, err := core.Accept(core.Open(root), p); err != nil {
+	if _, err := acceptAfter(t, core.Open(root), p); err != nil {
 		t.Fatal(err)
 	}
 	h := serveLedger(t, root, "payments")

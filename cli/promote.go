@@ -107,6 +107,10 @@ directory for plans, so --out says where the plan goes.`,
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}
 			}
 			defer closeSource()
+			// A proposal is read alone. What it is in has to be sound too.
+			if _, err := sourceLedger.Chain(); err != nil {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}
+			}
 
 			p, err := readProposal(sourceLedger, args[0])
 			if err != nil {
@@ -123,9 +127,6 @@ directory for plans, so --out says where the plan goes.`,
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}
 			}
 
-			if target != sourceAt {
-				target.noteConfigFile(cmd.ErrOrStderr())
-			}
 			targetLedger, closeTarget, targetCfg, err := openStackAt(ctx, target, "")
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: target: %w", err)}
@@ -181,7 +182,7 @@ directory for plans, so --out says where the plan goes.`,
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}
 			}
-			if err := checkMadeWith(targetCfg, targetLedger, np); err != nil {
+			if err := checkPlanned(targetCfg, targetLedger, np); err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}
 			}
 

@@ -39,7 +39,7 @@ func scanAdopts(ledger *core.Ledger, addr core.Address, lookupGiven bool) (bool,
 	if !lookupGiven {
 		return false, nil
 	}
-	fleet, err := ledger.Fleet(addr.Stack)
+	fleet, err := ledger.Fleet()
 	if err != nil {
 		return false, err
 	}
@@ -98,7 +98,7 @@ func (l scanLook) run(cmd *cobra.Command, st *styler, opened *core.Ledger) error
 // report is what the scan tool answers for the same resources. unsalted is
 // that a sensitive attribute couldn't be compared, for want of the salt.
 func (l scanLook) report(ctx context.Context, ledger *core.Ledger) (report *scanServedJSON, unsalted bool, err error) {
-	fleet, err := ledger.Fleet(l.stack)
+	fleet, err := ledger.Fleet()
 	if err != nil {
 		return nil, false, err
 	}
@@ -139,7 +139,7 @@ func (l scanLook) report(ctx context.Context, ledger *core.Ledger) (report *scan
 // never held.
 func (l scanLook) targets(ledger *core.Ledger, fleet []core.FleetEntry) (targets []scanTarget, known bool, err error) {
 	if l.one != (core.Address{}) {
-		addresses, err := ledger.Addresses(l.stack, true)
+		addresses, err := ledger.Addresses(true)
 		if err != nil {
 			return nil, false, err
 		}

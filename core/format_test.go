@@ -35,7 +35,7 @@ func TestLedger_AnotherVersion(t *testing.T) {
 		}
 		dir := t.TempDir()
 		l := Open(dir)
-		p, err := Accept(l, sampleProposal())
+		p, err := acceptIn(l, sampleProposal())
 		if err != nil {
 			t.Fatal(err)
 		}

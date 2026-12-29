@@ -74,18 +74,18 @@ func (l *Ledger) UnappliedChanges(p *Proposal, stack StackProviders) ([]Unapplie
 	return out, nil
 }
 
-// StoppedChanges lists what approved changes of stack would still do, and no
+// StoppedChanges lists what approved changes of the stack would still do, and no
 // apply will any more once the stack has the providers after instead of before:
 // they were planned with one that it then has in another version, or not at all.
 // They are oldest first.
-func (l *Ledger) StoppedChanges(stack string, before, after StackProviders) ([]UnappliedChange, error) {
+func (l *Ledger) StoppedChanges(before, after StackProviders) ([]UnappliedChange, error) {
 	chain, err := l.Chain()
 	if err != nil {
 		return nil, fmt.Errorf("stopped changes: %w", err)
 	}
 	var out []UnappliedChange
 	for _, p := range chain {
-		if p.Stack != stack || !p.Kind.NeedsApply() {
+		if !p.Kind.NeedsApply() {
 			continue
 		}
 		if err := l.VerifyPlan(p, before); refusesPlan(err) {

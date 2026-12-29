@@ -677,7 +677,7 @@ func TestGoBy_HasAllOfTheSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	from, err := s.ledger().SettingsOfLedger()
+	from, err := s.ledger().Settings()
 	if err != nil || from == nil {
 		t.Fatal(from, err)
 	}

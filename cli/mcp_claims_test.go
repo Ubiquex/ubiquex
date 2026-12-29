@@ -122,7 +122,7 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"why", "changed_outside_ubx on one means that ubx did not set it: somebody changed it there, that record found it, and what was approved is keeping it", "TestReconcile_Keep"},
 		{"plan", "what was there then and is gone is created, what differs is modified, and what was added since is destroyed", "TestPlanRestore_AcrossSeveralChanges"},
 		{"plan", "restore.to is one of this stack's own proposals, by its id or a unique prefix of it", "TestPlanRestore_ToIsAnIDOrAPrefix"},
-		{"plan", "Aliases are not accepted, and another stack's id is refused in the same words as one that does not exist", "TestPlanRestore_ToIsAnIDOrAPrefix"},
+		{"plan", "Another stack's id is refused in the same words as one that does not exist", "TestPlanRestore_ToIsAnIDOrAPrefix"},
 		{"plan", "What the stack had then counts only changes that took effect: one that failed or was never applied has no part in it", "TestPlanRestore_OnlyWhatTookEffect"},
 		{"plan", "a change approved before restore.to is part of it even if it was applied later", "TestPlanRestore_LedgerOrderCounts"},
 		{"plan", "A restore needs a declared secret for every sensitive attribute it has to set", "TestPlanRestore_SecretsAreSetByTheirNames"},
@@ -142,7 +142,7 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"plan", "If something in the stack that the change leaves alone would refer to nothing after a destroy, the plan is refused and names it and the attribute", "TestPlanDestroy_OnlyTheFirstIsRefused"},
 		{"plan", "Destroy it too, or modify it in the same change", "TestPlanDestroy_AttributesThatStillRefer"},
 		{"plan", "A depends_on counts as well, until one of the two is destroyed or a change that destroys the one modifies the other", "TestPlanDestroy_DependsOnAlone"},
-		{"plan", "A change that an older ubx planned has it only for resources of the same change, so a destroy can miss one from before", "TestPlanDestroy_OldLedger"},
+		{"plan", "This goes by what the ledger recorded, so a value that was typed instead of taken with $ref does not count", "TestPlanDestroy_ATypedValueIsNoReference"},
 		{"plan", "A depends_on on a resource that is there already is recorded too", "TestPlanDestroy_DependsOnOneThatWasThere"},
 		{"plan", "and render says so under the one that needs it", "TestPlan_SaysWhatItDependsOn"},
 		{"plan", "is destroyed after the plan was made, or has another value there, the plan is refused at approval and by apply", "TestPlan_SourceChangedBeforeApproval"},
@@ -174,7 +174,7 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"history", "or settings, a change of the stack's own settings, which touches no resource", "TestSettings_ApprovedOnThePage"},
 		{"plan", "The settings of the stack are not restored: it works with the providers that the stack has now, and if the settings have changed since restore.to, render says so", "TestSettings_ARestoreKeepsThem"},
 		{"why", "A sensitive value is returned as a fingerprint", "TestMCPWhy_ChangesAreAsRecorded"},
-		{"why", "one an older ubx recorded in the clear, once a scan or plan of this stack has found it", "TestClear_NothingShowsWhatTheLedgerHoldsInClear"},
+		{"why", "one that the ledger holds in the clear, because somebody typed it into a plan file, or the provider's schema did not call the attribute sensitive then, once a scan or plan of this stack has found it", "TestClear_NothingShowsWhatTheLedgerHoldsInClear"},
 		{"why", "until then it is returned as stored", "TestMCPWhy_ChangesAreAsRecorded"},
 		{"state", "provider, the source and version of the provider that the ledger recorded with the last change approved for that resource", "TestMCPState_RecordedProvider"},
 		{"state", "One of ubx's own has the name that the stack gives it as its source, and schema says where its schema is from", "TestPlan_RecordsThePinnedVersion"},
@@ -196,14 +196,13 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"state", "The state is what ubx last recorded", "TestMCPState_LeavesDriftToScan"},
 		{"state", "An attribute that the provider does not return is there as ubx sent it, and nothing has checked it since", "TestScan_AnUnreturnedChangeIsNotSeen"},
 		{"state", "A sensitive value is returned as a fingerprint", "TestSecrets_EveryKind"},
-		{"state", "one an older ubx recorded in the clear, once a scan or plan of this stack has found it", "TestClear_NothingShowsWhatTheLedgerHoldsInClear"},
-		{"state", "one an older ubx recorded in the clear, once a scan or plan of this stack has found it", "TestClear_APlanFindsItToo"},
+		{"state", "one that the ledger holds in the clear, because somebody typed it into a plan file, or the provider's schema did not call the attribute sensitive then, once a scan or plan of this stack has found it", "TestClear_NothingShowsWhatTheLedgerHoldsInClear"},
+		{"state", "one that the ledger holds in the clear, because somebody typed it into a plan file, or the provider's schema did not call the attribute sensitive then, once a scan or plan of this stack has found it", "TestClear_APlanFindsItToo"},
 		{"state", "until then it is returned as stored", "TestMCPWhy_ChangesAreAsRecorded"},
 		{"why", "attributes_omitted on a change is how many attributes were left out", "TestMCPWhy_OmittedValuesAreCounted"},
 		{"why", "records_omitted lists the ids of an address's older records that were left out", "TestMCPWhy_OmittedRecordsAreNamed"},
 		{"why", "On a broken chain the verdict is failed and there are no records", "TestMCPWhy_BrokenChainIsFailed"},
 		{"history", "what the proposal changed, with the values before and after", "TestMCPWhy_ChangesCreateModifyDestroy"},
-		{"history", "Returns only the named stack's proposals, and total counts only those", "TestServedHistory_OnlyTheNamedStacksProposals"},
 		{"history", "Reads the stack's ledger only; it never contacts a provider", "TestMCPHistory_NeverContactsAProvider"},
 		{"history", "writes nothing", "TestMCPHistory_WritesNothing"},
 		{"apply", "A proposal_hash that is another stack's is refused before any provider is started", "TestMCPApply_AnotherStacksProposalIsRefused"},
@@ -348,9 +347,9 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"stacks", "each from its own ledger", "TestMCPPlan_CrossReadsAStackOnlyFromItsOwnLedger"},
 		{"stacks", "a pending plan whose cross-stack pin names any other stack or ledger cannot be approved", "TestMCPApproval_PlanWithAForeignPinIsRefused"},
 		{"stacks", "a pending plan whose cross-stack pin names any other stack or ledger cannot be approved", "TestMCP_PinReadsAStackOnlyFromItsOwnLedger"},
-		{"stacks", "A stack is served only from a ledger that holds that stack and no other", "TestMCPStartup_SharedLedgerIsRefusedBeforeTheHandshake"},
-		{"stacks", "If a stack's ledger comes to hold another stack's proposals, every call that opens it is refused", "TestMCP_EveryToolRefusesASharedLedger"},
-		{"stacks", "and so is a $cross or pin that reads it", "TestMCP_NeighbourWithASharedLedgerIsRefused"},
+		{"stacks", "A ledger is one stack's", "TestAppend_MisplacedEntry"},
+		{"stacks", "If another stack's ledger comes to be where one of these is served from, every call that opens it is refused", "TestMCP_EveryToolRefusesAnotherStacksLedger"},
+		{"stacks", "and so is a $cross or pin that reads it", "TestMCP_NeighbourWithAnotherStacksLedgerIsRefused"},
 		{"plan", "A sensitive attribute is set by naming a secret that the stack's settings declare", "TestResolve_SecretReferences"},
 		{"plan", "The schema tool lists the names. To have another one, propose it with settings", "TestPlanSettings_OneAfterTheOther"},
 		{"plan", "its value comes from the environment of this server, from UBX_SECRET_<NAME>", "TestMCPSettings_ASecretOfAProvider"},
@@ -416,10 +415,8 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"--serve", "none takes a path", "TestMCP_LedgerDirIsNeverHonoured"},
 		{"--serve", "a $cross or cross-stack pin outside them is refused", "TestMCPPlan_CrossToAnUnservedStackIsRefused"},
 		{"--serve", "a $cross or cross-stack pin outside them is refused", "TestMCPApproval_PlanWithAForeignPinIsRefused"},
-		{"--serve", "the server does not start on a ledger several stacks share", "TestMCPStartup_SharedLedgerIsRefusedBeforeTheHandshake"},
-		{"--serve", "or if two stacks named have one ledger", "TestMCPStartup_TwoRootsWithOneLedgerAreRefused"},
-		{"--serve", "refuses a call if a ledger becomes shared later", "TestMCP_EveryToolRefusesASharedLedger"},
-		{"--serve", "ubx verify and ubx stats read such a ledger", "TestCLI_ReadsASharedLedger"},
+		{"--serve", "the server does not start if two names are for one", "TestMCPStartup_TwoRootsWithOneLedgerAreRefused"},
+		{"--serve", "refuses a call if another stack's ledger is there later", "TestMCP_EveryToolRefusesAnotherStacksLedger"},
 		{"--serve", "a destroy's known_dependents check", "TestMCPPlan_KnownDependentsExceptionOnlyRefusesAnOrphaningDestroy"},
 	}
 
@@ -604,11 +601,11 @@ func TestMCPState_NeverContactsAProvider(t *testing.T) {
 func TestMCPState_RecordedProvider(t *testing.T) {
 	root := t.TempDir()
 	l := core.Open(root)
+	recordSettings(t, l, "payments", with(terraform("fake/widget", "0.3.0")))
 	created := core.Address{Stack: "payments", Type: "fake_widget", Name: "created"}
 	adopted := core.Address{Stack: "payments", Type: "fake_widget", Name: "adopted"}
 	shipFakeWidgetCreate(t, l, created, "w-1")
 	adoptForTestCLI(t, l, adopted, json.RawMessage(`{"id":"w-2","name":"b"}`))
-	withSettings(t, root, "payments", with(terraform("fake/widget", "0.3.0")))
 	h := newChangeHarnessFor(t, root, "")
 	recorded := func(args map[string]any, want *core.ProviderRef) {
 		t.Helper()
@@ -628,7 +625,7 @@ func TestMCPState_RecordedProvider(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := core.Accept(l, &core.Proposal{
+		if _, err := acceptAfter(t, l, &core.Proposal{
 			SchemaVersion: core.SchemaVersion, Stack: "payments", Parent: head, Kind: core.KindChange,
 			Intent: core.Intent{Summary: "with a newer provider"},
 			Delta: core.Delta{Modifies: []core.Modification{{
@@ -730,28 +727,6 @@ const billingEntry = `{
   "acceptance": {"method": "local", "approvers": ["roozbeh"], "accepted_at": "2026-08-01T09:05:00Z"},
   "status": "accepted"
 }`
-
-// TestStackProposalCount_CountsOnlyTheStack: on a ledger holding two
-// stacks, the count behind state's proposals_total is the named stack's.
-// MCP refuses such a ledger (ADR 0011), so the filter is tested directly.
-func TestStackProposalCount_CountsOnlyTheStack(t *testing.T) {
-	root, _ := servedFixtureStack(t)
-	h := newChangeHarnessFor(t, root, "")
-	var st stateJSON
-	callToolJSON(t, h.session, "state", map[string]any{"stack": "payments"}, &st)
-	if st.Summary.ProposalsTotal != 2 {
-		t.Errorf("proposals_total: state %d, want 2", st.Summary.ProposalsTotal)
-	}
-
-	writeHandWrittenEntry(t, root, strings.Replace(billingEntry, "PARENT", ledgerHead(t, root), 1), "2026-08-01T09:06:00Z", "invoice")
-	chain, err := core.Open(root).Chain()
-	if err != nil || len(chain) != 3 {
-		t.Fatalf("fixture: want a three-proposal, two-stack chain, got %d (%v)", len(chain), err)
-	}
-	if got := stackProposalCount(chain, "payments"); got != 2 {
-		t.Errorf("payments' count is %d, want 2: the billing proposal is not payments'", got)
-	}
-}
 
 // UBI-328, ADR 0010's 2026-12-20 amendment: an agent never names an
 // executable. No tool takes a provider_path, source, provider_version or
@@ -857,12 +832,12 @@ func TestMCP_ProviderComesFromTheSettings(t *testing.T) {
 // one, and nothing is written, not even the salt.
 func TestMCP_StackWithNoProviderIsRefused(t *testing.T) {
 	for says, prepare := range map[string]func(root string){
-		"Call plan with settings first":         func(root string) { copyLedgerFromBefore(t, root) },
+		"its settings come first":               func(root string) {},
 		"the stack's settings have no provider": func(root string) { recordSettings(t, core.Open(root), "payments", with()) },
 	} {
 		root := t.TempDir()
 		prepare(root)
-		session := connectMCPTestClientServing(t, root)
+		session := connectMCPTestClientServing(t, "payments="+root)
 		before := snapshot(t, root)
 		for _, args := range []map[string]any{
 			{"stack": "payments", "type": "fake_widget", "name": "no-provider", "lookup": `{"name":"no-provider"}`},

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -229,11 +230,11 @@ func (l *Ledger) WithLogin(ref string) string {
 
 // ErrCredentialsInProposal refuses a proposal that would record
 // credentials.
-var ErrCredentialsInProposal = errors.New("the proposal has credentials in a ledger address, and accepting it would put them in the ledger for good. Plan the change again: a new plan leaves them out")
+var ErrCredentialsInProposal = errors.New("the proposal has credentials in a ledger address, and accepting it would put them in the ledger for good. Plan the change again without them")
 
 // CheckNoCredentials refuses p if a ledger address it would record has
-// credentials in it. A proposal that a person wrote can. One that is
-// already in the ledger is never checked: it stays as it is.
+// credentials in it. A proposal that a person or an agent wrote can. One that is
+// in the ledger is not checked again.
 func (p *Proposal) CheckNoCredentials() error {
 	check := func(where, ref string) error {
 		if !looksLikeStoreURI(ref) {
@@ -245,10 +246,7 @@ func (p *Proposal) CheckNoCredentials() error {
 		return nil
 	}
 	for _, in := range p.Resolution.Inputs {
-		if err := check(in.Kind+" of "+in.Resource, in.LedgerDir); err != nil {
-			return err
-		}
-		for _, dir := range in.CheckedLedgerDirs {
+		for _, dir := range append([]string{in.LedgerDir}, in.CheckedLedgerDirs...) {
 			if err := check(in.Kind+" of "+in.Resource, dir); err != nil {
 				return err
 			}
@@ -261,8 +259,33 @@ func (p *Proposal) CheckNoCredentials() error {
 			}
 		}
 	}
-	for _, s := range p.Intent.Sources {
-		if err := check("intent source "+s.Kind, s.Base); err != nil {
+	sources := func(of string, sources []IntentSource) error {
+		for _, s := range sources {
+			if err := check("the source "+s.Kind+of, s.Base); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := sources("", p.Intent.Sources); err != nil {
+		return err
+	}
+	for _, raw := range p.Delta.Creates {
+		var c createEntry
+		if err := json.Unmarshal(raw, &c); err != nil {
+			return fmt.Errorf("decode create: %w", err)
+		}
+		if err := sources(" of "+Address{Stack: c.Stack, Type: c.Type, Name: c.Name}.String(), c.Sources); err != nil {
+			return err
+		}
+	}
+	for _, m := range p.Delta.Modifies {
+		if err := sources(" of "+m.Target.String(), m.Sources); err != nil {
+			return err
+		}
+	}
+	for _, d := range p.Delta.Destroys {
+		if err := sources(" of "+d.Address.String(), d.Sources); err != nil {
 			return err
 		}
 	}

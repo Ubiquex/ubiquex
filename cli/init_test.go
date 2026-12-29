@@ -29,7 +29,7 @@ func initPlaces(t *testing.T) map[string]func(t *testing.T) *recordedStack {
 
 func settingsIn(t *testing.T, s *recordedStack) *core.StackSettings {
 	t.Helper()
-	got, err := s.ledger().SettingsOfLedger()
+	got, err := s.ledger().Settings()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,10 +215,10 @@ func TestInit_Refuses(t *testing.T) {
 // TestInit_OnALedgerOfAnother stack, or on what is left of one.
 func TestInit_OnALedgerOfAnother(t *testing.T) {
 	s := newRecordedStack(t)
-	copyLedgerFromBefore(t, s.root)
+	recordSettings(t, core.Open(s.root), "payments")
 	args := []string{"init", "--name", "somebody-elses", "--provider", "ubiquex/vault@1.4.0", "--ledger", s.root}
 	_, err := runUbxTTY(t, "yes\n", nil, args...)
-	if exitCode(err) != 2 || !strings.Contains(errText(err), "A ledger is one stack's") {
+	if exitCode(err) != 2 || !strings.Contains(errText(err), `has the settings of stack "payments" already`) {
 		t.Errorf("%v", err)
 	}
 	if err := os.Remove(filepath.Join(s.root, ".ubx", "ledger.lock")); err != nil {

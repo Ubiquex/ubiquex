@@ -56,10 +56,10 @@ func TestFleet_LookupIsLastLookup(t *testing.T) {
 		want[name] = `{"id":"created"}`
 	}
 
-	// Applied, with no lookup in its record (before UBI-238).
-	shipChangeCreateForTest(t, l, addr("older"), created, true, true)
-	modify("older", true, true)
-	want["older"] = `{"id":"created"}`
+	// Applied, with no lookup in its record: a read found that it had gone through.
+	shipChangeCreateForTest(t, l, addr("confirmed"), created, true, true)
+	modify("confirmed", true, true)
+	want["confirmed"] = `{"id":"created"}`
 
 	// Destroyed and created again: not the key of the one destroyed.
 	adoptForTest(t, l, addr("back"), created)
@@ -81,10 +81,20 @@ func TestFleet_LookupIsLastLookup(t *testing.T) {
 			{Kind: "live_state", Resource: addr("adopted").String(), ObservedHash: "x", Lookup: json.RawMessage(`{"id":"first"}`)},
 			{Kind: "live_state", Resource: addr("adopted").String(), ObservedHash: "x", Lookup: json.RawMessage(`{"id":"second"}`)},
 		}}}
-	if _, err := Accept(l, mention); err != nil {
+	if _, err := acceptIn(l, mention); err != nil {
 		t.Fatal(err)
 	}
 	want["mentioned"] = planned("mentioned")
+
+	// An adoption that somebody wrote with two. The first counts, for both.
+	twice := adoptionForTest(t, l, addr("twice"), created)
+	second := twice.Resolution.Inputs[0]
+	second.Lookup = json.RawMessage(`{"id":"second"}`)
+	twice.Resolution.Inputs = append(twice.Resolution.Inputs, second)
+	if _, err := acceptIn(l, twice); err != nil {
+		t.Fatal(err)
+	}
+	want["twice"] = planned("twice")
 
 	compact := func(raw json.RawMessage) string {
 		var v any
@@ -94,7 +104,7 @@ func TestFleet_LookupIsLastLookup(t *testing.T) {
 		b, _ := json.Marshal(v)
 		return string(b)
 	}
-	fleet, err := l.Fleet("payments")
+	fleet, err := l.Fleet()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -233,7 +233,7 @@ func settingsKept(chain []*Proposal, target *Proposal) (ResolutionInput, bool) {
 		if q.ID != target.ID {
 			continue
 		}
-		if _, last := settingsIn(chain[i+1:], target.Stack); last != nil {
+		if last := settingsIn(chain[i+1:]); last != nil {
 			return ResolutionInput{Kind: inputKindSettingsKept, From: last.ID}, true
 		}
 	}
@@ -278,7 +278,7 @@ func (l *Ledger) checkRestore(p *Proposal) error {
 		return fmt.Errorf("verify plan: %w", err)
 	}
 	for _, q := range chain {
-		if q.ID != target.From || q.Stack != p.Stack {
+		if q.ID != target.From {
 			continue
 		}
 		if p.Acceptance != nil {

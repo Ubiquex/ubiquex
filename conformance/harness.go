@@ -11,6 +11,7 @@ import (
 
 	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/core/executor"
+	"github.com/ubiquex/ubiquex/internal/ledgertest"
 	"github.com/ubiquex/ubiquex/provider"
 )
 
@@ -230,7 +231,7 @@ func RunAdoptMutateScanDiff(t *testing.T, cfg AdoptMutateScanDiffConfig) {
 		if err != nil {
 			t.Fatalf("%s: GenerateProposal: %v", step, err)
 		}
-		accepted, err := core.Accept(ledger, proposal)
+		accepted, err := ledgertest.Accept(ledger, proposal)
 		if err != nil {
 			t.Fatalf("%s: Accept: %v", step, err)
 		}

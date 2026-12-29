@@ -46,7 +46,7 @@ func TestBlame_ModifyWithNoGenesis_NeverApplied(t *testing.T) {
 		BlastRadius: BlastRadius{},
 		Status:      StatusDraft,
 	}
-	if _, err := Accept(l, p); err != nil {
+	if _, err := acceptIn(l, p); err != nil {
 		t.Fatalf("accept: %v", err)
 	}
 
@@ -72,7 +72,7 @@ func TestBlame_AdoptionGenesis_EveryLeafAttributed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateProposal: %v", err)
 	}
-	accepted, err := Accept(l, adopt)
+	accepted, err := acceptIn(l, adopt)
 	if err != nil {
 		t.Fatalf("Accept: %v", err)
 	}
@@ -116,7 +116,7 @@ func TestBlame_MultiTouch_LatestWinsPerAttribute(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateProposal (drift_adopt): %v", err)
 	}
-	acceptedDrift, err := Accept(l, drift)
+	acceptedDrift, err := acceptIn(l, drift)
 	if err != nil {
 		t.Fatalf("Accept (drift_adopt): %v", err)
 	}
@@ -156,6 +156,27 @@ func TestBlame_MultiTouch_LatestWinsPerAttribute(t *testing.T) {
 }
 
 // row: drift_adopt-set attribute shows the attributed CloudTrail actor.
+// TestBlame_ObjectThatLostItsLast: {} is a value too, and what took the last
+// attribute away made it.
+func TestBlame_ObjectThatLostItsLast(t *testing.T) {
+	l := Open(t.TempDir())
+	addr := testAddr()
+	first := adoptForTest(t, l, addr, json.RawMessage(`{"tags":{"env":"prod","team":"a"},"name":"x"}`))
+	shipChangeModifyForTest(t, l, addr, jsonMap("tags.env", `"prod"`), nil, true, true)
+	last := shipChangeModifyForTest(t, l, addr, jsonMap("tags.team", `"a"`), nil, true, true)
+	b, err := Blame(l, addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	by := map[string]string{}
+	for _, e := range b.Entries {
+		by[e.Path] = e.ProposalID
+	}
+	if len(by) != 2 || by["name"] != first.ID || by["tags"] != last.ID {
+		t.Errorf("got %v, want name by %s and tags by %s", by, first.ID, last.ID)
+	}
+}
+
 func TestBlame_CloudTrailActor(t *testing.T) {
 	l, _, res := driftToStaging(t)
 	addr := testAddr()
@@ -171,7 +192,7 @@ func TestBlame_CloudTrailActor(t *testing.T) {
 		EventName: "ModifyBucketTagging",
 		EventTime: "2026-07-20T10:00:00Z",
 	})
-	accepted, err := Accept(l, drift)
+	accepted, err := acceptIn(l, drift)
 	if err != nil {
 		t.Fatalf("Accept: %v", err)
 	}
@@ -238,7 +259,18 @@ func TestBlame_ShippedCreateGenesis_UsesApplyRecordNotConfig(t *testing.T) {
 	addr := Address{Stack: "payments", Type: "fake_widget", Name: "main"}
 	result := json.RawMessage(`{"id":"computed-id","name":"main","tags":{"team":"payments"}}`)
 
-	accepted := shipChangeCreateForTest(t, l, addr, result, true, true)
+	accepted := shipChangeCreateForTest(t, l, addr, result, false, true)
+	// It was applied a while after it was planned.
+	const appliedAt = "2031-02-03T04:05:06Z"
+	attempts, err := l.ApplyAttempts(accepted.ID)
+	if err != nil || len(attempts) != 1 {
+		t.Fatal(attempts, err)
+	}
+	done := attempts[0].Resources[0].Transitions
+	done[len(done)-1].At = appliedAt
+	if _, err := l.SealApply(attempts[0], ApplySummary{Outcome: "applied", StartedAt: appliedAt, FinishedAt: appliedAt, ResourcesApplied: 1}); err != nil {
+		t.Fatal(err)
+	}
 
 	blame, err := Blame(l, addr)
 	if err != nil {
@@ -259,8 +291,8 @@ func TestBlame_ShippedCreateGenesis_UsesApplyRecordNotConfig(t *testing.T) {
 		if e.Kind != KindChange {
 			t.Errorf("%s.Kind = %q, want %q", path, e.Kind, KindChange)
 		}
-		if e.SetAt == "" {
-			t.Errorf("%s.SetAt is empty, want the real apply timestamp", path)
+		if e.SetAt != appliedAt {
+			t.Errorf("%s.SetAt = %q, want the time it was applied", path, e.SetAt)
 		}
 	}
 	// "id" is computed -- shipChangeCreateForTest's own node config never

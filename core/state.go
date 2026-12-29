@@ -47,15 +47,15 @@ func (l *Ledger) ChainFrom(headID string) ([]*Proposal, error) {
 			}
 			return nil, fmt.Errorf("chain: %w", err)
 		}
-		if l.only.refuses(p.Stack) {
-			return nil, l.only.refusal
-		}
 		reversed = append(reversed, p)
 		id = p.Parent
 	}
 	chain := make([]*Proposal, len(reversed))
 	for i, p := range reversed {
 		chain[len(reversed)-1-i] = p
+	}
+	if err := checkPlaces(chain); err != nil {
+		return nil, fmt.Errorf("chain: %w", err)
 	}
 	return chain, nil
 }
@@ -235,7 +235,7 @@ func (l *Ledger) LastObservationTime(addr Address) (t time.Time, found bool, err
 			if ferr != nil {
 				return time.Time{}, false, fmt.Errorf("last observation time: %w", ferr)
 			}
-			if !shipped || appliedAt == "" {
+			if !shipped {
 				continue
 			}
 			parsed, perr := time.Parse(time.RFC3339, appliedAt)
@@ -252,8 +252,7 @@ func (l *Ledger) LastObservationTime(addr Address) (t time.Time, found bool, err
 // observation of addr — any proposal with a resolution.inputs entry about
 // the resource there, the same entries LastObservedHash/LastObservationTime
 // read, so not one that only read a data source at addr — or that read the
-// resource through a $cross, which a ledger several stacks share can hold;
-// plus (UBI-29) the
+// resource through a $cross that names this same ledger; plus (UBI-29) the
 // change proposal that created addr, once shipped, even though a create
 // never gets a resolution.inputs entry for its own address. In practice
 // this is addr's adoption (or shipped-create) proposal plus every
@@ -302,8 +301,7 @@ func (l *Ledger) ProposalsForAddress(addr Address) ([]*Proposal, error) {
 // ubiquex-knowledge/docs/engine/schema.md's amendment) seeds state the same way, once shipped --
 // from that proposal's own apply record (the resource's real, concrete
 // post-apply attributes), never from Delta.Creates' own config (which may
-// still carry now-stale $computed markers, or simply predates the real
-// applied values entirely). found is false if addr was never adopted, or
+// still carry now-stale $computed markers, or lack what the provider chose). found is false if addr was never adopted, or
 // was created via a change proposal that hasn't shipped (successfully) yet.
 //
 // A shipped Delta.Destroys entry (UBI-30, ubiquex-knowledge/docs/engine/schema.md's "Amendment:
@@ -356,8 +354,7 @@ type foldResult struct {
 	CreatedBy *Proposal
 	Found     bool
 	// ProviderSource is the provider source of the last applied create or
-	// modify that names one, "" if there is none: a resource that was only
-	// adopted, or last changed before proposals recorded it.
+	// modify, "" for a resource that was only adopted.
 	ProviderSource string
 	// Secrets is what SecretReferences returns, each with the fingerprint of
 	// what was last sent from it.
@@ -617,10 +614,8 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 			// drift_adopt records what is already there, so it counts once
 			// it is accepted, like an adoption's create above.
 			//
-			// A drift_revert counted from acceptance too, before UBI-352.
-			// The values are the same either way, since they are the ones
-			// that were recorded already. But it was named as what set them
-			// while the resource still had others.
+			// Nor does a drift_revert count before that (UBI-352). It would be
+			// named as what set the values while the resource still has others.
 			if p.Kind.NeedsApply() {
 				_, shipped, ferr := l.shippedModifyFold(p.ID, addr)
 				if ferr != nil {

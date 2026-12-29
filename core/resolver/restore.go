@@ -60,11 +60,11 @@ func Restore(l *core.Ledger, providers []DeclaredProvider, target *core.Proposal
 	if err := LearnSensitive(l, providers); err != nil {
 		return nil, nil, err
 	}
-	was, err := l.AddressesAt(target.ID, target.Stack, false)
+	was, err := l.AddressesAt(target.ID, false)
 	if err != nil {
 		return nil, nil, err
 	}
-	is, err := l.Addresses(target.Stack, false)
+	is, err := l.Addresses(false)
 	if err != nil {
 		return nil, nil, err
 	}

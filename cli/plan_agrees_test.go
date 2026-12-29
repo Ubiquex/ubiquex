@@ -260,7 +260,7 @@ func TestPlanThatDisagrees_IsNotOfferedOrAccepted(t *testing.T) {
 // accepted, by an ubx that did not check, is not applied.
 func TestMCPApply_RefusesAPlanThatDisagreesWithTheLedger(t *testing.T) {
 	eachEdited(t, func(t *testing.T, g *applyGate, p *core.Proposal, says []string) {
-		accepted, err := core.Accept(core.Open(g.root), p)
+		accepted, err := acceptAfter(t, core.Open(g.root), p)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -516,7 +516,7 @@ func TestPlan_ProviderSourceIsTheLedgers(t *testing.T) {
 	// Accepted by an ubx that did not check. apply asks before the pool.
 	modify.Delta.Modifies[0].Provider = &core.ProviderRef{Source: "other/gadget", Version: "0.1.0"}
 	modify.Parent = ledgerHead(t, dir)
-	accepted, err := core.Accept(core.Open(dir), modify)
+	accepted, err := acceptAfter(t, core.Open(dir), modify)
 	if err != nil {
 		t.Fatal(err)
 	}

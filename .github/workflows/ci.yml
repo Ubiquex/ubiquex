@@ -296,7 +296,10 @@ jobs:
         # -race run is about 66s locally against roughly 40s without,
         # which is noise beside this job's own provider and evaluator
         # setup steps.
-        run: go test -race -v ./... 2>&1 | tee /tmp/test.log; exit "${PIPESTATUS[0]}"
+        #
+        # A package gets 10 minutes from go test if nothing says otherwise,
+        # and cli needs more than 8 here.
+        run: go test -race -v -timeout 20m ./... 2>&1 | tee /tmp/test.log; exit "${PIPESTATUS[0]}"
 
       - name: Report skipped tests
         # Never fails the build: skipping is legitimate for a test gated

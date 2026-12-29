@@ -23,7 +23,7 @@ func driftToStaging(t *testing.T) (*Ledger, *fakeProvider, *ScanResult) {
 	if err != nil {
 		t.Fatalf("GenerateProposal (adopt): %v", err)
 	}
-	if _, err := Accept(l, adopt); err != nil {
+	if _, err := acceptIn(l, adopt); err != nil {
 		t.Fatalf("Accept (adopt): %v", err)
 	}
 
@@ -78,7 +78,7 @@ func TestGenerateRevertProposal_Basic(t *testing.T) {
 			revert.Resolution.Inputs[0].ObservedHash, res.ObservedHash)
 	}
 
-	if _, err := Accept(l, revert); err != nil {
+	if _, err := acceptIn(l, revert); err != nil {
 		t.Fatalf("Accept (revert): %v", err)
 	}
 }
@@ -113,10 +113,10 @@ func TestGenerateRevertProposal_BothFromSameScanShareParent(t *testing.T) {
 	// Accepting one advances the ledger head; the other, now stale
 	// (parent no longer matches head), must be rejected -- ordinary
 	// parent-mismatch staleness, no new mechanism.
-	if _, err := Accept(l, revert); err != nil {
+	if _, err := acceptIn(l, revert); err != nil {
 		t.Fatalf("Accept (revert): %v", err)
 	}
-	if _, err := Accept(l, adopt); err == nil {
+	if _, err := acceptIn(l, adopt); err == nil {
 		t.Fatal("expected the second (now-stale) alternative to be rejected, got nil error")
 	}
 }
@@ -136,7 +136,7 @@ func TestRunScan_AfterRevertAccepted_ManualCorrection_ScanClean(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateRevertProposal: %v", err)
 	}
-	if _, err := Accept(l, revert); err != nil {
+	if _, err := acceptIn(l, revert); err != nil {
 		t.Fatalf("Accept (revert): %v", err)
 	}
 
@@ -189,7 +189,7 @@ func TestGenerateRevertProposal_LedgerRecordIsAdoptionOfAlreadyDriftedState(t *t
 	if err != nil {
 		t.Fatalf("GenerateProposal (adopt): %v", err)
 	}
-	if _, err := Accept(l, adopt); err != nil {
+	if _, err := acceptIn(l, adopt); err != nil {
 		t.Fatalf("Accept (adopt): %v", err)
 	}
 

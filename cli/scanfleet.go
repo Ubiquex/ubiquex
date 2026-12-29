@@ -25,7 +25,7 @@ import (
 // independent cards, not one document.
 
 func runScanFleet(ctx context.Context, out io.Writer, st *styler, ledger *core.Ledger, at ledgerPlace, stack, propose string, noAttribution bool, cfg *Config) error {
-	fleet, err := ledger.Fleet(stack)
+	fleet, err := ledger.Fleet()
 	if err != nil {
 		return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan stack %s: %w", stack, err)}
 	}

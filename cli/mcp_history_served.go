@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -14,11 +15,7 @@ import (
 // ubiquex-knowledge/plans/cli-to-mcp-migration.md §5). What has happened
 // in one served stack, newest first, in pages.
 //
-// It returns only the named stack's proposals: one git-local ledger can hold
-// several stacks', and the others in it are not served
-// (ubiquex-knowledge/decisions/0010-the-served-set-is-the-only-scope.md,
-// 2026-12-20 amendment). It marks an acceptance whose method no longer
-// exists. And it says what became of each proposal, and of each resource in
+// It says what became of each proposal, and of each resource in
 // it, so that what has happened in a stack can be told from one answer
 // (UBI-349).
 
@@ -42,7 +39,6 @@ const historyServedToolDescription = "List what has happened in a served stack: 
 	"If the resources of a page do not fit in one answer, resources_omitted counts the ones left out of an entry; its outcome covers them. " +
 	"Use this for questions about the past. state reports only what the stack holds now: a resource that was created and later destroyed is gone from state, " +
 	"while its proposals stay here, so a stack with no resources can still have a history. " +
-	"Returns only the named stack's proposals, and total counts only those. " +
 	"Returns at most limit entries. truncated is true when the stack has older proposals than the last one returned; to get them, call again with before set to that entry's id. " +
 	"total is always the stack's whole history, whatever before and limit are. " +
 	"accepted_via is the acceptance method. " +
@@ -61,7 +57,7 @@ func registerServedHistoryTool(server *mcp.Server, served *servedStacks) {
 		if in.Before != "" && !core.IsHash(in.Before) {
 			return nil, nil, fmt.Errorf("before must be a full 64-character proposal id, as history returns it, got %q", in.Before)
 		}
-		ledger, closeLedger, err := st.openLedgerToFold(ctx)
+		ledger, closeLedger, err := st.openLedger(ctx)
 		if err != nil {
 			return nil, nil, fmt.Errorf("history: %w", err)
 		}
@@ -78,37 +74,20 @@ func registerServedHistoryTool(server *mcp.Server, served *servedStacks) {
 	})
 }
 
-// servedHistory is one page of stack's history out of chain (oldest
-// first, every stack the ledger holds).
-// Total and Truncated are about this stack alone, and Truncated is about
-// what is older than this page, so on the last page it is false however
-// many newer proposals before skipped.
-//
-// before is looked up only among the stack's own proposals. An id that is
-// another stack's and one that is nobody's therefore take the same path
-// to the same refusal, which must not say which it was: the other stack
-// is not served, and that it has a given proposal is its own history.
+// servedHistory is one page of stack's history out of chain (oldest first).
+// Truncated is about what is older than this page, so on the last page it is false
+// however many newer proposals before skipped.
 func servedHistory(ledger *core.Ledger, chain []*core.Proposal, stack, before string, limit int) (*historyJSON, error) {
-	var own []*core.Proposal
-	end := -1
-	for _, p := range chain {
-		if p.Stack != stack {
-			continue
-		}
-		if p.ID == before {
-			end = len(own)
-		}
-		own = append(own, p)
-	}
-	page := own
+	page := chain
 	if before != "" {
+		end := slices.IndexFunc(chain, func(p *core.Proposal) bool { return p.ID == before })
 		if end < 0 {
 			return nil, fmt.Errorf("before %s is not in stack %s's history. Pass the id of an entry history returned for this stack, or leave before out to start from the newest", before, stack)
 		}
-		page = own[:end]
+		page = chain[:end]
 	}
 	out := historyToJSON(page, limit)
-	out.Total = stackProposalCount(chain, stack)
+	out.Total = len(chain)
 	if err := historyOutcomes(ledger, page, &out); err != nil {
 		return nil, fmt.Errorf("history: %w", err)
 	}

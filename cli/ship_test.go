@@ -85,7 +85,7 @@ func TestConfirmAndAccept_StalePlanRefusedBeforeAnythingRenders(t *testing.T) {
 		BlastRadius:   core.BlastRadius{Creates: 1},
 		Delta:         core.Delta{Creates: []json.RawMessage{json.RawMessage(`{"stack":"payments","type":"fake_widget","name":"seed","op":"create","config":{"name":"seed"}}`)}},
 	}
-	if _, err := core.Accept(ledger, seed); err != nil {
+	if _, err := acceptAfter(t, ledger, seed); err != nil {
 		t.Fatalf("seed the ledger: %v", err)
 	}
 
@@ -140,7 +140,7 @@ func TestPruneUnshippablePlans(t *testing.T) {
 		BlastRadius:   core.BlastRadius{Creates: 1},
 		Delta:         core.Delta{Creates: []json.RawMessage{json.RawMessage(`{"stack":"payments","type":"fake_widget","name":"seed","op":"create","config":{"name":"seed"}}`)}},
 	}
-	accepted, err := core.Accept(ledger, seed)
+	accepted, err := acceptAfter(t, ledger, seed)
 	if err != nil {
 		t.Fatalf("seed the ledger: %v", err)
 	}

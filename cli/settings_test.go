@@ -125,9 +125,9 @@ func TestSettings_ApprovedOnThePage(t *testing.T) {
 	if text, err := runUbx(t, nil, "stats", "--ledger", h.root); err != nil || !strings.Contains(text, "settings: 2") {
 		t.Errorf("%v\n%s", err, text)
 	}
-	s, from, err := core.Open(h.root).Settings("payments")
-	if err != nil || from.ID != hash || s.Providers[0].Version != "5.61.0" {
-		t.Errorf("%+v %v", s, err)
+	from, err := core.Open(h.root).Settings()
+	if err != nil || from.ID != hash || from.Settings.After.Providers[0].Version != "5.61.0" {
+		t.Errorf("%+v %v", from, err)
 	}
 
 	if got := used(); got != "" {
@@ -218,7 +218,7 @@ func TestSettings_APlanMadeBefore(t *testing.T) {
 	if out, err := runUbx(t, nil, "ship", p.ProposalHash, "--ledger", h.root, "--yes"); err == nil {
 		t.Errorf("it was shipped:\n%s", out)
 	}
-	if state, err := core.Open(h.root).Fleet("payments"); err != nil || len(state) != 0 {
+	if state, err := core.Open(h.root).Fleet(); err != nil || len(state) != 0 {
 		t.Errorf("%v %v", state, err)
 	}
 	vaultApplied(t, h, change("add b", vault("create", obj{"note": "one"})))
@@ -240,9 +240,9 @@ func TestSettings_ARestoreKeepsThem(t *testing.T) {
 	p := h.restored(t, to)
 	saysAll(t, "render", p.Render, []string{"last with proposal " + changed, says, "that the stack has now"})
 	saysAll(t, "next", p.Next, []string{"Tell the human: The settings of the stack have changed since", changed, says})
-	s, from, err := core.Open(h.root).Settings("payments")
-	if err != nil || from.ID != changed || s.Providers[0].Version != "1.5.0" {
-		t.Errorf("the settings are %+v, %v", s, err)
+	from, err := core.Open(h.root).Settings()
+	if err != nil || from.ID != changed || from.Settings.After.Providers[0].Version != "1.5.0" {
+		t.Errorf("the settings are %+v, %v", from, err)
 	}
 
 	// To the settings themselves, or to what came after: they are what is there.

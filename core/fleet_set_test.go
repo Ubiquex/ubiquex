@@ -31,7 +31,7 @@ func TestFleet_IsWhatFoldStateFinds(t *testing.T) {
 			Intent: Intent{Summary: inputKind}, CostDelta: CostDelta{MonthlyUSD: json.RawMessage(`0`)}, Delta: delta,
 			Resolution: Resolution{ResolvedAt: time.Now().UTC().Format(time.RFC3339), Inputs: []ResolutionInput{
 				{Kind: inputKind, Resource: addr(name).String(), ObservedHash: "x", Lookup: json.RawMessage(`{"id":"x"}`)}}}}
-		if _, err := Accept(l, p); err != nil {
+		if _, err := acceptIn(l, p); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -83,7 +83,7 @@ func TestFleet_IsWhatFoldStateFinds(t *testing.T) {
 			t.Fatalf("%s: FoldState finds %q, want %q", step.what, got, step.want)
 		}
 
-		fleet, err := l.Fleet("payments")
+		fleet, err := l.Fleet()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -94,11 +94,11 @@ func TestFleet_IsWhatFoldStateFinds(t *testing.T) {
 		if got := strings.Join(listed, " "); got != step.want {
 			t.Errorf("%s: Fleet lists %q, want %q", step.what, got, step.want)
 		}
-		now, err := l.Addresses("payments", false)
+		now, err := l.Addresses(false)
 		if err != nil {
 			t.Fatal(err)
 		}
-		at, err := l.AddressesAt(head, "", false)
+		at, err := l.AddressesAt(head, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -125,7 +125,7 @@ func TestFleet_IsWhatFoldStateFinds(t *testing.T) {
 	}
 	mention(KindChange, "data_source", "only-read", Delta{})
 	mention(KindChange, "cross_stack_orphan_check", "adopted", Delta{})
-	all, err := l.Addresses("payments", true)
+	all, err := l.Addresses(true)
 	if err != nil {
 		t.Fatal(err)
 	}

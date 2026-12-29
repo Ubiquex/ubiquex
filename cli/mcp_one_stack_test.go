@@ -24,52 +24,41 @@ import (
 	"github.com/ubiquex/ubiquex/ledgerstore"
 )
 
-// UBI-334, ADR 0011: MCP serves a stack only from a ledger that holds that
-// stack and no other. The check is made at startup and again on every
-// open, a neighbour's included.
+// A server reads the name of a stack once and serves it from one place. Which
+// ledger is in that place can change while it runs, so every open looks at whose it
+// is.
 
-// requireSharedRefusal checks one refusal: it is stack's, it says what
-// still reads the ledger, it says nothing about the other stack, and it suggests no
-// way of separating the two, because there is none.
-func requireSharedRefusal(t *testing.T, what, msg, stack string, others ...string) {
+const anothersLedger = "there is the ledger of another stack now"
+
+// requireOtherStackRefusal checks one refusal: it is stack's, and it says nothing
+// about the other stack.
+func requireOtherStackRefusal(t *testing.T, what, msg, stack string, others ...string) {
 	t.Helper()
-	for _, want := range []string{`the ledger of stack "` + stack + `" holds proposals of another stack`, "ubx mcp serves only single-stack ledgers", "`ubx verify` and `ubx stats` still read this ledger"} {
-		if !strings.Contains(msg, want) {
-			t.Errorf("%s: the refusal does not say %q:\n%s", what, want, msg)
-		}
+	if want := `where stack "` + stack + `" is served from ` + anothersLedger; !strings.Contains(msg, want) {
+		t.Errorf("%s: the refusal does not say %q:\n%s", what, want, msg)
 	}
-	for _, not := range append(others, "split", "separate", "migrat") {
+	for _, not := range others {
 		if strings.Contains(msg, not) {
 			t.Errorf("%s: the refusal says %q:\n%s", what, not, msg)
 		}
 	}
 }
 
-func TestMCPStartup_SharedLedgerIsRefusedBeforeTheHandshake(t *testing.T) {
-	payments, _, _, _ := sharedLedger(t)
-
-	refused := func(what, root, stack string, args ...string) {
-		t.Helper()
-		out, err := runUbx(t, nil, append([]string{"mcp"}, args...)...)
-		requireExitCode(t, err, 2, out)
-		for _, want := range []string{root, fmt.Sprintf("other than %q", stack), "ubx mcp serves only single-stack ledgers", "`ubx verify` and `ubx stats` still read it"} {
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("%s: the error does not say %q:\n%s", what, want, err)
-			}
+// becomesAnothers puts the ledger of stack, with a widget called name, where root's
+// is. Its salt and the plans that wait stay.
+func becomesAnothers(t *testing.T, root, stack, name string) {
+	t.Helper()
+	other := stackIn(t, stack)
+	approveOnLoopback(t, other, stack, name)
+	for _, part := range []string{"ledger", filepath.Join(".ubx", "ledger.lock")} {
+		if err := os.RemoveAll(filepath.Join(root, part)); err != nil {
+			t.Fatal(err)
 		}
-		for _, not := range []string{"billing", "split", "separate", "migrat"} {
-			if strings.Contains(err.Error(), not) {
-				t.Errorf("%s: the error says %q:\n%s", what, not, err)
-			}
-		}
-		if out != "" {
-			t.Errorf("%s: something was written before the refusal: %q", what, out)
+		if err := os.Rename(filepath.Join(other, part), filepath.Join(root, part)); err != nil {
+			t.Fatal(err)
 		}
 	}
-	refused("--serve", payments, "payments", "--serve", payments)
-	refused("a second root", payments, "payments", "--serve", billingStack(t), "--serve", payments)
-	t.Chdir(payments)
-	refused("the working directory", payments, "payments")
+	t.Setenv("FAKEPROVIDER_MODE", "ok-v6")
 }
 
 func TestMCPStartup_TwoRootsWithOneLedgerAreRefused(t *testing.T) {
@@ -77,7 +66,7 @@ func TestMCPStartup_TwoRootsWithOneLedgerAreRefused(t *testing.T) {
 		t.Helper()
 		out, err := runUbx(t, nil, "mcp", "--serve", a, "--serve", b)
 		requireExitCode(t, err, 2, out)
-		for _, want := range []string{strings.TrimPrefix(a, "payments="), strings.TrimPrefix(b, "billing="), "have one ledger", "ubx mcp serves only single-stack ledgers", "`ubx verify` and `ubx stats` still read it"} {
+		for _, want := range []string{strings.TrimPrefix(a, "payments="), strings.TrimPrefix(b, "billing="), "have one ledger, and a ledger is one stack's"} {
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("%s: the error does not say %q:\n%s", what, want, err)
 			}
@@ -101,84 +90,49 @@ func TestMCPStartup_TwoRootsWithOneLedgerAreRefused(t *testing.T) {
 	}
 }
 
-// TestMCPStartup_RemoteLedgerHoldingAnotherStackIsRefused: a remote store
-// keeps a chain per stack, but nothing in the store enforces what is in it.
-func TestMCPStartup_RemoteLedgerHoldingAnotherStackIsRefused(t *testing.T) {
-	roots, _ := remoteStacks(t, "payments")
-	putInRemote(t, "payments", "billing")
-	_, err := loadServedSet([]string{roots["payments"]}, ubxParts(), &bytes.Buffer{})
-	if !errors.Is(err, errSharedLedger) || !strings.Contains(err.Error(), roots["payments"]) {
-		t.Fatalf("got %v", err)
-	}
-}
-
-// putInRemote appends a change of stack to chain's ledger in the store
-// remoteStacks set up.
-func putInRemote(t *testing.T, chain, stack string) {
-	t.Helper()
-	l := openAt(t, remoteBase+"/"+chain+"/")
-	head, err := l.Head()
-	if err != nil || head == "" {
-		t.Fatalf("fixture: %s has no remote ledger: %q, %v", chain, head, err)
-	}
-	if _, err := core.Accept(l, stackChange(stack, head, "stray")); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // TestMCPStartup_UnreadableLedgerStillStarts: a ledger that cannot be read
-// is not a shared one. The server starts if it is told the name, says so, and the
-// calls give the error. Without the name it does not know what it serves.
+// does not stop the server if it is told the name. It says so, and the calls give the
+// error. Without the name it does not know what it serves.
 func TestMCPStartup_UnreadableLedgerStillStarts(t *testing.T) {
-	roots, _ := remoteStacks(t, "payments")
+	roots, _ := remoteStacks(t, "billing")
 	open := openRemoteLedgerStore
 	openRemoteLedgerStore = func(context.Context, string) (*ledgerstore.Store, func() error, error) {
 		return nil, nil, errors.New("the store is unreachable")
 	}
 	var warned bytes.Buffer
-	if _, err := loadServedSet([]string{roots["payments"]}, ubxParts(), &warned); err == nil {
+	if _, err := loadServedSet([]string{roots["billing"]}, ubxParts(), &warned); err == nil {
 		t.Error("it starts, and nothing says what it serves")
 	} else {
-		saysAll(t, "the refusal", err.Error(), []string{"the store is unreachable", "--serve <name>=" + roots["payments"]})
+		saysAll(t, "the refusal", err.Error(), []string{"the store is unreachable", "--serve <name>=" + roots["billing"]})
 	}
-	served, err := loadServedSet([]string{"payments=" + roots["payments"]}, ubxParts(), &warned)
+	served, err := loadServedSet([]string{"payments=" + roots["billing"]}, ubxParts(), &warned)
 	if err != nil {
 		t.Fatalf("a store that does not answer stopped the server: %v", err)
 	}
-	if !strings.Contains(warned.String(), roots["payments"]) || !strings.Contains(warned.String(), "the store is unreachable") {
+	if !strings.Contains(warned.String(), roots["billing"]) || !strings.Contains(warned.String(), "the store is unreachable") {
 		t.Errorf("startup did not say it could not check: %q", warned.String())
 	}
 	session := connectServed(t, served)
 	if msg := callToolError(t, session, "history", map[string]any{"stack": "payments"}); !strings.Contains(msg, "the store is unreachable") {
 		t.Errorf("history: %s", msg)
 	}
-	// Back again, and shared by now: the call checks.
+	// Back again, and it was the wrong name: the call checks.
 	openRemoteLedgerStore = open
-	putInRemote(t, "payments", "billing")
-	requireSharedRefusal(t, "history", callToolError(t, session, "history", map[string]any{"stack": "payments"}), "payments", "billing")
+	requireOtherStackRefusal(t, "history", callToolError(t, session, "history", map[string]any{"stack": "payments"}), "payments", "billing")
 }
 
-// becomesShared puts billing's invoice in root's chain while a server is
-// already serving it.
-func becomesShared(t *testing.T, root string) (billingAddr string) {
-	t.Helper()
-	billingAddr = alsoIn(t, root, "billing", "invoice")
-	t.Setenv("FAKEPROVIDER_MODE", "ok-v6")
-	return billingAddr
-}
-
-// TestMCP_EveryToolRefusesASharedLedger: the ledger comes to hold a second
-// stack after the server started, and every tool the server registers
-// refuses, in the same words, with nothing written and no provider
-// started. A tool that is registered and not listed here fails the test:
-// add its calls with the tool. The approval page is held to the same.
-func TestMCP_EveryToolRefusesASharedLedger(t *testing.T) {
+// TestMCP_EveryToolRefusesAnotherStacksLedger: another stack's ledger comes to be
+// where the server reads payments', and every tool the server registers refuses, in
+// the same words, with nothing written and no provider started. A tool that is
+// registered and not listed here fails the test: add its calls with the tool. The
+// approval page is held to the same.
+func TestMCP_EveryToolRefusesAnotherStacksLedger(t *testing.T) {
 	g := newApplyGate(t)
 	approved := approveOnLoopback(t, g.root, "payments", "own")
 	pending := g.plan(t, createWidgetB)
 	_, form := getPage(t, pending.ApprovalURL)
 	rh, token, _ := formOf(t, form)
-	becomesShared(t, g.root)
+	becomesAnothers(t, g.root, "billing", "invoice")
 	billing := ledgerHead(t, g.root)
 
 	calls := map[string][]map[string]any{
@@ -205,10 +159,10 @@ func TestMCP_EveryToolRefusesASharedLedger(t *testing.T) {
 	for _, tool := range res.Tools {
 		cases, ok := calls[tool.Name]
 		if !ok {
-			t.Errorf("%s has no case here: show that it refuses a ledger holding a second stack", tool.Name)
+			t.Errorf("%s has no case here: show that it refuses the ledger of another stack", tool.Name)
 		}
 		for _, args := range cases {
-			requireSharedRefusal(t, fmt.Sprintf("%s %v", tool.Name, args), callToolError(t, g.session, tool.Name, args), "payments", "billing", "invoice", billing)
+			requireOtherStackRefusal(t, fmt.Sprintf("%s %v", tool.Name, args), callToolError(t, g.session, tool.Name, args), "payments", "billing", "invoice", billing)
 		}
 	}
 	for _, hash := range []string{pending.ProposalHash, approved, billing, nobodysID} {
@@ -221,13 +175,13 @@ func TestMCP_EveryToolRefusesASharedLedger(t *testing.T) {
 				t.Errorf("the page on %s says %q:\n%s", hash, not, body)
 			}
 		}
-		if !strings.Contains(body, "single-stack ledgers") {
+		if !strings.Contains(body, anothersLedger) {
 			t.Errorf("the page on %s does not say why:\n%s", hash, body)
 		}
 	}
 	// The form a human already had open is refused too.
 	if status, _ := postApproval(t, pending.ApprovalURL, url.Values{"rendered_hash": {rh}, "token": {token}}, nil); status == http.StatusSeeOther || status == http.StatusOK {
-		t.Errorf("the page took an approval on a shared ledger: status %d", status)
+		t.Errorf("the page took an approval for the ledger of another stack: status %d", status)
 	}
 	if got := changed(before, snapshot(t, g.root)); len(got) != 0 {
 		t.Errorf("refused calls changed the stack root: %v", got)
@@ -235,80 +189,6 @@ func TestMCP_EveryToolRefusesASharedLedger(t *testing.T) {
 	if n := g.launches(t) - launched; n != 0 {
 		t.Errorf("refused calls started the provider %d time(s)", n)
 	}
-}
-
-// The four gaps UBI-333 found and left open. Each was a way to learn or
-// change something of billing's through payments, and each needed a shared
-// ledger.
-
-func refExpr(address string) map[string]any {
-	return map[string]any{
-		"intent": map[string]any{"summary": "a widget named after another stack's"},
-		"resources": []any{map[string]any{"type": "fake_widget", "name": "reader", "op": "create",
-			"config": map[string]any{"name": map[string]any{"$ref": map[string]any{"to": address + ".name"}}}}},
-	}
-}
-
-// refusedOnShared makes the call about a resource billing holds and about
-// one it does not, and requires the same refusal and no written plan.
-func refusedOnShared(t *testing.T, h *changeHarness, tool string, args func(name string) map[string]any) {
-	t.Helper()
-	before := snapshot(t, h.root)
-	requireSharedRefusal(t, tool, refusedAlike(t, h.session, tool, args), "payments", "billing", "invoice")
-	if got := changed(before, snapshot(t, h.root)); len(got) != 0 {
-		t.Errorf("a refused %s changed the stack root: %v", tool, got)
-	}
-}
-
-func TestMCPPlan_RefToAnotherStackInASharedLedger(t *testing.T) {
-	h := newChangeHarness(t)
-	becomesShared(t, h.root)
-	refusedOnShared(t, h, "plan", func(name string) map[string]any {
-		return planArgs("payments", refExpr("billing.fake_widget."+name))
-	})
-}
-
-func TestMCPPlan_DependsOnAnotherStackInASharedLedger(t *testing.T) {
-	h := newChangeHarness(t)
-	becomesShared(t, h.root)
-	refusedOnShared(t, h, "plan", func(name string) map[string]any {
-		return planArgs("payments", map[string]any{
-			"intent": map[string]any{"summary": "a widget after another stack's"},
-			"resources": []any{map[string]any{"type": "fake_widget", "name": "reader", "op": "create",
-				"config": map[string]any{"name": "reader"}, "depends_on": []any{"billing.fake_widget." + name}}},
-		})
-	})
-}
-
-// destroysBilling is a payments plan, filed by hand, that destroys address.
-func destroysBilling(t *testing.T, root, address string) string {
-	t.Helper()
-	addr, ok := core.ParseAddress(address)
-	if !ok {
-		t.Fatalf("%s is not an address", address)
-	}
-	p := stackChange("payments", ledgerHead(t, root), "x")
-	p.Delta = core.Delta{Destroys: []core.DestroyEntry{{Address: addr, State: json.RawMessage(`{"name":"invoice-widget"}`)}}}
-	p.BlastRadius = core.BlastRadius{Destroys: 1}
-	p.Resolution.Inputs = []core.ResolutionInput{{Kind: "destroy_target", Resource: address, ObservedHash: "sha256:01"}}
-	return savePlan(t, root, p)
-}
-
-func TestMCPApproval_HandWrittenDestroyInASharedLedger(t *testing.T) {
-	h := newChangeHarness(t)
-	hash := destroysBilling(t, h.root, becomesShared(t, h.root))
-	requireSharedRefusal(t, "why", callToolError(t, h.session, "why", map[string]any{"stack": "payments", "subject": hash}), "payments", "invoice")
-	requireSharedRefusal(t, "apply", callToolError(t, h.session, "apply", map[string]any{"stack": "payments", "proposal_hash": hash}), "payments", "invoice")
-	if status, body := getPage(t, h.page.URL()+"/approve/payments/"+hash); status == http.StatusOK || strings.Contains(body, "rendered_hash") || !strings.Contains(body, "single-stack ledgers") {
-		t.Errorf("the page offered it: status %d\n%s", status, body)
-	}
-}
-
-func TestMCPState_ProposalOfAnotherStackInASharedLedger(t *testing.T) {
-	h := newChangeHarness(t)
-	becomesShared(t, h.root)
-	reader := ledgerHead(t, h.root)
-	requireSharedRefusal(t, "state", callToolError(t, h.session, "state", map[string]any{"stack": "payments"}), "payments", "billing", reader)
 }
 
 // outsidePayments is a payments proposal for each way to change address, a
@@ -446,9 +326,8 @@ func TestMCPApproval_ChangeOutsideTheStackOpensNoOtherLedger(t *testing.T) {
 	}
 }
 
-// TestMCPApply_ChangeOutsideTheStackIsRefused: one that is already in the
-// ledger, accepted before the page refused it or with `ubx accept`, is not
-// applied, and no provider is started (UBI-331).
+// TestMCPApply_ChangeOutsideTheStackIsRefused: one that somebody
+// wrote into the ledger by hand is not applied, and no provider is started (UBI-331).
 func TestMCPApply_ChangeOutsideTheStackIsRefused(t *testing.T) {
 	for _, name := range []string{"creates", "modifies", "destroys", "reverts"} {
 		t.Run(name, func(t *testing.T) {
@@ -460,52 +339,86 @@ func TestMCPApply_ChangeOutsideTheStackIsRefused(t *testing.T) {
 	}
 }
 
-// TestMCP_NeighbourWithASharedLedgerIsRefused: billing is served from its
-// own ledger, and that ledger comes to hold a third stack. A $cross to
-// billing and a pin on it are refused; what payments does on its own is
-// not.
-func TestMCP_NeighbourWithASharedLedgerIsRefused(t *testing.T) {
+// TestMCP_NeighbourWithAnotherStacksLedgerIsRefused: billing is served from its own
+// place, and another stack's ledger comes to be there. A $cross to billing and a pin
+// on it are refused. What payments does on its own is not.
+func TestMCP_NeighbourWithAnotherStacksLedgerIsRefused(t *testing.T) {
 	payments, _ := servedFixtureStack(t)
-	git := billingStack(t)
-	remote, _ := remoteStacks(t, "orders", "billing")
-	for name, c := range map[string]struct {
-		stack string
-		roots []string
-		cross map[string]any
-		share func()
-	}{
-		"git": {"payments", []string{payments, git}, map[string]any{"ledger_dir": git, "to": "billing.fake_widget.invoice.name"},
-			func() { approveOnLoopback(t, git, "audit", "trail") }},
-		"remote": {"orders", []string{remote["orders"], remote["billing"]}, map[string]any{"stack": "billing", "to": "billing.fake_widget.main.name"},
-			func() { putInRemote(t, "billing", "audit") }},
+	billing := billingStack(t)
+	h := newChangeHarnessForRoots(t, payments, billing)
+	t.Setenv("FAKEPROVIDER_MODE", "ok-v6")
+	crossing := planArgs("payments", crossTo(map[string]any{"ledger_dir": billing, "to": "billing.fake_widget.invoice.name"}))
+	var pinned planJSON
+	callToolJSON(t, h.session, "plan", crossing, &pinned)
+	if status, _ := getPage(t, pinned.ApprovalURL); status != http.StatusOK {
+		t.Fatalf("fixture: the page does not offer the plan: %d", status)
+	}
+
+	becomesAnothers(t, billing, "audit", "trail")
+	requireOtherStackRefusal(t, "plan", callToolError(t, h.session, "plan", crossing), "billing", "audit", "trail")
+	w := h.why(t, map[string]any{"subject": pinned.ProposalHash})
+	if w.Verdict != verdictUnapproved || w.ApprovalURL != "" {
+		t.Errorf("why on the pinned plan: %s %q", w.Verdict, w.ApprovalURL)
+	}
+	requireOtherStackRefusal(t, "why", w.VerdictWhy, "billing", "audit", "trail")
+	status, body := getPage(t, pinned.ApprovalURL)
+	if status == http.StatusOK || strings.Contains(body, "rendered_hash") || !strings.Contains(body, anothersLedger) || strings.Contains(body, "audit") {
+		t.Errorf("the page on the pinned plan: status %d\n%s", status, body)
+	}
+
+	var own planJSON
+	callToolJSON(t, h.session, "plan", planArgs("payments", createWidgetB), &own)
+	if status, _ := getPage(t, own.ApprovalURL); status != http.StatusOK {
+		t.Errorf("a plan that reads no neighbour: status %d", status)
+	}
+}
+
+// TestMisplacedEntry_EveryCommandAndTool: an entry of another stack that somebody
+// put between payments' own. No command and no tool goes by a ledger that has one,
+// and `ubx verify` says which entry it is.
+func TestMisplacedEntry_EveryCommandAndTool(t *testing.T) {
+	g := newApplyGate(t)
+	pending := g.plan(t, createWidgetB)
+	alsoIn(t, g.root, "billing", "invoice")
+	billing := ledgerHead(t, g.root)
+	writeHandWrittenEntry(t, g.root, strings.NewReplacer("PARENT", billing, "billing", "payments", "invoice", "own").Replace(billingEntry), "2026-08-01T09:06:00Z", "own")
+	own := ledgerHead(t, g.root)
+	h := newChangeHarnessForRoots(t, "payments="+g.root)
+	before, launched := snapshot(t, g.root), g.launches(t)
+
+	for tool, args := range map[string]map[string]any{
+		"stacks": {}, "state": {"stack": "payments"}, "history": {"stack": "payments"}, "scan": {"stack": "payments"},
+		"plan": planArgs("payments", createWidgetB), "apply": {"stack": "payments", "proposal_hash": own}, "schema": {"stack": "payments"},
 	} {
-		t.Run(name, func(t *testing.T) {
-			h := newChangeHarnessForRoots(t, c.roots...)
-			crossing := planArgs(c.stack, crossTo(c.cross))
-			var pinned planJSON
-			callToolJSON(t, h.session, "plan", crossing, &pinned)
-			if status, _ := getPage(t, pinned.ApprovalURL); status != http.StatusOK {
-				t.Fatalf("fixture: the page does not offer the plan: %d", status)
-			}
-
-			c.share()
-			requireSharedRefusal(t, "plan", callToolError(t, h.session, "plan", crossing), "billing", "audit", "trail")
-			w := h.why(t, map[string]any{"stack": c.stack, "subject": pinned.ProposalHash})
-			if w.Verdict != verdictUnapproved || w.ApprovalURL != "" {
-				t.Errorf("why on the pinned plan: %s %q", w.Verdict, w.ApprovalURL)
-			}
-			requireSharedRefusal(t, "why", w.VerdictWhy, "billing", "audit", "trail")
-			status, body := getPage(t, pinned.ApprovalURL)
-			if status == http.StatusOK || strings.Contains(body, "rendered_hash") || !strings.Contains(body, "single-stack ledgers") || strings.Contains(body, "audit") {
-				t.Errorf("the page on the pinned plan: status %d\n%s", status, body)
-			}
-
-			var own planJSON
-			callToolJSON(t, h.session, "plan", planArgs(c.stack, createWidgetB), &own)
-			if status, _ := getPage(t, own.ApprovalURL); status != http.StatusOK {
-				t.Errorf("a plan that reads no neighbour: status %d", status)
-			}
-		})
+		if msg := callToolError(t, h.session, tool, args); !strings.Contains(msg, core.ErrMisplacedEntry.Error()) || !strings.Contains(msg, billing) {
+			t.Errorf("%s: %s", tool, msg)
+		}
+	}
+	if w := h.why(t, map[string]any{"subject": g.addr}); w.Verdict != verdictFailed || w.ChainIntact || len(w.Findings) != 1 || w.Findings[0].Kind != core.FindingMisplacedEntry {
+		t.Errorf("why: %+v", w)
+	}
+	if status, body := getPage(t, h.page.URL()+"/approve/payments/"+pending.ProposalHash); status == http.StatusOK || strings.Contains(body, "rendered_hash") {
+		t.Errorf("the page offers a plan: status %d\n%s", status, body)
+	}
+	for _, args := range [][]string{{"stats"}, {"scan"}, {"ship", own, "--yes"}, {"revert-plan", own}, {"promote", own, "--to", t.TempDir()}, {"plan", intentOf(t, "payments", vaultAs("c", "create", obj{"note": "one"}))}} {
+		flag := "--ledger"
+		if args[0] == "promote" {
+			flag = "--from"
+		}
+		out, err := runUbx(t, nil, append(args, flag, g.root)...)
+		if exitCode(err) != 2 || !strings.Contains(errText(err), core.ErrMisplacedEntry.Error()) || !strings.Contains(errText(err), "Run `ubx verify`") {
+			t.Errorf("ubx %v: exit %d, %v\n%s", args, exitCode(err), err, out)
+		}
+	}
+	out, err := runUbx(t, nil, "verify", "--ledger", g.root)
+	if exitCode(err) != 1 || !strings.Contains(out, core.FindingMisplacedEntry) || !strings.Contains(out, "of another stack than the first entry") {
+		t.Errorf("ubx verify: exit %d, %v\n%s", exitCode(err), err, out)
+	}
+	if got := changed(before, snapshot(t, g.root)); len(got) != 0 {
+		t.Errorf("this changed the ledger: %v", got)
+	}
+	if n := g.launches(t) - launched; n != 0 {
+		t.Errorf("this started the provider %d time(s)", n)
 	}
 }
 
@@ -546,7 +459,7 @@ func TestMCP_AlteredEntryKeepsItsOwnError(t *testing.T) {
 				"apply":   {"stack": "payments", "proposal_hash": own},
 			} {
 				msg := callToolError(t, h.session, tool, args)
-				if !strings.Contains(msg, strings.TrimPrefix(want.Error(), "chain: ")) || strings.Contains(msg, "single-stack") {
+				if !strings.Contains(msg, strings.TrimPrefix(want.Error(), "chain: ")) || strings.Contains(msg, anothersLedger) {
 					t.Errorf("%s: %s\nwant the ledger's own error: %s", tool, msg, want)
 				}
 			}
@@ -557,21 +470,10 @@ func TestMCP_AlteredEntryKeepsItsOwnError(t *testing.T) {
 	}
 }
 
-// TestCLI_ReadsASharedLedger: the refusals say that verify and stats still read it.
-func TestCLI_ReadsASharedLedger(t *testing.T) {
-	payments, _, _, _ := sharedLedger(t)
-	for _, args := range [][]string{{"verify"}, {"stats"}} {
-		if out, err := runUbx(t, nil, append(args, "--ledger", payments)...); err != nil {
-			t.Errorf("ubx %v: %v\n%s", args, err, out)
-		}
-	}
-}
-
 // TestMCP_LedgersAreOpenedInOnePlace: mcp_ledger.go is the only MCP file,
 // the approval package included, that opens a ledger. Everything else goes
-// through servedStack.openLedger, openLedgerToFold or the served scope, so
-// a new tool gets the check without knowing of it. What a tool answers is
-// TestMCP_EveryToolRefusesASharedLedger's.
+// through servedStack.openLedger or the served scope, so a new tool gets the check without knowing of it. What a tool answers is
+// TestMCP_EveryToolRefusesAnotherStacksLedger's.
 func TestMCP_LedgersAreOpenedInOnePlace(t *testing.T) {
 	const place = "mcp_ledger.go"
 	openers := map[string]bool{
@@ -619,7 +521,7 @@ func TestMCP_LedgersAreOpenedInOnePlace(t *testing.T) {
 				seen[name] = true
 				return true
 			}
-			t.Errorf("%s uses %s: an MCP ledger is opened only in %s, which checks that it holds one stack. Use st.openLedger", fset.Position(n.Pos()), name, place)
+			t.Errorf("%s uses %s: an MCP ledger is opened only in %s, which checks whose it is. Use st.openLedger", fset.Position(n.Pos()), name, place)
 			return true
 		})
 	}
@@ -636,17 +538,9 @@ func TestServedScope_OpenNeighbourHoldsTheLedgerToItsStack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	becomesShared(t, payments)
+	becomesAnothers(t, payments, "billing", "invoice")
 	var scope resolver.LedgerScope = served.ledgerScope()
-	if _, _, err := scope.OpenNeighbour(context.Background(), "payments", payments, false); !errors.Is(err, errSharedLedger) {
-		t.Errorf("a caller that does not fold: %v", err)
-	}
-	l, closeLedger, err := scope.OpenNeighbour(context.Background(), "payments", payments, true)
-	if err != nil {
-		t.Fatalf("a caller that folds is checked by its fold: %v", err)
-	}
-	defer closeLedger()
-	if _, _, err := l.FoldState(core.Address{Stack: "payments", Type: "fake_widget", Name: "x"}); !errors.Is(err, errSharedLedger) {
-		t.Errorf("its fold: %v", err)
+	if _, _, err := scope.OpenNeighbour(context.Background(), "payments", payments); err == nil || !strings.Contains(err.Error(), anothersLedger) {
+		t.Errorf("got %v", err)
 	}
 }

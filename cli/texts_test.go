@@ -37,7 +37,9 @@ var (
 	removedNamed  = regexp.MustCompile(`\bubx (` + strings.Join(removedCommands, "|") + `)\b|[a-z]/(` + strings.Join(removedCommands, "|") + `)/[a-z]`)
 	saysSigned    = regexp.MustCompile(`(?i)\b(?:un|co|counter|re)?-?sign(?:s|ed|ing|er|ers|ature|atures|-?off)?\b`)
 	configFile    = regexp.MustCompile(`(?i)\.ubx/config|\bconfig files?\b|\bconfig\.(?:hcl|toml|yaml)\b|\bcascad|\[{1,2}(?:thirdparty_providers|dynamic_provider(?:s|_groups)|provider_configs|providers|secrets|k8s_audit|known_dependents)\b|\bthirdparty_providers\b|\bshow_defaults\b|\binit_format\b`)
-	noConfigFile  = regexp.MustCompile(`there is no config file|\*\*ubx doesn't read a config file any more\.\*\* Neither ` + "`\\.ubx/config`" + ` nor`)
+	noConfigFile  = regexp.MustCompile(`there is no config file`)
+	olderUbx      = regexp.MustCompile(`(?i)\b(?:older|earlier|old|previous|former) (?:versions? of )?ubx\b|\bubx (?:used to|no longer|did not use to)\b|\bfrom before\b|\balias(?:es)?\b|\blegacy\b`)
+	beforeV010    = regexp.MustCompile(`ledger (?:is )?from before (?:ubx )?v0\.1\.0`)
 	namedFlag     = regexp.MustCompile(`(?:^|[\s"` + "`" + `(/])--([a-z][a-z0-9-]*)`)
 )
 
@@ -50,8 +52,10 @@ var (
 // signs it.
 //
 // And none speaks of a config file, of a table in one, or of where one comes from,
-// but for the texts of `ubx sdk gen`, which has one of its own, and the notice that
-// ubx does not read it (UBI-384).
+// but for the texts of `ubx sdk gen`, which has one of its own (UBI-384).
+//
+// Nor does one speak of what an older ubx did, wrote or took, except for the
+// refusal of a ledger from before v0.1.0 (UBI-393).
 func TestTexts_NameOnlyWhatExists(t *testing.T) {
 	commands, flags := map[string]bool{}, map[string]bool{"help": true}
 	under, takesWords := map[string][]string{}, map[string]bool{}
@@ -95,6 +99,9 @@ func TestTexts_NameOnlyWhatExists(t *testing.T) {
 		if m := saysSigned.FindString(text); m != "" && !slices.Contains(reallySigned, file+".go") {
 			t.Errorf("%s says %q. An approval or a proposal is not signed. If this is about something that is, add the file to reallySigned: %s", where, m, text)
 		}
+		if m := olderUbx.FindString(beforeV010.ReplaceAllString(text, "")); m != "" {
+			t.Errorf("%s says %q, and no text speaks of an older ubx: %s", where, m, text)
+		}
 		if m := configFile.FindString(text); m != "" && text != "[dynamic_providers.%s]: %w" && !slices.Contains(readsAFile, file+".go") && !slices.Contains(readsAFile, strings.TrimSpace(strings.Split(where, " --")[0])) {
 			t.Errorf("%s says %q, and the settings of a stack are in its ledger: %s", where, m, text)
 		}
@@ -134,6 +141,9 @@ func TestTexts_NameOnlyWhatExists(t *testing.T) {
 		if m := saysSigned.FindString(string(b)); m != "" {
 			t.Errorf("%s says %q, and an approval or a proposal is not signed", path, m)
 		}
+		if m := olderUbx.FindString(beforeV010.ReplaceAllString(string(b), "")); m != "" {
+			t.Errorf("%s says %q, and no text speaks of an older ubx", path, m)
+		}
 		if m := configFile.FindString(noConfigFile.ReplaceAllString(string(b), "")); m != "" {
 			t.Errorf("%s says %q, and the settings of a stack are in its ledger", path, m)
 		}
@@ -159,7 +169,7 @@ var alsoNamed = map[string][]string{
 // one of a provider that ubx downloads. The last has the name of a key.
 var reallySigned = []string{"../provider/acquire.go", "../provider/verify.go", "../core/secretnames.go"}
 
-// readsAFile is `ubx sdk gen` and what belongs to it, and the notice.
+// readsAFile is `ubx sdk gen` and what belongs to it.
 var readsAFile = []string{"ubx sdk gen", "ubx sdk init-repo", "../cli/sdk.go", "../cli/sdkinitrepo.go", "../cli/sdkgenconfig.go"}
 
 type textInCode struct{ where, text string }

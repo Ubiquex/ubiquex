@@ -83,9 +83,9 @@ func (s *pinnedStack) pin(t *testing.T, source, version string) {
 		p.Name = "vault"
 	}
 	l := core.Open(s.root)
-	if now, _, err := l.Settings("payments"); err != nil {
+	if now, err := l.Settings(); err != nil {
 		t.Fatal(err)
-	} else if now == nil || !reflect.DeepEqual(now.Providers, []core.SettingsProvider{p}) {
+	} else if now == nil || !reflect.DeepEqual(now.Settings.After.Providers, []core.SettingsProvider{p}) {
 		recordSettings(t, l, "payments", with(p))
 	}
 	s.changeHarness = newChangeHarnessFor(t, s.root, vaultAddr)
@@ -184,11 +184,11 @@ func TestPlan_RecordsThePinnedVersion(t *testing.T) {
 			is("a keep", s.recorded(t, keep.ProposalHash).ReadWith(paymentsAddr("fake_vault", "b")))
 
 			// What another stack made, found by this one.
-			settings, _, err := core.Open(s.root).Settings("payments")
+			settings, err := core.Open(s.root).Settings()
 			if err != nil {
 				t.Fatal(err)
 			}
-			configured := settings.Providers
+			configured := settings.Settings.After.Providers
 			lookup := `{"id":"vault-vault-b"}`
 			tfstate := filepath.Join(t.TempDir(), "terraform.tfstate")
 			writeFile(t, tfstate, `{"version":4,"terraform_version":"1.9.0","resources":[{"mode":"managed","type":"fake_vault","name":"b","provider":"provider[\"registry.terraform.io/ubiquex/vault\"]","instances":[{"schema_version":0,"attributes":`+lookup+`}]}]}`)

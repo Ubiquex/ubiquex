@@ -64,12 +64,11 @@ func TestProvidersCheck_NewerAvailable_ExitCode1(t *testing.T) {
 
 func TestProvidersCheck_NoProvidersDeclared_Errors(t *testing.T) {
 	dir := t.TempDir()
-	copyLedgerFromBefore(t, dir)
 
 	out, err := runUbx(t, nil, "providers", "check", "--ledger", dir)
 	requireExitCode(t, err, 2, out)
-	if !strings.Contains(err.Error(), "has no settings") {
-		t.Fatalf("expected the error to say that the ledger has no settings, got: %v", err)
+	if !strings.Contains(err.Error(), "has nothing in it") {
+		t.Fatalf("expected the error to say that the ledger has nothing in it, got: %v", err)
 	}
 }
 

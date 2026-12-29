@@ -45,7 +45,7 @@ func shipChangeCreateForTest(t *testing.T, l *Ledger, addr Address, result json.
 		BlastRadius:   BlastRadius{Creates: 1},
 		Status:        StatusDraft,
 	}
-	accepted, err := Accept(l, p)
+	accepted, err := acceptIn(l, p)
 	if err != nil {
 		t.Fatalf("accept change: %v", err)
 	}
@@ -110,7 +110,7 @@ func shipChangeInFlightForTest(t *testing.T, l *Ledger, addr Address) *Proposal 
 		BlastRadius:   BlastRadius{Creates: 1},
 		Status:        StatusDraft,
 	}
-	accepted, err := Accept(l, p)
+	accepted, err := acceptIn(l, p)
 	if err != nil {
 		t.Fatalf("accept change: %v", err)
 	}
@@ -142,7 +142,7 @@ func TestUBI29_Fleet_ShippedCreate_Discoverable(t *testing.T) {
 	result := json.RawMessage(`{"id":"https://sqs.example/chain-a","url":"https://sqs.example/chain-a","name":"chain-a"}`)
 	p := shipChangeCreateForTest(t, l, addr, result, true, true)
 
-	entries, err := l.Fleet("")
+	entries, err := l.Fleet()
 	if err != nil {
 		t.Fatalf("Fleet: %v", err)
 	}
@@ -251,7 +251,7 @@ func TestUBI29_CreatedThenDrifted_FullLifecycle(t *testing.T) {
 	result := json.RawMessage(`{"id":"q-1","url":"https://sqs.example/q-1","tags":{"env":"prod"}}`)
 	shipChangeCreateForTest(t, l, addr, result, true, true)
 
-	entries, err := l.Fleet("")
+	entries, err := l.Fleet()
 	if err != nil {
 		t.Fatalf("Fleet: %v", err)
 	}
@@ -287,12 +287,12 @@ func TestUBI29_CreatedThenDrifted_FullLifecycle(t *testing.T) {
 	if driftProposal.Kind != KindDriftAdopt {
 		t.Fatalf("Kind = %q, want %q", driftProposal.Kind, KindDriftAdopt)
 	}
-	if _, err := Accept(l, driftProposal); err != nil {
+	if _, err := acceptIn(l, driftProposal); err != nil {
 		t.Fatalf("accept drift_adopt: %v", err)
 	}
 
 	// Fleet now reflects the drift_adopt as the latest touching proposal.
-	entries, err = l.Fleet("")
+	entries, err = l.Fleet()
 	if err != nil {
 		t.Fatalf("Fleet (after drift): %v", err)
 	}
@@ -317,44 +317,6 @@ func TestUBI29_CreatedThenDrifted_FullLifecycle(t *testing.T) {
 	}
 }
 
-// TestUBI29_OldApplyRecord_NoLookupField_DerivesGracefully is the second
-// named adversarial row: an apply record that predates the UBI-29
-// amendment (no Lookup ever recorded on its ResourceApply entry) must
-// still be discoverable, deriving {"id": ...} from provider_result at
-// read time rather than reporting an error.
-func TestUBI29_OldApplyRecord_NoLookupField_DerivesGracefully(t *testing.T) {
-	l := Open(t.TempDir())
-	addr := Address{Stack: "payments", Type: "aws_sqs_queue", Name: "chain-a"}
-	result := json.RawMessage(`{"id":"q-old","url":"https://sqs.example/q-old"}`)
-	shipChangeCreateForTest(t, l, addr, result, true, false) // recordLookup=false: simulates a pre-UBI-29 record
-
-	entries, err := l.Fleet("")
-	if err != nil {
-		t.Fatalf("Fleet: %v", err)
-	}
-	if len(entries) != 1 {
-		t.Fatalf("got %d entries, want 1", len(entries))
-	}
-	var lookup struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal(entries[0].Lookup, &lookup); err != nil {
-		t.Fatalf("decode derived lookup: %v (raw: %s)", err, entries[0].Lookup)
-	}
-	if lookup.ID != "q-old" {
-		t.Fatalf("derived lookup.id = %q, want %q (gracefully derived from provider_result, not a hard failure)", lookup.ID, "q-old")
-	}
-
-	state, found, err := l.FoldState(addr)
-	if err != nil {
-		t.Fatalf("FoldState: %v", err)
-	}
-	if !found {
-		t.Fatal("FoldState found=false for an old-shaped apply record, want true (graceful derivation, not a hard requirement)")
-	}
-	_ = state
-}
-
 // TestUBI29_KillMidCreate_UnsealedRecord_NeverDiscoverable is the third
 // named adversarial row: a resource that never reached `applied` (a real
 // `kill -9` mid-create) must not be surfaced as watchable by Fleet,
@@ -364,7 +326,7 @@ func TestUBI29_KillMidCreate_UnsealedRecord_NeverDiscoverable(t *testing.T) {
 	addr := Address{Stack: "payments", Type: "aws_sqs_queue", Name: "half-created"}
 	shipChangeInFlightForTest(t, l, addr)
 
-	entries, err := l.Fleet("")
+	entries, err := l.Fleet()
 	if err != nil {
 		t.Fatalf("Fleet: %v", err)
 	}
@@ -431,7 +393,7 @@ func TestUBI29_MixedAttempt_OnlyAppliedResourceDiscoverable(t *testing.T) {
 		BlastRadius:   BlastRadius{Creates: 2},
 		Status:        StatusDraft,
 	}
-	accepted, err := Accept(l, p)
+	accepted, err := acceptIn(l, p)
 	if err != nil {
 		t.Fatalf("accept: %v", err)
 	}
@@ -454,7 +416,7 @@ func TestUBI29_MixedAttempt_OnlyAppliedResourceDiscoverable(t *testing.T) {
 	}
 	// Left unsealed.
 
-	entries, err := l.Fleet("")
+	entries, err := l.Fleet()
 	if err != nil {
 		t.Fatalf("Fleet: %v", err)
 	}

@@ -24,7 +24,7 @@ func opChain(t *testing.T, dir string, n int) (*Ledger, []string) {
 	ids := make([]string, 0, n)
 	for i := 0; i < n; i++ {
 		p := opProposal(parent, i)
-		accepted, err := Accept(l, p)
+		accepted, err := acceptIn(l, p)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -138,7 +138,7 @@ func TestOperation_ForgetsOnAppend(t *testing.T) {
 	}
 	counts()
 
-	next, err := Accept(op, opProposal(ids[2], 3))
+	next, err := acceptIn(op, opProposal(ids[2], 3))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,9 +164,10 @@ func TestOperation_ForgetsOnHeadChange(t *testing.T) {
 	counts()
 
 	// Another writer, not this operation, moves the head.
-	if _, err := Accept(Open(dir), opProposal(ids[2], 3)); err != nil {
+	if _, err := acceptIn(Open(dir), opProposal(ids[2], 3)); err != nil {
 		t.Fatal(err)
 	}
+	counts() // Append read the entry before its own
 	if _, err := op.Chain(); err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +264,7 @@ func TestHash_WritePathDoubleRuns_VerificationPathRunsOnce(t *testing.T) {
 	if _, err := Hash(p); !errors.Is(err, ErrDoubleRunMismatch) {
 		t.Fatalf("Hash under a nondeterministic canonicalization: %v, want ErrDoubleRunMismatch", err)
 	}
-	if _, err := Accept(l, opProposal(ids[0], 1)); !errors.Is(err, ErrDoubleRunMismatch) {
+	if _, err := acceptIn(l, opProposal(ids[0], 1)); !errors.Is(err, ErrDoubleRunMismatch) {
 		t.Fatalf("Accept under a nondeterministic canonicalization: %v, want ErrDoubleRunMismatch", err)
 	}
 	if _, err := l.Read(ids[0]); !errors.Is(err, ErrLedgerEntryAltered) {

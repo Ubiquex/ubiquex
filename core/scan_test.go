@@ -70,7 +70,7 @@ func TestRunScan_UnchangedAfterAdoption(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateProposal: %v", err)
 	}
-	if _, err := Accept(l, proposal); err != nil {
+	if _, err := acceptIn(l, proposal); err != nil {
 		t.Fatalf("Accept: %v", err)
 	}
 
@@ -97,7 +97,7 @@ func TestRunScan_DriftDetectedAfterAdoption(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateProposal: %v", err)
 	}
-	if _, err := Accept(l, proposal); err != nil {
+	if _, err := acceptIn(l, proposal); err != nil {
 		t.Fatalf("Accept: %v", err)
 	}
 
@@ -134,7 +134,7 @@ func TestRunScan_DriftDetectedAfterAdoption(t *testing.T) {
 		t.Fatalf("unchanged attribute %q leaked into the diff", "id")
 	}
 
-	if _, err := Accept(l, driftProposal); err != nil {
+	if _, err := acceptIn(l, driftProposal); err != nil {
 		t.Fatalf("Accept (drift): %v", err)
 	}
 }

@@ -567,8 +567,8 @@ var (
 	// ErrDestroyTargetNoLookup means a destroy target has no recorded
 	// lookup key anywhere in its own ledger history to carry into
 	// resolution.inputs["destroy_target"].Lookup (ubiquex-knowledge/docs/engine/schema.md requires
-	// one, non-empty) -- an ancient apply record predating UBI-29, with no
-	// derivable "id" either. Genuinely rare; failing resolve here, with a
+	// one, non-empty) -- the provider returned nothing for its create that would
+	// identify it (core.DeriveLookupFromResult). Genuinely rare; failing resolve here, with a
 	// precise error, beats producing a proposal core.Validate would reject
 	// anyway with a less specific message.
 	ErrDestroyTargetNoLookup = errors.New("resolve: destroy target has no recorded lookup key in ledger history")
@@ -731,7 +731,7 @@ func verifyPins(ctx context.Context, p *core.Proposal, scope LedgerScope) error 
 		from := neighbour{addr.Stack, in.LedgerDir}
 		head, read := heads[from]
 		if !read {
-			neighbor, closeNeighbor, err := scope.OpenNeighbour(ctx, from.stack, from.ref, false)
+			neighbor, closeNeighbor, err := scope.OpenNeighbour(ctx, from.stack, from.ref)
 			if err != nil {
 				return fmt.Errorf("verify pin for %s: %w", in.Resource, err)
 			}

@@ -314,8 +314,8 @@ func scanRefEdges(v interface{}, batch map[string]*batchEntry) ([]string, error)
 // l.FoldState lookup resolveRef's own non-batch $ref case already uses --
 // but never added as an edge, since there's nothing to wait for, it
 // already exists. resolveOnce records it as a resolution input instead, so
-// that a later destroy knows of it (UBI-362). One in another stack is refused,
-// also if the two share a ledger: a destroy there does not look here. An
+// that a later destroy knows of it (UBI-362). One in another stack is refused:
+// a destroy there does not look here. An
 // address that resolves to neither is ErrRefNotFound, the identical sentinel a
 // dangling $ref already produces, not a new
 // diagram-specific one -- a broken reference is a broken reference
@@ -630,8 +630,7 @@ func holdsSensitive(schema SchemaInspector, typeName, path string) bool {
 }
 
 // resolveCross resolves one $cross marker's inner
-// {"ledger_dir": "...", "to": "..."} (the legacy, forever-supported,
-// explicit-path shape) or {"stack": "...", "to": "..."} (UBI-32 Arc B's
+// {"ledger_dir": "...", "to": "..."} (the explicit-path shape) or {"stack": "...", "to": "..."} (UBI-32 Arc B's
 // own "resolve by NAME against the base," ubiquex-knowledge/records/retired/architecture.md --
 // Addressing) into the neighbor's own already-applied, already-concrete
 // FoldState (ubiquex-knowledge/docs/engine/resolver.md's own "Cross-stack refs" section),
@@ -651,7 +650,7 @@ func resolveCross(inner map[string]interface{}, from string, l *core.Ledger, sco
 	}
 	to, addr, attrPath := c.to, c.addr, c.attrPath
 
-	neighbor, closeNeighbor, err := scope.OpenNeighbour(context.Background(), addr.Stack, c.ref, true)
+	neighbor, closeNeighbor, err := scope.OpenNeighbour(context.Background(), addr.Stack, c.ref)
 	if err != nil {
 		return nil, nil, fmt.Errorf("resolve cross-stack ref %s: %w", to, err)
 	}

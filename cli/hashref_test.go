@@ -57,7 +57,7 @@ func TestShortHash_AmbiguousPrefixNamesCandidates(t *testing.T) {
 	dir := t.TempDir()
 	writeTwoProposalsSharingAPrefix(t, dir)
 
-	_, err := resolveProposalPrefix(core.Open(dir), "fcf4")
+	_, err := resolveProposalPrefix(core.Open(dir), "b2e3")
 	if err == nil {
 		t.Fatal("expected an ambiguous prefix to refuse")
 	}
@@ -68,7 +68,7 @@ func TestShortHash_AmbiguousPrefixNamesCandidates(t *testing.T) {
 		t.Errorf("expected the count named, got: %v", err)
 	}
 	// Both candidates must appear, or the reader cannot act on it.
-	for _, want := range []string{"fcf44", "fcf40"} {
+	for _, want := range []string{"b2e39", "b2e3c"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("expected candidate %s named, got: %v", want, err)
 		}
@@ -81,11 +81,11 @@ func TestShortHash_LongerPrefixDisambiguates(t *testing.T) {
 	dir := t.TempDir()
 	writeTwoProposalsSharingAPrefix(t, dir)
 
-	got, err := resolveProposalPrefix(core.Open(dir), "fcf44")
+	got, err := resolveProposalPrefix(core.Open(dir), "b2e39")
 	if err != nil {
 		t.Fatalf("a unique prefix should resolve: %v", err)
 	}
-	if !strings.HasPrefix(got, "fcf44") {
+	if !strings.HasPrefix(got, "b2e39") {
 		t.Errorf("resolved to %s, which does not carry the prefix", got)
 	}
 }
@@ -125,19 +125,20 @@ func TestIsHexRef(t *testing.T) {
 
 func writeTwoProposalsSharingAPrefix(t *testing.T, dir string) {
 	t.Helper()
-	// Two proposals whose ids share "fcf4" and diverge at the fifth
-	// character, chained so Chain() walks both. Ids used to be invented
-	// ("abcd0…", "abcd1…"); Ledger.Read now refuses an entry that does not
-	// hash to its id (ADR 0009 part 1), so these are real. The second
-	// summary, "second 7454", is the first in a search over "second N"
-	// whose id shares four characters with the first proposal's.
+	// Two proposals whose ids share "b2e3" and diverge at the fifth
+	// character, after the settings that begin the ledger. The ids are real, or
+	// Ledger.Read refuses them (ADR 0009 part 1). The second summary, "second
+	// 6307", is the first in a search over "second N" whose id shares four
+	// characters with the first proposal's.
 	const (
-		a = "fcf449754c8c4c8c5372a69ecf6c4e26e3aeb3bd6115721ad9dfd76a4d734397"
-		b = "fcf40c014ef3eb8026e90c572c0ac0a7be27c86d2065deb086fe15988832268a"
+		s = "c38200bc922f0cf85869d047d8223fb396b1069dd35aa47ca259cafb31aa6fe8"
+		a = "b2e39ae08bf9b678706b1c198a7781fc0200a0d10f64a0eee060d8b7d71a87d7"
+		b = "b2e3ca57afadebe9e02b0a7f80c57a7f53c0d84fe42c98844f366a6060bbd945"
 	)
 	entries := map[string]string{
-		a: `{"schema_version":1,"id":"` + a + `","stack":"payments","kind":"adoption","parent":"","intent":{"summary":"first"},"status":"accepted"}`,
-		b: `{"schema_version":1,"id":"` + b + `","stack":"payments","kind":"adoption","parent":"` + a + `","intent":{"summary":"second 7454"},"status":"accepted"}`,
+		s: `{"schema_version":1,"id":"` + s + `","stack":"payments","kind":"settings","parent":"","intent":{"summary":"what payments is"},"settings":{"after":{}},"status":"accepted"}`,
+		a: `{"schema_version":1,"id":"` + a + `","stack":"payments","kind":"adoption","parent":"` + s + `","intent":{"summary":"first"},"status":"accepted"}`,
+		b: `{"schema_version":1,"id":"` + b + `","stack":"payments","kind":"adoption","parent":"` + a + `","intent":{"summary":"second 6307"},"status":"accepted"}`,
 	}
 	props := filepath.Join(dir, "ledger", "proposals")
 	if err := os.MkdirAll(props, 0o755); err != nil {

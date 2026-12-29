@@ -2,7 +2,6 @@ package core
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"testing"
 )
@@ -42,7 +41,7 @@ func benchChain(b *testing.B, proposals, resourcesPer int) *Ledger {
 			BlastRadius:   BlastRadius{Creates: int64(resourcesPer)},
 			Status:        StatusDraft,
 		}
-		accepted, err := Accept(l, p)
+		accepted, err := acceptIn(l, p)
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -86,16 +85,6 @@ func BenchmarkChainFold(b *testing.B) {
 		b.Run(name+"/verified", func(b *testing.B) {
 			for i := 0; i < b.N; i++ {
 				if _, err := l.Chain(); err != nil {
-					b.Fatal(err)
-				}
-			}
-		})
-		// What `ubx mcp` adds to a call that does not fold the chain
-		// itself before it answers (UBI-334).
-		b.Run(name+"/one-stack-check", func(b *testing.B) {
-			view := l.OnlyStack("payments", errors.New("shared"))
-			for i := 0; i < b.N; i++ {
-				if err := view.CheckOnlyStack(); err != nil {
 					b.Fatal(err)
 				}
 			}

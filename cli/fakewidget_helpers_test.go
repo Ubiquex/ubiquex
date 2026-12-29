@@ -41,7 +41,7 @@ func shipFakeWidgetCreate(t *testing.T, l *core.Ledger, addr core.Address, id st
 		BlastRadius:   core.BlastRadius{Creates: 1},
 		Status:        core.StatusDraft,
 	}
-	accepted, err := core.Accept(l, p)
+	accepted, err := acceptAfter(t, l, p)
 	if err != nil {
 		t.Fatalf("accept change: %v", err)
 	}
@@ -101,7 +101,7 @@ func shipDestroyWith(t *testing.T, l *core.Ledger, addr core.Address, state json
 		BlastRadius: core.BlastRadius{Destroys: 1},
 		Status:      core.StatusDraft,
 	}
-	accepted, err := core.Accept(l, p)
+	accepted, err := acceptAfter(t, l, p)
 	if err != nil {
 		t.Fatalf("accept destroy: %v", err)
 	}
@@ -162,7 +162,7 @@ func adoptForTestCLI(t *testing.T, l *core.Ledger, addr core.Address, state json
 		CostDelta: core.CostDelta{MonthlyUSD: json.RawMessage(`0`)},
 		Status:    core.StatusDraft,
 	}
-	accepted, err := core.Accept(l, p)
+	accepted, err := acceptAfter(t, l, p)
 	if err != nil {
 		t.Fatalf("adopt %s: %v", addr, err)
 	}
@@ -212,7 +212,7 @@ func seedLedgerWithPinForTest(t *testing.T, l *core.Ledger, addr core.Address, s
 		CostDelta:     core.CostDelta{MonthlyUSD: json.RawMessage(`0`)},
 		Status:        core.StatusDraft,
 	}
-	accepted, err := core.Accept(l, p)
+	accepted, err := acceptAfter(t, l, p)
 	if err != nil {
 		t.Fatalf("seed ledger with pin: accept: %v", err)
 	}

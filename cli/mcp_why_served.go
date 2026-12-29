@@ -46,7 +46,7 @@ const (
 
 type whyServedInput struct {
 	Stack     string `json:"stack" jsonschema:"a stack name, as the stacks tool lists it"`
-	Subject   string `json:"subject" jsonschema:"what to explain: a resource address (<stack>.<type>.<name>), or a proposal id or a unique prefix of one (at least 4 hex characters). Aliases are not accepted"`
+	Subject   string `json:"subject" jsonschema:"what to explain: a resource address (<stack>.<type>.<name>), or a proposal id or a unique prefix of one (at least 4 hex characters)"`
 	Attribute string `json:"attribute,omitempty" jsonschema:"address subjects only: one attribute path, as attributes lists it (for example tags.env, or tags[\"app.kubernetes.io/name\"] for a key with a dot in it). A leading config. is accepted. The verdict is then for the record that set this attribute"`
 	Address   string `json:"address,omitempty" jsonschema:"proposal id subjects only: one resource address the proposal changes. The record then holds only that resource's changes and apply steps, with every value, step and error however long. Use it for a change that came back with attributes_omitted, or an apply with steps_omitted"`
 }
@@ -173,7 +173,7 @@ type whyServedAttribute struct {
 // whyServedToolDescription is everything the model knows about what why
 // decides. The claims in it are under test in mcp_why_served_test.go.
 const whyServedToolDescription = "Answer \"is this what someone approved, and who?\" for a served stack's resource, one of its attributes, or a proposal. " +
-	"subject is a resource address or a proposal id (a unique prefix of at least 4 hex characters will do); aliases are not accepted. " +
+	"subject is a resource address or a proposal id (a unique prefix of at least 4 hex characters will do). " +
 	"An id or prefix is matched only against this stack's own proposals and the pending and declined plans: one that is another stack's is refused in the same words as one that does not exist. " +
 	"A pending plan is one this running server's plan tool made. It is lost when the server stops, and a plan file made any other way is not found here. " +
 	"The verdict comes first: approved (the acceptance re-checks: the page the human approved still hashes to what they were shown), " +
@@ -201,7 +201,7 @@ const whyServedToolDescription = "Answer \"is this what someone approved, and wh
 	"words explains each word in the answer that is not plain, such as unknown_post_timeout, which does not mean that anything timed out. " +
 	"In an error the provider returned, a sensitive value that ubx had sent it or read from it is replaced by " + provider.SecretMark + ". One the provider changed, shortened or made up itself can remain, and so can any in an error recorded before ubx did this. " +
 	"A create lists what was asked for, not what the provider computed; a value taken from a resource created in the same proposal is a $computed reference. " +
-	"A sensitive value is returned as a fingerprint. That includes one an older ubx recorded in the clear, once a scan or plan of this stack has found it; until then it is returned as stored. " +
+	"A sensitive value is returned as a fingerprint. That includes one that the ledger holds in the clear, because somebody typed it into a plan file, or the provider's schema did not call the attribute sensitive then, once a scan or plan of this stack has found it; until then it is returned as stored. " +
 	"Long answers are limited, and say so: attributes_omitted on a change is how many attributes were left out because the values did not fit; " +
 	"steps_omitted on applied is the same for its steps; to get either, pass that record's proposal id as subject with the resource as address. records_omitted lists the ids of an address's older records that were left out; pass one the same way. " +
 	"For an address, attributes lists every current attribute with set_by, the index of the record that the value comes from. " +
@@ -244,12 +244,15 @@ func computeServedWhy(ctx context.Context, st *servedStack, channel approval.Cha
 		}
 		only = &a
 	}
-	ledger, closeLedger, err := st.openLedgerToFold(ctx)
+	ledger, closeLedger, err := st.openLedger(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer closeLedger()
 
+	if err := ledger.CheckVersion(); err != nil {
+		return nil, fmt.Errorf("why: %w", err)
+	}
 	verify, err := core.VerifyChain(ledger)
 	if err != nil {
 		return nil, fmt.Errorf("why: %w", err)
@@ -284,7 +287,7 @@ func computeServedWhy(ctx context.Context, st *servedStack, channel approval.Cha
 		return nil, errors.New("attribute applies to a resource address only; this subject is a proposal")
 	}
 	if !isHexRef(subject) {
-		return nil, fmt.Errorf("%q is neither a resource address (<stack>.<type>.<name>) nor a proposal id. Aliases are not accepted here; give the proposal id the alias names", subject)
+		return nil, fmt.Errorf("%q is neither a resource address (<stack>.<type>.<name>) nor a proposal id, which has only the characters 0 to 9 and a to f", subject)
 	}
 	if !out.ChainIntact {
 		// The ledger refuses to read a chain with an altered entry, so
@@ -342,7 +345,7 @@ func computeServedWhy(ctx context.Context, st *servedStack, channel approval.Cha
 		return out, nil
 	}
 
-	p, err := readStackProposal(ledger, st.Name, id)
+	p, err := ledger.Read(id)
 	if err != nil {
 		return nil, fmt.Errorf("why: %w", err)
 	}
@@ -368,11 +371,11 @@ func computeServedWhy(ctx context.Context, st *servedStack, channel approval.Cha
 }
 
 // brokenChain is the whole answer on a chain that does not verify. The
-// ledger will not read past an altered entry, so no record can be shown,
+// ledger will not read past what is wrong in it, so no record can be shown,
 // and no approval read from it would mean anything if one could.
 func brokenChain(out *whyServedJSON) *whyServedJSON {
 	out.Verdict = verdictFailed
-	out.VerdictWhy = fmt.Sprintf("the ledger chain is broken (%d finding(s) in chain_findings): an entry no longer hashes to its id, so the ledger will not read the chain and nothing in it can be shown as approved. `ubx verify` lists every affected entry", len(out.Findings))
+	out.VerdictWhy = fmt.Sprintf("the ledger chain is broken (%d finding(s) in chain_findings): the ledger is not what ubx wrote, so it will not be read and nothing in it can be shown as approved. `ubx verify` lists every affected entry", len(out.Findings))
 	return out
 }
 
@@ -400,7 +403,7 @@ func resolveServedRef(ctx context.Context, ledger *core.Ledger, st *servedStack,
 	seen := map[string]bool{}
 	var matches []string
 	for _, p := range chain {
-		if p.Stack == st.Name && strings.HasPrefix(p.ID, ref) && !seen[p.ID] {
+		if strings.HasPrefix(p.ID, ref) && !seen[p.ID] {
 			seen[p.ID] = true
 			matches = append(matches, p.ID)
 		}
@@ -461,7 +464,7 @@ func neverCreated(ledger *core.Ledger, st *servedStack, addr core.Address) error
 	}
 	var newest *core.Proposal
 	n := 0
-	for _, p := range ownProposals(chain, st.Name) {
+	for _, p := range chain {
 		if p.SetsOutToCreate(addr) {
 			newest = p
 			n++
@@ -493,7 +496,6 @@ func whyAddress(ledger *core.Ledger, st *servedStack, addr core.Address, attribu
 	if err != nil {
 		return fmt.Errorf("why: %w", err)
 	}
-	proposals = ownProposals(proposals, st.Name)
 	if len(proposals) == 0 {
 		if err := neverCreated(ledger, st, addr); err != nil {
 			return err
@@ -509,35 +511,38 @@ func whyAddress(ledger *core.Ledger, st *servedStack, addr core.Address, attribu
 		index[proposals[i].ID] = len(out.Records)
 		out.Records = append(out.Records, rec)
 	}
-	at := func(id string) *int {
+	// Saying nothing would leave the verdict to a record that did not decide it.
+	at := func(id string) (*int, error) {
 		if i, ok := index[id]; ok {
-			return &i
+			return &i, nil
 		}
-		return nil
+		return nil, fmt.Errorf("why: proposal %s decides what %s is now, and it is not among those that touch it", id, addr)
 	}
 
 	blame, err := core.Blame(ledger, addr)
 	if err != nil {
 		return fmt.Errorf("why: %w", err)
 	}
-	if blame.Destroyed && blame.DestroyedBy != nil {
-		out.DestroyedBy = at(blame.DestroyedBy.ProposalID)
+	if blame.Destroyed {
+		if out.DestroyedBy, err = at(blame.DestroyedBy.ProposalID); err != nil {
+			return err
+		}
 	}
 	for _, e := range blame.Entries {
-		a := whyServedAttribute{Path: e.Path, Redacted: e.Redacted, SetBy: at(e.ProposalID)}
+		a := whyServedAttribute{Path: e.Path, Redacted: e.Redacted}
+		if a.SetBy, err = at(e.ProposalID); err != nil {
+			return err
+		}
 		if !e.Redacted {
 			a.Value = e.Value
 		}
-		if a.SetBy != nil && out.Records[*a.SetBy].Kind == core.KindDriftAdopt {
+		if out.Records[*a.SetBy].Kind == core.KindDriftAdopt {
 			a.OutsideUbx = "ubx did not set this. It was changed outside ubx, and keeping it was approved"
 		}
 		out.Attributes = append(out.Attributes, a)
 	}
 
 	if attribute != "" {
-		if blame.Destroyed && out.DestroyedBy == nil {
-			return fmt.Errorf("%s was destroyed, so it has no current attribute %s. Ask without attribute for its history", addr, attribute)
-		}
 		if blame.Destroyed {
 			return fmt.Errorf("%s was destroyed by %s, so it has no current attribute %s. Ask without attribute for its history", addr, blame.DestroyedBy.ProposalID, attribute)
 		}
@@ -554,10 +559,6 @@ func whyAddress(ledger *core.Ledger, st *servedStack, addr core.Address, attribu
 		out.Attributes = matched
 		decided := map[int]bool{}
 		for _, a := range matched {
-			if a.SetBy == nil {
-				out.Verdict, out.VerdictWhy = madeUnderAnotherStack(st, "set the current value of "+a.Path)
-				return nil
-			}
 			decided[*a.SetBy] = true
 		}
 		out.Verdict, out.VerdictWhy = weakestVerdict(out.Records, decided)
@@ -568,8 +569,6 @@ func whyAddress(ledger *core.Ledger, st *servedStack, addr core.Address, attribu
 	}
 
 	switch {
-	case blame.Destroyed && out.DestroyedBy == nil:
-		out.Verdict, out.VerdictWhy = madeUnderAnotherStack(st, "destroyed it")
 	case blame.Destroyed:
 		out.Verdict, out.VerdictWhy = verdictOfRecord(out.Records[*out.DestroyedBy])
 		if slices.ContainsFunc(proposals, func(p *core.Proposal) bool { return p.ID == blame.DestroyedBy.ProposalID && p.RecordsGone(addr) }) {
@@ -583,11 +582,11 @@ func whyAddress(ledger *core.Ledger, st *servedStack, addr core.Address, attribu
 			return fmt.Errorf("why: %w", err)
 		}
 		if found {
-			if i := at(last.ID); i != nil {
-				out.Verdict, out.VerdictWhy = verdictOfRecord(out.Records[*i])
-			} else {
-				out.Verdict, out.VerdictWhy = madeUnderAnotherStack(st, "set its current value")
+			i, err := at(last.ID)
+			if err != nil {
+				return err
 			}
+			out.Verdict, out.VerdictWhy = verdictOfRecord(out.Records[*i])
 			return nil
 		}
 		// Nothing holds a current value: every create was approved but
@@ -596,17 +595,6 @@ func whyAddress(ledger *core.Ledger, st *servedStack, addr core.Address, attribu
 		out.VerdictWhy = "no current value: no record touching it has applied yet. The verdict is for the newest record: " + out.VerdictWhy
 	}
 	return nil
-}
-
-// madeUnderAnotherStack is the verdict when what the subject holds now
-// came from a proposal that is not st's own, which is not in records. A
-// shared ledger can hold one from before a destroy was held to its own
-// stack (UBI-333). Saying nothing would leave the verdict to a record
-// that did not decide it. No tool shows that proposal, so the text says
-// where a person finds it: only a git-local ledger is ever shared, and
-// there each proposal is a file.
-func madeUnderAnotherStack(st *servedStack, did string) (string, string) {
-	return verdictNotReverifiable, fmt.Sprintf("the change that %s was not made under stack %s, so it is not in these records and they do not show who approved it. No tool shows it. Its proposal is one of the files in proposals/ of this stack's ledger, where the person who runs this server can read it", did, st.Name)
 }
 
 // matchAttribute finds attribute among the current attributes: one leaf,
@@ -770,8 +758,8 @@ func weakestVerdict(records []whyServedRecord, decided map[int]bool) (string, st
 	return verdict, detail
 }
 
-// withoutCredentials is s as why returns it. The author of a
-// change can write a source of a resource with a login in base.
+// withoutCredentials is s as why returns it. No plan and no entry of a ledger has
+// a login there (core.Proposal.CheckNoCredentials), so this is a second line.
 func withoutCredentials(s core.IntentSource) core.IntentSource {
 	s.Base = core.LedgerName(s.Base)
 	return s

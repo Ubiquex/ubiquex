@@ -2,13 +2,10 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
-
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/core/resolver"
@@ -28,7 +25,7 @@ const planInputShape = `{"stack": "<stack>", "summary": "<what the change does>"
 	`or, to say which providers and secrets the stack has, {"stack": "<stack>", "summary": "<why>", "settings": ` + settingsInputShape + `}`
 
 type planRestoreInput struct {
-	To string `json:"to" jsonschema:"the id of one of this stack's own proposals, or a unique prefix of at least 4 hex characters, as history lists them. Aliases are not accepted"`
+	To string `json:"to" jsonschema:"the id of one of this stack's own proposals, or a unique prefix of at least 4 hex characters, as history lists them"`
 }
 
 // planKind works out the change of one call to plan. note is for the agent, about
@@ -82,25 +79,6 @@ func (in *planToolInput) kind() (planKind, error) {
 	return nil, fmt.Errorf("%s and %s were given, and a plan is only one of them. The call is %s", strings.Join(given[:last], ", "), given[last], planInputShape)
 }
 
-// refuseOldPlanInput answers a call that still has plan's input from before
-// UBI-317 with the new one. Without it, the tool's schema would refuse the
-// call first, and only say what is missing.
-func refuseOldPlanInput(next mcp.MethodHandler) mcp.MethodHandler {
-	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
-		params, ok := req.GetParams().(*mcp.CallToolParamsRaw)
-		if method != "tools/call" || !ok || params.Name != "plan" {
-			return next(ctx, method, req)
-		}
-		var args map[string]json.RawMessage
-		if err := json.Unmarshal(params.Arguments, &args); err != nil || args["intent"] == nil {
-			return next(ctx, method, req)
-		}
-		var res mcp.CallToolResult
-		res.SetError(errors.New("plan does not take intent any more. What was in intent goes into change, and its summary goes beside stack. The call is " + planInputShape))
-		return &res, nil
-	}
-}
-
 // planChange is the kind that has the change written out.
 func planChange(l *core.Ledger, st *stackInCall, providers []resolver.DeclaredProvider, change map[string]any, summary string, opts ...resolver.ResolveOption) (*core.Proposal, error) {
 	intent, err := intentFromTool(change, st.Name)
@@ -150,12 +128,10 @@ func planRestore(l *core.Ledger, st *stackInCall, providers []resolver.DeclaredP
 	return p, nil
 }
 
-// restoreTarget is the proposal of stack that to names. One that is another
-// stack's and one that is nobody's get the same answer. A name
-// that somebody gave a proposal, as an older ubx let them, is never looked up.
+// restoreTarget is the proposal of stack that to names.
 func restoreTarget(l *core.Ledger, stack, to string) (*core.Proposal, error) {
 	ref := strings.ToLower(strings.TrimSpace(to))
-	const takes = "restore.to is the id of a proposal in this stack's ledger, or a unique prefix of one, as history lists them. Aliases are not accepted"
+	const takes = "restore.to is the id of a proposal in this stack's ledger, or a unique prefix of one, as history lists them"
 	if len(ref) < minRefLen {
 		return nil, fmt.Errorf("%w: %q has fewer than %d characters. %s", ErrRefTooShort, to, minRefLen, takes)
 	}
@@ -164,7 +140,7 @@ func restoreTarget(l *core.Ledger, stack, to string) (*core.Proposal, error) {
 		return nil, err
 	}
 	var found []*core.Proposal
-	for _, p := range ownProposals(chain, stack) {
+	for _, p := range chain {
 		if strings.HasPrefix(p.ID, ref) {
 			found = append(found, p)
 		}

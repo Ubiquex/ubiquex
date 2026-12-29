@@ -195,7 +195,7 @@ func TestPlanDestroy_DependsOnAlone(t *testing.T) {
 // created again does not need the new one.
 func TestPlanDestroy_CreatedAgain(t *testing.T) {
 	h, _ := inTwoChanges(t)
-	goneBefore(t, h, "a")
+	goneAlone(t, h, "a")
 	vaultApplied(t, h, change("a again", vaultAs("a", "create", nil)))
 	vaultApplied(t, h, destroyed("a"))
 }
@@ -286,13 +286,13 @@ func TestPlan_ReferenceToSensitive(t *testing.T) {
 	vaultApplied(t, h, change("both", vaultAs("a", "create", obj{"password": secret}), vault("create", obj{"password": secret})))
 }
 
-// TestPlanDestroy_OldLedger: a ledger from before has no such references, so
-// its destroys are what they were, and the page adds nothing.
-func TestPlanDestroy_OldLedger(t *testing.T) {
+// TestPlanDestroy_ATypedValueIsNoReference: b has the id of a, which somebody
+// typed. The ledger has no reference then, so a can be destroyed without b, and the
+// page says nothing about it.
+func TestPlanDestroy_ATypedValueIsNoReference(t *testing.T) {
 	h := referenceStack(t)
 	vaultApplied(t, h, change("a", vaultAs("a", "create", nil)))
 	l := core.Open(h.root)
-	// What an older ubx made of a $ref to a: its value, and nothing else.
 	vaultApplied(t, h, change("b", vault("create", obj{"note": idOf(t, "a")})))
 	chain, err := l.Chain()
 	if err != nil {

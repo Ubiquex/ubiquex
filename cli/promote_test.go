@@ -31,6 +31,9 @@ func appendAcceptedProposal(t *testing.T, ledgerDir, stack string, sources []cor
 func appendAcceptedProposalAfter(t *testing.T, ledgerDir, stack, parent string, sources []core.IntentSource) *core.Proposal {
 	t.Helper()
 	ledger := core.Open(ledgerDir)
+	if parent == "" {
+		parent = begun(t, ledger, stack)
+	}
 	p := &core.Proposal{
 		SchemaVersion: core.SchemaVersion,
 		Stack:         stack,

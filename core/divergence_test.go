@@ -21,7 +21,7 @@ func shipRestoreModifyForTest(t *testing.T, l *Ledger, addr Address, targetHead 
 		t.Fatal(err)
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
-	accepted, err := Accept(l, &Proposal{
+	accepted, err := acceptIn(l, &Proposal{
 		SchemaVersion: SchemaVersion,
 		Stack:         addr.Stack,
 		Parent:        head,
@@ -176,7 +176,7 @@ func TestLastDivergence_UnshippedRestoreIsNotReported(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
-	if _, err := Accept(l, &Proposal{
+	if _, err := acceptIn(l, &Proposal{
 		SchemaVersion: SchemaVersion,
 		Stack:         addr.Stack,
 		Parent:        head,

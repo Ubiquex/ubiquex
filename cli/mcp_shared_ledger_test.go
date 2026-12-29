@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -19,12 +18,8 @@ import (
 
 // UBI-333, ADR 0010: the scope is the stack, not the directory. Each test
 // asks payments for something of billing's: by destroying it, by reading
-// it with a $cross, by a pin on it, or by why on an address it touched.
+// it with a $cross, or by a pin on it.
 // The call is refused in words that do not depend on what billing holds.
-//
-// MCP serves no ledger that holds both (ADR 0011, mcp_one_stack_test.go).
-// These are the filters under that rule, tested over MCP where a
-// single-stack ledger still reaches them and directly where not.
 
 // shareLedger makes other a second stack root over owner's ledger: one
 // ledger, two roots, by symlink.
@@ -41,18 +36,6 @@ func shareLedger(t *testing.T, owner, other string) {
 			t.Fatal(err)
 		}
 	}
-}
-
-// sharedLedger is payments' root with billing's invoice, really created,
-// in the same ledger, and a root of billing's own over that ledger.
-func sharedLedger(t *testing.T) (payments, paymentsAddr, billing, billingAddr string) {
-	t.Helper()
-	payments, paymentsAddr = servedFixtureStack(t)
-	billingAddr = alsoIn(t, payments, "billing", "invoice")
-	billing = t.TempDir()
-	shareLedger(t, payments, billing)
-	t.Setenv("FAKEPROVIDER_MODE", "ok-v6")
-	return payments, paymentsAddr, billing, billingAddr
 }
 
 func destroyIntent(addr string) map[string]any {
@@ -285,123 +268,4 @@ func TestMCP_PinReadsAStackOnlyFromItsOwnLedger(t *testing.T) {
 	if status, body := getPage(t, both.page.URL()+"/approve/payments/"+right); status != http.StatusOK || !strings.Contains(body, "rendered_hash") {
 		t.Errorf("the page on a pin on served billing's own ledger: status %d\n%s", status, body)
 	}
-}
-
-// whyDirect is why on an address, past the check that would refuse root's
-// ledger: whyAddress on a ledger opened as the CLI opens it.
-func whyDirect(t *testing.T, st *servedStack, address, attribute string) (whyServedJSON, error) {
-	t.Helper()
-	addr, ok := core.ParseAddress(address)
-	if !ok {
-		t.Fatalf("%s is not an address", address)
-	}
-	var out whyServedJSON
-	err := whyAddress(core.Open(st.at.dir), st, addr, attribute, &out)
-	return out, err
-}
-
-// servedPayments is the served stack at root, loaded while its ledger
-// holds payments alone.
-func servedPayments(t *testing.T, root string) *servedStack {
-	t.Helper()
-	served, err := loadServedStacks([]string{root}, ubxParts(), &strings.Builder{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return served.byName["payments"]
-}
-
-// TestWhyAddress_ListsOnlyTheStacksOwnProposals: billing's change that
-// read payments' resource is not payments' history.
-func TestWhyAddress_ListsOnlyTheStacksOwnProposals(t *testing.T) {
-	payments, paymentsAddr := servedFixtureStack(t)
-	st := servedPayments(t, payments)
-	reads := stackChange("billing", ledgerHead(t, payments), "consumer")
-	reads.Resolution.Inputs = []core.ResolutionInput{{Kind: "cross_stack_pin", Resource: paymentsAddr, ObservedHash: "sha256:01", PinnedHead: ledgerHead(t, payments), LedgerDir: payments}}
-	if _, err := core.Accept(core.Open(payments), reads); err != nil {
-		t.Fatal(err)
-	}
-
-	w, err := whyDirect(t, st, paymentsAddr, "")
-	if err != nil || len(w.Records) != 1 || w.Records[0].Kind != core.KindAdoption || w.Verdict != verdictNotReverifiable || !strings.Contains(w.VerdictWhy, "approved by") {
-		t.Errorf("why %s: %v %+v", paymentsAddr, err, w)
-	}
-	addr, _ := core.ParseAddress(paymentsAddr)
-	touched, err := core.Open(payments).ProposalsForAddress(addr)
-	if err != nil || len(touched) != 2 {
-		t.Fatalf("fixture: want two proposals touching %s, got %d (%v)", paymentsAddr, len(touched), err)
-	}
-	if own := ownProposals(touched, "payments"); len(own) != 1 || own[0].Stack != "payments" {
-		t.Errorf("ownProposals kept %d", len(own))
-	}
-}
-
-// TestWhyAddress_ValueSetUnderAnotherStackIsNotApproved: a shared ledger
-// can hold a billing proposal that destroyed or changed payments'
-// resource, from before destroys were held to their stack. It is not
-// listed, and why must not give the verdict of a record that did not
-// decide the value.
-func TestWhyAddress_ValueSetUnderAnotherStackIsNotApproved(t *testing.T) {
-	const want = "was not made under stack payments"
-	check := func(t *testing.T, st *servedStack, foreign, address, attribute string) {
-		t.Helper()
-		w, err := whyDirect(t, st, address, attribute)
-		if err != nil || w.Verdict != verdictNotReverifiable || !strings.Contains(w.VerdictWhy, want) || strings.Contains(w.VerdictWhy, foreign) || len(w.Records) != 1 {
-			t.Errorf("why %s %s: %v %s: %s (%d records)", address, attribute, err, w.Verdict, w.VerdictWhy, len(w.Records))
-		}
-		// It says where a person can read the proposal, which has to be so.
-		const place = "ledger/proposals"
-		if !strings.Contains(w.VerdictWhy, "one of the files in proposals/ of this stack's ledger") {
-			t.Errorf("why %s does not say where the proposal is: %s", address, w.VerdictWhy)
-		}
-		if b, err := os.ReadFile(filepath.Join(st.at.dir, place, foreign+".prop.json")); err != nil || !strings.Contains(string(b), address) {
-			t.Errorf("the proposal is not in %s: %v", place, err)
-		}
-	}
-	setup := func(t *testing.T, edit func(p *core.Proposal, addr core.Address)) (*servedStack, *core.Ledger, *core.Proposal, core.Address) {
-		root, a := servedFixtureStack(t)
-		st := servedPayments(t, root)
-		addr, _ := core.ParseAddress(a)
-		l := core.Open(root)
-		p := stackChange("billing", ledgerHead(t, root), "x")
-		p.Delta, p.BlastRadius = core.Delta{}, core.BlastRadius{}
-		edit(p, addr)
-		return st, l, acceptedUnchecked(t, l, p), addr
-	}
-	input := func(kind string, addr core.Address) []core.ResolutionInput {
-		return []core.ResolutionInput{{Kind: kind, Resource: addr.String(), ObservedHash: "sha256:01", Lookup: json.RawMessage(`{"name":"mcp-fixture"}`)}}
-	}
-
-	t.Run("changed", func(t *testing.T) {
-		st, _, foreign, addr := setup(t, func(p *core.Proposal, addr core.Address) {
-			p.Kind = core.KindDriftAdopt
-			p.Delta.Modifies = []core.Modification{{Target: addr,
-				Before: map[string]json.RawMessage{"name": json.RawMessage(`"mcp-fixture"`)}, After: map[string]json.RawMessage{"name": json.RawMessage(`"renamed"`)}}}
-			p.Resolution.Inputs = input("live_state", addr)
-		})
-		check(t, st, foreign.ID, addr.String(), "")
-		check(t, st, foreign.ID, addr.String(), "name")
-	})
-	t.Run("destroyed", func(t *testing.T) {
-		st, l, foreign, addr := setup(t, func(p *core.Proposal, addr core.Address) {
-			p.Delta.Destroys = []core.DestroyEntry{{Address: addr, State: json.RawMessage(`{"name":"mcp-fixture"}`)}}
-			p.BlastRadius.Destroys = 1
-			p.Resolution.Inputs = input("destroy_target", addr)
-		})
-		rec, err := l.BeginApply(foreign.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		const now = "2026-12-20T00:00:00Z"
-		rec.Resources = append(rec.Resources, &core.ResourceApply{Address: addr,
-			Transitions:    []core.Transition{{State: core.ResourcePending, At: now}, {State: core.ResourceApplied, At: now}},
-			Reconciliation: []core.ReconciliationAttempt{{At: now, Outcome: "destroyed"}}})
-		if _, err := l.SealApply(rec, core.ApplySummary{Outcome: "applied", StartedAt: now, FinishedAt: now, ResourcesApplied: 1}); err != nil {
-			t.Fatal(err)
-		}
-		check(t, st, foreign.ID, addr.String(), "")
-		if _, err := whyDirect(t, st, addr.String(), "name"); err == nil || !strings.Contains(err.Error(), "was destroyed") || strings.Contains(err.Error(), foreign.ID) {
-			t.Errorf("why with attribute on it: %v", err)
-		}
-	})
 }
