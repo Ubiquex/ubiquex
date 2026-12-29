@@ -96,6 +96,9 @@ func TestLedgerFromBefore_EveryCommand(t *testing.T) {
 	refuses(root, "promote", oldEntryID, "--from", root, "--to", empty)
 	refuses(root, "promote", oldEntryID[:12], "--from", root, "--to", empty)
 	refuses(root, "mcp", "--serve", root)
+	if _, err := runUbx(t, nil, "mcp", "--serve", root); strings.Contains(errText(err), "To start without asking") {
+		t.Errorf("a name does not help: %v", err)
+	}
 }
 
 // TestLedgerFromBefore_InARemoteStore: ubx store gc works on nothing else, and it

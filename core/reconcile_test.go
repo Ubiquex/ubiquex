@@ -318,6 +318,19 @@ func TestRecordsGone_ByTheReconcileAlone(t *testing.T) {
 	}
 }
 
+// TestRenderGone_WithARealDestroy: such a proposal is refused, and a page of it
+// must not say that it records something as gone and nothing else.
+func TestRenderGone_WithARealDestroy(t *testing.T) {
+	p := goneFixture()
+	other := settledAddr
+	other.Name = "other"
+	p.Delta.Destroys = append(p.Delta.Destroys, DestroyEntry{Address: other, State: json.RawMessage(`{"id":"db-2"}`)})
+	page := string(mustRender(t, p))
+	if !strings.Contains(page, "destroys 2 resource(s)") || !strings.Contains(page, "== DESTROY (2) ==") {
+		t.Errorf("the page does not say that it destroys:\n%s", page)
+	}
+}
+
 // TestRenderGone_OneReading: nothing on the page says that something is
 // destroyed without saying that nothing is.
 func TestRenderGone_OneReading(t *testing.T) {

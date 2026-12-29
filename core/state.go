@@ -354,11 +354,7 @@ type foldResult struct {
 	// CreatedBy is the applied create or the adoption that put the live
 	// resource there.
 	CreatedBy *Proposal
-	// SourcesFrom is the proposal whose entry Sources was read from. It
-	// differs from LastContributor when a later entry moved state without
-	// restating the declaration (a drift record; see restatesDeclaration).
-	SourcesFrom *Proposal
-	Found       bool
+	Found     bool
 	// ProviderSource is the provider source of the last applied create or
 	// modify that names one, "" if there is none: a resource that was only
 	// adopted, or last changed before proposals recorded it.
@@ -541,16 +537,15 @@ func (p *Proposal) modifyOf(addr Address) *Modification {
 // makes each one checkable against the others.
 func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult, error) {
 	var (
-		current     map[string]interface{}
-		sources     []IntentSource
-		sourcesFrom *Proposal
-		last        *Proposal
-		createdBy   *Proposal
-		provider    string
-		found       bool
-		secrets     map[string]SecretUse
-		takenAway   []map[string]interface{}
-		refs        trackedRefs
+		current   map[string]interface{}
+		sources   []IntentSource
+		last      *Proposal
+		createdBy *Proposal
+		provider  string
+		found     bool
+		secrets   map[string]SecretUse
+		takenAway []map[string]interface{}
+		refs      trackedRefs
 	)
 	for _, p := range chain {
 		// The changes are folded as the files have them, and the result is
@@ -572,7 +567,6 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 				secrets, refs = nil, trackedRefs{}
 				provider = ""
 				sources = createNodeSources(raw)
-				sourcesFrom = p
 				last = p
 				createdBy = p
 				found = true
@@ -605,7 +599,6 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 						provider = ref.Source
 					}
 					sources = createNodeSources(raw)
-					sourcesFrom = p
 					last = p
 					createdBy = p
 					found = true
@@ -673,7 +666,6 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 			// restatesDeclaration.
 			if restatesDeclaration(&mod) {
 				sources = mod.Sources
-				sourcesFrom = p
 			}
 			last = p
 			found = true
@@ -692,7 +684,6 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 				secrets, refs = nil, trackedRefs{}
 				provider = ""
 				sources = nil
-				sourcesFrom = nil
 				last = nil
 				createdBy = nil
 				found = false
@@ -713,7 +704,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 	if err != nil {
 		return foldResult{}, fmt.Errorf("fold state: %w", err)
 	}
-	return foldResult{State: b, Sources: sources, LastContributor: last, CreatedBy: createdBy, SourcesFrom: sourcesFrom, Found: true, ProviderSource: provider, Secrets: secrets, takenAway: takenAway, refs: refs}, nil
+	return foldResult{State: b, Sources: sources, LastContributor: last, CreatedBy: createdBy, Found: true, ProviderSource: provider, Secrets: secrets, takenAway: takenAway, refs: refs}, nil
 }
 
 func withSecret(secrets map[string]SecretUse, path string, use SecretUse) map[string]SecretUse {
