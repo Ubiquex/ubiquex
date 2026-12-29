@@ -380,12 +380,6 @@ type Modification struct {
 	DependsOn []string                   `json:"depends_on,omitempty"`
 	Provider  *ProviderRef               `json:"provider,omitempty"`
 
-	// QuotedKeys is set if a path in this modify has a quoted key (UBI-357).
-	// Its only use is to an ubx from before that, which would take the path
-	// for another one and doesn't look at schema_version: it doesn't know
-	// this field, and refuses a proposal with one it doesn't know.
-	QuotedKeys bool `json:"quoted_keys,omitempty"`
-
 	// BeforeSecrets is what the ledger recorded as the origin of the
 	// sensitive attributes this changes, for the ones that were set from a
 	// declared secret: Before has their fingerprints, and this their
@@ -524,14 +518,6 @@ type DestroyEntry struct {
 	// not move. The forward-compatibility consequence is the same one, and
 	// UBI-285 now makes it audible rather than silent.
 	Sources []IntentSource `json:"sources,omitempty"`
-
-	// OnlyIfGone is set if this only records that the resource is gone, and
-	// never destroys it: the proposal is a reconcile of the Reconcile word
-	// "gone" (UBI-359). This ubx knows that from the resolution input. The
-	// field is for one that doesn't, and would destroy the resource if it is
-	// back. It refuses an entry with a field it doesn't know. One built before
-	// 20 December 2026 (commit f6e04454) does not, and olderUbxNote is for that.
-	OnlyIfGone bool `json:"only_if_gone,omitempty"`
 }
 
 // Delta is Proposal.Delta. Creates stays opaque JSON — typed IR resource

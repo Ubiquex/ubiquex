@@ -137,9 +137,6 @@ func Canonical(path string) (string, error) {
 	return Of(keys...), nil
 }
 
-// Quoted reports whether path, as Join writes it, has a quoted key.
-func Quoted(path string) bool { return strings.Contains(path, "[") }
-
 // Within reports whether path is at or in what is at other. Both are as Join
 // writes them.
 func Within(path, other string) bool {

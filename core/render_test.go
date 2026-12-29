@@ -106,7 +106,6 @@ func TestRenderProposal_Golden(t *testing.T) {
 	mod := &now.Delta.Modifies[0]
 	mod.After[`tags["app.kubernetes.io/name"]`] = json.RawMessage(`"api"`)
 	mod.After["tags.aws:owner"] = json.RawMessage(`"payments"`)
-	now.QuotesKeys()
 	replica := Address{Stack: "payments", Type: "aws_db_instance", Name: "payments-db-replica"}
 	bucket := Address{Stack: "payments", Type: "aws_s3_bucket", Name: "payments-logs"}
 	now.Resolution.Inputs = append(now.Resolution.Inputs,

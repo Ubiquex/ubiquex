@@ -1,6 +1,6 @@
 ubx-render proposal/v1
 
-proposal        572a2a24638d810a8980046a5ed7dfa2514c386d40d8b0f1ccdc031a50a5104c
+proposal        0c5bc63d261f9d07fcbbdb24c5531a1d2c02d39ad616653947382ea83459bf52
 stack           payments
 kind            change
 parent          7f3c1a9e0b2d4c6e8f1a3b5c7d9e0f2a4b6c8d0e1f3a5b7c9d1e3f5a7b9c1d3e
@@ -186,7 +186,7 @@ resolution.resolved_at = "2026-11-15T12:00:00Z"
 
 ubx-render proposal/v1
 
-proposal        141d9298514d12fd2956f3e573661f13b9be509dd5ae98064cf2367cb3c18a3a
+proposal        865afc8a572eae4cb111bbabfb4db6cbdf9a629c655b6900abf8b8023da0c46e
 stack           payments
 kind            drift_adopt
 parent          sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd
@@ -312,7 +312,7 @@ resolution.resolved_at = "2026-12-26T12:00:00Z"
 
 ubx-render proposal/v1
 
-proposal        1af7655f08cacdcf0054aad9f708f466c208d00556a86002430be10636685807
+proposal        c48584d4ffb40f738bd7c65b6bfe119ce24d51198a64b859c14e6f2c05e8838f
 stack           payments
 kind            change
 parent          sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd
@@ -339,7 +339,6 @@ intent.summary = "settle what was changed in the console"
 
 cost_delta: not worked out. Nothing priced this change.
 blast_radius.destroys = 1. This counts what is recorded as gone above. Nothing is destroyed.
-An older ubx would destroy the resource if it is back. This makes it refuse, and say: "upgrade ubx: this only records a resource as gone, and this version would destroy it"
 blast_radius.creates = 0
 blast_radius.modifies = 0
 resolution.inputs[0].kind = "live_state"
@@ -524,7 +523,7 @@ resolution.resolved_at = "2026-12-28T12:00:00Z"
 
 ubx-render proposal/v1
 
-proposal        fcd156a2e6ea10a12d52adae3d59df2622753b1c6fd393a86f1087c735901300
+proposal        3ff779a03836feff359a9d0b422fa23d4d4f61b79140945164d4997f69db632c
 stack           payments
 kind            drift_adopt
 parent          sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd

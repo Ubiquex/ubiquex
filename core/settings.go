@@ -313,8 +313,6 @@ func validateSettings(p *Proposal) error {
 		return nil
 	}
 	if p.Settings == nil {
-		// Without the field an older ubx would take the entry for one that it
-		// understands.
 		return errors.New("a settings proposal has to have settings")
 	}
 	if err := requireZeroBlastRadius(p); err != nil {

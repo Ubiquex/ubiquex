@@ -11,8 +11,7 @@ import (
 // What a restore (UBI-227, UBI-317) records of itself in the proposal, beside
 // the intent source that names its target. The intent is the author's account,
 // and these are what ubx worked out, so the page can say them as such. Both
-// are resolution inputs of a new kind with fields that an older ubx knows, so
-// it can still read the ledger.
+// are resolution inputs.
 const (
 	// IntentSourceRestore is the kind of the intent source of a restore. Its
 	// ref is the proposal that the stack is taken back to.

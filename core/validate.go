@@ -35,9 +35,7 @@ var ErrInvalidProposal = errors.New("invalid proposal")
 //   - every address in the delta is in the proposal's own stack
 //     (CheckOwnStack), and has one entry that says one thing
 //     (CheckEntries);
-//   - every path of an attribute has one reading (validatePaths);
-//   - a destroy that only records a resource as gone says so to an older ubx
-//     too (checkOnlyIfGone).
+//   - every path of an attribute has one reading (validatePaths).
 //
 // Accept calls Validate before hashing: a proposal that fails validation
 // must never make it into the ledger, and shouldn't spend a hash on
@@ -67,14 +65,10 @@ func Validate(p *Proposal) error {
 	if err := validatePaths(p); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidProposal, err)
 	}
-	if err := p.checkOnlyIfGone(); err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalidProposal, err)
-	}
 	return nil
 }
 
-// validatePaths refuses a path that is not written the one way it can be, and
-// a modify that has a quoted key and does not say so to an older ubx.
+// validatePaths refuses a path that is not written the one way it can be.
 func validatePaths(p *Proposal) error {
 	for i := range p.Delta.Modifies {
 		mod := &p.Delta.Modifies[i]
@@ -84,9 +78,6 @@ func validatePaths(p *Proposal) error {
 			} else if as != path {
 				return fmt.Errorf("delta.modifies entry for %q: %s has to be written %s", mod.Target, path, as)
 			}
-		}
-		if quotes := mod.quotesKeys(); mod.QuotedKeys != quotes {
-			return fmt.Errorf("delta.modifies entry for %q: quoted_keys is %v, and has to be %v", mod.Target, mod.QuotedKeys, quotes)
 		}
 	}
 	return nil

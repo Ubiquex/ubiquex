@@ -266,7 +266,7 @@ func TestShown_DottedKey(t *testing.T) {
 		_, page := getPage(t, plan.ApprovalURL)
 		page = html.UnescapeString(page)
 		for what, text := range map[string]string{"the page": page, "render": plan.Render} {
-			if !strings.Contains(text, "    "+path+"\n      before  \"1\"\n      after   \"2\"\n") || strings.Contains(text, "quoted_keys") {
+			if !strings.Contains(text, "    "+path+"\n      before  \"1\"\n      after   \"2\"\n") {
 				t.Errorf("%s does not show %s:\n%s", what, path, text)
 			}
 		}

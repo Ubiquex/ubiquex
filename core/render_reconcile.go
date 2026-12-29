@@ -24,9 +24,9 @@ const (
 	uncheckedGone = "No other stack was checked for anything that depends on this resource."
 )
 
-// takeGoneCounts takes the destroys that doc's blast radius counts, and the
-// note to an older ubx, out of doc, and returns a line for each that says what
-// it is. All that doc destroys is recorded as gone.
+// takeGoneCounts takes the destroys that doc's blast radius counts out of doc,
+// and returns a line that says what they are. All that doc destroys is recorded
+// as gone.
 func takeGoneCounts(doc map[string]any) (lines []string) {
 	if blast, ok := doc["blast_radius"].(map[string]any); ok {
 		if n, ok := blast["destroys"]; ok {
@@ -34,28 +34,22 @@ func takeGoneCounts(doc map[string]any) (lines []string) {
 			lines = append(lines, "blast_radius.destroys = "+renderValue(n)+". This counts what is recorded as gone above. Nothing is destroyed.")
 		}
 	}
-	resolution, _ := doc["resolution"].(map[string]any)
-	inputs, _ := resolution["inputs"].([]any)
-	if len(inputs) == 0 {
-		return lines
-	}
-	// Only as the last one, so the others keep their numbers.
-	last := len(inputs) - 1
-	in, _ := inputs[last].(map[string]any)
-	if in["kind"] == inputKindDataSource && in["resource"] == olderUbxNote && in["observed_hash"] == "" && len(in) == 3 {
-		resolution["inputs"] = inputs[:last]
-		lines = append(lines, "An older ubx would destroy the resource if it is back. This makes it refuse, and say: "+renderValue(olderUbxNote))
-	}
 	return lines
 }
 
-// goneTargets is the resources that a proposal only records as gone, by
-// canonical address.
-func goneTargets(doc map[string]any) map[string]bool {
+// goneTargets is the resources in destroys that a proposal only records as
+// gone, by canonical address.
+func goneTargets(doc map[string]any, destroys []any) map[string]bool {
 	gone := map[string]bool{}
 	for _, in := range inputsOf(doc, inputKindReconcile) {
-		if resource, ok := in["resource"].(string); ok && in["status"] == ReconcileGone {
-			gone[resource] = true
+		if in["status"] != ReconcileGone {
+			continue
+		}
+		for _, el := range destroys {
+			entry, _ := el.(map[string]any)
+			if at, _ := entry["address"].(map[string]any); addressOf(at) == in["resource"] {
+				gone[addressOf(at)] = true
+			}
 		}
 	}
 	return gone
@@ -128,9 +122,6 @@ func renderSettled(r *renderBuf, doc map[string]any, el any, undo bool) {
 	list(leftAsIs, inputKindReconcileLeft)
 	list(unknownStays, inputKindReconcileNotKnown)
 	renderUnchangedSecrets(r, obj)
-	if obj["quoted_keys"] == true {
-		delete(obj, "quoted_keys") // the paths above show it
-	}
 	r.indented(flattenObject(obj))
 }
 
@@ -291,9 +282,6 @@ func renderGone(r *renderBuf, el any, unchecked bool) {
 	r.line("    " + recordsGone)
 	if unchecked {
 		r.line("    " + uncheckedGone)
-	}
-	if obj["only_if_gone"] == true {
-		delete(obj, "only_if_gone") // the line above says it
 	}
 	r.indented(flattenObject(obj))
 }

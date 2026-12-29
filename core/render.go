@@ -122,7 +122,7 @@ func renderProposalOnce(p *Proposal, hash string) ([]byte, error) {
 			delete(doc, "delta")
 		}
 	}
-	gone := goneTargets(doc)
+	gone := goneTargets(doc, destroys)
 	settings, err := takeSettings(p, doc)
 	if err != nil {
 		return nil, err
@@ -522,11 +522,6 @@ func renderModify(r *renderBuf, el interface{}, on map[string][]string, from map
 	after, afterOK := obj["after"].(map[string]interface{})
 	_, beforePresent := obj["before"]
 	_, afterPresent := obj["after"]
-	var quotes []string
-	for _, k := range []string{"before_secrets", "unchanged_secrets"} {
-		refs, _ := obj[k].(map[string]interface{})
-		quotes = append(quotes, sortedKeys(refs)...)
-	}
 	// before/after are rendered as a diff only when each is either an
 	// object or absent. Anything else is malformed, and falls through to
 	// the plain flattening below so it still renders.
@@ -545,7 +540,6 @@ func renderModify(r *renderBuf, el interface{}, on map[string][]string, from map
 			names = append(names, k)
 		}
 		sort.Strings(names)
-		quotes = append(quotes, names...)
 		for _, k := range names {
 			r.line("    " + renderKeys(k))
 			r.line("      before  " + renderSide(before, k))
@@ -568,9 +562,6 @@ func renderModify(r *renderBuf, el interface{}, on map[string][]string, from map
 		}
 	}
 	renderUnchangedSecrets(r, obj)
-	if obj["quoted_keys"] == true && slices.ContainsFunc(quotes, attrpath.Quoted) {
-		delete(obj, "quoted_keys") // it is for an older ubx, and says what the paths above show
-	}
 	r.indented(flattenObject(obj))
 }
 

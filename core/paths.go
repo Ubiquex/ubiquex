@@ -113,18 +113,6 @@ func oneIn[V any](side map[string]V, path string) (key string, ok bool) {
 	return "", false
 }
 
-// QuotesKeys sets QuotedKeys on each of p's modifies that needs it. Whatever
-// makes a proposal calls it.
-func (p *Proposal) QuotesKeys() {
-	for i := range p.Delta.Modifies {
-		p.Delta.Modifies[i].QuotedKeys = p.Delta.Modifies[i].quotesKeys()
-	}
-}
-
-func (mod *Modification) quotesKeys() bool {
-	return slices.ContainsFunc(mod.paths(), attrpath.Quoted)
-}
-
 // paths is every path that mod has as a key.
 func (mod *Modification) paths() []string {
 	var out []string

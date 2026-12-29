@@ -1418,7 +1418,6 @@ func resolveOnce(l *core.Ledger, providers []DeclaredProvider, intent *IntentFil
 		},
 		Status: core.StatusDraft,
 	}
-	p.QuotesKeys()
 	var refs []core.Reference
 	var deps []core.Dependency
 	for _, key := range topoOrder {

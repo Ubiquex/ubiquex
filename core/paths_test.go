@@ -28,24 +28,21 @@ func TestFold_Removed(t *testing.T) {
 }
 
 // TestValidate_Paths: a new proposal is refused unless each path is written
-// the one way it can be, and quoted_keys says whether one has a quoted key.
+// the one way it can be.
 func TestValidate_Paths(t *testing.T) {
 	for _, c := range []struct {
-		path   string
-		quoted bool
-		says   string // "" if it is valid
+		path string
+		says string // "" if it is valid
 	}{
-		{"tags.a", false, ""},
-		{"tags.aws:owner", false, ""},
-		{`tags["x.y"]`, true, ""},
-		{`tags["x.y"]`, false, "quoted_keys is false, and has to be true"},
-		{"tags.a", true, "quoted_keys is true, and has to be false"},
-		{`tags["a"]`, false, "has to be written tags.a"},
-		{`tags["x.y`, false, "tags"},
-		{"tags..a", false, "tags"},
+		{"tags.a", ""},
+		{"tags.aws:owner", ""},
+		{`tags["x.y"]`, ""},
+		{`tags["a"]`, "has to be written tags.a"},
+		{`tags["x.y`, "tags"},
+		{"tags..a", "tags"},
 	} {
 		for _, where := range []string{"before", "after", "before_secrets", "unchanged_secrets"} {
-			mod := Modification{Target: Address{Stack: "payments", Type: "db", Name: "a"}, QuotedKeys: c.quoted, After: jsonMap("size", `1`)}
+			mod := Modification{Target: Address{Stack: "payments", Type: "db", Name: "a"}, After: jsonMap("size", `1`)}
 			at := jsonMap(c.path, `{"$secret":{"name":"a"}}`)
 			switch where {
 			case "before":
@@ -59,7 +56,7 @@ func TestValidate_Paths(t *testing.T) {
 			}
 			err := validatePaths(&Proposal{Delta: Delta{Modifies: []Modification{mod}}})
 			if (err == nil) != (c.says == "") || err != nil && !strings.Contains(err.Error(), c.says) {
-				t.Errorf("%s in %s, quoted_keys %v: %v", c.path, where, c.quoted, err)
+				t.Errorf("%s in %s: %v", c.path, where, err)
 			}
 		}
 	}
@@ -80,12 +77,8 @@ func TestRender_PathsAreToldApart(t *testing.T) {
 		t.Helper()
 		p := sampleProposal()
 		p.Delta = Delta{Modifies: []Modification{{Target: Address{Stack: "payments", Type: "db", Name: "a"}, After: jsonMap(path, `1`)}}}
-		p.QuotesKeys()
 		_, after, _ := strings.Cut(string(mustRender(t, p)), "~ modify payments.db.a\n")
 		shown, _, _ := strings.Cut(after, "\n      before")
-		if strings.Contains(after, "quoted_keys") {
-			t.Errorf("%s: the page has quoted_keys", path)
-		}
 		return strings.TrimSpace(shown)
 	}
 	seen := map[string]string{}

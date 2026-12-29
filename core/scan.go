@@ -648,7 +648,6 @@ func GenerateProposal(l *Ledger, stack string, res *ScanResult) (*Proposal, erro
 		p.Delta = Delta{Modifies: []Modification{{Target: res.Address, Before: before, After: after, BeforeSecrets: SecretsUnder(secrets, before, after)}}}
 	}
 
-	p.QuotesKeys()
 	return p, nil
 }
 
@@ -747,7 +746,6 @@ func GenerateRevertProposal(l *Ledger, stack string, res *ScanResult) (*Proposal
 	for _, path := range left {
 		p.Resolution.Inputs = append(p.Resolution.Inputs, ResolutionInput{Kind: inputKindReconcileLeft, Resource: res.Address.String(), From: path})
 	}
-	p.QuotesKeys()
 	return p, nil
 }
 

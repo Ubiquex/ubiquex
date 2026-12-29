@@ -49,7 +49,7 @@ func must(keys []string, err error) []string {
 // A path without such a key has nothing but its dots.
 func TestJoin_KeepsOrdinaryPaths(t *testing.T) {
 	for _, keys := range [][]string{{"tags", "Environment"}, {"login", "0", "token"}, {"tags", "aws:name", "a/b c]"}} {
-		if Of(keys...) != strings.Join(keys, ".") || Quoted(Of(keys...)) {
+		if Of(keys...) != strings.Join(keys, ".") {
 			t.Errorf("%q is written %s", keys, Of(keys...))
 		}
 	}
