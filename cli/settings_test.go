@@ -27,34 +27,29 @@ func (l *localOnly) RoundTrip(r *http.Request) (*http.Response, error) {
 	return l.next.RoundTrip(r)
 }
 
-// watchedStack is a stack whose provider leaves a line each time it is started.
-// used says what was started or asked for over the network since the last call.
-func watchedStack(t *testing.T) (h *changeHarness, used func() string) {
+// watchedStack is a served recordedStack without settings yet. Its config file
+// has the providers. used says which were started, or what was asked for over
+// the network, since the last call.
+func watchedStack(t *testing.T) (s *recordedStack, h *changeHarness, used func() string) {
 	t.Helper()
-	started := filepath.Join(t.TempDir(), "started")
-	program := filepath.Join(t.TempDir(), "provider.sh")
-	if err := os.WriteFile(program, []byte("#!/bin/sh\necho started >> '"+started+"'\nexec '"+fakeProviderBinary+"' \"$@\"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	root := t.TempDir()
-	writeConfig(t, root, "stack = \"payments\"\n\n[provider]\npath = \""+program+"\"\n")
-	t.Setenv("FAKEPROVIDER_MODE", "vault-v6")
-	t.Setenv("FAKEPROVIDER_STATE_DIR", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
+	s = newRecordedStack(t)
+	writeConfig(t, s.root, "stack = \"payments\"\n\n[providers.vault]\nsource = \"ubiquex/vault\"\nversion = \"1.4.0\"\n")
 	was := http.DefaultTransport
 	watch := &localOnly{next: was}
 	http.DefaultTransport = watch
 	t.Cleanup(func() { http.DefaultTransport = was })
-	h = newChangeHarnessFor(t, root, vaultAddr)
-	return h, func() string {
-		lines, err := os.ReadFile(started)
-		if err != nil && !os.IsNotExist(err) {
-			t.Fatal(err)
-		}
-		_ = os.Remove(started)
-		got := string(lines) + strings.Join(watch.left, "\n")
+	h = newChangeHarnessFor(t, s.root, vaultAddr)
+	return s, h, func() string {
+		got := s.started(t) + strings.Join(watch.left, "\n")
 		watch.left = nil
 		return got
+	}
+}
+
+func noConfigFile(t *testing.T, root string) {
+	t.Helper()
+	if err := os.Remove(filepath.Join(root, ".ubx", "config")); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -84,7 +79,8 @@ func (h *changeHarness) settingsApproved(t *testing.T, s core.StackSettings) str
 // TestSettings_ApprovedOnThePage: settings are made, shown, approved and read
 // back, and no provider is downloaded or started for any of it.
 func TestSettings_ApprovedOnThePage(t *testing.T) {
-	h, used := watchedStack(t)
+	stack, h, used := watchedStack(t)
+	noConfigFile(t, h.root)
 	first := h.settingsApproved(t, awsSettings("5.60.0", "eu-west-1"))
 	p := proposeSettings(t, h.root, awsSettings("5.61.0", "eu-central-1"))
 	hash := h.pending(t, p)
@@ -102,7 +98,7 @@ func TestSettings_ApprovedOnThePage(t *testing.T) {
 	if out.Outcome != outcomeRecorded {
 		t.Errorf("%+v", out)
 	}
-	saysAll(t, "apply", out.Note, []string{"only records the settings of the stack", "No resource was touched", serverIgnoresSettings})
+	saysAll(t, "apply", out.Note, []string{"only records the settings of the stack", "No resource was touched", settingsUsed})
 	saysAll(t, "the word", out.Words[outcomeRecorded], []string{"nothing to apply", "the settings of the stack"})
 
 	past := h.history(t, map[string]any{"stack": "payments"})
@@ -147,6 +143,7 @@ func TestSettings_ApprovedOnThePage(t *testing.T) {
 	if got := used(); got != "" {
 		t.Errorf("a provider was started, or something was asked for:\n%s", got)
 	}
+	h.settingsApproved(t, stack.settings("1.4.0", "1.4.0", nil))
 	h.plan(t, change("add b", vault("create", obj{"note": "one"})))
 	if used() == "" {
 		t.Error("this can't tell when a provider is started")
@@ -156,7 +153,7 @@ func TestSettings_ApprovedOnThePage(t *testing.T) {
 // TestSettings_AcceptedByACommand: `ubx accept` and `ubx ship` show what the
 // page shows, record it, and start nothing. Neither needs a config file.
 func TestSettings_AcceptedByACommand(t *testing.T) {
-	h, used := watchedStack(t)
+	_, h, used := watchedStack(t)
 	root := t.TempDir()
 	prev := configSearchStartDir
 	configSearchStartDir = func() (string, error) { return root, nil }
@@ -222,11 +219,11 @@ func forStackOf(t *testing.T, root string, p *core.Proposal) *core.Proposal {
 
 // TestSettings_APlanMadeBefore can't be approved after them.
 func TestSettings_APlanMadeBefore(t *testing.T) {
-	h, _ := watchedStack(t)
+	stack, h, _ := watchedStack(t)
 	p := h.plan(t, change("add b", vault("create", obj{"note": "one"})))
 	_, body := getPage(t, p.ApprovalURL)
 	rh, token, _ := formOf(t, body)
-	h.settingsApproved(t, awsSettings("5.60.0", "eu-west-1"))
+	h.settingsApproved(t, stack.settings("1.4.0", "1.4.0", nil))
 	if status, b := postApproval(t, p.ApprovalURL, url.Values{"rendered_hash": {rh}, "token": {token}}, nil); status == http.StatusSeeOther {
 		t.Errorf("it was approved:\n%s", b)
 	}
@@ -242,8 +239,8 @@ func TestSettings_APlanMadeBefore(t *testing.T) {
 // TestSettings_ARestoreKeepsThem: a restore across a change of the settings puts
 // the resources back and leaves the settings, and whoever approves it reads that.
 func TestSettings_ARestoreKeepsThem(t *testing.T) {
-	h, _ := watchedStack(t)
-	h.settingsApproved(t, awsSettings("5.60.0", "eu-west-1"))
+	stack, h, _ := watchedStack(t)
+	h.settingsApproved(t, stack.settings("1.4.0", "1.4.0", nil))
 	to := vaultApplied(t, h, change("add b", vault("create", obj{"note": "one"})))
 	last := vaultApplied(t, h, change("change b", vault("modify", obj{"note": "two"})))
 	const says = "a restore does not put them back"
@@ -251,12 +248,12 @@ func TestSettings_ARestoreKeepsThem(t *testing.T) {
 	if p := h.planRestore(t, to); strings.Contains(p.Render+p.Next, says) {
 		t.Errorf("the settings have not changed since:\n%s", p.Render)
 	}
-	changed := h.settingsApproved(t, awsSettings("5.61.0", "eu-central-1"))
+	changed := h.settingsApproved(t, stack.settings("1.5.0", "1.4.0", nil))
 	p := h.restored(t, to)
 	saysAll(t, "render", p.Render, []string{"last with proposal " + changed, says, "that the stack has now"})
 	saysAll(t, "next", p.Next, []string{"Tell the human: The settings of the stack have changed since", changed, says})
 	s, from, err := core.Open(h.root).Settings("payments")
-	if err != nil || from.ID != changed || s.Providers[0].Version != "5.61.0" {
+	if err != nil || from.ID != changed || s.Providers[0].Version != "1.5.0" {
 		t.Errorf("the settings are %+v, %v", s, err)
 	}
 

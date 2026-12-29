@@ -758,7 +758,7 @@ func TestReconcile_ReadsWithTheRecordedLookup(t *testing.T) {
 	h := newChangeHarnessFor(t, root, "")
 	made := "payments.fake_widget.made"
 	keep := func() (*core.Proposal, error) {
-		p, _, err := planReconcile(context.Background(), core.Open(root), h.served.byName["payments"], nil, &planReconcileInput{Address: made, Action: core.ReconcileKeep}, "keep it")
+		p, _, err := planReconcile(context.Background(), core.Open(root), &stackInCall{h.served.byName["payments"], h.served.byName["payments"].file.Config}, nil, &planReconcileInput{Address: made, Action: core.ReconcileKeep}, "keep it")
 		return p, err
 	}
 	p, err := keep()
@@ -774,7 +774,7 @@ func TestReconcile_ReadsWithTheRecordedLookup(t *testing.T) {
 
 	// The check at the approval reads it in the same way.
 	liveErr = errors.New("Throttled")
-	if err := recheckReconcile(context.Background(), core.Open(root), h.served.byName["payments"].Cfg, h.served.byName["payments"].secrets(), p); err == nil || !strings.Contains(err.Error(), "Throttled") || errors.Is(err, core.ErrStaleObservation) {
+	if err := recheckReconcile(context.Background(), core.Open(root), h.served.byName["payments"].file.Config, newStackSecrets(h.served.byName["payments"].file.Config, envSecrets{}), p); err == nil || !strings.Contains(err.Error(), "Throttled") || errors.Is(err, core.ErrStaleObservation) {
 		t.Errorf("%v", err)
 	}
 	if reads := l.take(); !strings.HasPrefix(reads, "two ") {

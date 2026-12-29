@@ -369,7 +369,11 @@ func computeServedWhy(ctx context.Context, st *servedStack, channel approval.Cha
 		return out, nil
 	}
 	if pending != nil {
-		if err := checkPendingPlan(ledger, pending, st, id); err != nil {
+		now, err := st.inCall(ledger)
+		if err != nil {
+			return nil, fmt.Errorf("why: %w", err)
+		}
+		if err := checkPendingPlan(ledger, pending, now, id); err != nil {
 			return unapproved(err), nil
 		}
 		head, err := ledger.Head()

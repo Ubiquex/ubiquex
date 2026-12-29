@@ -30,6 +30,9 @@ type recordedStack struct {
 	stack  []string // the flag, where a command can't find the stack without
 
 	startedLog, configuredLog string
+
+	// gate is a file. A provider that is started while it is there waits.
+	gate string
 }
 
 func newRecordedStack(t *testing.T) *recordedStack {
@@ -37,7 +40,7 @@ func newRecordedStack(t *testing.T) *recordedStack {
 	noCloudCredentials(t)
 	t.Setenv("HOME", t.TempDir())
 	logs := t.TempDir()
-	s := &recordedStack{root: t.TempDir(), startedLog: filepath.Join(logs, "started"), configuredLog: filepath.Join(logs, "configured")}
+	s := &recordedStack{root: t.TempDir(), startedLog: filepath.Join(logs, "started"), configuredLog: filepath.Join(logs, "configured"), gate: filepath.Join(logs, "gate")}
 	s.ledger = func() *core.Ledger { return core.Open(s.root) }
 	withConfigSearchDir(t, s.root)
 
@@ -53,7 +56,7 @@ func newRecordedStack(t *testing.T) *recordedStack {
 		}
 	}
 	program := func(says, mode string) string {
-		return "#!/bin/sh\necho " + says + " >> '" + s.startedLog + "'\nFAKEPROVIDER_MODE=" + mode + " exec '" + fakeProviderBinary + "' \"$@\"\n"
+		return "#!/bin/sh\necho " + says + " >> '" + s.startedLog + "'\nwhile [ -e '" + s.gate + "' ]; do sleep 0.02; done\nFAKEPROVIDER_MODE=" + mode + " exec '" + fakeProviderBinary + "' \"$@\"\n"
 	}
 	for _, version := range []string{"1.4.0", "1.5.0"} {
 		put(`{"provider":"vault","version":"`+version+`","schema_format":3,"generated_by_binary_version":"1.3.0"}`, schemas, "ubiquex", "vault", version, "manifest.json")
@@ -485,7 +488,7 @@ func TestCommands_AfterSettingsAreApproved(t *testing.T) {
 	s := newRecordedStack(t)
 	writeConfig(t, s.root, "stack = \"payments\"\n[thirdparty_providers]\n\"acme/widgets\" = \"1.5.0\"\n")
 	out := s.approve(t, s.settings("1.4.0", "1.4.0", nil))
-	saysAll(t, "accept", out, []string{settingsUsed, "A config file says something else, and they refuse to run until that is gone",
+	saysAll(t, "accept", out, []string{settingsUsed, "A config file says something else, and nothing that needs the settings runs until that is gone",
 		filepath.Join(s.root, ".ubx", "config") + ` differs in thirdparty_providers."acme/widgets" (the settings have "1.4.0")`})
 }
 
@@ -856,8 +859,12 @@ func TestGoBy_HasAllOfTheSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	from, err := s.ledger().SettingsOfLedger()
+	if err != nil || from == nil {
+		t.Fatal(from, err)
+	}
 	want := &Config{
-		recorded: true, Stack: "payments", KnownDependents: []string{"../dns", "../web"},
+		recorded: true, settingsFrom: settingsID(from), Stack: "payments", KnownDependents: []string{"../dns", "../web"},
 		Ledger:              file.Config.Ledger,
 		Providers:           map[string]map[string]any{"vault": {"source": "ubiquex/vault", "version": "1.4.0"}},
 		ThirdpartyProviders: map[string]string{"acme/widgets": "1.4.0"},

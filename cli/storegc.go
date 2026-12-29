@@ -68,7 +68,7 @@ listing alone.`,
 			}
 			applyStackDefault(cmd, &stack, cfg)
 
-			if cfg.Ledger.Store == "" || cfg.Ledger.Store == "git" {
+			if !cfg.Ledger.remote() {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("store gc: .ubx/config's [ledger] store is git-local -- git's own object database has no equivalent orphan problem this command exists for; use \"git gc\"/\"git prune\" on the ledger directory's own .git instead")}
 			}
 			if stack == "" {

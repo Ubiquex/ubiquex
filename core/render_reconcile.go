@@ -307,7 +307,7 @@ func renderGone(r *renderBuf, el any, unchecked bool, version string) {
 
 // renderWhoChangedIt takes what ubx itself found out about who made the
 // change out of the author's account, where it is recorded.
-func renderWhoChangedIt(r *renderBuf, doc map[string]any) {
+func renderWhoChangedIt(r *renderBuf, doc map[string]any, version string) {
 	intent, _ := doc["intent"].(map[string]any)
 	sources, _ := intent["sources"].([]any)
 	var events, unknown []string
@@ -324,7 +324,7 @@ func renderWhoChangedIt(r *renderBuf, doc map[string]any) {
 			events = append(events, line+", event "+renderHeaderValue(s["event_id"]))
 		case IsAttribution(kind):
 			reason, _ := s["reason"].(string)
-			line := whyNotKnown(reason)
+			line := whyNotKnown(reason, version)
 			if backend, ok := s["backend"].(string); ok && backend != "" {
 				line += " (" + renderHeaderValue(backend) + ")"
 			}
@@ -350,7 +350,7 @@ func renderWhoChangedIt(r *renderBuf, doc map[string]any) {
 	}
 }
 
-func whyNotKnown(reason string) string {
+func whyNotKnown(reason, version string) string {
 	switch reason {
 	case ReasonNoMatchingEvent:
 		return "Not known: the audit log was read, and has no event about this resource"
@@ -361,7 +361,10 @@ func whyNotKnown(reason string) string {
 	case ReasonNoAuditLog:
 		return "Not known: ubx has no audit log to read for this provider"
 	case ReasonNotConfigured:
-		return "Not known: no audit log was read, because the config does not say where it is"
+		if !saysSettingsAlone(version) {
+			return "Not known: no audit log was read, because the config does not say where it is"
+		}
+		return "Not known: no audit log was read, because the stack's settings do not say where it is"
 	case ReasonNotLogged:
 		return "Not known: no audit log was read, or reading it failed"
 	}

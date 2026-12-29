@@ -31,10 +31,10 @@ type planRestoreInput struct {
 
 // planKind works out the change of one call to plan. note is for the agent, about
 // how it was worked out.
-type planKind func(ctx context.Context, l *core.Ledger, providers []resolver.DeclaredProvider, summary string, opts ...resolver.ResolveOption) (p *core.Proposal, note string, err error)
+type planKind func(ctx context.Context, l *core.Ledger, st *stackInCall, providers []resolver.DeclaredProvider, summary string, opts ...resolver.ResolveOption) (p *core.Proposal, note string, err error)
 
 // kind is the one that in has a member for.
-func (in *planToolInput) kind(st *servedStack) (planKind, error) {
+func (in *planToolInput) kind() (planKind, error) {
 	if strings.TrimSpace(in.Summary) == "" {
 		return nil, errors.New("summary is required: say in a sentence what this does and why. The human reads it as your account of the change")
 	}
@@ -42,14 +42,14 @@ func (in *planToolInput) kind(st *servedStack) (planKind, error) {
 	var given []string
 	if in.Change != nil {
 		given = append(given, "change")
-		kinds = append(kinds, func(_ context.Context, l *core.Ledger, providers []resolver.DeclaredProvider, summary string, opts ...resolver.ResolveOption) (*core.Proposal, string, error) {
+		kinds = append(kinds, func(_ context.Context, l *core.Ledger, st *stackInCall, providers []resolver.DeclaredProvider, summary string, opts ...resolver.ResolveOption) (*core.Proposal, string, error) {
 			p, err := planChange(l, st, providers, in.Change, summary, opts...)
 			return p, "", err
 		})
 	}
 	if in.Restore != nil {
 		given = append(given, "restore")
-		kinds = append(kinds, func(_ context.Context, l *core.Ledger, providers []resolver.DeclaredProvider, summary string, opts ...resolver.ResolveOption) (*core.Proposal, string, error) {
+		kinds = append(kinds, func(_ context.Context, l *core.Ledger, st *stackInCall, providers []resolver.DeclaredProvider, summary string, opts ...resolver.ResolveOption) (*core.Proposal, string, error) {
 			p, err := planRestore(l, st, providers, in.Restore.To, summary, opts...)
 			return p, "", err
 		})
@@ -59,7 +59,7 @@ func (in *planToolInput) kind(st *servedStack) (planKind, error) {
 		if a := in.Reconcile.Action; a != core.ReconcileKeep && a != core.ReconcileUndo {
 			return nil, fmt.Errorf("reconcile.action is keep or undo, got %q. The call is %s", a, planInputShape)
 		}
-		kinds = append(kinds, func(ctx context.Context, l *core.Ledger, providers []resolver.DeclaredProvider, summary string, opts ...resolver.ResolveOption) (*core.Proposal, string, error) {
+		kinds = append(kinds, func(ctx context.Context, l *core.Ledger, st *stackInCall, providers []resolver.DeclaredProvider, summary string, opts ...resolver.ResolveOption) (*core.Proposal, string, error) {
 			return planReconcile(ctx, l, st, providers, in.Reconcile, summary, opts...)
 		})
 	}
@@ -93,7 +93,7 @@ func refuseOldPlanInput(next mcp.MethodHandler) mcp.MethodHandler {
 }
 
 // planChange is the kind that has the change written out.
-func planChange(l *core.Ledger, st *servedStack, providers []resolver.DeclaredProvider, change map[string]any, summary string, opts ...resolver.ResolveOption) (*core.Proposal, error) {
+func planChange(l *core.Ledger, st *stackInCall, providers []resolver.DeclaredProvider, change map[string]any, summary string, opts ...resolver.ResolveOption) (*core.Proposal, error) {
 	intent, err := intentFromTool(change, st.Name)
 	if err != nil {
 		return nil, err
@@ -118,7 +118,7 @@ func planChange(l *core.Ledger, st *servedStack, providers []resolver.DeclaredPr
 }
 
 // planRestore is the kind that takes the stack back to what it was.
-func planRestore(l *core.Ledger, st *servedStack, providers []resolver.DeclaredProvider, to, summary string, opts ...resolver.ResolveOption) (*core.Proposal, error) {
+func planRestore(l *core.Ledger, st *stackInCall, providers []resolver.DeclaredProvider, to, summary string, opts ...resolver.ResolveOption) (*core.Proposal, error) {
 	target, err := restoreTarget(l, st.Name, to)
 	if err != nil {
 		return nil, err

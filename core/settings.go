@@ -359,19 +359,28 @@ func (l *Ledger) Settings(stack string) (*StackSettings, *Proposal, error) {
 }
 
 // SettingsOfLedger is Settings for whoever does not know yet whose ledger this
-// is: one with settings is one stack's (checkSettings). stack is empty, and s
-// is nil, if it has none.
-func (l *Ledger) SettingsOfLedger() (stack string, s *StackSettings, err error) {
-	chain, err := l.Chain()
+// is: one with settings is one stack's (checkSettings). It is the proposal that
+// made the current ones, or nil if there are none.
+func (l *Ledger) SettingsOfLedger() (*Proposal, error) {
+	head, err := l.Head()
 	if err != nil {
-		return "", nil, fmt.Errorf("settings: %w", err)
+		return nil, fmt.Errorf("settings: %w", err)
+	}
+	return l.SettingsAt(head)
+}
+
+// SettingsAt is SettingsOfLedger as it was when head was the ledger's.
+func (l *Ledger) SettingsAt(head string) (*Proposal, error) {
+	chain, err := l.ChainFrom(head)
+	if err != nil {
+		return nil, fmt.Errorf("settings: %w", err)
 	}
 	for _, p := range slices.Backward(chain) {
 		if p.Kind == KindSettings && p.Settings != nil {
-			return p.Stack, &p.Settings.After, nil
+			return p, nil
 		}
 	}
-	return "", nil, nil
+	return nil, nil
 }
 
 func settingsIn(chain []*Proposal, stack string) (*StackSettings, *Proposal) {

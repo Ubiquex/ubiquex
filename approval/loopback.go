@@ -235,7 +235,7 @@ func (l *Loopback) show(w http.ResponseWriter, r *http.Request, status int, stac
 	defer pend.Close()
 
 	if a := pend.Accepted; a != nil {
-		data := pageData{Stack: stack, Hash: hash, Notice: notice, Approved: true, Awaited: pend.Awaited, Records: !a.Kind.NeedsApply(), Settings: a.Kind == core.KindSettings}
+		data := pageData{Stack: stack, Hash: hash, Notice: notice, Approved: true, Awaited: pend.Awaited, Records: !a.Kind.NeedsApply(), Settings: a.Kind == core.KindSettings, Effect: pend.Effect, InTheWay: pend.InTheWay}
 		if acc := a.Acceptance; acc != nil {
 			data.Method = acc.Method
 			data.Approvers = strings.Join(acc.Approvers, ", ")
@@ -396,6 +396,8 @@ type pageData struct {
 	Gone         bool // the one destroy only records that the resource is gone
 	Records      bool // approving it is all there is to it
 	Settings     bool // it records the stack's settings
+	Effect       string
+	InTheWay     string
 	Awaited      bool // see Pending
 
 	Approved   bool
@@ -465,7 +467,8 @@ var pageTemplate = template.Must(template.New("approve").Parse(`<!doctype html>
 {{else if .Approved}}
   <h1>Approved: a change to {{.Stack}}</h1>
   {{if .Notice}}<div class="notice"><p>{{.Notice}}</p></div>{{end}}
-  <div class="ok"><p>This proposal is in the ledger as approved. {{if .Settings}}That was all there is to do: the ledger now has these settings. No resource was touched, and nothing has to be applied.{{else if .Records}}That was all there is to do: the ledger now records what is there. No resource was touched, and nothing has to be applied.{{else if .Awaited}}The agent was waiting for this and went on to apply it by itself, so you don't have to tell it. It knows how that went.{{else}}The agent can now apply it: tell it to call <code>apply</code> with this proposal hash.{{end}}</p></div>
+  <div class="ok"><p>This proposal is in the ledger as approved. {{if .Settings}}That was all there is to do: the ledger now has these settings. No resource was touched, and nothing has to be applied. {{.Effect}}{{else if .Records}}That was all there is to do: the ledger now records what is there. No resource was touched, and nothing has to be applied.{{else if .Awaited}}The agent was waiting for this and went on to apply it by itself, so you don't have to tell it. It knows how that went.{{else}}The agent can now apply it: tell it to call <code>apply</code> with this proposal hash.{{end}}</p></div>
+  {{if .InTheWay}}<div class="notice"><p>{{.InTheWay}}</p></div>{{end}}
   <p class="muted">Proposal <code>{{.Hash}}</code><br>
   Approved via {{.Method}} by {{.Approvers}} at {{.AcceptedAt}}</p>
   {{if .Hidden}}<div class="notice"><p>The page that was approved had the value of a sensitive attribute on it. A fingerprint is shown here in its place. The value is still in the ledger's files, so it has to be rotated.</p></div>

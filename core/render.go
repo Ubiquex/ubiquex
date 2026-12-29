@@ -28,7 +28,7 @@ import (
 // hold bytes they made: VerifyLoopbackAcceptance re-renders a recorded
 // approval by the rules its own bytes name, so an approval does not stop
 // checking out because the page was improved after it.
-const RendererVersion = rendererV13
+const RendererVersion = rendererV14
 
 const (
 	rendererV1 = "ubx-render proposal/v1"
@@ -72,11 +72,14 @@ const (
 	// rendererV13 shows a change of the stack's settings, and says of a restore
 	// that it doesn't put them back (UBI-382).
 	rendererV13 = "ubx-render proposal/v13"
+	// rendererV14 says that the stack's settings name its secrets, and don't
+	// say where an audit log is, and not that a config does (UBI-390).
+	rendererV14 = "ubx-render proposal/v14"
 )
 
 func knownRenderer(version string) bool {
 	switch version {
-	case rendererV1, rendererV2, rendererV3, rendererV4, rendererV5, rendererV6, rendererV7, rendererV8, rendererV9, rendererV10, rendererV11, rendererV12, rendererV13:
+	case rendererV1, rendererV2, rendererV3, rendererV4, rendererV5, rendererV6, rendererV7, rendererV8, rendererV9, rendererV10, rendererV11, rendererV12, rendererV13, rendererV14:
 		return true
 	}
 	return false
@@ -204,7 +207,11 @@ func renderProposalOnce(p *Proposal, hash, version string) ([]byte, error) {
 	if namesSecrets(version) {
 		if names := secretsSet(creates, modifies); len(names) > 0 {
 			r.blank()
-			r.line("It sets something from " + strings.Join(names, ", ") + ", which the stack's config declares as secrets.")
+			which := "which the stack's settings name as secrets"
+			if !saysSettingsAlone(version) {
+				which = "which the stack's config declares as secrets"
+			}
+			r.line("It sets something from " + strings.Join(names, ", ") + ", " + which + ".")
 			r.line(namesNotValues)
 			if restores || undoes {
 				r.line(valueOfNow)
@@ -272,7 +279,7 @@ func renderProposalOnce(p *Proposal, hash, version string) ([]byte, error) {
 		settings.render(&r)
 	}
 	if keeps {
-		renderWhoChangedIt(&r, doc)
+		renderWhoChangedIt(&r, doc, version)
 	}
 
 	if intent, ok := doc["intent"]; ok {

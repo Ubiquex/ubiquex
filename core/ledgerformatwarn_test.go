@@ -21,8 +21,7 @@ func swapLedgerWarn(t *testing.T) *bytes.Buffer {
 }
 
 // TestWarnIfNewerLedgerFormat_NamesTheField is the whole point: a binary
-// older than the ledger it reads must say so, because ubx verify will
-// otherwise report the chain as broken and be believed.
+// older than the ledger it reads must say so, because it can't check it.
 func TestWarnIfNewerLedgerFormat_NamesTheField(t *testing.T) {
 	buf := swapLedgerWarn(t)
 
@@ -39,11 +38,11 @@ func TestWarnIfNewerLedgerFormat_NamesTheField(t *testing.T) {
 		t.Fatal("a ledger this binary cannot fully read must not be read silently")
 	}
 	for _, want := range []string{
-		"newer ubx",             // what happened
-		"some_future_field",     // which field, so it is actionable
-		"abcdef012345",          // which proposal
-		"broken when it is not", // the consequence that matters
-		"Upgrade ubx",           // what to do
+		"newer ubx",            // what happened
+		"some_future_field",    // which field, so it is actionable
+		"abcdef012345",         // which proposal
+		"not be able to check", // the consequence that matters
+		"Upgrade ubx",          // what to do
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the advisory does not say %q:\n%s", want, out)

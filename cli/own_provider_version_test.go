@@ -514,6 +514,47 @@ func TestNewerProposalFile(t *testing.T) {
 	}
 }
 
+// TestNewerProposal: a proposal in the ledger that a newer ubx recorded is not
+// taken for one that somebody changed either.
+func TestNewerProposal(t *testing.T) {
+	h := vaultStack(t)
+	withConfigSearchDir(t, h.root)
+	hash := vaultApplied(t, h, change("add b", vault("create", obj{"note": "one"})))
+	raw, err := os.ReadFile(filepath.Join(h.root, "ledger", "proposals", hash+".prop.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The id is one that this ubx does not come to, because it is made with the
+	// field.
+	made, id := hash, strings.Repeat("a1", 32)
+	rewrite := func(with string) {
+		t.Helper()
+		changed := strings.Replace(string(raw), `"blast_radius": {`, with, 1)
+		if changed == string(raw) {
+			t.Fatalf("no blast_radius in %s", raw)
+		}
+		writeFile(t, filepath.Join(h.root, "ledger", "proposals", id+".prop.json"), strings.ReplaceAll(changed, made, id))
+	}
+	rewrite(`"blast_radius": {"replaces": 1,`)
+	writeFile(t, filepath.Join(h.root, ".ubx", "ledger.lock"), id+"\n")
+	hash = id
+	for _, args := range [][]string{{"verify"}, {"verify", "--json"}, {"ship", hash, "--yes"}} {
+		out, err := runUbx(t, nil, append(args, "--ledger-dir", h.root)...)
+		msg := out + errText(err)
+		saysAll(t, strings.Join(args, " "), msg, []string{"newer ubx", `"replaces"`, "This does not mean that somebody changed the ledger", "Upgrade ubx"})
+		if exitCode(err) != 2 || strings.Contains(msg, "BROKEN") || strings.Contains(msg, "mismatch") {
+			t.Errorf("ubx %v: %v\n%s", args, err, msg)
+		}
+	}
+	saysAll(t, "why", callToolError(t, h.session, "why", map[string]any{"stack": "payments", "subject": hash}), []string{"newer ubx", `"replaces"`, "Upgrade ubx"})
+
+	// Without a field that it does not know, somebody did change the entry.
+	rewrite(`"blast_radius" : {`)
+	if out, err := runUbx(t, nil, "verify", "--ledger-dir", h.root); exitCode(err) != 1 || !strings.Contains(out, "BROKEN") {
+		t.Errorf("%v\n%s", err, out)
+	}
+}
+
 // TestNewerApplyRecord: an apply record from a newer ubx is not taken for one
 // that somebody changed. ubx verify can't check the ledger then, and says so.
 func TestNewerApplyRecord(t *testing.T) {

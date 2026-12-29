@@ -91,7 +91,7 @@ type scanServedSummary struct {
 
 // providerFromStackClaim is what scan says about where the provider comes
 // from. It is a claim under test (TestMCP_DescriptionClaimsAreTested).
-const providerFromStackClaim = "The provider it launches, and that provider's configuration, come from the stack's own .ubx/config, " +
+const providerFromStackClaim = "The provider it launches, and that provider's configuration, come from the stack's own settings as they are when you call, " +
 	"exactly as for schema, plan and apply; no call can name a binary to run or supply provider configuration."
 
 const scanToolDescription = "Compare a served stack with live infrastructure. With stack alone it reads every live resource the stack's ledger holds; with address, that one. " +
@@ -117,7 +117,7 @@ const scanToolDescription = "Compare a served stack with live infrastructure. Wi
 	"and, if the ledger's files hold the value of a sensitive attribute in the clear, a list of the names of such attributes (.ubx/sensitive.json), by which every tool hides it from then on. " +
 	"recorded_in_clear lists those values, by address, attribute and the first proposal that has it, without the value: tell the person that each has to be rotated, if it was not since. " +
 	"A resource the ledger knows, live or destroyed, is read with the lookup, and through the provider source, that the ledger recorded for it; a call that gives a lookup for one is refused. " +
-	"If the stack's .ubx/config no longer declares that source, or has another schema source for that name under [providers], the resource is unreadable, except that a [provider] given by path has no source to compare and reads every resource. If it pins another version of it, the pinned version does the reading and the resource carries " +
+	"If the stack's settings no longer have that provider, or have one of ubx's own under that name with another source, the resource is unreadable, except that a provider that a config file gives by path has no source to compare and reads every resource. If they have another version of it, that version does the reading and the resource carries " +
 	"recorded_version and read_version; a difference it shows can then come from the version, with nobody having changed anything. " +
 	providerFromStackClaim + " " +
 	"A sensitive attribute's value is returned only as a salted fingerprint, in the diff as well. " +
@@ -225,12 +225,12 @@ func scanTargets(ledger *core.Ledger, fleet []core.FleetEntry, addr core.Address
 	return []scanTarget{{addr: addr, lookup: lookup}}, nil
 }
 
-func computeServedScan(ctx context.Context, st *servedStack, in scanServedInput) (*scanServedJSON, error) {
-	addr, lookup, err := parseScanInput(st.Name, in)
+func computeServedScan(ctx context.Context, served *servedStack, in scanServedInput) (*scanServedJSON, error) {
+	addr, lookup, err := parseScanInput(served.Name, in)
 	if err != nil {
 		return nil, err
 	}
-	opened, closeLedger, err := st.openLedgerToFold(ctx)
+	opened, closeLedger, err := served.openLedgerToFold(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -241,7 +241,11 @@ func computeServedScan(ctx context.Context, st *servedStack, in scanServedInput)
 
 	// The fold comes before anything else, the salt above all: it is what
 	// refuses a ledger that holds another stack (openLedgerToFold).
-	fleet, err := ledger.Fleet(st.Name)
+	fleet, err := ledger.Fleet(served.Name)
+	if err != nil {
+		return nil, err
+	}
+	st, err := served.inCall(ledger)
 	if err != nil {
 		return nil, err
 	}

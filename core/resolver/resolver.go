@@ -1034,7 +1034,7 @@ func keepsProvider(l *core.Ledger, providers []DeclaredProvider, addr core.Addre
 	}
 	for _, p := range providers {
 		if p.Source == recorded {
-			return fmt.Errorf("%w: %s was last applied with %q, and this would use %q. Use %q, or remove it from the stack's config if %q is to take its resources over",
+			return fmt.Errorf("%w: %s was last applied with %q, and this would use %q. Use %q, or remove it from the stack's settings if %q is to take its resources over",
 				ErrProviderSwitched, addr, recorded, chosen.Source, recorded, chosen.Source)
 		}
 	}

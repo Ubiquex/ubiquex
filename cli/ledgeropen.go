@@ -42,7 +42,7 @@ import (
 var openRemoteLedgerStore = ledgerstore.Open
 
 func openLedgerForStack(ctx context.Context, ledgerDir, stack string, cfg *Config) (*core.Ledger, func() error, error) {
-	if cfg.Ledger.Store == "" || cfg.Ledger.Store == "git" {
+	if !cfg.Ledger.remote() {
 		return core.Open(ledgerDir), func() error { return nil }, nil
 	}
 	if stack == "" {

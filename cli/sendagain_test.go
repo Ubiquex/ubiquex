@@ -166,7 +166,7 @@ func TestSendAgain_OnlyWhatIsNotReturned(t *testing.T) {
 		for name, lose := range map[string]func(*testing.T, *changeHarness){
 			"not set": func(t *testing.T, _ *changeHarness) { t.Setenv(pwVar, "") },
 			"not declared": func(_ *testing.T, h *changeHarness) {
-				delete(h.served.byName["payments"].Cfg.Secrets, "db_password")
+				delete(h.served.byName["payments"].file.Config.Secrets, "db_password")
 			},
 		} {
 			t.Run(map[bool]string{true: "returned, ", false: "not returned, "}[returned]+name, func(t *testing.T) {

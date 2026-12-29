@@ -66,7 +66,7 @@ func readLive(ctx context.Context, l *core.Ledger, cfg *Config, secrets *stackSe
 
 var errNotLive = errors.New("the ledger holds no live resource")
 
-func planReconcile(ctx context.Context, l *core.Ledger, st *servedStack, providers []resolver.DeclaredProvider, in *planReconcileInput, summary string, opts ...resolver.ResolveOption) (p *core.Proposal, note string, err error) {
+func planReconcile(ctx context.Context, l *core.Ledger, st *stackInCall, providers []resolver.DeclaredProvider, in *planReconcileInput, summary string, opts ...resolver.ResolveOption) (p *core.Proposal, note string, err error) {
 	addr, ok := core.ParseAddress(in.Address)
 	if !ok {
 		return nil, "", fmt.Errorf("reconcile.address %q is not of the form <stack>.<type>.<name>", in.Address)
@@ -86,7 +86,7 @@ func planReconcile(ctx context.Context, l *core.Ledger, st *servedStack, provide
 }
 
 // settle makes the plan that does action about what r found.
-func settle(ctx context.Context, l *core.Ledger, st *servedStack, providers []resolver.DeclaredProvider, action, summary string, r *reconcileRead, opts ...resolver.ResolveOption) (*core.Proposal, error) {
+func settle(ctx context.Context, l *core.Ledger, st *stackInCall, providers []resolver.DeclaredProvider, action, summary string, r *reconcileRead, opts ...resolver.ResolveOption) (*core.Proposal, error) {
 	addr := r.entry.Address
 	switch {
 	case r.gone() && action == core.ReconcileUndo:
@@ -133,7 +133,7 @@ func settle(ctx context.Context, l *core.Ledger, st *servedStack, providers []re
 
 // recordGone is the plan that records addr as gone. It is the destroy that
 // plan makes for a change, and an apply of it finds nothing to destroy.
-func recordGone(l *core.Ledger, st *servedStack, providers []resolver.DeclaredProvider, addr core.Address, summary string, r *reconcileRead, opts ...resolver.ResolveOption) (*core.Proposal, error) {
+func recordGone(l *core.Ledger, st *stackInCall, providers []resolver.DeclaredProvider, addr core.Address, summary string, r *reconcileRead, opts ...resolver.ResolveOption) (*core.Proposal, error) {
 	intent := &resolver.IntentFile{Kind: "ubx:intent/v1", SchemaVersion: 1, Stack: st.Name, Intent: core.Intent{Summary: summary}, Destroys: []string{addr.String()}}
 	p, err := resolver.Resolve(l, providers, intent, knownDependentsFor(st.Cfg, nil), opts...)
 	if errors.Is(err, resolver.ErrDestroyOrphaned) {

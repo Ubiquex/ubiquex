@@ -61,7 +61,7 @@ func awaitAnswer(ctx context.Context, st *servedStack, hash string, wait *callWa
 		done()
 		return nil
 	}
-	if inLedger, err := st.holds(ctx, hash); inLedger || err != nil {
+	if inLedger, err := st.approvable(ctx, hash); inLedger || err != nil {
 		done()
 		return err
 	}
@@ -139,6 +139,24 @@ func (st *servedStack) holds(ctx context.Context, hash string) (bool, error) {
 	defer closeLedger()
 	_, err = readStackProposal(ledger, st.Name, hash)
 	return !errors.Is(err, core.ErrProposalNotFound), nil
+}
+
+// approvable is holds for a plan that a person is about to be asked about. It
+// refuses if the page could not take their answer, because a config file says
+// something else than the stack's settings.
+func (st *servedStack) approvable(ctx context.Context, hash string) (inLedger bool, err error) {
+	ledger, closeLedger, err := st.openLedger(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer closeLedger()
+	if _, err := readStackProposal(ledger, st.Name, hash); !errors.Is(err, core.ErrProposalNotFound) {
+		return true, nil
+	}
+	if _, err := st.inCall(ledger); err != nil {
+		return false, fmt.Errorf("not applied, and nobody was asked to approve it: %w", err)
+	}
+	return false, nil
 }
 
 // serveMCP serves the client at the other end of t until it goes away.

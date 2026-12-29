@@ -81,7 +81,7 @@ func (g *gitLedgerStore) WriteProposalIfAbsent(ctx context.Context, id string, d
 	if err := os.MkdirAll(g.proposalsDir(), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(path, data, 0o644)
+	return replaceFile(path, data)
 }
 
 func (g *gitLedgerStore) ReadRendered(ctx context.Context, hash string) ([]byte, error) {
@@ -164,7 +164,31 @@ func (g *gitLedgerStore) AdvanceHead(ctx context.Context, expectedPrev, newHead 
 	if err := os.MkdirAll(filepath.Dir(g.headPath()), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(g.headPath(), []byte(newHead+"\n"), 0o644)
+	return replaceFile(g.headPath(), []byte(newHead+"\n"))
+}
+
+// replaceFile puts data at path in one step, so that whoever reads path has
+// what was there or data. os.WriteFile empties the file first, and an empty head
+// is that of a ledger with nothing in it: for a moment a stack had no resources
+// and no settings (UBI-390). If path is a symlink, as it is where two roots share
+// a ledger, what it points to is replaced.
+func replaceFile(path string, data []byte) error {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real
+	} else if _, isThere := os.Lstat(path); isThere == nil {
+		// It points to nothing, so there is nothing to read in the meantime.
+		return os.WriteFile(path, data, 0o644)
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+"-*.tmp")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	_, err = tmp.Write(data)
+	if err := errors.Join(err, tmp.Chmod(0o644), tmp.Sync(), tmp.Close()); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 func (g *gitLedgerStore) ReadApply(ctx context.Context, proposalID string, attempt int64) ([]byte, error) {
@@ -383,14 +407,5 @@ func (g *gitLedgerStore) WriteSensitivePlaces(ctx context.Context, data []byte) 
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".sensitive-*.tmp")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	_, err = tmp.Write(data)
-	if err := errors.Join(err, tmp.Chmod(0o644), tmp.Close()); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return replaceFile(path, data)
 }

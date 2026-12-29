@@ -172,15 +172,31 @@ func TestRenderProposal_Golden(t *testing.T) {
 	wantGolden(t, filepath.Join("testdata", "render", "proposal.v12.golden"), all(rendererV12, goneFixture()))
 
 	now.Resolution.Inputs = append(now.Resolution.Inputs, ResolutionInput{Kind: inputKindSettingsKept, From: strings.Repeat("cd", 32)})
-	got := all(RendererVersion, goneFixture())
-	for _, p := range settingsFixtures(t) {
-		page, err := RenderProposal(p)
-		if err != nil {
-			t.Fatal(err)
+	withSettings := func(version string, gone *Proposal) []byte {
+		got := all(version, gone)
+		for _, p := range settingsFixtures(t) {
+			page, err := renderProposalAs(p, version)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got = append(append(got, page...), "\n--------\n\n"...)
 		}
-		got = append(append(got, page...), "\n--------\n\n"...)
+		return got
 	}
-	path := filepath.Join("testdata", "render", "proposal.v13.golden")
+	wantGolden(t, filepath.Join("testdata", "render", "proposal.v13.golden"), withSettings(rendererV13, goneFixture()))
+
+	notConfigured := keepFixture()
+	notConfigured.Intent.Sources = []IntentSource{{Kind: "audit_unattributed", Reason: ReasonNotConfigured, Backend: "kubernetes"}}
+	then, err := renderProposalAs(notConfigured, rendererV13)
+	if err != nil || !strings.Contains(string(then), "because the config does not say where it is") {
+		t.Errorf("version 13 does not say what it did: %v\n%s", err, then)
+	}
+	today, err := RenderProposal(notConfigured)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := append(withSettings(RendererVersion, goneFixture()), today...)
+	path := filepath.Join("testdata", "render", "proposal.v14.golden")
 	if os.Getenv("UBX_UPDATE_GOLDEN") == "1" {
 		if err := os.WriteFile(path, got, 0o644); err != nil {
 			t.Fatal(err)
@@ -426,7 +442,7 @@ func TestRenderProposal_NamesSecrets(t *testing.T) {
 	}
 	got := string(mustRender(t, p))
 	for _, want := range []string{
-		"\nIt sets something from \"new_pw\", \"second_pw\", which the stack's config declares as secrets.\n" + namesNotValues + "\n",
+		"\nIt sets something from \"new_pw\", \"second_pw\", which the stack's settings name as secrets.\n" + namesNotValues + "\n",
 		`    config.password = {"$secret":{"name":"new_pw"}}` + "\n",
 		`    password
       before  {"$redacted":{"sha256":"ab"}}

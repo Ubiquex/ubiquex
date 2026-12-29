@@ -345,12 +345,8 @@ func (l *Ledger) checkFiledUnder(p *Proposal, raw []byte, id string) error {
 	if herr == nil && recomputed == id && p.ID == id {
 		return nil
 	}
-	if field, ok := unknownLedgerField(raw); ok {
-		return fmt.Errorf("proposal %s: %w: it carries %s, which this binary does not understand. "+
-			"Fields it cannot read are dropped, so it cannot check that the entry still hashes to its id, "+
-			"and it refuses to use an entry it cannot check. Nothing that depends on it was used or applied. "+
-			"Upgrade ubx and run the command again",
-			id, ErrLedgerEntryNewerFormat, field)
+	if err := refuseNewerEntry(raw, id); err != nil {
+		return err
 	}
 	var what string
 	switch {
@@ -413,17 +409,31 @@ var warnedNewerLedger = new(sync.Once)
 // rather than against a copy of the string.
 const unknownFieldPrefix = "json: unknown field "
 
+// refuseNewerEntry is the refusal of an entry that does not hash to its id, if
+// that can come from a field that this ubx does not know, or nil.
+func refuseNewerEntry(raw []byte, id string) error {
+	field, ok := unknownLedgerField(raw)
+	if !ok {
+		return nil
+	}
+	return fmt.Errorf("proposal %s: %w: it carries %s, which this binary does not understand. "+
+		"Fields it cannot read are dropped, so it cannot check that the entry still hashes to its id, "+
+		"and it refuses to use an entry it cannot check. This does not mean that somebody changed the ledger. "+
+		"Nothing that depends on it was used or applied. Upgrade ubx and run the command again",
+		id, ErrLedgerEntryNewerFormat, field)
+}
+
 // warnIfNewerLedgerFormat says so when a ledger entry carries fields this
 // binary does not understand.
 //
 // # The problem it makes visible
 //
-// ubx verify recomputes the chain by re-hashing the DESERIALISED
-// proposal, and encoding/json silently drops any field the reading
-// structs do not know. So a binary older than the ledger it is reading
-// computes a different hash and reports the chain as BROKEN. Not
-// degraded, not "written by a newer version": broken, by the one tool
-// whose job is saying whether the ledger is intact.
+// An entry is checked by re-hashing the DESERIALISED proposal, and
+// encoding/json silently drops any field the reading structs do not know.
+// So a binary older than the ledger it is reading computes a different
+// hash. ubx verify reported the chain as BROKEN for that until UBI-390:
+// not "written by a newer version", but broken, by the one tool whose job
+// is saying whether the ledger is intact.
 //
 // That is not hypothetical. Modification.provider (UBI-43) and
 // Modification.sources (UBI-281) are both additive fields on typed
@@ -444,8 +454,8 @@ const unknownFieldPrefix = "json: unknown field "
 // reasoning weighed is real and was taken the other way: an entry that
 // cannot be checked is not used unchecked, because the same mismatch is
 // what an altered entry looks like. ubx verify reads through
-// readUnverified, so it keeps reporting, and keeps this warning, as
-// before.
+// readUnverified and compares the hashes itself, and it ends with the same
+// refusal (refuseNewerEntry), because it could not check the ledger.
 //
 // # Why schema_version cannot do this job
 //
@@ -466,8 +476,8 @@ func warnIfNewerLedgerFormat(raw []byte, id string) {
 	warnedNewerLedger.Do(func() {
 		fmt.Fprintf(ledgerFormatWarnWriter,
 			"warning: this ledger was written by a newer ubx: proposal %s carries %s, which this binary does not understand.\n"+
-				"  Fields it cannot read are dropped, so any hash it recomputes from them differs and `ubx verify` may report this chain as broken when it is not.\n"+
-				"  Upgrade ubx before trusting a verify result against this ledger.\n",
+				"  Fields it cannot read are dropped, so it may not be able to check this ledger. That does not mean that somebody changed it.\n"+
+				"  Upgrade ubx before using this ledger.\n",
 			shortID(id), field)
 	})
 }

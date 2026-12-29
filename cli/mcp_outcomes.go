@@ -208,7 +208,7 @@ var wordMeanings = map[string]string{
 	core.ReasonNoCreationVerbs: "no audit log was searched: ubx does not know which event creates a resource of this type",
 	core.ReasonNotRead:         "there is an audit log for this provider, and it could not be read. So who made the change is not known",
 	core.ReasonNoAuditLog:      "ubx has no audit log to read for this provider, so nothing was looked up. Who made the change is not known",
-	core.ReasonNotConfigured:   "no audit log was read: the stack's .ubx/config does not say where it is",
+	core.ReasonNotConfigured:   "no audit log was read: the stack's settings do not say where it is",
 }
 
 // words collects the words an answer uses, and explains them.

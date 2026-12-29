@@ -306,7 +306,7 @@ func TestServedStack_OwnsLedger(t *testing.T) {
 // The address in the config has credentials. It and the one stacks returns
 // are both the stack's ledger; one with other credentials is not.
 func TestServedStack_OwnsLedgerWithoutItsCredentials(t *testing.T) {
-	st := &servedStack{Name: "orders", Cfg: &Config{Ledger: LedgerConfig{Store: "s3://key:secret@acme-ledger/prod?region=eu-west-1"}}}
+	st := &servedStack{Name: "orders", file: &ResolvedConfig{Config: &Config{Ledger: LedgerConfig{Store: "s3://key:secret@acme-ledger/prod?region=eu-west-1"}}}}
 	for ref, want := range map[string]bool{
 		"s3://key:secret@acme-ledger/prod/orders/?region=eu-west-1": true,
 		"s3://acme-ledger/prod/orders/?region=eu-west-1":            true,

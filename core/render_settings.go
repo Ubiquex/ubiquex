@@ -13,6 +13,10 @@ func saysSettings(version string) bool {
 	return true
 }
 
+// saysSettingsAlone is that the page says "settings" for what an older one took
+// from a config.
+func saysSettingsAlone(version string) bool { return saysSettings(version) && version != rendererV13 }
+
 // settingsPage is a change of settings as an approver reads it.
 type settingsPage struct {
 	first bool
