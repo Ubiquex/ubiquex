@@ -432,9 +432,8 @@ func TestSettings_RenderSaysWhoIsLetIn(t *testing.T) {
 	wants(page, "providers.kubernetes.version", `before  "1.4.0"`, "after   (not set)")
 }
 
-// TestLedger_ReadsSettingsOnlyIfItKnowsThem: an ubx from before settings has no
-// such field, so it reads the entry as this one reads a field it doesn't know:
-// it refuses it, and says to upgrade.
+// TestLedger_ReadsSettingsOnlyIfItKnowsThem: the entry has them in a field of
+// their own, so an ubx that has no such field refuses it, and says to upgrade.
 func TestLedger_ReadsSettingsOnlyIfItKnowsThem(t *testing.T) {
 	dir := t.TempDir()
 	l := Open(dir)
@@ -448,7 +447,7 @@ func TestLedger_ReadsSettingsOnlyIfItKnowsThem(t *testing.T) {
 		t.Fatal(err)
 	}
 	if fields["settings"] == nil {
-		t.Errorf("nothing in the entry would make an older ubx refuse it: %s", raw)
+		t.Errorf("the entry has no field for its settings: %s", raw)
 	}
 }
 

@@ -221,8 +221,8 @@ func TestVerifyPlan_PassesOverWhatWasApplied(t *testing.T) {
 	}
 }
 
-// TestLastLookup_IgnoresWhatADishonestPlanSays: a ledger from before
-// UBI-345 can hold one. Plans made after it are right all the same.
+// TestLastLookup_IgnoresWhatADishonestPlanSays: somebody can write one into
+// the ledger by hand. Plans made after it are right all the same.
 func TestLastLookup_IgnoresWhatADishonestPlanSays(t *testing.T) {
 	for _, kind := range []ProposalKind{KindChange, KindDriftRevert} {
 		l := Open(t.TempDir())
@@ -295,14 +295,9 @@ func TestVerifyPlan_Creates(t *testing.T) {
 	if err := l.VerifyPlan(p, nil); err != nil {
 		t.Errorf("a change applied already: %v", err)
 	}
-	// Nor is one from before this check that created over a live resource.
 	over := acceptForTest(t, l, create(KindChange, `{"stack":"payments","type":"fake_widget","name":"live","config":{}}`))
 	if err := l.VerifyPlan(over, nil); err == nil {
-		t.Error("approved and not applied: accepted")
-	}
-	applyWithLookupForTest(t, l, over.ID, live, `{"id":"4"}`)
-	if err := l.VerifyPlan(over, nil); err != nil {
-		t.Errorf("applied already: %v", err)
+		t.Error("one over a live resource, approved and not applied: accepted")
 	}
 }
 

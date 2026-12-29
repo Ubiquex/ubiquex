@@ -301,8 +301,7 @@ func (l *Ledger) ProposalsForAddress(addr Address) ([]*Proposal, error) {
 // ubiquex-knowledge/docs/engine/schema.md's amendment) seeds state the same way, once shipped --
 // from that proposal's own apply record (the resource's real, concrete
 // post-apply attributes), never from Delta.Creates' own config (which may
-// still carry now-stale $computed markers, or simply predates the real
-// applied values entirely). found is false if addr was never adopted, or
+// still carry now-stale $computed markers, or lack what the provider chose). found is false if addr was never adopted, or
 // was created via a change proposal that hasn't shipped (successfully) yet.
 //
 // A shipped Delta.Destroys entry (UBI-30, ubiquex-knowledge/docs/engine/schema.md's "Amendment:
@@ -615,10 +614,8 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 			// drift_adopt records what is already there, so it counts once
 			// it is accepted, like an adoption's create above.
 			//
-			// A drift_revert counted from acceptance too, before UBI-352.
-			// The values are the same either way, since they are the ones
-			// that were recorded already. But it was named as what set them
-			// while the resource still had others.
+			// Nor does a drift_revert count before that (UBI-352). It would be
+			// named as what set the values while the resource still has others.
 			if p.Kind.NeedsApply() {
 				_, shipped, ferr := l.shippedModifyFold(p.ID, addr)
 				if ferr != nil {

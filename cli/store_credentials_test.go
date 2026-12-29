@@ -307,75 +307,64 @@ func draftID(t *testing.T, p *core.Proposal) string {
 	return id
 }
 
-// record puts p in l as an earlier ubx would have: accepting it now refuses
-// credentials.
-func record(t *testing.T, l *core.Ledger, p *core.Proposal) string {
-	t.Helper()
-	p.ID = draftID(t, p)
-	p.Status = core.StatusAccepted
-	p.Acceptance = &core.Acceptance{Method: core.MethodLocal, Approvers: []string{"someone"}, AcceptedAt: "2026-01-01T00:00:00Z"}
-	if err := l.Append(p); err != nil {
+// TestRecordedPin_KeepsWorking: a pin is recorded without credentials, and the
+// ledger it names is opened with those of the stack's own.
+func TestRecordedPin_KeepsWorking(t *testing.T) {
+	roots, opened := secretStacks(t)
+	payments, billing := openAt(t, roots["payments"]), openAt(t, roots["billing"])
+	*opened = nil
+	head, err := payments.Head()
+	if err != nil {
 		t.Fatal(err)
 	}
-	return p.ID
-}
+	pinned, err := billing.Head()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := stackChange("payments", head, "reader")
+	p.Resolution.Inputs = append(p.Resolution.Inputs, core.ResolutionInput{Kind: "cross_stack_pin", Resource: "billing.fake_widget.main",
+		From: "payments.fake_widget.reader", ObservedHash: "sha256:01", PinnedHead: pinned, LedgerDir: billingRecorded})
+	accepted, err := core.Accept(payments, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := accepted.ID
+	before, err := json.Marshal(accepted)
+	if err != nil {
+		t.Fatal(err)
+	}
 
-// TestRecordedPin_KeepsWorking: a pin recorded with credentials, or
-// without, is still walked, and its proposal is what it was.
-func TestRecordedPin_KeepsWorking(t *testing.T) {
-	for _, address := range []string{billingOpened, billingRecorded} {
-		roots, opened := secretStacks(t)
-		payments, billing := openAt(t, roots["payments"]), openAt(t, roots["billing"])
-		*opened = nil
-		head, err := payments.Head()
-		if err != nil {
-			t.Fatal(err)
-		}
-		pinned, err := billing.Head()
-		if err != nil {
-			t.Fatal(err)
-		}
-		p := stackChange("payments", head, "reader")
-		p.Resolution.Inputs = append(p.Resolution.Inputs, core.ResolutionInput{Kind: "cross_stack_pin", Resource: "billing.fake_widget.main",
-			From: "payments.fake_widget.reader", ObservedHash: "sha256:01", PinnedHead: pinned, LedgerDir: address})
-		id := record(t, payments, p)
-		before, err := json.Marshal(p)
-		if err != nil {
-			t.Fatal(err)
-		}
+	// As plan, accept and ship read a neighbour in the terminal.
+	hops, err := resolver.WalkPinChain(context.Background(), p, allowAllLedgers{payments})
+	if err != nil || len(hops) != 1 || hops[0].Stale {
+		t.Errorf("%v %+v", err, hops)
+	}
+	// With the login of payments' own address.
+	if !slices.Equal(openedOf(opened, "billing"), []string{billingOpened}) {
+		t.Errorf("opened %v", *opened)
+	}
 
-		// As plan, accept and ship read a neighbour in the terminal.
-		hops, err := resolver.WalkPinChain(context.Background(), p, allowAllLedgers{payments})
-		if err != nil || len(hops) != 1 || hops[0].Stale {
-			t.Errorf("a pin on %s: %v %+v", address, err, hops)
+	h := newChangeHarnessForRoots(t, roots["payments"], roots["billing"])
+	for tool, args := range map[string]map[string]any{
+		"why": {"stack": "payments", "subject": id}, "history": {"stack": "payments"}, "state": {"stack": "payments"},
+	} {
+		res := callTool(t, h.session, tool, args)
+		if res.IsError {
+			t.Errorf("%s: %s", tool, toolTextContent(t, res))
 		}
-		// With the login of payments' own address, whichever was recorded.
-		if !slices.Equal(openedOf(opened, "billing"), []string{billingOpened}) {
-			t.Errorf("opened %v", *opened)
-		}
-
-		h := newChangeHarnessForRoots(t, roots["payments"], roots["billing"])
-		for tool, args := range map[string]map[string]any{
-			"why": {"stack": "payments", "subject": id}, "history": {"stack": "payments"}, "state": {"stack": "payments"},
-		} {
-			res := callTool(t, h.session, tool, args)
-			if res.IsError {
-				t.Errorf("%s: %s", tool, toolTextContent(t, res))
-			}
-			requireNoCredentials(t, tool, toolTextContent(t, res))
-		}
-		got, err := payments.Read(id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if after, _ := json.Marshal(got); string(after) != string(before) {
-			t.Errorf("the recorded proposal changed:\n%s\n%s", before, after)
-		}
+		requireNoCredentials(t, tool, toolTextContent(t, res))
+	}
+	got, err := payments.Read(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := json.Marshal(got); string(after) != string(before) {
+		t.Errorf("the recorded proposal changed:\n%s\n%s", before, after)
 	}
 }
 
-// TestPendingPlan_WithCredentialsIsRefused: a plan an earlier ubx made can
-// have them. Neither the approval page nor the CLI accepts it.
+// TestPendingPlan_WithCredentialsIsRefused: a plan that somebody edited can have
+// them. Neither the approval page nor the CLI accepts it.
 func TestPendingPlan_WithCredentialsIsRefused(t *testing.T) {
 	roots, _ := secretStacks(t)
 	root := roots["payments"]
@@ -454,23 +443,4 @@ func TestKnownDependents_NoCredentials(t *testing.T) {
 		t.Fatalf("it was planned:\n%s", out)
 	}
 	requireNoCredentials(t, "ubx plan", out+err.Error())
-}
-
-// TestPromotion_NoCredentialsInBase: a promotion records the source's ledger. One
-// recorded earlier with credentials is returned without.
-func TestPromotion_NoCredentialsInBase(t *testing.T) {
-	roots, _ := secretStacks(t)
-	payments := openAt(t, roots["payments"])
-	head, err := payments.Head()
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := stackChange("payments", head, "promoted")
-	p.Intent.Sources = []core.IntentSource{{Kind: "promotion", Ref: nobodysID, Base: billingOpened}}
-	id := record(t, payments, p)
-	text := toolTextContent(t, callTool(t, newChangeHarnessForRoots(t, roots["payments"]).session, "why", map[string]any{"stack": "payments", "subject": id}))
-	requireNoCredentials(t, "why", text)
-	if !strings.Contains(text, billingRecorded) {
-		t.Errorf("why does not name the source's ledger: %s", text)
-	}
 }

@@ -11,7 +11,8 @@ import (
 // stack it was told to look under, while plans for other stacks sit in
 // the same store.
 //
-// Such plans can lie there from before the ledger had its settings. The
+// Such plans can lie there from before the ledger had its settings, if `ubx init`
+// was run with another name first. The
 // message said only "no unshipped plans", which reads as "nothing was saved".
 //
 // Found with five shippable plans on disk and the error reporting none

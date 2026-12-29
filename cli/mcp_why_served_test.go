@@ -217,17 +217,17 @@ func TestMCPWhy_UnapprovedPlans(t *testing.T) {
 	}
 }
 
-// TestMCPWhy_RefusesAliasesAndBadSubjects: aliases are never resolved
-// (Q-6), and a subject is checked against the stack it is asked about.
-func TestMCPWhy_RefusesAliasesAndBadSubjects(t *testing.T) {
+// TestMCPWhy_RefusesBadSubjects: a subject is an address or an id, and is checked
+// against the stack it is asked about.
+func TestMCPWhy_RefusesBadSubjects(t *testing.T) {
 	h := newChangeHarness(t)
 	cases := map[string]map[string]any{
-		"Aliases are not accepted": {"subject": "prod-rollback"},
-		"too short":                {"subject": "abc"},
-		"no proposal or pending":   {"subject": strings.Repeat("e", 64)},
-		"not \"payments\"":         {"subject": "other.fake_widget.a"},
-		"proposal":                 {"subject": strings.Repeat("e", 64), "attribute": "name"},
-		"touches":                  {"subject": "payments.fake_widget.never"},
+		"nor a proposal id":      {"subject": "prod-rollback"},
+		"too short":              {"subject": "abc"},
+		"no proposal or pending": {"subject": strings.Repeat("e", 64)},
+		"not \"payments\"":       {"subject": "other.fake_widget.a"},
+		"proposal":               {"subject": strings.Repeat("e", 64), "attribute": "name"},
+		"touches":                {"subject": "payments.fake_widget.never"},
 	}
 	for want, args := range cases {
 		args["stack"] = "payments"
@@ -241,7 +241,7 @@ func TestMCPWhy_RefusesAliasesAndBadSubjects(t *testing.T) {
 // the constants the tool returns, so renaming a verdict fails here.
 func TestMCPWhy_DescriptionStaysTrue(t *testing.T) {
 	for _, s := range []string{verdictApproved, verdictPending, verdictDeclined, verdictUnapproved, verdictNotReverifiable, verdictFailed,
-		"approval_url", "chain_intact", "set_by", "aliases are not accepted", "`ubx verify`", "writes nothing"} {
+		"approval_url", "chain_intact", "set_by", "`ubx verify`", "writes nothing"} {
 		if !strings.Contains(whyServedToolDescription, s) {
 			t.Errorf("description no longer mentions %q", s)
 		}

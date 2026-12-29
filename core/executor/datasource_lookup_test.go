@@ -150,9 +150,9 @@ func (n noProvider) Get(context.Context, string, string) (Applier, json.RawMessa
 	return nil, nil, errors.New("no provider")
 }
 
-// oldPlan is p as an ubx before UBI-339 made it: the lookup it planned for
-// logs is the data source's.
-func oldPlan(t *testing.T, p *core.Proposal) *core.Proposal {
+// theirLookup is p after somebody edited it: the lookup for logs is the data
+// source's.
+func theirLookup(t *testing.T, p *core.Proposal) *core.Proposal {
 	t.Helper()
 	for i := range p.Resolution.Inputs {
 		if in := &p.Resolution.Inputs[i]; in.Resource == logsAddr.String() && len(in.Lookup) > 0 {
@@ -196,7 +196,7 @@ func TestShip_RefusesADataSourcesLookup(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := newSharedAddress(t)
-			p := w.accept(oldPlan(t, tc.plan(w)))
+			p := w.accept(theirLookup(t, tc.plan(w)))
 			_, err := Ship(context.Background(), w.l, noProvider{t}, p)
 			if !errors.Is(err, core.ErrDisagreesWithLedger) {
 				t.Fatalf("got %v, want ErrDisagreesWithLedger", err)
@@ -216,30 +216,6 @@ func TestShip_RefusesADataSourcesLookup(t *testing.T) {
 			w.applies(w.accept(tc.plan(w)))
 			w.wantLive(tc.after, "theirs")
 		})
-	}
-}
-
-// A proposal already applied with such a lookup is still reported as
-// applied: there is nothing left to refuse.
-func TestShip_AppliedWithADataSourcesLookup_StaysApplied(t *testing.T) {
-	for name, in := range map[string]resolver.IntentFile{
-		"destroy": {Destroys: []string{logsAddr.String()}},
-		"modify":  {Resources: []resolver.ResourceIntent{logsV2}},
-	} {
-		w := newSharedAddress(t)
-		w.applies(w.accept(w.resolve(resolver.IntentFile{Destroys: []string{attAddr.String()}})))
-		p := w.accept(oldPlan(t, w.resolve(in)))
-		rec, err := w.l.BeginApply(p.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		rec.Resources = []*core.ResourceApply{{Address: logsAddr, Transitions: []core.Transition{{State: core.ResourceApplied, At: nowRFC3339()}}}}
-		if err := w.l.SaveApplyProgress(rec); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := Ship(context.Background(), w.l, SingleApplierPool(w.fake, nil), p); !errors.Is(err, ErrAlreadyApplied) {
-			t.Errorf("%s: got %v, want ErrAlreadyApplied", name, err)
-		}
 	}
 }
 

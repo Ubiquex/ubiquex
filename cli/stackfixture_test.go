@@ -228,7 +228,7 @@ func connectServed(t *testing.T, served *servedStacks) *mcp.ClientSession {
 	return session
 }
 
-// writeConfig writes a config file as an older ubx read it, in dir.
+// writeConfig writes the file that `ubx sdk gen` reads, in dir.
 func writeConfig(t *testing.T, dir, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Join(dir, ".ubx"), 0o755); err != nil {

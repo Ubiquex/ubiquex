@@ -62,8 +62,7 @@ func refusedModify(t *testing.T, h *changeHarness, id string, says ...string) *c
 	return ra
 }
 
-// editApply changes the record of b in id's first apply, as an older ubx may
-// have left it.
+// editApply changes the record of b in id's first apply.
 func editApply(t *testing.T, root, id string, edit func(b map[string]any)) {
 	t.Helper()
 	editRecord(t, root, id, func(rec map[string]any) { edit(rec["resources"].([]any)[0].(map[string]any)) })
@@ -322,7 +321,7 @@ func TestSendAgain_Rotated(t *testing.T) {
 }
 
 // TestSendAgain_NoReference: a change set the password, and the ledger has
-// only its fingerprint, as from an older ubx.
+// only its fingerprint, as when it was taken from another resource with $ref.
 func TestSendAgain_NoReference(t *testing.T) {
 	h := vaultStack(t)
 	created := vaultApplied(t, h, change("add b", vault("create", withPassword)))

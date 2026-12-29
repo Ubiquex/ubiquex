@@ -38,6 +38,8 @@ var (
 	saysSigned    = regexp.MustCompile(`(?i)\b(?:un|co|counter|re)?-?sign(?:s|ed|ing|er|ers|ature|atures|-?off)?\b`)
 	configFile    = regexp.MustCompile(`(?i)\.ubx/config|\bconfig files?\b|\bconfig\.(?:hcl|toml|yaml)\b|\bcascad|\[{1,2}(?:thirdparty_providers|dynamic_provider(?:s|_groups)|provider_configs|providers|secrets|k8s_audit|known_dependents)\b|\bthirdparty_providers\b|\bshow_defaults\b|\binit_format\b`)
 	noConfigFile  = regexp.MustCompile(`there is no config file`)
+	olderUbx      = regexp.MustCompile(`(?i)\b(?:older|earlier|old|previous|former) (?:versions? of )?ubx\b|\bubx (?:used to|no longer|did not use to)\b|\bfrom before\b|\balias(?:es)?\b|\blegacy\b`)
+	beforeV010    = regexp.MustCompile(`ledger (?:is )?from before (?:ubx )?v0\.1\.0`)
 	namedFlag     = regexp.MustCompile(`(?:^|[\s"` + "`" + `(/])--([a-z][a-z0-9-]*)`)
 )
 
@@ -51,6 +53,9 @@ var (
 //
 // And none speaks of a config file, of a table in one, or of where one comes from,
 // but for the texts of `ubx sdk gen`, which has one of its own (UBI-384).
+//
+// Nor does one speak of what an older ubx did, wrote or took, except for the
+// refusal of a ledger from before v0.1.0 (UBI-393).
 func TestTexts_NameOnlyWhatExists(t *testing.T) {
 	commands, flags := map[string]bool{}, map[string]bool{"help": true}
 	under, takesWords := map[string][]string{}, map[string]bool{}
@@ -94,6 +99,9 @@ func TestTexts_NameOnlyWhatExists(t *testing.T) {
 		if m := saysSigned.FindString(text); m != "" && !slices.Contains(reallySigned, file+".go") {
 			t.Errorf("%s says %q. An approval or a proposal is not signed. If this is about something that is, add the file to reallySigned: %s", where, m, text)
 		}
+		if m := olderUbx.FindString(beforeV010.ReplaceAllString(text, "")); m != "" {
+			t.Errorf("%s says %q, and no text speaks of an older ubx: %s", where, m, text)
+		}
 		if m := configFile.FindString(text); m != "" && text != "[dynamic_providers.%s]: %w" && !slices.Contains(readsAFile, file+".go") && !slices.Contains(readsAFile, strings.TrimSpace(strings.Split(where, " --")[0])) {
 			t.Errorf("%s says %q, and the settings of a stack are in its ledger: %s", where, m, text)
 		}
@@ -132,6 +140,9 @@ func TestTexts_NameOnlyWhatExists(t *testing.T) {
 		}
 		if m := saysSigned.FindString(string(b)); m != "" {
 			t.Errorf("%s says %q, and an approval or a proposal is not signed", path, m)
+		}
+		if m := olderUbx.FindString(beforeV010.ReplaceAllString(string(b), "")); m != "" {
+			t.Errorf("%s says %q, and no text speaks of an older ubx", path, m)
 		}
 		if m := configFile.FindString(noConfigFile.ReplaceAllString(string(b), "")); m != "" {
 			t.Errorf("%s says %q, and the settings of a stack are in its ledger", path, m)

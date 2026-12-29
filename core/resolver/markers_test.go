@@ -87,8 +87,6 @@ func TestResolve_MalformedMarkers(t *testing.T) {
 		// A string with a marker's name in front.
 		{quoted("$ref:payments.aws_vpc.main.cidr"), right},
 		{quoted("$cross:network.aws_vpc.main.id"), cross},
-		{quoted("@payments.aws_vpc.main.cidr"), right},
-		{quoted("@network.aws_vpc.main.id"), cross},
 	}
 	places := []struct{ name, config, at string }{
 		{"at the top", `{"vpc":%}`, "vpc: "},
@@ -194,7 +192,7 @@ var documents = []string{
 	`{"properties":{"$ref":{"type":"string","pattern":"^#"},"x":{"type":"string"}}}`,
 	`{"properties":{"$ref":true},"patternProperties":{"$ref":{"type":"string"},"b":true}}`,
 	`{"description":"$ref: where the schema is"}`,
-	`{"contact":"@payments.team.main.id","at":"@aws_vpc.main"}`,
+	`{"contact":"@payments.team.main.id","at":"@payments.aws_vpc.main.id"}`,
 }
 
 // TestResolve_DocumentsAreLeftAlone: byte for byte in a string, and as they

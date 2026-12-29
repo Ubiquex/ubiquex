@@ -104,7 +104,6 @@ func radius(p planJSON) [3]int64 {
 
 // TestPlan_ExactlyOneKind: the member that is there says what the plan is.
 // None, both or another one is refused, and so is a call without a summary.
-// The input from before UBI-317 is refused with the new one shown.
 func TestPlan_ExactlyOneKind(t *testing.T) {
 	h := newChangeHarness(t)
 	before := snapshot(t, h.root)
@@ -315,8 +314,8 @@ func TestPlanRestore_NothingToDo(t *testing.T) {
 }
 
 // TestPlanRestore_ToIsAnIDOrAPrefix: an id or a unique prefix of one of the
-// stack's own proposals, and nothing else. An alias, another stack's id and
-// one that nobody has get the same words.
+// stack's own proposals, and nothing else. Another stack's id and one that nobody
+// has get the same words.
 func TestPlanRestore_ToIsAnIDOrAPrefix(t *testing.T) {
 	h := vaultStack(t)
 	created := vaultApplied(t, h, change("add b", vault("create", obj{"note": "one"})))
@@ -327,18 +326,17 @@ func TestPlanRestore_ToIsAnIDOrAPrefix(t *testing.T) {
 			t.Errorf("%s: %s", to, p.Render)
 		}
 	}
-	writeFile(t, filepath.Join(h.root, ".ubx", "aliases.json"), `{"schema_version": 1, "aliases": {"payments": {"beefcafe": {"head": "`+created+`"}}}}`)
 	pending := h.plan(t, change("change it", vault("modify", obj{"note": "three"}))).ProposalHash
 	other := newChangeHarness(t)
 	others := other.planApproved(t, createWidgetB)
 	words := func(to string) string { return strings.ReplaceAll(h.restoreError(t, to), to, "ID") }
 	nobodys := words(strings.Repeat("0123", 16))
-	for name, to := range map[string]string{"an alias": "beefcafe", "another stack's": others, "a prefix of another stack's": others[:12], "a plan": pending} {
+	for name, to := range map[string]string{"another stack's": others, "a prefix of another stack's": others[:12], "a plan": pending} {
 		if got := words(to); got != nobodys {
 			t.Errorf("%s:\n%s\nand for one that does not exist:\n%s", name, got, nobodys)
 		}
 	}
-	saysAll(t, "the refusal", nobodys, []string{"has no proposal ID", "Aliases are not accepted", "history"})
+	saysAll(t, "the refusal", nobodys, []string{"has no proposal ID", "history"})
 	for _, to := range []string{"", "  ", created[:3]} {
 		saysAll(t, "too short", h.restoreError(t, to), []string{"fewer than 4 characters"})
 	}

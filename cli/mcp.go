@@ -157,8 +157,7 @@ No tool takes a path to a stack. A stack's settings are its providers, the names
 known dependents and where its Kubernetes audit log is. They are in its ledger and nowhere else, and each call reads
 them there: settings that a human approves count from the next call on, without a restart, and a call
 goes by the same ones from its beginning to its end. apply reads them once no other apply can run.
-A ledger without settings, as an older ubx left it, still has its history and its state. schema, scan and
-every plan but the one for its settings wait until those are approved.
+A new stack has none: schema, scan and every plan but the one for its settings wait until those are approved.
 
 The value of a secret in the settings comes from this server's environment, from UBX_SECRET_<NAME>.
 

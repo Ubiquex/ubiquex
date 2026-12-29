@@ -25,7 +25,7 @@ const planInputShape = `{"stack": "<stack>", "summary": "<what the change does>"
 	`or, to say which providers and secrets the stack has, {"stack": "<stack>", "summary": "<why>", "settings": ` + settingsInputShape + `}`
 
 type planRestoreInput struct {
-	To string `json:"to" jsonschema:"the id of one of this stack's own proposals, or a unique prefix of at least 4 hex characters, as history lists them. Aliases are not accepted"`
+	To string `json:"to" jsonschema:"the id of one of this stack's own proposals, or a unique prefix of at least 4 hex characters, as history lists them"`
 }
 
 // planKind works out the change of one call to plan. note is for the agent, about
@@ -131,7 +131,7 @@ func planRestore(l *core.Ledger, st *stackInCall, providers []resolver.DeclaredP
 // restoreTarget is the proposal of stack that to names.
 func restoreTarget(l *core.Ledger, stack, to string) (*core.Proposal, error) {
 	ref := strings.ToLower(strings.TrimSpace(to))
-	const takes = "restore.to is the id of a proposal in this stack's ledger, or a unique prefix of one, as history lists them. Aliases are not accepted"
+	const takes = "restore.to is the id of a proposal in this stack's ledger, or a unique prefix of one, as history lists them"
 	if len(ref) < minRefLen {
 		return nil, fmt.Errorf("%w: %q has fewer than %d characters. %s", ErrRefTooShort, to, minRefLen, takes)
 	}

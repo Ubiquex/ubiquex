@@ -271,52 +271,32 @@ func TestApply_AnEchoDoesNotMakeAGoneResourcePresent(t *testing.T) {
 	}
 }
 
-// TestSecrets_RevertMadeBefore: a revert that an older ubx made has the hash
-// of a read that sent the lookup alone, so what the provider does not return
-// was missing from it. It is refused, and says to look and plan again. One
-// made now is applied.
-func TestSecrets_RevertMadeBefore(t *testing.T) {
-	for _, older := range []bool{true, false} {
-		t.Run(fmt.Sprint(older), func(t *testing.T) {
-			h := vaultStack(t)
-			t.Setenv("FAKEPROVIDER_UNRETURNED", "password,skip_snapshot")
-			vaultApplied(t, h, change("add b", vault("create", map[string]any{"password": ref("db_password"), "skip_snapshot": true, "note": "one"})))
-			setInAPI(t, "note", "somebody's")
-			out := filepath.Join(t.TempDir(), "revert.json")
-			if msg, err := runUbx(t, nil, "scan", "--ledger", h.root, "--type", "fake_vault", "--name", "b", "--propose", "revert", "--out", out); exitCode(err) != 1 {
-				t.Fatalf("%v\n%s", err, msg)
-			}
-			raw, _ := os.ReadFile(out)
-			var p core.Proposal
-			if err := json.Unmarshal(raw, &p); err != nil {
-				t.Fatalf("%v: %s", err, raw)
-			}
-			if older {
-				hash, err := core.ObservedHash(json.RawMessage(`{"id":"vault-vault-b","name":"vault-b","note":"somebody's","password":null,"skip_snapshot":null}`))
-				if err != nil {
-					t.Fatal(err)
-				}
-				p.Resolution.Inputs[0].ObservedHash, p.ID = hash, ""
-				p.Delta.Modifies[0].Before["skip_snapshot"], p.Delta.Modifies[0].After["skip_snapshot"] = json.RawMessage("null"), json.RawMessage("true")
-			}
-			msg, err := runUbx(t, nil, "ship", savePlan(t, h.root, &p), "--ledger", h.root, "--yes")
-			if older {
-				if err == nil || inAPI(t)["note"] != "somebody's" {
-					t.Errorf("applied: %s", msg)
-				}
-				saysAll(t, "the refusal", fmt.Sprint(msg, err), []string{"changed again since this was planned", "Plan it again"})
-				return
-			}
-			if err != nil || inAPI(t)["note"] != "one" || inAPI(t)["password"] != pwValue {
-				t.Errorf("%v\n%s", err, msg)
-			}
-			if got := scanned(t, h); got.Status != scanClean {
-				t.Errorf("%+v", got)
-			}
-			if fp, refs := recordedPassword(t, h); !strings.Contains(fp, core.RedactedMarkerKey) || refs == "" {
-				t.Errorf("the ledger has %s from %s", fp, refs)
-			}
-		})
+// TestSecrets_Revert: the hash of a revert is that of a read that has what the
+// provider does not return, as the ledger recorded it. So a revert is applied, and
+// sends the password again.
+func TestSecrets_Revert(t *testing.T) {
+	h := vaultStack(t)
+	t.Setenv("FAKEPROVIDER_UNRETURNED", "password,skip_snapshot")
+	vaultApplied(t, h, change("add b", vault("create", map[string]any{"password": ref("db_password"), "skip_snapshot": true, "note": "one"})))
+	setInAPI(t, "note", "somebody's")
+	out := filepath.Join(t.TempDir(), "revert.json")
+	if msg, err := runUbx(t, nil, "scan", "--ledger", h.root, "--type", "fake_vault", "--name", "b", "--propose", "revert", "--out", out); exitCode(err) != 1 {
+		t.Fatalf("%v\n%s", err, msg)
+	}
+	raw, _ := os.ReadFile(out)
+	var p core.Proposal
+	if err := json.Unmarshal(raw, &p); err != nil {
+		t.Fatalf("%v: %s", err, raw)
+	}
+	msg, err := runUbx(t, nil, "ship", savePlan(t, h.root, &p), "--ledger", h.root, "--yes")
+	if err != nil || inAPI(t)["note"] != "one" || inAPI(t)["password"] != pwValue {
+		t.Errorf("%v\n%s", err, msg)
+	}
+	if got := scanned(t, h); got.Status != scanClean {
+		t.Errorf("%+v", got)
+	}
+	if fp, refs := recordedPassword(t, h); !strings.Contains(fp, core.RedactedMarkerKey) || refs == "" {
+		t.Errorf("the ledger has %s from %s", fp, refs)
 	}
 }
 

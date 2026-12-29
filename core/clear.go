@@ -16,8 +16,8 @@ import (
 )
 
 // Values recorded in clear (UBI-355). A ledger can hold the value of a
-// sensitive attribute: one that somebody typed into a plan, or one that an
-// older ubx did not know to be sensitive. The ledger is append-only, so it
+// sensitive attribute: somebody typed it into a plan file, or the provider's
+// schema did not call the attribute sensitive then, as a newer one does. The ledger is append-only, so it
 // stays in the files. Everything that reads the ledger gets a fingerprint in
 // its place, the same one that a read of the resource has.
 //

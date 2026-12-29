@@ -70,9 +70,9 @@ func TestPlanRestore_ReferencesInOneChange(t *testing.T) {
 	}
 }
 
-// goneBefore records that name is gone, although something still refers to it,
-// as an ubx before UBI-361 did if the last change of that did not name it.
-func goneBefore(t *testing.T, h *changeHarness, name string) {
+// goneAlone records that name is gone, although something still refers to it. No
+// plan that ubx makes does. One that somebody edited can, and apply takes it.
+func goneAlone(t *testing.T, h *changeHarness, name string) {
 	t.Helper()
 	removeInAPI(t, name)
 	l := core.Open(h.root)
@@ -162,7 +162,7 @@ func TestPlanRestore_StillThere(t *testing.T) {
 				vaultApplied(t, h, change("off a", vault("modify", obj{"note": "none", "zone": "z"})))
 				vaultApplied(t, h, destroyed("a"))
 			} else {
-				goneBefore(t, h, "a")
+				goneAlone(t, h, "a")
 			}
 			seen := 0
 			did(t, &seen)
@@ -220,9 +220,7 @@ func TestPlanRestore_CreatedAgainSince(t *testing.T) {
 }
 
 // TestPlanRestore_OldValues: nothing in the ledger says that b's note came
-// from a, because somebody typed a's id. An ubx before UBI-361 made the same
-// plan for a $ref to a, which was there already. The old id is sent, or stays,
-// and the page and next name both.
+// from a, because somebody typed a's id. The old id is sent, or stays, and the page and next name both.
 func TestPlanRestore_OldValues(t *testing.T) {
 	const why = "The ledger does not say where these values came from"
 	both := func(t *testing.T) (h *changeHarness, to string) {

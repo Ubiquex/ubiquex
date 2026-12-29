@@ -326,9 +326,8 @@ func TestMCPApproval_ChangeOutsideTheStackOpensNoOtherLedger(t *testing.T) {
 	}
 }
 
-// TestMCPApply_ChangeOutsideTheStackIsRefused: one that is already in the
-// ledger, accepted before the page refused it or with `ubx accept`, is not
-// applied, and no provider is started (UBI-331).
+// TestMCPApply_ChangeOutsideTheStackIsRefused: one that somebody
+// wrote into the ledger by hand is not applied, and no provider is started (UBI-331).
 func TestMCPApply_ChangeOutsideTheStackIsRefused(t *testing.T) {
 	for _, name := range []string{"creates", "modifies", "destroys", "reverts"} {
 		t.Run(name, func(t *testing.T) {

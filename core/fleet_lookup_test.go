@@ -56,10 +56,10 @@ func TestFleet_LookupIsLastLookup(t *testing.T) {
 		want[name] = `{"id":"created"}`
 	}
 
-	// Applied, with no lookup in its record (before UBI-238).
-	shipChangeCreateForTest(t, l, addr("older"), created, true, true)
-	modify("older", true, true)
-	want["older"] = `{"id":"created"}`
+	// Applied, with no lookup in its record: a read found that it had gone through.
+	shipChangeCreateForTest(t, l, addr("confirmed"), created, true, true)
+	modify("confirmed", true, true)
+	want["confirmed"] = `{"id":"created"}`
 
 	// Destroyed and created again: not the key of the one destroyed.
 	adoptForTest(t, l, addr("back"), created)

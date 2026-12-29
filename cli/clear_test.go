@@ -12,9 +12,9 @@ import (
 	"github.com/ubiquex/ubiquex/provider"
 )
 
-// clearStack is a vaultStack with a ledger that an older ubx wrote: it holds
-// b's password, which somebody typed, and its nested token, which that ubx
-// did not know to be sensitive, in clear. The token was changed once.
+// clearStack is a vaultStack whose changes were made with a schema that called
+// neither b's password nor its nested token sensitive. Somebody typed both, so the
+// ledger holds them in clear. The token was changed once.
 func clearStack(t *testing.T) (h *changeHarness, created, modified string) {
 	t.Helper()
 	h = vaultStack(t)
@@ -295,8 +295,7 @@ func TestClear_RestoreShowsNoOldValue(t *testing.T) {
 	}
 }
 
-// TestClear_PlansMadeBefore: plans that an older ubx made, and somebody
-// approved, before anything knew that the ledger holds a value in clear. They
+// TestClear_PlansMadeBefore: plans that somebody made and approved before anything knew that the ledger holds a value in clear. They
 // say what the resource was by a hash of that value, or repeat it, so they
 // are refused with nothing applied, and the refusal says to plan again.
 func TestClear_PlansMadeBefore(t *testing.T) {

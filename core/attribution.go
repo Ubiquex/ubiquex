@@ -76,9 +76,8 @@ const (
 type AttributionBackend struct {
 	// Name identifies this backend for IntentSource.Backend on an
 	// "audit_unattributed" source. Left empty for cloudtrail.Backend
-	// deliberately — it predates this field and keeps emitting the
-	// original "cloudtrail_unattributed" kind (UnattributedKind below),
-	// which carries no Backend at all; only a newer backend needs the
+	// deliberately — its "cloudtrail_unattributed" kind (UnattributedKind
+	// below) says which backend it is; "audit_unattributed" needs the
 	// field to disambiguate.
 	Name string
 

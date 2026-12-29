@@ -197,7 +197,7 @@ func TestShip_Bare_ResolvesLatestPlanForStack(t *testing.T) {
 // nothing says which stack the ledger is of.
 func TestShip_Bare_MultipleStacks_NonTTY_RefusesWithList(t *testing.T) {
 	ledgerDir := t.TempDir()
-	// An older ubx could leave plans of two stacks in one directory.
+	// `ubx init` was run with one name, and again with another. Nobody accepted either.
 	for _, stack := range []string{"payments", "networking"} {
 		savePlan(t, ledgerDir, &core.Proposal{SchemaVersion: core.SchemaVersion, Stack: stack, Kind: core.KindChange, Intent: core.Intent{Summary: "a widget"}})
 	}

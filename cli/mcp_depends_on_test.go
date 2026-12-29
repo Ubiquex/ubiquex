@@ -131,7 +131,7 @@ func TestPlanRestore_DependsOn(t *testing.T) {
 	})
 	t.Run("the other was created again since", func(t *testing.T) {
 		h, _ := dependsInTwoChanges(t)
-		goneBefore(t, h, "a")
+		goneAlone(t, h, "a")
 		again := vaultApplied(t, h, change("a again", vaultAs("a", "create", nil)))
 		vaultApplied(t, h, destroyed("b"))
 		if p := h.planRestore(t, again); strings.Contains(p.Render, "It depends on") {

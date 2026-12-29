@@ -638,7 +638,7 @@ func staleplanError(ledger *core.Ledger, draft *core.Proposal) error {
 }
 
 // parseResolvedAt is a small, never-fails helper over
-// Proposal.Resolution.ResolvedAt -- a malformed/legacy timestamp reports
+// Proposal.Resolution.ResolvedAt -- a malformed timestamp, in a file that somebody edited, reports
 // ok=false rather than a zero time silently claiming to be "just now" or
 // crashing; callers decide their own fallback.
 func parseResolvedAt(p *core.Proposal) (time.Time, bool) {
@@ -737,11 +737,9 @@ func listPlanFiles(at ledgerPlace) ([]planCandidate, error) {
 // resolveBareShipTarget is bare `ubx ship`'s own (no hash argument)
 // resolution (UBI-62, founder comment): the most recent plan for the
 // resolved stack, named explicitly before anything happens -- never
-// silently applied. .ubx/plans/ is not stack-namespaced (it's a flat,
-// content-hash-keyed store shared by every stack that uses this ledger
-// dir -- the common case for the default git-local store), so multiple
-// DISTINCT stacks with unshipped plans is a real, ordinary situation,
-// never guessed between: a TTY is prompted to choose, a non-TTY is
+// silently applied. stack is "" if the ledger has no settings yet. Then the
+// plans can be of more than one stack, because `ubx init` was run with more than
+// one name, and there is no guessing: a TTY is prompted to choose, a non-TTY is
 // refused with the identical list as a teaching error.
 func resolveBareShipTarget(cmd *cobra.Command, at ledgerPlace, stack string) (string, error) {
 	candidates, err := listPlanFiles(at)

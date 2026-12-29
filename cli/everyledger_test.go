@@ -217,7 +217,11 @@ func TestPromote_WhereTheLedgersAre(t *testing.T) {
 				}
 				p := stackChange("payments", head, "a")
 				p.Intent.Sources = []core.IntentSource{{Kind: "document", Ref: program, ContentHash: fmt.Sprintf("sha256:%x", sha256.Sum256(raw))}}
-				id := record(t, source.ledger(), p)
+				accepted, err := core.Accept(source.ledger(), p)
+				if err != nil {
+					t.Fatal(err)
+				}
+				id := accepted.ID
 
 				file := filepath.Join(t.TempDir(), "plan.json")
 				args := []string{"promote", id, "--to", target.at, "--out", file}
