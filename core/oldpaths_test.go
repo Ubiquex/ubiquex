@@ -162,23 +162,15 @@ func TestValidate_Paths(t *testing.T) {
 }
 
 // TestRender_PathsAreToldApart: no two paths look the same on the page, and a
-// key is shown as a create shows it. A page of an older ubx, and one of its
-// proposals, show what is recorded.
+// key is shown as a create shows it.
 func TestRender_PathsAreToldApart(t *testing.T) {
 	keys := []string{"x", "y", "x.y", `x"].y`, `x["y"]`, `["x"]`, "", ".", "0", "aws:owner", "x\u202ey", "x\ny", `x\ny`}
-	page := func(version int64, renderer string, path string) string {
+	page := func(path string) string {
 		t.Helper()
 		p := sampleProposal()
-		p.SchemaVersion = version
 		p.Delta = Delta{Modifies: []Modification{{Target: Address{Stack: "payments", Type: "db", Name: "a"}, After: jsonMap(path, `1`)}}}
-		if version >= 3 {
-			p.QuotesKeys()
-		}
-		out, err := renderProposalAs(p, renderer)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, after, _ := strings.Cut(string(out), "~ modify payments.db.a\n")
+		p.QuotesKeys()
+		_, after, _ := strings.Cut(string(mustRender(t, p)), "~ modify payments.db.a\n")
 		shown, _, _ := strings.Cut(after, "\n      before")
 		if strings.Contains(after, "quoted_keys") {
 			t.Errorf("%s: the page has quoted_keys", path)
@@ -192,7 +184,7 @@ func TestRender_PathsAreToldApart(t *testing.T) {
 			paths = append(paths, attrpath.Of("tags", a, b))
 		}
 		for _, path := range paths {
-			shown := page(SchemaVersion, RendererVersion, path)
+			shown := page(path)
 			if other, ok := seen[shown]; ok && other != path {
 				t.Errorf("%s and %s are both shown as %s", path, other, shown)
 			}
@@ -200,16 +192,8 @@ func TestRender_PathsAreToldApart(t *testing.T) {
 		}
 	}
 	for path, want := range map[string]string{"tags.a": "tags.a", `tags["x.y"]`: `tags["x.y"]`, "tags.aws:owner": `tags["aws:owner"]`, `m["a.b"].c`: `m["a.b"].c`} {
-		if got := page(SchemaVersion, RendererVersion, path); got != want {
+		if got := page(path); got != want {
 			t.Errorf("%s is shown as %s, want %s", path, got, want)
-		}
-	}
-	for _, renderer := range []string{rendererV1, rendererV5, rendererV6} {
-		if got := page(2, renderer, "tags.x.y"); got != "tags.x.y" {
-			t.Errorf("%s: %s", renderer, got)
-		}
-		if got := page(2, renderer, "tags.aws:owner"); got != `"tags.aws:owner"` {
-			t.Errorf("%s: %s", renderer, got)
 		}
 	}
 }

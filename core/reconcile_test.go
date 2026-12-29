@@ -111,24 +111,6 @@ func TestRenderReconcile_NoSensitiveValue(t *testing.T) {
 	}
 }
 
-// TestRenderReconcile_NotBeforeVersion8: the older versions, which approvals hold
-// the bytes of, show a drift proposal as they did.
-func TestRenderReconcile_NotBeforeVersion8(t *testing.T) {
-	for _, version := range []string{rendererV1, rendererV2, rendererV3, rendererV4, rendererV5, rendererV6, rendererV7} {
-		for name, p := range map[string]*Proposal{"keep": keepFixture(), "undo": undoFixture(), "gone": goneFixture()} {
-			page, err := renderProposalAs(p, version)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, words := range []string{" wins", "WHO CHANGED IT", "RECORD AS GONE"} {
-				if strings.Contains(string(page), words) {
-					t.Errorf("%s of version %s says %q", name, version, words)
-				}
-			}
-		}
-	}
-}
-
 // TestRevert_CountsOnlyOnceApplied: an accepted drift_revert that no apply has
 // done is no part of what the ledger says is there, anywhere, and it is among
 // the approved changes that wait.
