@@ -82,22 +82,22 @@ func registryVersions(ctx context.Context, cfg versionsConfig, src Source) ([]st
 	url := fmt.Sprintf("%s/%s/%s/versions", cfg.apiBase, src.Namespace, src.Type)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return nil, fmt.Errorf("versions of %s: %w", src, err)
+		return nil, fmt.Errorf("versions of %s/%s: %w", src.Namespace, src.Type, err)
 	}
 	resp, err := cfg.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("versions of %s: %w", src, err)
+		return nil, fmt.Errorf("versions of %s/%s: %w", src.Namespace, src.Type, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotFound {
 		return nil, fmt.Errorf("%w: %s", ErrNotPublished, url)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("versions of %s: %s answered %s", src, url, resp.Status)
+		return nil, fmt.Errorf("versions of %s/%s: %s answered %s", src.Namespace, src.Type, url, resp.Status)
 	}
 	var parsed versionsResponse
 	if err := json.NewDecoder(http.MaxBytesReader(nil, resp.Body, maxVersionsAnswer)).Decode(&parsed); err != nil {
-		return nil, fmt.Errorf("versions of %s: the answer of %s can't be read: %w", src, url, err)
+		return nil, fmt.Errorf("versions of %s/%s: the answer of %s can't be read: %w", src.Namespace, src.Type, url, err)
 	}
 	if len(parsed.Versions) == 0 {
 		return nil, fmt.Errorf("%w: %s lists zero versions", ErrNotPublished, url)
