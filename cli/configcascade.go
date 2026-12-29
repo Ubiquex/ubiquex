@@ -57,6 +57,8 @@ type ResolvedConfig struct {
 	// part of Files: user-global config sits outside the cascade walk
 	// entirely (ubiquex-knowledge/records/retired/architecture.md -- "User-global ~/.ubx/config").
 	UserGlobalFile string
+
+	tree genericTree // what Config was decoded from
 }
 
 // ceilingReason names why the cascade's upward walk stopped where it
@@ -147,6 +149,7 @@ func loadConfigResolvedFromDir(dir string, warnOut io.Writer) (*ResolvedConfig, 
 		Config: cfg, Provenance: prov, Values: values, Files: files,
 		CeilingReason: walk.ceilingReason, CeilingPath: walk.ceilingPath,
 		UserGlobalFile: userGlobalFile,
+		tree:           merged,
 	}, nil
 }
 

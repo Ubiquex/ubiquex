@@ -114,12 +114,14 @@ at once and changes nothing. Reading is never blocked. A process that dies leave
 holds for every process that uses the same directory on one machine. It does not hold for a remote
 ledger store, nor between two clones of a repository: there, make sure yourself that only one runs.
 
-A change is applied with the providers that it was planned with. If the config pins another version of one
+A change is applied with the providers that it was planned with. If the stack pins another version of one
 now, nothing is accepted or applied, and no provider is started: plan again, or pin the old version again.
 
-A change can set a sensitive attribute from a secret that the stack's .ubx/config declares under
-[secrets]. The value is read from ubx's own environment, once, before anything is applied. If one is
-not set or is empty, nothing is accepted or applied.
+A change can set a sensitive attribute from a secret that the stack's settings name, and so can the
+settings of a provider. The value of the secret db_password is read from UBX_SECRET_DB_PASSWORD in ubx's
+own environment, before anything is applied. Without settings in the ledger, .ubx/config declares the
+secrets under [secrets], each with its variable. If one is not set or is empty, nothing is accepted or
+applied.
 
 Freshness is re-verified for every modified resource, immediately before its own attempt -- not just
 once at the start -- so reality moving mid-run is refused, never bulldozed. Every resource a change
@@ -148,17 +150,16 @@ consistency shows its own work instead of sitting silent.`,
 			if timeout < 0 {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: --timeout must not be negative, got %s", timeout)}
 			}
-			cfg, err := LoadConfig(cmd.ErrOrStderr())
+			file, err := LoadConfigResolved(cmd.ErrOrStderr())
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: %w", err)}
 			}
-			applyStackDefault(cmd, &stack, cfg)
-
-			opened, closeLedger, err := openLedgerForStack(cmd.Context(), ledgerDir, stack, cfg)
+			opened, closeLedger, cfg, err := openStack(cmd.Context(), cmd, ledgerDir, stack, file)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: %w", err)}
 			}
 			defer closeLedger()
+			applyStackDefault(cmd, &stack, cfg)
 			// One ship is one operation (UBI-325): the gate, executor.Ship's
 			// own gate and its state folds read through this view, so each
 			// ledger entry is hashed against its id once rather than once
@@ -297,9 +298,7 @@ consistency shows its own work instead of sitting silent.`,
 				// against executor.Ship's own ErrUnsupportedKind.
 				if p.Kind.OnlyRecords() {
 					fmt.Fprintf(out, "%s (%s) -- record-only, nothing to execute -- %s resolved\n", st.Hash(p.ID), p.Kind, st.Green("✓"))
-					if p.Kind == core.KindSettings {
-						fmt.Fprintln(out, settingsNotUsed)
-					}
+					noteNewSettings(out, p, file)
 					return nil
 				}
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: proposal %s is kind %q -- ship only executes drift_revert or change proposals", p.ID, p.Kind)}
@@ -312,6 +311,12 @@ consistency shows its own work instead of sitting silent.`,
 				return &ExitCodeError{Code: acceptErrorCode(err), Err: fmt.Errorf("ship: nothing was applied: %w. The change stays accepted: once that has ended, run `ubx ship %s`", err, p.ID)}
 			}
 			defer release()
+			// Other settings can have been approved while this waited for an
+			// answer. From here on they stay as they are (LockForAcceptance).
+			if cfg, err = goBy(cmd, ledger, stack, file); err != nil {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: nothing was applied: %w", err)}
+			}
+			providers = stackProviders(cfg, declaredPath, declaredSource, declaredVersion)
 			// ADR 0009's gate, before a provider is launched. executor.Ship
 			// runs it again authoritatively; this is the early exit.
 			if _, _, err := ledger.ReadForExecution(p.ID); err != nil {
@@ -1694,6 +1699,6 @@ func otherStacksNote(candidates []planCandidate, want string) string {
 	for i, o := range others {
 		quoted[i] = strconv.Quote(o)
 	}
-	return fmt.Sprintf(" -- %d plan(s) here belong to %s instead; a plan is filed under the stack its own document declares, and this lookup uses .ubx/config's stack. Pass --stack %s to ship one of those",
-		len(candidates), strings.Join(quoted, ", "), quoted[0])
+	return fmt.Sprintf(" -- %d plan(s) here belong to %s instead; a plan is filed under the stack its own document declares, and this one looked for those of %q. Pass --stack %s to ship one of those",
+		len(candidates), strings.Join(quoted, ", "), want, quoted[0])
 }

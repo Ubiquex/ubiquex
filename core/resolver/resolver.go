@@ -918,6 +918,9 @@ type resolveOptions struct {
 	inferOp bool
 	scope   LedgerScope
 	secrets []string
+	// inSettings is that secrets are from the settings in the stack's ledger,
+	// and not from a .ubx/config.
+	inSettings bool
 
 	recorded bool // see recordedValues
 }
@@ -1204,7 +1207,7 @@ func resolveOnce(l *core.Ledger, providers []DeclaredProvider, intent *IntentFil
 		}
 		resolvedVal, inputs, err := resolveValue(raw, "", e.typeName(), e.addr.String(), l, e.provider.Schema, batch, destroySet, opts.scope)
 		if err != nil {
-			return nil, fmt.Errorf("resolve %s: %w", e.addr, err)
+			return nil, fmt.Errorf("resolve %s: %w", e.addr, opts.secretInstead(err))
 		}
 		resolvedMap, ok := resolvedVal.(map[string]interface{})
 		if !ok {
@@ -1331,7 +1334,7 @@ func resolveOnce(l *core.Ledger, providers []DeclaredProvider, intent *IntentFil
 				node["sources"] = e.ri.Sources
 			}
 			if err := refuseRedactedConfig(e.addr, e.resolvedConfig); err != nil {
-				return nil, err
+				return nil, opts.secretInstead(err)
 			}
 			b, err := json.Marshal(node)
 			if err != nil {
@@ -1363,7 +1366,7 @@ func resolveOnce(l *core.Ledger, providers []DeclaredProvider, intent *IntentFil
 			// the backfill restored from the ledger is redacted on both
 			// sides of the diff and never reaches after.
 			if err := refuseRedactedAfter(e.addr, d.after); err != nil {
-				return nil, err
+				return nil, opts.secretInstead(err)
 			}
 			modifies = append(modifies, core.Modification{
 				Target:    e.addr,
@@ -1492,7 +1495,7 @@ func redactedError(addr core.Address, paths []string) error {
 	if len(paths) == 0 {
 		return nil
 	}
-	return fmt.Errorf("resolve %s: %s: %w. A $ref or $cross to a sensitive attribute reads that fingerprint. Set the attribute from a secret that the stack's .ubx/config declares: {\"$secret\": {\"name\": \"...\"}}",
+	return fmt.Errorf("resolve %s: %s: %w. A $ref or $cross to a sensitive attribute reads that fingerprint",
 		addr, strings.Join(paths, ", "), ErrRedactedValue)
 }
 

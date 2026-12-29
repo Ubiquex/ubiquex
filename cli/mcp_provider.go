@@ -77,6 +77,9 @@ func errStackHasNoProvider(stack string) error {
 // requireStackProvider refuses a stack whose config names no provider,
 // without launching or acquiring anything.
 func requireStackProvider(cfg *Config) error {
+	if cfg.recorded && len(cfg.ThirdpartyProviders)+len(cfg.Providers) == 0 {
+		return errNoProviderInSettings
+	}
 	if hasProviderTable(cfg) || cfg.Provider.Path != "" || cfg.Provider.Source != "" {
 		return nil
 	}

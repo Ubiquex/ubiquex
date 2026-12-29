@@ -52,7 +52,7 @@ func newScanCmd() *cobra.Command {
 		Use:   "scan",
 		Short: "Compare live resources with the ledger, and with --propose make a plan that settles what differs",
 		Long: `Reads live infrastructure and compares it with the ledger. With --type and --name it reads one
-resource. With a stack alone (--stack, or the config's own default) it reads every resource the ledger
+resource. With a stack alone (--stack, or the one that the ledger or the config names) it reads every resource the ledger
 holds for it.
 
 A scan only looks, unless you tell it to propose. It shows each resource that changed outside ubx, with
@@ -71,7 +71,7 @@ For a script, the exit code is the answer:
 
 --json gives the same as one JSON document, in the form of the scan tool of "ubx mcp".
 
-A resource is read with the version of its provider that the config pins now. If the ledger recorded
+A resource is read with the version of its provider that the stack pins now. If the ledger recorded
 another one, a scan of the stack says so with what it found, because the difference can come from that.
 
 A scan never changes infrastructure, and adds nothing to the ledger. One that only looks can write one
@@ -103,7 +103,16 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan: --json is only supported for a single-resource scan, not --all")}
 			}
 
-			cfg, err := LoadConfig(cmd.ErrOrStderr())
+			file, err := LoadConfigResolved(cmd.ErrOrStderr())
+			if err != nil {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan: %w", err)}
+			}
+			// Each kind of scan opens the ledger itself, later.
+			imported := ""
+			if tfstatePath != "" {
+				imported = stackFromStateFilename(tfstatePath)
+			}
+			cfg, err := goesByIfNamed(cmd, ledgerDir, stack, imported, file)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan: %w", err)}
 			}
@@ -187,7 +196,7 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 			}
 
 			if stack == "" {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan requires --stack (or --all --tfstate <path> for bulk onboarding, or --discover for cloud-side discovery) -- pass --stack or set stack=\"...\" in .ubx/config.hcl")}
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan requires --stack (or --all --tfstate <path> for bulk onboarding, or --discover for cloud-side discovery) -- pass --stack or set stack=\"...\" in .ubx/config.hcl. A ledger that has the settings of its stack says it itself")}
 			}
 
 			look := func(one core.Address, lookup json.RawMessage) scanLook {
@@ -546,7 +555,7 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 	cmd.Flags().StringVar(&providerPath, "provider", "", "path to the provider binary (mutually exclusive with --source)")
 	cmd.Flags().StringVar(&source, "source", "", "provider source address, e.g. hashicorp/aws (mutually exclusive with --provider; requires --provider-version)")
 	cmd.Flags().StringVar(&providerVersion, "provider-version", "", "explicit provider version to acquire, e.g. 6.54.0 (required with --source; no \"latest\" resolution)")
-	cmd.Flags().StringVar(&stack, "stack", "", "stack name the resource(s) belong to (required unless --all, where it defaults to the state file's own basename; falls back to .ubx/config's own stack key otherwise)")
+	cmd.Flags().StringVar(&stack, "stack", "", "stack name the resource(s) belong to (required unless --all, where it defaults to the state file's own basename; falls back to the stack that the ledger's settings, or else .ubx/config, name)")
 	cmd.Flags().StringVar(&resourceType, "type", "", "resource type, e.g. aws_s3_bucket -- pass both --type and --name to scan one resource, or neither to walk every resource this stack's ledger already tracks")
 	cmd.Flags().StringVar(&resourceName, "name", "", "resource name within the stack -- pass both --type and --name to scan one resource, or neither to walk every resource this stack's ledger already tracks")
 	cmd.Flags().StringVar(&lookup, "lookup", "{}", "JSON object identifying the resource to the provider -- the attributes vary by resource type and are frequently not \"id\" (an aws_sqs_queue is identified by queue_url); if the shape is wrong, the error names what this provider expects")

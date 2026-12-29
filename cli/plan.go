@@ -153,18 +153,16 @@ record the approval on its own and "ubx ship <hash>" later.`,
 				}
 			}
 
-			rc, err := LoadConfigResolved(cmd.ErrOrStderr())
+			file, err := LoadConfigResolved(cmd.ErrOrStderr())
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: %w", err)}
 			}
-			cfg := rc.Config
 
 			// UBI-72: resolved up front, before any drafting/resolving
 			// work -- a --show-defaults/--hide-defaults conflict is a
 			// usage error, not something worth doing real work before
 			// discovering.
-			showDefaults, err := resolveShowDefaults(cmd, cfg)
-			if err != nil {
+			if _, err := resolveShowDefaults(cmd, file.Config); err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: %w", err)}
 			}
 
@@ -214,16 +212,21 @@ record the approval on its own and "ubx ship <hash>" later.`,
 
 			outWriter := cmd.OutOrStdout()
 
-			providers, err := loadResolveProviders(ctx, cmd, cfg, &providerPath, &source, &providerVersion)
-			if err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: %w", err)}
-			}
-
-			ledger, closeLedger, err := openLedgerForStack(ctx, ledgerDir, intent.Stack, cfg)
+			ledger, closeLedger, cfg, err := openStack(ctx, cmd, ledgerDir, intent.Stack, file)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: %w", err)}
 			}
 			defer closeLedger()
+
+			showDefaults, err := resolveShowDefaults(cmd, cfg)
+			if err != nil {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: %w", err)}
+			}
+
+			providers, err := loadResolveProviders(ctx, cmd, cfg, &providerPath, &source, &providerVersion)
+			if err != nil {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: %w", err)}
+			}
 
 			p, err := resolver.Resolve(ledger, providers, &intent, knownDependentsFor(cfg, knownDependents), append(inferOpIfGenerated(generated), resolver.WithLedgerScope(allowAllLedgers{ledger}), resolveSecrets(cfg))...)
 			if err != nil {
@@ -325,7 +328,7 @@ record the approval on its own and "ubx ship <hash>" later.`,
 	cmd.Flags().StringVar(&out, "out", "", "additionally write the full resolved proposal here (the plan is always saved under .ubx/plans/ regardless)")
 	cmd.Flags().DurationVar(&timeout, "timeout", 120*time.Second, "timeout for provider/schema acquisition and SDK program evaluation -- one shared budget for the whole command")
 	cmd.Flags().StringArrayVar(&knownDependents, "known-dependent", nil,
-		"ledger_dir of a neighbor stack to check for cross-stack orphan references before destroying (repeatable; adds to .ubx/config's own known_dependents list rather than replacing it)")
+		"ledger_dir of a neighbor stack to check for cross-stack orphan references before destroying (repeatable; added to those that the stack has already)")
 	cmd.Flags().StringVar(&fromCode, "from-code", "", "evaluate a TypeScript (@ubx/sdk), Go (ubx-sdk-go), or Python (ubx_sdk) SDK program, dispatched by extension, instead of reading an intent file")
 	// --from-code is kept, hidden, as an alias for the positional form.
 	// It distinguishes nothing since UBI-224 removed the other authoring

@@ -74,8 +74,10 @@ func validateProviderSelection(providerPath, source, version string) error {
 // ship's legacy single-provider branch and demanded a --provider or
 // --source it had no reason to have. The table check is one idea, so it
 // is one function now rather than six literals.
+//
+// The settings in a ledger are always a table, also one without a provider.
 func hasProviderTable(cfg *Config) bool {
-	return len(cfg.ThirdpartyProviders) > 0 || len(cfg.Providers) > 0
+	return len(cfg.ThirdpartyProviders) > 0 || len(cfg.Providers) > 0 || cfg.recorded
 }
 
 // preflightProviderRoute answers "can this stack reach a provider at

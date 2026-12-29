@@ -497,7 +497,25 @@ var (
 	// actually left in, the same posture ErrCorruptLedgerEntry already
 	// takes for proposals).
 	ErrCorruptApplyRecord = errors.New("corrupt apply record")
+
+	// ErrApplyRecordNewerFormat means that an apply record has something that
+	// this ubx does not know.
+	ErrApplyRecordNewerFormat = errors.New("this apply record was made by a newer ubx")
 )
+
+// decodeApplyRecord reads an apply record. A field that this ubx does not know
+// is refused and not dropped: without it the record no longer hashes to its id,
+// as if somebody had changed it, and what it says of an apply is not all there.
+func decodeApplyRecord(raw []byte) (*ApplyRecord, error) {
+	var r ApplyRecord
+	if err := json.Unmarshal(raw, &r); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrCorruptApplyRecord, err)
+	}
+	if field, ok := unknownField(raw, new(ApplyRecord)); ok {
+		return nil, fmt.Errorf("%w: it has the field %s, which this one does not know. This does not mean that somebody changed the ledger, and nothing was applied. Upgrade ubx and run the command again", ErrApplyRecordNewerFormat, field)
+	}
+	return &r, nil
+}
 
 // ApplyAttempts returns every attempt recorded for proposalID so far --
 // sealed or still-live/crashed -- ordered oldest (attempt 1) first. A
@@ -533,11 +551,11 @@ func (l *Ledger) applyAttempts(proposalID string) ([]*ApplyRecord, error) {
 		if err != nil {
 			return nil, fmt.Errorf("apply attempts: attempt %d: %w", n, err)
 		}
-		var r ApplyRecord
-		if err := json.Unmarshal(b, &r); err != nil {
-			return nil, fmt.Errorf("apply attempts: attempt %d: %w: %v", n, ErrCorruptApplyRecord, err)
+		r, err := decodeApplyRecord(b)
+		if err != nil {
+			return nil, fmt.Errorf("apply attempts: attempt %d: %w", n, err)
 		}
-		records = append(records, &r)
+		records = append(records, r)
 	}
 	return records, nil
 }
@@ -551,11 +569,11 @@ func (l *Ledger) ReadApply(proposalID string, attempt int64) (*ApplyRecord, erro
 	if err != nil {
 		return nil, fmt.Errorf("read apply %s attempt %d: %w", proposalID, attempt, err)
 	}
-	var r ApplyRecord
-	if err := json.Unmarshal(b, &r); err != nil {
-		return nil, fmt.Errorf("apply %s attempt %d: %w: %v", proposalID, attempt, ErrCorruptApplyRecord, err)
+	r, err := decodeApplyRecord(b)
+	if err != nil {
+		return nil, fmt.Errorf("apply %s attempt %d: %w", proposalID, attempt, err)
 	}
-	masked, err := l.maskAttempts([]*ApplyRecord{&r})
+	masked, err := l.maskAttempts([]*ApplyRecord{r})
 	if err != nil {
 		return nil, fmt.Errorf("read apply %s attempt %d: %w", proposalID, attempt, err)
 	}

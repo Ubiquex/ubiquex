@@ -56,6 +56,10 @@ type Config struct {
 	// Secrets are the secrets that a change of this stack can refer to, by
 	// name. See SecretSource.
 	Secrets map[string]SecretSource `toml:"secrets" json:"secrets"`
+
+	// recorded is that this is the settings in the stack's ledger, and no file
+	// says any of it (settingsConfig).
+	recorded bool
 }
 
 // IntentConfig is .ubx/config's [intent] table -- UBI-224 removed every

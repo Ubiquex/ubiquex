@@ -319,7 +319,7 @@ func renderOrphanCheck(out io.Writer, st *styler, inputs []core.ResolutionInput)
 			st.Green("cross-stack check:"), strings.Join(checkedDirs, ", "), joinAddresses(cleared))
 	}
 	if len(unchecked) > 0 {
-		fmt.Fprintf(out, "%s no dependent stacks were checked, so another stack may still reference %s -- set known_dependents in .ubx/config, or pass --known-dependent <ledger_dir>, to check before destroying\n",
+		fmt.Fprintf(out, "%s no dependent stacks were checked, so another stack may still reference %s -- name the stacks that depend on this one in the known_dependents of its settings (or of .ubx/config), or pass --known-dependent <ledger_dir>, to check before destroying\n",
 			st.Yellow("warning:"), joinAddresses(unchecked))
 	}
 }

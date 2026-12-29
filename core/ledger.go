@@ -474,11 +474,14 @@ func warnIfNewerLedgerFormat(raw []byte, id string) {
 
 // unknownLedgerField reports the first field in raw that the Proposal
 // structs do not declare, if any.
-func unknownLedgerField(raw []byte) (string, bool) {
+func unknownLedgerField(raw []byte) (string, bool) { return unknownField(raw, new(Proposal)) }
+
+// unknownField reports the first field in raw that into's type does not
+// declare, if any.
+func unknownField(raw []byte, into any) (string, bool) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
-	var probe Proposal
-	err := dec.Decode(&probe)
+	err := dec.Decode(into)
 	if err == nil || !strings.HasPrefix(err.Error(), unknownFieldPrefix) {
 		// Anything else is either fine or a malformed entry the lenient
 		// decode already rejected.

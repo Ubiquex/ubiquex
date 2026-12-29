@@ -102,7 +102,7 @@ func TestSettings_ApprovedOnThePage(t *testing.T) {
 	if out.Outcome != outcomeRecorded {
 		t.Errorf("%+v", out)
 	}
-	saysAll(t, "apply", out.Note, []string{"only records the settings of the stack", "No resource was touched", settingsNotUsed})
+	saysAll(t, "apply", out.Note, []string{"only records the settings of the stack", "No resource was touched", serverIgnoresSettings})
 	saysAll(t, "the word", out.Words[outcomeRecorded], []string{"nothing to apply", "the settings of the stack"})
 
 	past := h.history(t, map[string]any{"stack": "payments"})
@@ -174,7 +174,7 @@ func TestSettings_AcceptedByACommand(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	shown := []string{"PROVIDERS THIS LETS IN (2)", "terraform-provider-aws 5.60.0 from hashicorp", "gets the credentials of that machine", `config.region = "eu-west-1"`, settingsNotUsed}
+	shown := []string{"PROVIDERS THIS LETS IN (2)", "terraform-provider-aws 5.60.0 from hashicorp", "gets the credentials of that machine", `config.region = "eu-west-1"`, settingsUsed}
 	saysAll(t, "accept", out, shown)
 
 	hash := savePlan(t, root, proposeSettings(t, root, awsSettings("5.61.0", "eu-west-1")))
@@ -182,7 +182,7 @@ func TestSettings_AcceptedByACommand(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	saysAll(t, "ship", out, []string{"~ hashicorp/aws 5.61.0  (before: 5.60.0)", "gets the credentials of that machine", "record-only, nothing to execute", settingsNotUsed})
+	saysAll(t, "ship", out, []string{"~ hashicorp/aws 5.61.0  (before: 5.60.0)", "gets the credentials of that machine", "record-only, nothing to execute", settingsUsed})
 	if out, err := runUbx(t, nil, "verify", "--ledger-dir", root); err != nil {
 		t.Errorf("%v\n%s", err, out)
 	}

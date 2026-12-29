@@ -84,6 +84,9 @@
 // if set, makes a create or modify of the widget named a also change the
 // tags of the persisted widget named b.
 //
+// FAKEPROVIDER_CONFIGURED (UBI-389, ok-v6 only), if set, is a file that has
+// what the provider was configured with. See configure.go.
+//
 // FAKEPROVIDER_HIDE_PASSWORD (ok-v5/ok-v6 only), if set, makes a read return
 // no password, as a provider whose API does not give one back.
 //
@@ -425,14 +428,14 @@ func (s *fakeProviderServerV6) GetProviderSchema(context.Context, *tfplugin6.Get
 	if strictSchema {
 		return strictProviderSchema, nil
 	}
+	settings := []*tfplugin6.Schema_Attribute{
+		{Name: "region", Type: []byte(`"string"`), Optional: true},
+	}
+	if configuredFile() != "" {
+		settings = settingsAttrs
+	}
 	return &tfplugin6.GetProviderSchema_Response{
-		Provider: &tfplugin6.Schema{
-			Block: &tfplugin6.Schema_Block{
-				Attributes: []*tfplugin6.Schema_Attribute{
-					{Name: "region", Type: []byte(`"string"`), Optional: true},
-				},
-			},
-		},
+		Provider: &tfplugin6.Schema{Block: &tfplugin6.Schema_Block{Attributes: settings}},
 		ResourceSchemas: map[string]*tfplugin6.Schema{
 			"fake_widget": {
 				Version: 1,
@@ -486,7 +489,10 @@ func (s *fakeProviderServerV6) GetProviderSchema(context.Context, *tfplugin6.Get
 	}, nil
 }
 
-func (s *fakeProviderServerV6) ConfigureProvider(context.Context, *tfplugin6.ConfigureProvider_Request) (*tfplugin6.ConfigureProvider_Response, error) {
+func (s *fakeProviderServerV6) ConfigureProvider(ctx context.Context, req *tfplugin6.ConfigureProvider_Request) (*tfplugin6.ConfigureProvider_Response, error) {
+	if configuredFile() != "" {
+		return recordConfigured(ctx, req)
+	}
 	return &tfplugin6.ConfigureProvider_Response{}, nil
 }
 

@@ -59,13 +59,14 @@ func newVerifyCmd() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, err := LoadConfig(cmd.ErrOrStderr())
+			file, err := LoadConfigResolved(cmd.ErrOrStderr())
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("verify: %w", err)}
 			}
-			applyStackDefault(cmd, &stack, cfg)
+			asked := stack
+			applyStackDefault(cmd, &stack, file.Config)
 
-			ledger, closeLedger, err := openLedgerForStack(cmd.Context(), ledgerDir, stack, cfg)
+			ledger, closeLedger, err := openLedgerForStack(cmd.Context(), ledgerDir, stack, file.Config)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("verify: %w", err)}
 			}
@@ -74,6 +75,16 @@ func newVerifyCmd() *cobra.Command {
 			result, err := core.VerifyChain(ledger)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("verify: %w", err)}
+			}
+
+			// Only now, because a ledger that is broken has to be reported as
+			// that, and has no settings that anybody can go by.
+			if result.ChainIntact {
+				cfg, err := goBy(cmd, ledger, asked, file)
+				if err != nil {
+					return &ExitCodeError{Code: 2, Err: fmt.Errorf("verify: %w", err)}
+				}
+				applyStackDefault(cmd, &stack, cfg)
 			}
 
 			warnRecordedInClear(cmd.ErrOrStderr(), ledger)

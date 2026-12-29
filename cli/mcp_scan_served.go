@@ -433,10 +433,10 @@ func (r *stackReaders) atPinnedVersion(recorded *core.ProviderRef) (*core.Provid
 		return recorded, nil
 	}
 	if !declared {
-		return nil, fmt.Errorf("the ledger recorded provider %s for this resource, and the stack's .ubx/config does not declare it", recorded.Source)
+		return nil, fmt.Errorf("the ledger recorded provider %s for this resource, and the stack does not declare it", recorded.Source)
 	}
 	if recorded.Schema != "" && now.Schema != "" && recorded.Schema != now.Schema {
-		return nil, fmt.Errorf("the ledger recorded %s as provider %s for this resource, and the stack's .ubx/config has %s under that name now", recorded.Schema, recorded.Source, now.Schema)
+		return nil, fmt.Errorf("the ledger recorded %s as provider %s for this resource, and the stack has %s under that name now", recorded.Schema, recorded.Source, now.Schema)
 	}
 	if recorded.Version == "" {
 		return recorded, nil

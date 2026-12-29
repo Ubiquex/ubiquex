@@ -567,7 +567,7 @@ func registerApplyTool(server *mcp.Server, served *servedStacks, channel approva
 			out.Words.add(out.Outcome)
 			out.Note = fmt.Sprintf("apply isn't needed, and did nothing: a %s proposal only records what is there, and the approval did that. The resource was not touched", p.Kind)
 			if p.Kind == core.KindSettings {
-				out.Note = "apply isn't needed, and did nothing: this proposal only records the settings of the stack, and the approval did that. No resource was touched. " + settingsNotUsed
+				out.Note = "apply isn't needed, and did nothing: this proposal only records the settings of the stack, and the approval did that. No resource was touched. " + serverIgnoresSettings
 			}
 			return nil, out, nil
 		}

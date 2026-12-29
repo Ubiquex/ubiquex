@@ -534,8 +534,7 @@ func resolveRef(inner map[string]interface{}, batch map[string]*batchEntry, dest
 		if target.di == nil && target.provider.Schema.IsComputed(target.ri.Type, attrPath) {
 			// An apply would decline it, once the target is created (UBI-361).
 			if holdsSensitive(target.provider.Schema, target.ri.Type, attrPath) {
-				return nil, nil, fmt.Errorf("%w: %s.%s. ubx keeps no value of a sensitive attribute, so it can't give one to another resource. "+
-					"Set both from a secret that the stack's .ubx/config declares: {\"$secret\": {\"name\": \"...\"}}", ErrRefToSensitive, addrStr, attrPath)
+				return nil, nil, fmt.Errorf("%w: %s.%s. ubx keeps no value of a sensitive attribute, so it can't give one to another resource", ErrRefToSensitive, addrStr, attrPath)
 			}
 			return map[string]interface{}{
 				markerComputed: map[string]interface{}{"from": addrStr + "." + attrPath},

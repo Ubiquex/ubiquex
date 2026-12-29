@@ -187,6 +187,10 @@ func VerifyChain(l *Ledger) (*VerifyResult, error) {
 		}
 
 		applyFindings, aerr := verifyApplyChain(l, s.id)
+		if aerr != nil && !errors.Is(aerr, ErrCorruptApplyRecord) {
+			// This says nothing about the ledger, so it is no finding.
+			return nil, fmt.Errorf("verify: proposal %s: %w", s.id, aerr)
+		}
 		if aerr != nil {
 			result.Findings = append(result.Findings, ChainFinding{ProposalID: s.id, Kind: FindingCorruptApply, Detail: aerr.Error()})
 			result.ChainIntact = false
@@ -210,10 +214,7 @@ func VerifyChain(l *Ledger) (*VerifyResult, error) {
 func verifyApplyChain(l *Ledger, proposalID string) ([]ChainFinding, error) {
 	attempts, err := l.applyAttempts(proposalID)
 	if err != nil {
-		if errors.Is(err, ErrCorruptApplyRecord) {
-			return nil, err
-		}
-		return nil, nil
+		return nil, err
 	}
 
 	var findings []ChainFinding

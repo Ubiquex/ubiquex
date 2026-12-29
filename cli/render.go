@@ -56,10 +56,15 @@ func newRenderCmd() *cobra.Command {
 				return &ExitCodeError{Code: 2, Err: errors.New("render: pass --from-drift <address> for one drifted resource, or --sync-overrides for every drifted resource in the stack")}
 			}
 
-			cfg, err := LoadConfig(cmd.ErrOrStderr())
+			file, err := LoadConfigResolved(cmd.ErrOrStderr())
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("render: %w", err)}
 			}
+			ledger, closeLedger, cfg, err := openStack(cmd.Context(), cmd, ledgerDir, stack, file)
+			if err != nil {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("render: %w", err)}
+			}
+			defer closeLedger()
 			applyStackDefault(cmd, &stack, cfg)
 			if stack == "" {
 				return &ExitCodeError{Code: 2, Err: errors.New("render: --stack is required -- override generation always covers exactly one stack")}
@@ -68,12 +73,6 @@ func newRenderCmd() *cobra.Command {
 			if err := applyProviderConfigDefault(cmd, &providerConfig, cfg); err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("render: %w", err)}
 			}
-
-			ledger, closeLedger, err := openLedgerForStack(cmd.Context(), ledgerDir, stack, cfg)
-			if err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("render: %w", err)}
-			}
-			defer closeLedger()
 
 			return runRenderOverrideGeneration(cmd, cmd.OutOrStdout(), ledger, cfg, ledgerDir, stack, fromDrift,
 				providerPath, source, providerVersion, providerConfig, timeout)

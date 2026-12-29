@@ -43,11 +43,11 @@ func newAcceptCmd() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, err := LoadConfig(cmd.ErrOrStderr())
+			file, err := LoadConfigResolved(cmd.ErrOrStderr())
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("accept: %w", err)}
 			}
-			if err := applyProviderConfigDefault(cmd, &providerConfig, cfg); err != nil {
+			if err := applyProviderConfigDefault(cmd, &providerConfig, file.Config); err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("accept: %w", err)}
 			}
 			// Config's [provider] only fills a gap in an ALREADY-opted-into
@@ -56,8 +56,8 @@ func newAcceptCmd() *cobra.Command {
 			// is opt-in per invocation, unlike scan/status where a provider is
 			// always needed; config supplying [provider] shouldn't silently
 			// make every `ubx accept` start reverifying.
-			if reverifySource != "" && !cmd.Flags().Changed("reverify-provider-version") && cfg.Provider.Version != "" {
-				reverifyProviderVersion = cfg.Provider.Version
+			if reverifySource != "" && !cmd.Flags().Changed("reverify-provider-version") && file.Config.Provider.Version != "" {
+				reverifyProviderVersion = file.Config.Provider.Version
 			}
 
 			if len(args) != 1 {
@@ -79,7 +79,7 @@ func newAcceptCmd() *cobra.Command {
 				return &ExitCodeError{Code: acceptErrorCode(err), Err: fmt.Errorf("accept: %w", err)}
 			}
 
-			ledger, closeLedger, err := openLedgerForStack(cmd.Context(), ledgerDir, p.Stack, cfg)
+			ledger, closeLedger, cfg, err := openStack(cmd.Context(), cmd, ledgerDir, p.Stack, file)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("accept: %w", err)}
 			}
@@ -167,9 +167,7 @@ func newAcceptCmd() *cobra.Command {
 			}
 
 			fmt.Fprintf(cmd.OutOrStdout(), "accepted %s (stack %s)\n", accepted.ID, accepted.Stack)
-			if accepted.Kind == core.KindSettings {
-				fmt.Fprintln(cmd.OutOrStdout(), settingsNotUsed)
-			}
+			noteNewSettings(cmd.OutOrStdout(), accepted, file)
 			return nil
 		},
 	}
