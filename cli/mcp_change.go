@@ -535,7 +535,7 @@ const applyToolDescription = "Apply a planned change once a human has approved i
 	"Before starting the provider it also checks the ledger, and refuses with nothing changed if any check fails: " +
 	"every resource it creates, modifies or destroys is in the named stack, and has one entry in the change; " +
 	"nothing it creates is at an address the ledger held as live when the change was planned, or that another proposal has made live since, and nothing it modifies or destroys is something another proposal has changed since, by an apply, an adoption or a drift record; either way the refusal names that proposal; no create states what the resource is, which only an adoption does; " +
-	"every proposal the change builds on, this one included, still hashes to its own id, so none was edited after it was written; " +
+	"every proposal the change builds on, this one included, still hashes to its own id, so none was edited after it was written, and the approval of each is still the one that the proposal after it names; " +
 	"the acceptance method is loopback (the approval page) or local (`ubx accept` or `ubx ship`), never another one; " +
 	"for a loopback acceptance, the stored page the human was shown still hashes to the acceptance's rendered_hash; " +
 	"and what the change says is there now agrees with the ledger as it was when the change was planned. " +
@@ -626,6 +626,10 @@ func registerApplyTool(server *mcp.Server, served *servedStacks, channel approva
 
 		out := applyJSON{Format: jsonFormatVersion, Stack: st.Name, ProposalHash: p.ID, Acceptance: p.Acceptance}
 		if p.Kind.OnlyRecords() {
+			// Nothing is applied, but the answer has the acceptance in it.
+			if _, err := ledger.Chain(); err != nil {
+				return nil, nil, err
+			}
 			out.Outcome = outcomeRecorded
 			out.Words = words{}
 			out.Words.add(out.Outcome)

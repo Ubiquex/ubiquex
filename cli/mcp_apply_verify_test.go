@@ -278,6 +278,7 @@ func TestMCPApply_DescriptionClaimsAreTested(t *testing.T) {
 		{"Refuses, and changes nothing, until the stack's ledger holds an acceptance for exactly this proposal_hash", "TestMCPChange_PlanRefuseApproveApply"},
 		{"Before starting the provider", "TestMCPApply_RefusesRewrittenConfig"},
 		{"every proposal the change builds on, this one included, still hashes to its own id", "TestMCPApply_RefusesAlteredAncestor"},
+		{"the approval of each is still the one that the proposal after it names", "TestMCPApply_RefusesAnEditedApproval"},
 		{"every resource it creates, modifies or destroys is in the named stack", "TestMCPApply_ChangeOutsideTheStackIsRefused"},
 		{"nothing it creates is at an address the ledger held as live when the change was planned", "TestMCPApply_RefusesAPlanThatDisagreesWithTheLedger"},
 		{"no create states what the resource is, which only an adoption does", "TestMCPApply_RefusesAPlanThatDisagreesWithTheLedger"},
@@ -323,7 +324,7 @@ func TestMCPApply_DescriptionClaimsAreTested(t *testing.T) {
 		t.Fatal("apply is not listed")
 	}
 	var sources strings.Builder
-	for _, f := range []string{"mcp_apply_verify_test.go", "mcp_change_test.go", "mcp_one_stack_test.go", "plan_agrees_test.go", "interrupted_apply_test.go", "apply_in_order_test.go", "mcp_cancel_test.go", "slow_apply_test.go"} {
+	for _, f := range []string{"mcp_apply_verify_test.go", "edited_approval_test.go", "mcp_change_test.go", "mcp_one_stack_test.go", "plan_agrees_test.go", "interrupted_apply_test.go", "apply_in_order_test.go", "mcp_cancel_test.go", "slow_apply_test.go"} {
 		b, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)
