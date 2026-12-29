@@ -329,7 +329,7 @@ func TestRecordedPin_KeepsWorking(t *testing.T) {
 	p := stackChange("payments", head, "reader")
 	p.Resolution.Inputs = append(p.Resolution.Inputs, core.ResolutionInput{Kind: "cross_stack_pin", Resource: "billing.fake_widget.main",
 		From: "payments.fake_widget.reader", ObservedHash: "sha256:01", PinnedHead: pinned, LedgerDir: billingRecorded})
-	accepted, err := core.Accept(payments, p)
+	accepted, err := acceptAfter(t, payments, p)
 	if err != nil {
 		t.Fatal(err)
 	}

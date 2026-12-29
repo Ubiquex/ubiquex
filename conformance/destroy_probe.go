@@ -170,14 +170,9 @@ func acceptDestroyProposal(l *core.Ledger, addr core.Address, state, lookup json
 	if err != nil {
 		return nil, fmt.Errorf("observed hash: %w", err)
 	}
-	head, err := l.Head()
-	if err != nil {
-		return nil, fmt.Errorf("head: %w", err)
-	}
 	p := &core.Proposal{
 		SchemaVersion: core.SchemaVersion,
 		Stack:         addr.Stack,
-		Parent:        head,
 		Kind:          core.KindChange,
 		Intent:        core.Intent{Summary: "destroy-honesty probe: " + addr.String()},
 		Delta:         core.Delta{Destroys: []core.DestroyEntry{{Address: addr, State: state}}},
@@ -191,7 +186,7 @@ func acceptDestroyProposal(l *core.Ledger, addr core.Address, state, lookup json
 		BlastRadius: core.BlastRadius{Destroys: 1},
 		Status:      core.StatusDraft,
 	}
-	return ledgertest.Accept(l, p)
+	return ledgertest.AcceptNext(l, p)
 }
 
 // destroyLiedOutcome is the exact, literal ReconciliationAttempt.Outcome

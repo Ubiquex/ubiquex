@@ -3,6 +3,8 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -78,13 +80,30 @@ func begun(t *testing.T, l *core.Ledger, stack string) string {
 	return head
 }
 
+// named has p name the approval of its parent, if l has that, and returns p. What
+// makes proposals does so, and a test that writes one by hand has to.
+func named(t *testing.T, l *core.Ledger, p *core.Proposal) *core.Proposal {
+	t.Helper()
+	if err := l.SetParent(p, p.Parent); err != nil && !errors.Is(err, core.ErrProposalNotFound) {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// parentIn is what a proposal in JSON says of its parent, the entry id of l.
+func parentIn(t *testing.T, l *core.Ledger, id string) string {
+	t.Helper()
+	p := named(t, l, &core.Proposal{Parent: id})
+	return fmt.Sprintf(`"parent": %q, "parent_acceptance": %q`, id, p.ParentAcceptance)
+}
+
 // acceptAfter is core.Accept, after begun if p has no parent.
 func acceptAfter(t *testing.T, l *core.Ledger, p *core.Proposal) (*core.Proposal, error) {
 	t.Helper()
 	if p.Parent == "" {
 		p.Parent = begun(t, l, p.Stack)
 	}
-	return core.Accept(l, p)
+	return core.Accept(l, named(t, l, p))
 }
 
 // recordSettings has a person approve settings of stack with the fake provider,
@@ -159,7 +178,7 @@ func nextIn(t *testing.T, v, stack, draft string) string {
 	if err != nil || !strings.Contains(draft, `"parent": ""`) {
 		t.Fatalf("%v, in\n%s", err, draft)
 	}
-	return strings.Replace(draft, `"parent": ""`, `"parent": "`+head+`"`, 1)
+	return strings.Replace(draft, `"parent": ""`, parentIn(t, openAt(t, v), head), 1)
 }
 
 // alsoIn puts a widget of another stack in the ledger of the stack in root,

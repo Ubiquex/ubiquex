@@ -30,30 +30,43 @@ const oldEntry = `{
 
 const oldEntryID = "d3b07384d113edec49eaa6238ad5ff00d3b07384d113edec49eaa6238ad5ff00"
 
-// entryFromBefore is what a ledger from before v0.1.0 begins with.
-type entryFromBefore struct{ id, json string }
+// entryFromBefore is the newest entry of a ledger from before v0.1.0, and its first
+// one is the one before that, if there is one.
+type entryFromBefore struct {
+	id, json string
+	first    *entryFromBefore
+}
 
-// entriesFromBefore are an entry with a version that ubx no longer writes, and one
-// with the version that it writes but no settings, as the oldest ledgers begin.
+// entriesFromBefore are an entry with a version that ubx no longer writes, one with the
+// version that it writes but no settings, as the oldest ledgers begin, and one after the
+// settings that does not name their approval, as the last of them have it.
 func entriesFromBefore(t *testing.T) map[string]entryFromBefore {
 	t.Helper()
-	p := stackChange("payments", "", "a")
-	id, err := core.Hash(p)
+	noSettings := acceptedOf(t, stackChange("payments", "", "a"))
+	settings, err := core.Open(t.TempDir()).ProposeSettings("payments", core.StackSettings{}, "what payments is")
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.ID, p.Status = id, core.StatusAccepted
-	p.Acceptance = &core.Acceptance{Method: core.MethodLocal, Approvers: []string{"roozbeh"}, AcceptedAt: "2026-08-01T10:05:00Z"}
-	return map[string]entryFromBefore{"another version": {oldEntryID, oldEntry}, "no settings": {id, asJSON(t, p)}}
+	acceptedOf(t, settings)
+	second := acceptedOf(t, stackChange("payments", settings.ID, "a"))
+	return map[string]entryFromBefore{
+		"another version":   {id: oldEntryID, json: oldEntry},
+		"no settings":       {id: noSettings.ID, json: asJSON(t, noSettings)},
+		"no approval named": {id: second.ID, json: asJSON(t, second), first: &entryFromBefore{id: settings.ID, json: asJSON(t, settings)}},
+	}
 }
 
 func ledgerFromBefore(t *testing.T, e entryFromBefore) string {
 	t.Helper()
 	root := t.TempDir()
-	for file, content := range map[string]string{
+	files := map[string]string{
 		filepath.Join("ledger", "proposals", e.id+".prop.json"): e.json,
 		filepath.Join(".ubx", "ledger.lock"):                    e.id + "\n",
-	} {
+	}
+	if e.first != nil {
+		files[filepath.Join("ledger", "proposals", e.first.id+".prop.json")] = e.first.json
+	}
+	for file, content := range files {
 		file = filepath.Join(root, file)
 		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 			t.Fatal(err)
@@ -143,6 +156,11 @@ func TestLedgerFromBefore_InARemoteStore(t *testing.T) {
 			orphan := strings.Repeat("ab", 32)
 			for _, id := range []string{e.id, orphan} {
 				if err := store.WriteProposalIfAbsent(ctx, id, []byte(strings.ReplaceAll(e.json, e.id, id))); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if e.first != nil {
+				if err := store.WriteProposalIfAbsent(ctx, e.first.id, []byte(e.first.json)); err != nil {
 					t.Fatal(err)
 				}
 			}

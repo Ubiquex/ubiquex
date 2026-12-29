@@ -239,7 +239,7 @@ func computeServedScan(ctx context.Context, served *servedStack, in scanServedIn
 	ledger := opened.Operation()
 
 	// The fold comes before anything else, the salt above all: it is what
-	// refuses a ledger that holds another stack (openLedgerToFold).
+	// refuses a ledger that holds another stack (ErrMisplacedEntry).
 	fleet, err := ledger.Fleet()
 	if err != nil {
 		return nil, err

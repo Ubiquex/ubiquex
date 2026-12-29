@@ -17,10 +17,11 @@ import (
 // remaining hashed fields.
 func renderFixture() *Proposal {
 	return &Proposal{
-		SchemaVersion: SchemaVersion,
-		Stack:         "payments",
-		Parent:        "7f3c1a9e0b2d4c6e8f1a3b5c7d9e0f2a4b6c8d0e1f3a5b7c9d1e3f5a7b9c1d3e",
-		Kind:          KindChange,
+		SchemaVersion:    SchemaVersion,
+		Stack:            "payments",
+		Parent:           "7f3c1a9e0b2d4c6e8f1a3b5c7d9e0f2a4b6c8d0e1f3a5b7c9d1e3f5a7b9c1d3e",
+		ParentAcceptance: "2b4d6f8091a3c5e7f9b1d3e5f708192a3b4c5d6e7f8091a2b3c4d5e6f7081920",
+		Kind:             KindChange,
 		Intent: Intent{
 			Summary: "add a read replica for payments and retire the old cache",
 			Sources: []IntentSource{

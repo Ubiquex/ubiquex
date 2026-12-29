@@ -5,19 +5,26 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
 
-// putIn puts p after the newest entry of l as it is. No command does that:
-// Append checks what it is given.
+// putIn puts p after the newest entry of l. Append checks what it is given, and this
+// does not.
 func putIn(t *testing.T, l *Ledger, p *Proposal) *Proposal {
+	t.Helper()
+	next(t, l, p)
+	return putAsIs(t, l, p)
+}
+
+// putAsIs is putIn, and p names what it names as its parent and the approval of that.
+func putAsIs(t *testing.T, l *Ledger, p *Proposal) *Proposal {
 	t.Helper()
 	head, err := l.Head()
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.Parent = head
 	if p.ID, err = Hash(p); err != nil {
 		t.Fatal(err)
 	}
@@ -98,14 +105,13 @@ func TestAppend_MisplacedEntry(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			l := Open(t.TempDir())
 			for i, p := range c.entries()[:c.at+1] {
-				head, err := l.Head()
-				if err != nil {
-					t.Fatal(err)
-				}
-				p.Parent = head
+				next(t, l, p)
+				head := p.Parent
+				var err error
 				if p.ID, err = Hash(p); err != nil {
 					t.Fatal(err)
 				}
+				p.Acceptance = &Acceptance{Method: MethodLocal, Approvers: []string{"someone"}}
 				err = l.Append(p)
 				if i < c.at {
 					if err != nil {
@@ -151,7 +157,7 @@ func TestChain_MisplacedEntry(t *testing.T) {
 				"VerifyPlan": func(l *Ledger) error {
 					next := recordOf("payments", "next")
 					next.Parent = entries[len(entries)-1].ID
-					return l.VerifyPlan(next, nil)
+					return verifyIn(l, next, nil)
 				},
 			} {
 				for _, l := range []*Ledger{l, l.Operation()} {
@@ -180,6 +186,64 @@ func TestChain_MisplacedEntry(t *testing.T) {
 			}
 			if !found || res.ChainIntact {
 				t.Errorf("VerifyChain: %+v", res)
+			}
+		})
+	}
+}
+
+// TestVerifyChain_SettingsWithoutSettings: VerifyChain says which entry it is, and
+// compares no later one with it.
+func TestVerifyChain_SettingsWithoutSettings(t *testing.T) {
+	one, two := StackSettings{Secrets: []string{"one"}}, StackSettings{Secrets: []string{"two"}}
+	first := func() *Proposal {
+		p := settingsOf("payments", nil)
+		p.Settings.After = one
+		return p
+	}
+	empty := func() *Proposal {
+		p := settingsOf("payments", nil)
+		p.Settings = nil
+		return p
+	}
+	next := func(before *StackSettings) *Proposal {
+		p := settingsOf("payments", before)
+		p.Settings.After = two
+		return p
+	}
+	type finding struct {
+		at   int
+		kind string
+	}
+	for name, c := range map[string]struct {
+		entries []*Proposal
+		want    []finding
+	}{
+		"first":                             {[]*Proposal{empty(), next(&one)}, []finding{{0, FindingMisplacedEntry}}},
+		"first, and the next has no before": {[]*Proposal{empty(), next(nil)}, []finding{{0, FindingMisplacedEntry}, {1, FindingMisplacedEntry}}},
+		"in between":                        {[]*Proposal{first(), empty(), next(&one)}, []finding{{1, FindingMisplacedEntry}}},
+		"in between, and the next is wrong": {[]*Proposal{first(), empty(), next(&two)}, []finding{{1, FindingMisplacedEntry}, {2, FindingSettingsMismatch}}},
+		"last":                              {[]*Proposal{first(), empty()}, []finding{{1, FindingMisplacedEntry}}},
+		"the settings of another stack": {func() []*Proposal {
+			other := next(&one)
+			other.Stack = "billing"
+			return []*Proposal{first(), other, next(&one)}
+		}(), []finding{{1, FindingMisplacedEntry}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := Open(t.TempDir())
+			for _, p := range c.entries {
+				putIn(t, l, p)
+			}
+			res, err := VerifyChain(l)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []finding
+			for _, f := range res.Findings {
+				got = append(got, finding{slices.IndexFunc(c.entries, func(p *Proposal) bool { return p.ID == f.ProposalID }), f.Kind})
+			}
+			if !slices.Equal(got, c.want) || res.ChainIntact || res.ProposalsChecked != len(c.entries) {
+				t.Errorf("got %v, want %v: %+v", got, c.want, res)
 			}
 		})
 	}

@@ -66,7 +66,7 @@ func TestScanFleet_MissingLookup_Unreadable_ExitTwo(t *testing.T) {
 		Acceptance: &core.Acceptance{Method: "local", Approvers: []string{"roozbeh"}, AcceptedAt: "2026-07-16T00:00:00Z"},
 		Status:     core.StatusAccepted,
 	}
-	setFixtureID(t, p)
+	setFixtureID(t, named(t, ledger, p))
 	if err := ledger.Append(p); err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestScanFleet_ProviderFailureMidFleet_ContinuesWalk(t *testing.T) {
 		Acceptance: &core.Acceptance{Method: "local", Approvers: []string{"roozbeh"}, AcceptedAt: "2026-07-16T00:00:00Z"},
 		Status:     core.StatusAccepted,
 	}
-	setFixtureID(t, unknownProposal)
+	setFixtureID(t, named(t, ledger, unknownProposal))
 	if err := ledger.Append(unknownProposal); err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +179,7 @@ func TestScanFleet_MixedDriftedAndUnreadable_SummaryCorrectness(t *testing.T) {
 		Acceptance: &core.Acceptance{Method: "local", Approvers: []string{"roozbeh"}, AcceptedAt: "2026-07-16T00:00:00Z"},
 		Status:     core.StatusAccepted,
 	}
-	setFixtureID(t, p)
+	setFixtureID(t, named(t, ledger, p))
 	if err := ledger.Append(p); err != nil {
 		t.Fatal(err)
 	}

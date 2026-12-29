@@ -184,7 +184,7 @@ const whyServedToolDescription = "Answer \"is this what someone approved, and wh
 	"or declined (the human declined the plan on the approval page: verdict_detail gives the reason as they wrote it, if they gave one, and nothing about it is in the ledger). " +
 	"For an address the verdict is for the record behind the current value, or for a destroyed resource the record that destroyed it; " +
 	"with attribute, for the record that set that attribute (the weakest of them, for an object whose leaves were set by several). " +
-	"chain_intact is on every answer. On a broken chain the verdict is failed and there are no records: the ledger will not read past an entry altered after it was written. " +
+	"chain_intact is on every answer. On a broken chain the verdict is failed and there are no records: the ledger will not read past an entry, or the approval of one, that was altered after it was written. " +
 	"records, newest first, are this stack's own proposals that touched the subject, each with its acceptance, its own check (the same check `ubx verify` runs), " +
 	"its sources, drift attribution, apply outcome and changes. " +
 	"A source of kind restore says that the proposal is a restore, and its ref is the proposal that it takes the stack back to. The plan tool lets nobody but restore write one. " +
@@ -646,10 +646,10 @@ func buildServedRecord(ledger *core.Ledger, st *servedStack, p *core.Proposal, a
 
 	rec.Sources = servedSources(p, addr)
 
-	if p.Kind == core.KindDriftAdopt || p.Kind == core.KindDriftRevert {
-		if actors := core.AttributedActors(p); len(actors) > 0 {
+	if (p.Kind == core.KindDriftAdopt || p.Kind == core.KindDriftRevert) && len(p.Delta.Modifies) > 0 {
+		if actors := core.AttributedActors(p, p.Delta.Modifies[0].Target); len(actors) > 0 {
 			rec.Attribution = &whyServedAttrib{Actors: actors}
-		} else if reason, backend := core.UnattributedNote(p); reason != "" {
+		} else if reason, backend := core.UnattributedNote(p, p.Delta.Modifies[0].Target); reason != "" {
 			rec.Attribution = &whyServedAttrib{UnattributedReason: reason, Backend: backend}
 		}
 	}

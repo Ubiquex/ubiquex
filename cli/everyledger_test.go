@@ -217,7 +217,7 @@ func TestPromote_WhereTheLedgersAre(t *testing.T) {
 				}
 				p := stackChange("payments", head, "a")
 				p.Intent.Sources = []core.IntentSource{{Kind: "document", Ref: program, ContentHash: fmt.Sprintf("sha256:%x", sha256.Sum256(raw))}}
-				accepted, err := core.Accept(source.ledger(), p)
+				accepted, err := acceptAfter(t, source.ledger(), p)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -258,7 +258,7 @@ func TestCommands_OnANewLedger(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return jsonFile(t, stackChange("payments", head, "b"))
+		return jsonFile(t, named(t, s.ledger(), stackChange("payments", head, "b")))
 	}
 	tfstate := filepath.Join(t.TempDir(), "x.tfstate")
 	writeFile(t, tfstate, `{"version":4,"terraform_version":"1.9.0","resources":[{"mode":"managed","type":"fake_widget","name":"api","instances":[{"attributes":{"id":"api"}}]}]}`)

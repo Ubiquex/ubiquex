@@ -58,6 +58,53 @@ func (p *Proposal) AdoptedLookups() ([]AdoptedLookup, error) {
 	return out, nil
 }
 
+// ManagedLookups says which live resource of a stack a lookup finds. Lookups are
+// compared as SameLookup does.
+type ManagedLookups map[string][]Address
+
+// ManagedLookups is that of the resources that l has now.
+func (l *Ledger) ManagedLookups() (ManagedLookups, error) {
+	fleet, err := l.Fleet()
+	if err != nil {
+		return nil, err
+	}
+	managed := ManagedLookups{}
+	for _, m := range fleet {
+		managed.Add(AdoptedLookup{Address: m.Address, Lookup: m.Lookup})
+	}
+	return managed, nil
+}
+
+// key is the same for two of one type exactly if SameLookup says so.
+func (a AdoptedLookup) key() (string, bool) {
+	v, err := decodeAsWritten(a.Lookup)
+	if err != nil {
+		return "", false
+	}
+	b, err := json.Marshal(v)
+	return a.Address.Type + " " + string(b), err == nil
+}
+
+// Add adds a.
+func (m ManagedLookups) Add(a AdoptedLookup) {
+	if key, ok := a.key(); ok {
+		m[key] = append(m[key], a.Address)
+	}
+}
+
+// Other is another address of the same type than a's that a's lookup finds, if
+// there is one.
+func (m ManagedLookups) Other(a AdoptedLookup) (Address, bool) {
+	if key, ok := a.key(); ok {
+		for _, addr := range m[key] {
+			if addr != a.Address {
+				return addr, true
+			}
+		}
+	}
+	return Address{}, false
+}
+
 // checkAdoptedLookups refuses p if it records, for one address, the lookup
 // of another live resource of the same type, or records one lookup for two
 // addresses (UBI-348). Lookups are compared as SameLookup does, so one that
@@ -67,20 +114,15 @@ func (l *Ledger) checkAdoptedLookups(p *Proposal) error {
 	if err != nil || len(adopted) == 0 {
 		return err
 	}
-	managed, err := l.Fleet()
+	managed, err := l.ManagedLookups()
 	if err != nil {
 		return fmt.Errorf("verify plan: %w", err)
 	}
 	for _, a := range adopted {
-		if a.Lookup == nil {
-			continue
+		if other, ok := managed.Other(a); ok {
+			return fmt.Errorf("%s has the lookup of %s, which is live: %w", a.Address, other, ErrAlreadyManaged)
 		}
-		for _, m := range managed {
-			if m.Address != a.Address && m.Address.Type == a.Address.Type && SameLookup(m.Lookup, a.Lookup) {
-				return fmt.Errorf("%s has the lookup of %s, which is live: %w", a.Address, m.Address, ErrAlreadyManaged)
-			}
-		}
-		managed = append(managed, FleetEntry{Address: a.Address, Lookup: a.Lookup})
+		managed.Add(a)
 	}
 	return nil
 }

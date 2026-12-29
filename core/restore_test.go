@@ -60,7 +60,7 @@ func TestVerifyPlan_RestoreTarget(t *testing.T) {
 			l, target := ledger(t)
 			p := restoreOf(t, l, target)
 			c.edit(p)
-			err := l.VerifyPlan(p, nil)
+			err := verifyIn(l, p, nil)
 			if c.says == "" && err != nil || c.says != "" && (!errors.Is(err, ErrDisagreesWithLedger) || !strings.Contains(err.Error(), c.says)) {
 				t.Errorf("got %v, want %q", err, c.says)
 			}
@@ -100,7 +100,7 @@ func TestVerifyPlan_RestoreTargetAppliedSince(t *testing.T) {
 			p = acceptForTest(t, l, p)
 		}
 		apply(l, target)
-		if err := l.VerifyPlan(p, nil); accept && err != nil || !accept && !errors.Is(err, ErrDisagreesWithLedger) {
+		if err := verifyIn(l, p, nil); accept && err != nil || !accept && !errors.Is(err, ErrDisagreesWithLedger) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}

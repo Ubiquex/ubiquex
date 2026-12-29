@@ -107,7 +107,7 @@ func onLedger(t *testing.T, l *core.Ledger, proposal string) string {
 	if p.Parent, err = l.Head(); err != nil {
 		t.Fatal(err)
 	}
-	b, err := json.Marshal(p)
+	b, err := json.Marshal(named(t, l, &p))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -397,7 +397,7 @@ func TestAccept_ReverifyPassesWhenFresh(t *testing.T) {
 // from no resource that is there. --reverify says so and is no error.
 func TestAccept_ReverifyWithNothingToRead(t *testing.T) {
 	dir := stackIn(t, "payments")
-	file := jsonFile(t, stackChange("payments", ledgerHead(t, dir), "a"))
+	file := jsonFile(t, named(t, core.Open(dir), stackChange("payments", ledgerHead(t, dir), "a")))
 	out, errs, err := saidOn(t, "accept", file, "--ledger", dir, "--reverify")
 	if err != nil || !strings.Contains(out, "accepted ") || !strings.Contains(errs, "note: --reverify read nothing") {
 		t.Errorf("%v\n%s\n%s", err, out, errs)

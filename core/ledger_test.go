@@ -235,6 +235,8 @@ func TestLedger_InterruptedAppendResumes(t *testing.T) {
 	ctx := context.Background()
 
 	p := sampleProposal()
+	settings := begun(t, l, p.Stack)
+	next(t, l, p)
 	hash, err := validateAndHash(p)
 	if err != nil {
 		t.Fatalf("validateAndHash: %v", err)
@@ -250,8 +252,8 @@ func TestLedger_InterruptedAppendResumes(t *testing.T) {
 	if err := l.store.WriteProposalIfAbsent(ctx, p.ID, b); err != nil {
 		t.Fatalf("simulate interrupted append (write proposal, no head advance): %v", err)
 	}
-	if head, err := l.Head(); err != nil || head != "" {
-		t.Fatalf("test setup: head = %q, err = %v -- want empty (genesis) before the resume", head, err)
+	if head, err := l.Head(); err != nil || head != settings {
+		t.Fatalf("test setup: head = %q, err = %v -- want the one before the resume", head, err)
 	}
 
 	// The retry: exactly what a real retry after the crash would send.

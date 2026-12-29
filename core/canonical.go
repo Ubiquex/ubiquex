@@ -17,6 +17,7 @@ const hashDomainPrefix = "ubx:proposal:v1\n"
 
 // excludedHashFields are the exact fields excluded from hashed content per
 // ubiquex-knowledge/docs/engine/schema.md §Canonical hashing (RATIFIED v1). Nothing else is excluded.
+// The acceptance has a hash of its own, which the next entry names (Proposal.ParentAcceptance).
 var excludedHashFields = []string{"id", "acceptance", "status"}
 
 // ErrFloatRejected means a JSON float literal (or an integer literal too

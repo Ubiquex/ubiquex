@@ -410,13 +410,13 @@ func (l *Ledger) clearTexts(rec *ApplyRecord) (map[Address][]string, error) {
 			return true
 		})
 	}
-	p, _, err := l.readUnverified(rec.Proposal)
+	p, err := l.readUnverified(rec.Proposal)
 	switch {
 	case errors.Is(err, ErrProposalNotFound):
 	case err != nil:
 		return nil, err
 	default:
-		if _, _, err := l.maskProposal(p, add); err != nil {
+		if _, _, err := l.maskProposal(p.Proposal, add); err != nil {
 			return nil, err
 		}
 	}

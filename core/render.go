@@ -110,6 +110,9 @@ func renderProposalOnce(p *Proposal, hash string) ([]byte, error) {
 	} else {
 		r.line("parent          " + renderHeaderValue(parent))
 	}
+	if approval := takeKey(doc, "parent_acceptance"); approval != nil {
+		r.line("parent approval " + renderHeaderValue(approval))
+	}
 	r.line("schema_version  " + renderHeaderValue(takeKey(doc, "schema_version")))
 	r.blank()
 

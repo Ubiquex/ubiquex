@@ -1,10 +1,13 @@
 package cli
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ubiquex/ubiquex/core"
 )
 
 func writeState(t *testing.T, resourcesJSON string) string {
@@ -48,71 +51,75 @@ func TestScanAll_Basic(t *testing.T) {
 	}
 }
 
-// TestScanAll_AllGeneratedProposalsAcceptInSequence guards against a real
-// bug caught by this session's own live-verification test: every proposal
-// core.GenerateProposal produces gets its Parent from the ledger's actual
-// on-disk head, which never moves during one --all walk (nothing gets
-// accepted until later, separately) -- so, left uncorrected, all N
-// generated proposals would carry the exact same stale parent, and only
-// the first ever accepted would succeed. Every proposal from one --all
-// batch must accept cleanly, in the order --all printed them.
-func TestScanAll_AllGeneratedProposalsAcceptInSequence(t *testing.T) {
+// TestScanAll_OneProposalAdoptsAll: what --all finds is in one proposal, which is
+// accepted once, and then the ledger has each resource with its state and lookup.
+func TestScanAll_OneProposalAdoptsAll(t *testing.T) {
 	statePath := writeState(t, `
 		{"mode": "managed", "type": "fake_widget", "name": "a", "instances": [{"attributes": {"id": "a"}}]},
 		{"mode": "managed", "type": "fake_widget", "name": "b", "instances": [{"attributes": {"id": "b"}}]},
 		{"mode": "managed", "type": "fake_widget", "name": "c", "instances": [{"attributes": {"id": "c"}}]}
 	`)
 	ledgerDir := t.TempDir()
-	outDir := filepath.Join(t.TempDir(), "proposals")
+	file := filepath.Join(t.TempDir(), "adopt.json")
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
-
 	withSettings(t, ledgerDir, "payments")
-	out, err := runUbx(t, env, "scan", "--all", "--tfstate", statePath,
-		"--ledger", ledgerDir, "--out-dir", outDir)
-	if err != nil {
-		t.Fatalf("ubx scan --all: %v\noutput: %s", err, out)
+
+	out, err := runUbx(t, env, "scan", "--all", "--tfstate", statePath, "--ledger", ledgerDir, "--out", file)
+	if err != nil || !strings.Contains(out, "3 adopted, 0 skipped") || !strings.Contains(out, "ubx accept "+file) {
+		t.Fatalf("ubx scan --all: %v\n%s", err, out)
 	}
-	entries, err := os.ReadDir(outDir)
-	if err != nil {
-		t.Fatalf("read out-dir: %v", err)
+	if out, err := runUbx(t, env, "accept", file, "--ledger", ledgerDir); err != nil {
+		t.Fatalf("ubx accept: %v\n%s", err, out)
 	}
-	if len(entries) != 3 {
-		t.Fatalf("got %d proposal files, want 3", len(entries))
+	l := core.Open(ledgerDir)
+	chain, err := l.Chain()
+	if err != nil || len(chain) != 2 || chain[1].Kind != core.KindAdoption {
+		t.Fatalf("the ledger has %d entries (%v)", len(chain), err)
 	}
-	for _, e := range entries {
-		if _, err := runUbx(t, env, "accept", filepath.Join(outDir, e.Name()), "--ledger", ledgerDir); err != nil {
-			t.Fatalf("ubx accept %s: %v -- every proposal from one --all batch must accept in sequence", e.Name(), err)
+	for _, name := range []string{"a", "b", "c"} {
+		addr := core.Address{Stack: "payments", Type: "fake_widget", Name: name}
+		if _, found, err := l.FoldState(addr); err != nil || !found {
+			t.Errorf("%s has no state: %v", addr, err)
+		}
+		if lookup, _, err := l.LastLookup(addr); err != nil || !core.SameLookup(lookup, json.RawMessage(`{"id":"`+name+`"}`)) {
+			t.Errorf("%s has the lookup %s: %v", addr, lookup, err)
 		}
 	}
 }
 
-func TestScanAll_OutDirWritesOneFilePerResource(t *testing.T) {
-	statePath := writeState(t, `
-		{"mode": "managed", "type": "fake_widget", "name": "api", "instances": [{"attributes": {"id": "api"}}]}
-	`)
+// TestScanAll_OneResourceTwiceIsSkipped: two entries of the state file, or one of it
+// and one of the ledger, with one lookup are one resource. ubx accept refuses the
+// second, and that would be all of the proposal.
+func TestScanAll_OneResourceTwiceIsSkipped(t *testing.T) {
 	ledgerDir := t.TempDir()
-	outDir := filepath.Join(t.TempDir(), "proposals")
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
-
 	withSettings(t, ledgerDir, "payments")
-	out, err := runUbx(t, env, "scan", "--all", "--tfstate", statePath,
-		"--ledger", ledgerDir, "--out-dir", outDir)
-	if err != nil {
-		t.Fatalf("ubx scan --all: %v\noutput: %s", err, out)
+	entry := func(name, id string) string {
+		return `{"mode": "managed", "type": "fake_widget", "name": "` + name + `", "instances": [{"attributes": {"id": "` + id + `"}}]}`
 	}
-	entries, err := os.ReadDir(outDir)
-	if err != nil {
-		t.Fatalf("read out-dir: %v", err)
+	for i, state := range []string{entry("a", "one") + "," + entry("again", "one"), entry("renamed", "one") + "," + entry("b", "two")} {
+		file := filepath.Join(t.TempDir(), "adopt.json")
+		out, err := runUbx(t, env, "scan", "--all", "--tfstate", writeState(t, state), "--ledger", ledgerDir, "--out", file)
+		if exitCode(err) != 1 || !strings.Contains(out, "it has the lookup of payments.fake_widget.a") || !strings.Contains(out, "1 adopted, 1 skipped") {
+			t.Fatalf("scan %d: %v\n%s", i, err, out)
+		}
+		if out, err := runUbx(t, env, "accept", file, "--ledger", ledgerDir); err != nil {
+			t.Fatalf("accept %d: %v\n%s", i, err, out)
+		}
 	}
-	if len(entries) != 1 {
-		t.Fatalf("got %d files in --out-dir, want 1", len(entries))
+}
+
+// TestScanAll_NothingToAdoptWritesNoFile: there is no proposal then.
+func TestScanAll_NothingToAdoptWritesNoFile(t *testing.T) {
+	ledgerDir := t.TempDir()
+	file := filepath.Join(t.TempDir(), "adopt.json")
+	withSettings(t, ledgerDir, "payments")
+	out, err := runUbx(t, []string{"FAKEPROVIDER_MODE=ok-v6"}, "scan", "--all", "--tfstate", writeState(t, ""), "--ledger", ledgerDir, "--out", file)
+	if err != nil || !strings.Contains(out, "0 adopted, 0 skipped") || strings.Contains(out, "ubx accept") {
+		t.Errorf("%v\n%s", err, out)
 	}
-	b, err := os.ReadFile(filepath.Join(outDir, entries[0].Name()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(b), `"kind": "adoption"`) {
-		t.Fatalf("expected an adoption proposal in the written file, got: %s", b)
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Errorf("there is a file: %v", err)
 	}
 }
 
@@ -121,20 +128,16 @@ func TestScanAll_AlreadyKnownToLedgerSkipped(t *testing.T) {
 		{"mode": "managed", "type": "fake_widget", "name": "api", "instances": [{"attributes": {"id": "api"}}]}
 	`)
 	ledgerDir := t.TempDir()
-	outDir := filepath.Join(t.TempDir(), "proposals")
+	file := filepath.Join(t.TempDir(), "adopt.json")
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 
 	withSettings(t, ledgerDir, "payments")
 	out, err := runUbx(t, env, "scan", "--all", "--tfstate", statePath,
-		"--ledger", ledgerDir, "--out-dir", outDir)
+		"--ledger", ledgerDir, "--out", file)
 	if err != nil {
 		t.Fatalf("ubx scan --all (1st): %v\noutput: %s", err, out)
 	}
-	entries, err := os.ReadDir(outDir)
-	if err != nil || len(entries) != 1 {
-		t.Fatalf("expected exactly one proposal written, got %v (err=%v)", entries, err)
-	}
-	if _, err := runUbx(t, env, "accept", filepath.Join(outDir, entries[0].Name()), "--ledger", ledgerDir); err != nil {
+	if _, err := runUbx(t, env, "accept", file, "--ledger", ledgerDir); err != nil {
 		t.Fatalf("ubx accept: %v", err)
 	}
 
@@ -212,7 +215,7 @@ func TestScanAll_ModulePathFoldedIntoNameAndSummary(t *testing.T) {
 		t.Fatalf("expected the module resource's disambiguated address, got: %s", out)
 	}
 	if !strings.Contains(out, "(from module network)") {
-		t.Fatalf("expected the module hint in intent.summary, got: %s", out)
+		t.Fatalf("expected the module hint, got: %s", out)
 	}
 	if !strings.Contains(out, "2 adopted, 0 skipped") {
 		t.Fatalf("expected both resources adopted without collision, got: %s", out)

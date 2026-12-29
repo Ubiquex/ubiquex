@@ -35,7 +35,7 @@ func loopbackFixtureProposal(parent string) *core.Proposal {
 func acceptViaLoopback(t *testing.T, ledgerDir string) (id, renderedHash string) {
 	t.Helper()
 	l := core.Open(ledgerDir)
-	p := loopbackFixtureProposal(begun(t, core.Open(ledgerDir), "payments"))
+	p := named(t, core.Open(ledgerDir), loopbackFixtureProposal(begun(t, core.Open(ledgerDir), "payments")))
 	h, _, err := l.StageRender(p)
 	if err != nil {
 		t.Fatalf("StageRender: %v", err)
@@ -62,7 +62,7 @@ func appendLoopbackRecord(t *testing.T, ledgerDir string, rendered []byte) strin
 	if err := os.WriteFile(filepath.Join(dir, h+".render"), rendered, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	p := loopbackFixtureProposal(begun(t, core.Open(ledgerDir), "payments"))
+	p := named(t, core.Open(ledgerDir), loopbackFixtureProposal(begun(t, core.Open(ledgerDir), "payments")))
 	id, err := core.Hash(p)
 	if err != nil {
 		t.Fatal(err)
@@ -205,7 +205,7 @@ func TestVerify_Loopback_RendererChanged_Inconclusive(t *testing.T) {
 
 func TestVerify_Loopback_NoRenderedHash_Fails(t *testing.T) {
 	ledgerDir := t.TempDir()
-	p := loopbackFixtureProposal(begun(t, core.Open(ledgerDir), "payments"))
+	p := named(t, core.Open(ledgerDir), loopbackFixtureProposal(begun(t, core.Open(ledgerDir), "payments")))
 	id, err := core.Hash(p)
 	if err != nil {
 		t.Fatal(err)

@@ -44,19 +44,6 @@ func sampleProposal() *core.Proposal {
 
 // --- basic roundtrip ---------------------------------------------------
 
-// begun gives l the settings of stack, and returns its head.
-func begun(t *testing.T, l *core.Ledger, stack string) string {
-	t.Helper()
-	if err := ledgertest.Begin(l, stack); err != nil {
-		t.Fatal(err)
-	}
-	head, err := l.Head()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return head
-}
-
 func TestStore_AcceptAppendAndRead(t *testing.T) {
 	l := core.OpenStore(newTestStore(t))
 
@@ -148,10 +135,11 @@ func TestStore_CASRace_ExactlyOneAdvanceWins(t *testing.T) {
 func TestLedgerAppend_TwoConcurrentAccepts(t *testing.T) {
 	l := core.OpenStore(newTestStore(t))
 
-	settings := begun(t, l, sampleProposal().Stack)
 	newDraft := func(summary string) *core.Proposal {
 		p := sampleProposal()
-		p.Parent = settings
+		if err := ledgertest.Next(l, p); err != nil {
+			t.Fatal(err)
+		}
 		p.Intent.Summary = summary
 		return p
 	}
@@ -280,7 +268,9 @@ func TestStore_InterruptedAppendResumes(t *testing.T) {
 	ctx := context.Background()
 
 	p := sampleProposal()
-	p.Parent = begun(t, l, p.Stack)
+	if err := ledgertest.Next(l, p); err != nil {
+		t.Fatal(err)
+	}
 	hash, err := core.Hash(p)
 	if err != nil {
 		t.Fatalf("Hash: %v", err)
@@ -518,7 +508,9 @@ func TestStore_RenderedRoundTripAndCreateOnly(t *testing.T) {
 
 	l := core.OpenStore(s)
 	p := sampleProposal()
-	p.Parent = begun(t, l, p.Stack)
+	if err := ledgertest.Next(l, p); err != nil {
+		t.Fatal(err)
+	}
 	h, shown, err := l.StageRender(p)
 	if err != nil {
 		t.Fatalf("StageRender: %v", err)

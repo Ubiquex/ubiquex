@@ -19,17 +19,23 @@ func TestCheckExecutable_MethodTable(t *testing.T) {
 		t.Fatal("nothing staged")
 	}
 
+	page := []string{LoopbackApprover}
 	cases := []struct {
 		name     string
 		a        *Acceptance
 		wantTier string
 		wantErr  string
 	}{
-		{"loopback, render intact", &Acceptance{Method: MethodLoopback, RenderedHash: hash}, AcceptanceTierLoopback, ""},
+		{"loopback, render intact", &Acceptance{Method: MethodLoopback, Approvers: page, RenderedHash: hash}, AcceptanceTierLoopback, ""},
 		{"local", &Acceptance{Method: MethodLocal}, AcceptanceTierConvenience, ""},
-		{"loopback, no rendered_hash", &Acceptance{Method: MethodLoopback}, "", "carries no rendered_hash"},
-		{"loopback, malformed rendered_hash", &Acceptance{Method: MethodLoopback, RenderedHash: "abc"}, "", "is not a 64-character hash"},
-		{"loopback, render missing", &Acceptance{Method: MethodLoopback, RenderedHash: strings.Repeat("0", 64)}, "", "no such render is stored"},
+		{"loopback, no rendered_hash", &Acceptance{Method: MethodLoopback, Approvers: page}, "", "carries no rendered_hash"},
+		{"loopback, malformed rendered_hash", &Acceptance{Method: MethodLoopback, Approvers: page, RenderedHash: "abc"}, "", "is not a 64-character hash"},
+		{"loopback, render missing", &Acceptance{Method: MethodLoopback, Approvers: page, RenderedHash: strings.Repeat("0", 64)}, "", "no such render is stored"},
+		{"loopback that was local", &Acceptance{Method: MethodLoopback, Approvers: []string{"someone"}}, "", "so it was edited"},
+		{"loopback with another approver too", &Acceptance{Method: MethodLoopback, Approvers: []string{LoopbackApprover, "someone"}, RenderedHash: hash}, "", "so it was edited"},
+		{"local that was loopback", &Acceptance{Method: MethodLocal, Approvers: page, RenderedHash: hash}, "", "so it was edited"},
+		{"local with a render", &Acceptance{Method: MethodLocal, Approvers: []string{"someone"}, RenderedHash: hash}, "", "so it was edited"},
+		{"local from the page", &Acceptance{Method: MethodLocal, Approvers: page}, "", "so it was edited"},
 		{"unknown", &Acceptance{Method: "crypto"}, "", `acceptance method is "crypto"`},
 		{"empty", &Acceptance{}, "", "acceptance method is empty"},
 		{"nil", nil, "", "has no acceptance"},

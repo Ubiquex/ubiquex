@@ -57,11 +57,11 @@ func (l *Ledger) chainUnverifiedForBench() ([]*Proposal, error) {
 	}
 	var out []*Proposal
 	for id := head; id != ""; {
-		p, _, err := l.readUnverified(id)
+		p, err := l.readUnverified(id)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, p)
+		out = append(out, p.Proposal)
 		id = p.Parent
 	}
 	return out, nil

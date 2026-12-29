@@ -103,8 +103,9 @@ func TestRevertPlan_RejectsUnacceptedProposal(t *testing.T) {
 		Intent:        core.Intent{Summary: "x"},
 		Resolution:    core.Resolution{ResolvedAt: "2026-07-11T00:00:00Z"},
 		Status:        core.StatusDraft,
+		Acceptance:    &core.Acceptance{Method: core.MethodLocal, Approvers: []string{"someone"}},
 	}
-	setFixtureID(t, p)
+	setFixtureID(t, named(t, ledger, p))
 	if err := ledger.Append(p); err != nil {
 		t.Fatal(err)
 	}

@@ -14,9 +14,8 @@ import (
 // verification, one command, offline. The product's own claim is
 // "independently verifiable" -- this makes the claim a demo. It re-checks
 // everything checkable without trusting a single already-computed value
-// anywhere: every proposal's own content hash against its own id (never
-// checked anywhere else, on read, until this command -- core.Hash is only
-// ever CALLED to compute an id, never to re-verify one), the parent-chain
+// anywhere: every proposal's own content hash against its own id, the approval
+// of every entry against what came after it names (UBI-387), the parent-chain
 // walk itself (never core.Ledger.Chain's own all-or-nothing error return,
 // so one broken link is a reported finding, not a command crash), every
 // sealed apply record's own hash and its prior-sealed-attempt chaining,
@@ -43,8 +42,18 @@ func newVerifyCmd() *cobra.Command {
 	)
 
 	cmd := &cobra.Command{
-		Use:           "verify",
-		Short:         "Independently re-verify the ledger's own chain integrity, offline",
+		Use:   "verify",
+		Short: "Independently re-verify the ledger's own chain integrity, offline",
+		Long: `Check a ledger from its own files, offline: that no entry was changed since it was
+written, that no approval was changed since something came after it or was
+applied on it, and that the approval page still shows what it showed then.
+
+The ledger alone can't show that somebody changed it and then computed
+everything after the change again, but its newest id is another one then, so a
+copy of that id kept somewhere else covers every approval before it.
+
+Exit codes: 0 if all of it checks out, 1 if something does not, 2 if the ledger
+could not be read.`,
 		Args:          cobra.NoArgs,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -79,19 +88,15 @@ func newVerifyCmd() *cobra.Command {
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("verify: %w", err)}
 				}
 				switch {
-				case entry.Method == "local":
+				case entry.Inconclusive:
+					inconclusive++
+				case entry.Method == core.MethodLocal:
 					convenience++
 				case entry.Method == core.MethodLoopback:
-					// UBI-298: counted with the other re-derived methods,
-					// unless the re-check could not reach a conclusion.
-					if entry.Inconclusive {
-						inconclusive++
-					} else {
-						derived++
-						if !entry.OK && worst < 1 {
-							worst = 1
-						}
-					}
+					derived++
+				}
+				if entry.failed() {
+					worst = 1
 				}
 				checks = append(checks, entry)
 			}
@@ -106,6 +111,7 @@ func newVerifyCmd() *cobra.Command {
 						Derived:      derived,
 						Convenience:  convenience,
 						Inconclusive: inconclusive,
+						Uncovered:    result.UncoveredApproval,
 						Checks:       checks,
 					},
 				}
@@ -148,7 +154,7 @@ func renderVerifyHuman(out io.Writer, result *core.VerifyResult, checks []accept
 			fmt.Fprintf(out, "  %s (loopback): VERIFIED -- %s\n", c.ProposalID, c.Note)
 			continue
 		}
-		if c.OK || c.Method == "local" {
+		if c.OK {
 			continue
 		}
 		status := "INCONCLUSIVE"
@@ -157,12 +163,15 @@ func renderVerifyHuman(out io.Writer, result *core.VerifyResult, checks []accept
 		}
 		fmt.Fprintf(out, "  %s (%s): %s -- %s\n", c.ProposalID, c.Method, status, c.Note)
 	}
+	if id := result.UncoveredApproval; id != "" {
+		fmt.Fprintf(out, "Nothing covers the approval of the newest entry, %s, yet. Until something comes after it or it is applied, verify can't say whether that approval was changed.\n", id)
+	}
 }
 
 func countFailedAcceptance(checks []acceptanceCheckJSON) int {
 	n := 0
 	for _, c := range checks {
-		if !c.OK && !c.Inconclusive && c.Method != "local" {
+		if c.failed() {
 			n++
 		}
 	}
@@ -176,10 +185,13 @@ func countFailedAcceptance(checks []acceptanceCheckJSON) int {
 // p must carry an acceptance. err is a failure to read the ledger, never a
 // finding: a failed check is an entry with OK false.
 func checkAcceptance(ledger *core.Ledger, p *core.Proposal) (acceptanceCheckJSON, error) {
+	if says := p.Acceptance.NotAsWritten(); says != "" {
+		return acceptanceCheckJSON{ProposalID: p.ID, Method: p.Acceptance.Method, Note: says}, nil
+	}
 	switch p.Acceptance.Method {
-	case "local":
+	case core.MethodLocal:
 		return acceptanceCheckJSON{
-			ProposalID: p.ID, Method: "local", OK: true,
+			ProposalID: p.ID, Method: core.MethodLocal, OK: true,
 			Note: "convenience-tier acceptance -- nothing to independently re-derive it against",
 		}, nil
 	case core.MethodLoopback:
@@ -208,6 +220,9 @@ func checkAcceptance(ledger *core.Ledger, p *core.Proposal) (acceptanceCheckJSON
 		}, nil
 	}
 }
+
+// failed reports whether the check was made and did not hold.
+func (c acceptanceCheckJSON) failed() bool { return !c.OK && !c.Inconclusive }
 
 // exitCodeOf extracts an *ExitCodeError's own Code, defaulting to 2 for
 // any other non-nil error (a tool failure this command didn't anticipate
@@ -249,10 +264,13 @@ func chainFindingsToJSON(findings []core.ChainFinding) []chainFindingJSON {
 }
 
 type verifyAcceptanceSummaryJSON struct {
-	Derived      int                   `json:"derived"`
-	Convenience  int                   `json:"convenience_tier"`
-	Inconclusive int                   `json:"inconclusive"`
-	Checks       []acceptanceCheckJSON `json:"checks,omitempty"`
+	Derived      int `json:"derived"`
+	Convenience  int `json:"convenience_tier"`
+	Inconclusive int `json:"inconclusive"`
+	// Uncovered is the id of the newest entry if nothing covers its approval yet
+	// (core.VerifyResult.UncoveredApproval).
+	Uncovered string                `json:"uncovered,omitempty"`
+	Checks    []acceptanceCheckJSON `json:"checks,omitempty"`
 }
 
 type acceptanceCheckJSON struct {

@@ -53,15 +53,15 @@ func TestVerifyPlan_ProviderVersion(t *testing.T) {
 	adoptForTest(t, l, addr, []byte(`{"id":"1"}`))
 	stack := StackProviders{"one": {Source: "one", Version: "2"}}
 	read := func(p *Proposal) { p.Resolution.Inputs[0].Provider = &ProviderRef{Source: "one", Version: "1"} }
-	if err := l.VerifyPlan(planOn(t, l, KindDriftAdopt, addr, false, read), stack); err != nil {
+	if err := verifyIn(l, planOn(t, l, KindDriftAdopt, addr, false, read), stack); err != nil {
 		t.Errorf("a keep: %v", err)
 	}
 	revert := planOn(t, l, KindDriftRevert, addr, false, read)
-	if err := l.VerifyPlan(revert, stack); !errors.Is(err, ErrOtherProviderVersion) {
+	if err := verifyIn(l, revert, stack); !errors.Is(err, ErrOtherProviderVersion) {
 		t.Errorf("a revert: %v", err)
 	}
 	revert.Resolution.Inputs[0].Lookup = []byte(`{"id":"2"}`)
-	if err := l.VerifyPlan(revert, stack); !errors.Is(err, ErrDisagreesWithLedger) {
+	if err := verifyIn(l, revert, stack); !errors.Is(err, ErrDisagreesWithLedger) {
 		t.Errorf("a revert that disagrees too: %v", err)
 	}
 }
