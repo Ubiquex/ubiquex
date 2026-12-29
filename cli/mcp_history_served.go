@@ -54,7 +54,7 @@ func registerServedHistoryTool(server *mcp.Server, served *servedStacks) {
 		Name:        "history",
 		Description: historyServedToolDescription,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in historyServedInput) (*mcp.CallToolResult, any, error) {
-		st, err := served.get(in.Stack)
+		st, err := served.get(ctx, in.Stack)
 		if err != nil {
 			return nil, nil, err
 		}

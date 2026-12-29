@@ -381,6 +381,9 @@ func unasked(name, at, want string, mirrored []string, why error) (version, note
 // changes that nothing applies then, and the config file that is in the way.
 func (st *servedStack) settingsNext(p *core.Proposal, stopped []core.UnappliedChange, notSet []string) string {
 	next := ""
+	if p.FirstSettings() {
+		next += fmt.Sprintf("Tell the human: this starts a new stack, called %s, at %s. It keeps that name for good. If they want another one, plan it again with that. ", p.Stack, st.Root)
+	}
 	if len(notSet) > 0 {
 		next += "Tell the human: the settings have " + withoutValue(notSet, true) + ". What needs it is refused until this server has been restarted with it. A restart loses a plan that is still waiting, so do that after the approval. "
 	}

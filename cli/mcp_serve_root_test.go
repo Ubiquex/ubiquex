@@ -25,71 +25,37 @@ import (
 // server from a JSON config with no shell in front of it, so
 // "--serve ~/stacks/payments" arrives with the tilde intact.
 
-// notARoot is a real, readable directory that has nothing to do with
-// ubx -- the "wrong path" case, distinct from a path that is simply
-// absent.
-func notARoot(t *testing.T) string {
-	t.Helper()
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("unrelated\n"), 0o644); err != nil {
+// A path that is wrong is refused by what is wrong with it. A directory that is
+// there and is no stack is a new one, and every tool says so
+// (TestNewStack_WaysToStart).
+func TestMCPServeRoot_ADirectoryThatIsNotThereIsRefused(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "no-such-directory")
+	_, err := loadServedStacks([]string{path}, ubxParts(), &bytes.Buffer{})
+	if err == nil || !strings.Contains(err.Error(), path+" does not exist") {
+		t.Fatalf("%v", err)
+	}
+}
+
+// A stack that nobody has begun does not answer as one that has no resources. An
+// agent would take a wrong path for an empty stack.
+func TestMCPServeRoot_FreshlyInitializedRootIsNew(t *testing.T) {
+	session := connectMCPTestClientServing(t, ubxRoot(t))
+	if got := callToolError(t, session, "state", map[string]any{"stack": "payments"}); !strings.Contains(got, newStackWords) {
+		t.Errorf("%s", got)
+	}
+}
+
+// A ledger that `ubx accept --ledger-dir <dir>` made has no config file. Its
+// entries say which stack it is.
+func TestMCPServeRoot_ALedgerWithoutAConfigNamesItsStack(t *testing.T) {
+	root, addr, _ := buildFixtureLedger(t)
+	served, err := loadServedStacks([]string{root}, ubxParts(), &bytes.Buffer{})
+	if err != nil {
 		t.Fatal(err)
 	}
-	return dir
-}
-
-func TestMCPServeRoot_NotAUbxRootIsRefused(t *testing.T) {
-	for _, dir := range []struct{ name, path string }{
-		{"nonexistent", filepath.Join(t.TempDir(), "no-such-directory")},
-		{"real directory, never a ubx root", notARoot(t)},
-	} {
-		t.Run(dir.name, func(t *testing.T) {
-			_, err := loadServedStacks([]string{dir.path}, ubxParts(), &bytes.Buffer{})
-			if err == nil {
-				t.Fatal("a path that is not a ubx root was served")
-			}
-			if !strings.Contains(err.Error(), "not a ubx root") {
-				t.Errorf("expected the error to say the path is not a ubx root, got: %v", err)
-			}
-			if !strings.Contains(err.Error(), dir.path) {
-				t.Errorf("the error must name the path it rejected, got: %v", err)
-			}
-		})
-	}
-}
-
-// A stack that genuinely tracks nothing still answers. `ubx init` writes
-// .ubx/config.hcl and no ledger/ at all (ledger/ is created lazily on
-// the first accept), so this is the exact shape a freshly initialized
-// stack has.
-func TestMCPServeRoot_FreshlyInitializedRootReportsZero(t *testing.T) {
-	dir := ubxRoot(t)
-	if _, err := os.Stat(filepath.Join(dir, "ledger")); !os.IsNotExist(err) {
-		t.Fatalf("precondition failed: a freshly initialized root has no ledger/ yet, stat said: %v", err)
-	}
-
-	session := connectMCPTestClientServing(t, dir)
-	res := callTool(t, session, "state", map[string]any{"stack": "payments"})
+	res := callTool(t, connectServed(t, served), "why", map[string]any{"stack": "payments", "subject": addr})
 	if res.IsError {
-		t.Fatalf("a freshly initialized stack must report zero resources, not an error: %s", toolTextContent(t, res))
-	}
-	summary := res.StructuredContent.(map[string]any)["summary"].(map[string]any)
-	if summary["total"] != float64(0) {
-		t.Fatalf("expected total: 0, got: %v", summary)
-	}
-}
-
-// The root check is for `.ubx/`, not for a config file. A ledger built by
-// `ubx accept --ledger-dir <dir>` holds .ubx/ but no config, so it is a
-// ubx root; it cannot be served only because nothing names its stack,
-// and the refusal says that rather than calling it not a root.
-func TestMCPServeRoot_AcceptedLedgerWithoutConfigIsARootWithNoStackName(t *testing.T) {
-	ledgerDir, _, _ := buildFixtureLedger(t)
-	if pickConfigFile(ledgerDir) != "" {
-		t.Fatalf("precondition failed: this fixture is meant to have no config file of its own, found %q", pickConfigFile(ledgerDir))
-	}
-	_, err := loadServedStacks([]string{ledgerDir}, ubxParts(), &bytes.Buffer{})
-	if err == nil || !strings.Contains(err.Error(), "names no stack") || strings.Contains(err.Error(), "not a ubx root") {
-		t.Fatalf("want the no-stack-name refusal, got %v", err)
+		t.Errorf("%s", toolTextContent(t, res))
 	}
 }
 
@@ -119,6 +85,10 @@ func TestMCPServeRoot_TildeExpandsToTheRealLedger(t *testing.T) {
 	res := callTool(t, session, "why", map[string]any{"stack": "payments", "subject": addr})
 	if res.IsError {
 		t.Fatalf("why against a tilde-served root: %s", toolTextContent(t, res))
+	}
+	served, err = loadServedStacks([]string{"payments=~/payments"}, ubxParts(), &bytes.Buffer{})
+	if err != nil || served.byName["payments"].Root != stackDir {
+		t.Fatalf("with a name before it: %v", err)
 	}
 }
 

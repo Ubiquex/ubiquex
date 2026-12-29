@@ -23,6 +23,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -40,8 +41,10 @@ import (
 // are in TestMCP_DescriptionClaimsAreTested with the tools'.
 const (
 	serveFlagName  = "serve"
-	serveFlagUsage = "a stack root (a directory holding .ubx/, whose ledger has the stack's settings or whose .ubx/config sets stack) for this server to serve; repeatable. " +
-		"Without --serve, the working directory, if it is a stack root. " +
+	serveFlagUsage = "the directory of a stack for this server to serve; repeatable. " +
+		"The stack has its name from its ledger, or else from stack in its .ubx/config. " +
+		"A directory with nothing in it is a new stack. It gets its name from the first plan of its settings, or here, as <name>=<directory>, which several new ones need. " +
+		"Without --serve, the working directory, if it holds .ubx/. " +
 		"Every tool sees only the served stacks: none takes a path, and a $cross or cross-stack pin outside them is refused. " +
 		"The one exception is a destroy's known_dependents check, which reads what a served stack's own settings list. " +
 		"A stack is served only from a ledger that holds that stack and no other: the server does not start on a ledger several stacks share, or with two roots that have one ledger, and refuses a call if a ledger becomes shared later. The ubx CLI still works on such a ledger"
@@ -78,8 +81,9 @@ change it proposed has been approved, and what has happened in the stack:
 
 The other two change a served stack, and neither can approve anything:
 
-  plan     a change written out, a restore to an earlier proposal, or a reconcile, which keeps or
-           undoes what somebody changed outside ubx -> a pending proposal, its hash, and an approval
+  plan     a change written out, a restore to an earlier proposal, a reconcile, which keeps or
+           undoes what somebody changed outside ubx, or settings, which say what the stack is: its
+           providers and the names of its secrets -> a pending proposal, its hash, and an approval
            URL for a human
   apply    a proposal hash -> shipped once a human has approved it, idempotently. If nobody has
            answered yet, it waits up to 45 seconds for the answer on the approval page, and is
@@ -108,11 +112,23 @@ A human can also decline a plan there and say why. The server remembers that in 
 agent when it calls apply or why, and writes nothing about it to the ledger.
 
 The served stacks are the roots named with --serve <stack-root> (repeatable). A stack has its name from
-the settings in its ledger. If that has none, or is in a remote store, which can't be opened without the
-name, its .ubx/config must set stack = "<name>". Without --serve the server serves one stack: the one
-whose root is its own working directory. Only that directory counts, with no walk upward to a parent.
-Started anywhere else, it exits non-zero before the MCP handshake and says why. The approval page always
-starts.
+the settings in its ledger, or else from stack = "<name>" in its .ubx/config, or else from the proposals
+in its ledger. If the ledger is in a remote store, which can't be opened without the name, the config
+file must say it. Without --serve the server serves one stack: the one whose root is its own working
+directory, if that holds .ubx/. Only that directory counts, with no walk upward to a parent. Started
+anywhere else, it exits non-zero before the MCP handshake and says why. The approval page always starts.
+
+To start a new stack, make a directory and name it:
+
+  ubx mcp --serve ~/stacks/payments
+
+Tell the agent what the stack is for. It plans the stack's settings, which are its providers and the
+names of its secrets, and you approve them on the page. That is the approval that lets a provider's
+program run on this machine. Until then no other tool works on the stack, nothing is downloaded or
+started for a provider, and nothing is written to the directory. plan only asks which versions there
+are, at the registry and in the releases of ubx's schemas. The stack keeps the name that this plan
+gives it. To say the name here, or to start several new stacks at once, use
+--serve payments=~/stacks/payments. The server does not start if the ledger there has another name.
 
 A stack is served only from a ledger that holds that stack and no other. A git-local ledger can hold
 several stacks' proposals in one chain; the server exits non-zero before the handshake if a served
@@ -155,8 +171,9 @@ the file is corrected. That needs no restart.
 The value of a secret in the settings comes from this server's environment, from UBX_SECRET_<NAME>.
 
 No tool takes a provider either. Every tool that launches one (schema, scan, plan, apply) launches
-one that the stack's settings have, set up as they say. That can fill the provider download cache. An
-agent never names a binary for this server to run.`,
+one that the stack's settings have, set up as they say. That can fill the provider download cache. plan
+can propose others, and they count once a human has approved them. An agent never names a binary for
+this server to run.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -267,21 +284,16 @@ func expandTilde(p string) (string, error) {
 }
 
 // resolveStackRoot prepares one served root: expands a leading tilde,
-// makes it absolute, and refuses a directory that is not a ubx root.
+// makes it absolute, and refuses one that is no directory.
 //
 // The refusal is the point. core.Open is a pure constructor that stats
 // nothing (core/ledger.go), so a ledger opened at a directory that does
-// not exist, or that was never initialized, walks an absent tree, finds
-// no proposals, and reports total: 0 with no error. Serving it would
-// tell an agent "this stack tracks nothing" when the truth is "the
-// server was given the wrong path".
+// not exist walks an absent tree, finds no proposals, and reports
+// total: 0 with no error. A directory that is there and has nothing in it is a
+// new stack, and every tool says so (mcp_new_stack.go).
 //
-// The discriminator is `.ubx/`, not `ledger/`. Both of ubx's own
-// legitimate zero-resource shapes have it and only one has ledger/:
-// `ubx init` writes .ubx/config.hcl and no ledger/ at all (ledger/ is
-// created lazily on the first accept), while a ledger built by
-// `ubx accept --ledger-dir` gets .ubx/ledger.lock, .ubx/salt and
-// ledger/ but no config file of its own.
+// bare is that it has no .ubx/. checkNewRoot refuses one that has the entries
+// of a ledger and not its head.
 //
 // The result is absolute, and that is load-bearing rather than tidiness:
 // the config cascade it feeds (loadConfigResolvedFromDir) walks UPWARD from its
@@ -289,20 +301,30 @@ func expandTilde(p string) (string, error) {
 // would stop dead at the first directory and never see a parent's
 // config. It is also what a $cross target is compared against
 // (servedStacks.ledgerScope).
-func resolveStackRoot(v string) (string, error) {
+func resolveStackRoot(v string) (root string, bare bool, err error) {
 	expanded, err := expandTilde(v)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	dir, err := filepath.Abs(expanded)
 	if err != nil {
-		return "", fmt.Errorf("resolve %q: %w", expanded, err)
+		return "", false, fmt.Errorf("resolve %q: %w", expanded, err)
 	}
 	info, statErr := os.Stat(filepath.Join(dir, ".ubx"))
 	if statErr == nil && info.IsDir() {
-		return dir, nil
+		return dir, false, nil
 	}
-	return "", fmt.Errorf("%s is not a ubx root: it holds no .ubx/ directory. A ubx root is a directory `ubx init` (or `ubx accept --ledger-dir`) has written .ubx/ into; check the path, or initialize that directory first", dir)
+	info, err = os.Stat(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", false, fmt.Errorf("%s does not exist. For a new stack, make the directory first; otherwise check the path", dir)
+	}
+	if err != nil {
+		return "", false, err
+	}
+	if !info.IsDir() {
+		return "", false, fmt.Errorf("%s is not a directory", dir)
+	}
+	return dir, true, nil
 }
 
 // providerConfigJSON marshals a .ubx/config [provider_config] table

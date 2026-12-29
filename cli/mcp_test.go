@@ -15,13 +15,8 @@ import (
 
 // ubxRoot creates an initialized-but-empty ubx root: `.ubx/` holding a
 // config file, and no `ledger/` at all -- exactly what `ubx init`
-// leaves behind before anything has been accepted.
-//
-// Needed because a bare t.TempDir() cannot be served: --serve refuses a
-// directory that is not a ubx root (resolveStackRoot, cli/mcp.go). A
-// scratch directory and a mistyped path would otherwise be
-// indistinguishable from each other AND from a real stack that tracks
-// nothing, all three returning the same successful total: 0.
+// leaves behind before anything has been accepted. It is a new stack that has
+// a name.
 func ubxRoot(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()

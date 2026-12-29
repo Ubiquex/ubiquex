@@ -31,7 +31,7 @@ import (
 
 // noChannelError is what plan and apply say on a server that serves no
 // stacks, and so started no approval page.
-var noChannelError = errors.New("this server serves no stacks, so nothing can be planned or applied. It has to be started with `ubx mcp --serve <stack-root>`, once per stack; ask the person who configured it to add one")
+var noChannelError = errors.New("this server serves no stacks, so nothing can be planned or applied. It has to be started with `ubx mcp --serve <directory>`, once per stack; ask the person who configured it to add one")
 
 // pendingLookup is the approval page's view of the served stacks: a
 // pending proposal is one plan made in this running server (mcp_plans.go), and
@@ -44,8 +44,11 @@ var noChannelError = errors.New("this server serves no stacks, so nothing can be
 // stack's is not pending here, exactly as one that is nobody's (UBI-332).
 func pendingLookup(served *servedStacks) approval.Lookup {
 	return func(ctx context.Context, stack, hash string) (*approval.Pending, error) {
-		st, ok := served.byName[stack]
-		if !ok {
+		st, err := served.find(ctx, stack)
+		if err != nil {
+			return nil, err
+		}
+		if st == nil {
 			return nil, fmt.Errorf("stack %s is not served here: %w", stack, approval.ErrNotPending)
 		}
 		ledger, closeLedger, err := st.openLedger(ctx)
@@ -226,6 +229,7 @@ var planToolDescription = "Propose a change to a served stack. This is the one p
 	"For a resource that is gone, keep records it as gone. That one does need apply, which looks again, destroys nothing, and is refused if the resource is there. undo is refused for it, and the refusal says how to create it again in two plans. " +
 	"If the resource changes again before the human approves, the approval is refused, and if it changes between the approval and apply, apply is refused. Either says to plan again. " +
 	"No plan of this kind can be approved while an apply of the stack runs, except where the ledger is in a remote store, which has no lock for that. " +
+	"A new stack begins with settings, and plan takes nothing else for it. If it has no name yet, stack is the name that it gets, and another plan with another name takes the place of this one. " +
 	"With settings, say only what changes: what you don't name stays, null takes a provider or k8s_audit away, a provider that is there keeps what you don't name of it, and a config replaces the old one as a whole. " +
 	"A provider with a / in its name is one of Terraform's, called by its publisher and name, such as hashicorp/aws. One without is one of ubx's own, such as kubernetes. " +
 	"Terraform's take a config, such as a region. ubx's own take none, because the version of their schema fixes it. " +
@@ -279,10 +283,21 @@ func planNext(st *stackInCall, p *core.Proposal, approvalURL string, pruned int,
 			"To hear their answer, call apply with stack %s and this proposal_hash, without waiting for them to say anything: it waits up to %d seconds for it, and then only says that this is recorded. "+
 			"After that, call schema to see what the providers offer, and plan the next change.", p.Stack, int(answerWait.Seconds()))
 	}
-	return "The plan is waiting for approval in this server, and is lost if the server stops before then. A copy was saved as a file in the stack's .ubx/plans/" + removed +
-		". " + noRoom + changed + earlierCreatesNext(inputs) + notRestoredNext(inputs) + reconcileNext(p) + note + "No infrastructure has been changed and nothing has been approved. Ask the human to open " + approvalURL + " " + whereToOpen + ", " +
+	saved := "A copy was saved as a file in the stack's .ubx/plans/" + removed + ". "
+	if p.FirstSettings() {
+		saved = "Nothing is written to the stack's directory before that. "
+	}
+	return "The plan is waiting for approval in this server, and is lost if the server stops before then. " + saved + noRoom + changed + earlierCreatesNext(inputs) + notRestoredNext(inputs) + reconcileNext(p) + note + "No infrastructure has been changed and nothing has been approved. Ask the human to open " + approvalURL + " " + whereToOpen + ", " +
 		"read " + what + ", and approve it there if it is right, or decline it. You cannot approve it yourself. " + after +
 		" " + applyOpens + " If they declined it, apply says so and gives their reason."
+}
+
+// renamedNext says that a new stack was to have another name before.
+func renamedNext(renamed []string) string {
+	if len(renamed) == 0 {
+		return ""
+	}
+	return "These plans gave the new stack another name, and can no longer be approved: " + strings.Join(renamed, ", ") + ". "
 }
 
 func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval.Channel) {
@@ -294,7 +309,7 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 		if channel == nil {
 			return nil, nil, noChannelError
 		}
-		served, err := served.get(in.Stack)
+		served, err := served.getForPlan(ctx, in.Stack, in.Settings != nil)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -378,11 +393,13 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 		if err != nil {
 			return nil, nil, fmt.Errorf("plan: marshal proposal: %w", err)
 		}
-		if _, err := writePlanFile(st.Root, hash, data); err != nil {
-			return nil, nil, fmt.Errorf("plan: %w", err)
+		if !p.FirstSettings() { // then nothing is written there yet
+			if _, err := writePlanFile(st.Root, hash, data); err != nil {
+				return nil, nil, fmt.Errorf("plan: %w", err)
+			}
 		}
 		// This is the one place a plan is put where the page looks.
-		declinedBefore, dropped, err := st.keepPlan(ctx, ledger, hash, p, data)
+		declinedBefore, dropped, renamed, err := st.set.keepAs(ctx, st, ledger, hash, p, data)
 		if err != nil {
 			_ = os.Remove(planFilePath(st.Root, hash))
 			return nil, nil, fmt.Errorf("plan: %w", err)
@@ -417,8 +434,8 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 			SecretsNotSet:    notSet,
 
 			SecretsNotSetMaybeNeeded: maybe,
-			DroppedPlans:             dropped,
-			Next:                     planNext(st, p, handle.URL, pruned, dropped, unapplied, notSet, maybe, declinedBeforeNext(declinedBefore)+note),
+			DroppedPlans:             append(renamed, dropped...),
+			Next:                     planNext(st, p, handle.URL, pruned, dropped, unapplied, notSet, maybe, declinedBeforeNext(declinedBefore)+renamedNext(renamed)+note),
 			Render:                   string(render),
 		}, nil
 	})
@@ -590,7 +607,7 @@ func registerApplyTool(server *mcp.Server, served *servedStacks, channel approva
 		if channel == nil {
 			return nil, nil, noChannelError
 		}
-		st, err := served.get(in.Stack)
+		st, err := served.getForApply(ctx, in.Stack, in.ProposalHash)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -914,8 +931,11 @@ func declinedBeforeNext(d *approval.Declined) string {
 // removes the plan's file, so that `ubx ship` does not find it either.
 func servedPlanDeclined(served *servedStacks) approval.Decline {
 	return func(ctx context.Context, stack, hash string, d approval.Declined) error {
-		st, ok := served.byName[stack]
-		if !ok {
+		st, err := served.find(ctx, stack)
+		if err != nil {
+			return err
+		}
+		if st == nil {
 			return fmt.Errorf("stack %s is not served here: %w", stack, approval.ErrNotPending)
 		}
 		ledger, closeLedger, err := st.openLedger(ctx)
@@ -928,7 +948,7 @@ func servedPlanDeclined(served *servedStacks) approval.Decline {
 		} else if !errors.Is(err, core.ErrProposalNotFound) {
 			return err
 		}
-		ok, err = st.declinePlan(ctx, hash, d)
+		ok, err := st.declinePlan(ctx, hash, d)
 		if err != nil {
 			return err
 		}
@@ -955,7 +975,9 @@ func servedPlanDeclined(served *servedStacks) approval.Decline {
 // a leftover file is pruned by the next plan for that stack.
 func servedPlanConsumed(served *servedStacks) approval.Accepted {
 	return func(stack, hash string) {
-		if st, ok := served.byName[stack]; ok {
+		ctx, cancel := context.WithTimeout(context.Background(), tidyTimeout)
+		defer cancel()
+		if st, _ := served.find(ctx, stack); st != nil {
 			st.planApproved(hash)
 			_ = os.Remove(planFilePath(st.Root, hash))
 		}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -118,10 +119,10 @@ func TestMCP_ConfigWithoutServeIsTheCwdRoots(t *testing.T) {
 	if st == nil || st.Root != cwdRoot || st.file.Config.Ledger.Store != remoteStoreName {
 		t.Fatalf("the cwd root's own config was not the served stack's: %+v", st)
 	}
-	session := connectServed(t, served)
-	res := callTool(t, session, "state", map[string]any{"stack": "payments"})
-	if res.IsError {
-		t.Fatalf("state against the cwd root's remote store: %s", toolTextContent(t, res))
+	var out stacksJSON
+	callToolJSON(t, connectServed(t, served), "stacks", map[string]any{}, &out)
+	if len(out.Stacks) != 1 || !strings.Contains(out.Stacks[0].Ledger, "://") {
+		t.Fatalf("stacks against the cwd root's remote store: %+v", out.Stacks)
 	}
 }
 
@@ -158,13 +159,9 @@ func TestMCP_ConfigAtTheServedRootBeatsItsParent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	session := connectMCPTestClientServing(t, child)
-	res := callTool(t, session, "state", map[string]any{"stack": "payments"})
-	if res.IsError {
-		t.Fatalf("the nearer config declaring a git store was not honoured: %s", toolTextContent(t, res))
-	}
-	summary := res.StructuredContent.(map[string]any)["summary"].(map[string]any)
-	if summary["total"] != float64(0) {
-		t.Fatalf("expected an empty git ledger at the child root, got: %v", summary)
+	var out stacksJSON
+	callToolJSON(t, connectMCPTestClientServing(t, child), "stacks", map[string]any{}, &out)
+	if len(out.Stacks) != 1 || out.Stacks[0].Ledger != child {
+		t.Fatalf("the nearer config declaring a git store was not honoured: %+v", out.Stacks)
 	}
 }

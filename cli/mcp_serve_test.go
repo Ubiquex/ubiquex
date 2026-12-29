@@ -195,13 +195,6 @@ func TestMCPServe_Schema(t *testing.T) {
 }
 
 func TestMCPServe_RefusesBadRoots(t *testing.T) {
-	noStack, _, _ := buildFixtureLedger(t)
-	if _, err := loadServedStacks([]string{noStack}, ubxParts(), &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "names no stack") {
-		t.Fatalf("root without a stack name: got %v", err)
-	}
-	if _, err := loadServedStacks([]string{t.TempDir()}, ubxParts(), &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "not a ubx root") {
-		t.Fatalf("non-root: got %v", err)
-	}
 	a, _, _ := buildFixtureLedger(t)
 	b, _, _ := buildFixtureLedger(t)
 	writeConfig(t, a, "stack = \"payments\"\n")

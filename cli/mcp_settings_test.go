@@ -457,11 +457,6 @@ func TestMCPSettings_NameTheStack(t *testing.T) {
 	if _, err := loadServedStacks([]string{s.root}, ubxParts(), &stderr); err == nil || !strings.Contains(err.Error(), "names no stack") || !strings.Contains(err.Error(), "remote store") {
 		t.Errorf("%v", err)
 	}
-	empty := t.TempDir()
-	writeConfig(t, empty, "\n")
-	if _, err := loadServedStacks([]string{empty}, ubxParts(), &stderr); err == nil || !strings.Contains(err.Error(), "its ledger has no settings") {
-		t.Errorf("%v", err)
-	}
 }
 
 // waitUntilStarted returns once a provider has been.

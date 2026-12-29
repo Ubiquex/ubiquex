@@ -652,7 +652,7 @@ func TestParts_OnlyPlanAddsAPlan(t *testing.T) {
 	if err != nil || len(page) == 0 {
 		t.Fatal(page, err)
 	}
-	var adds, keeps []string
+	var adds, keeps, calls []string
 	for _, f := range append(files, page...) {
 		if strings.HasSuffix(f, "_test.go") {
 			continue
@@ -676,13 +676,15 @@ func TestParts_OnlyPlanAddsAPlan(t *testing.T) {
 					adds = append(adds, fn.Name.Name)
 				case sel.Sel.Name == "keepPlan":
 					keeps = append(keeps, fn.Name.Name)
+				case sel.Sel.Name == "keepAs":
+					calls = append(calls, fn.Name.Name)
 				}
 				return true
 			})
 		}
 	}
-	if !slices.Equal(adds, []string{"keepPlan"}) || !slices.Equal(keeps, []string{"registerPlanTool"}) {
-		t.Errorf("waiting plans are added in %v, which is called in %v", adds, keeps)
+	if !slices.Equal(adds, []string{"keepPlan"}) || !slices.Equal(keeps, []string{"keepAs"}) || !slices.Equal(calls, []string{"registerPlanTool"}) {
+		t.Errorf("waiting plans are added in %v, which is called in %v, and that in %v", adds, keeps, calls)
 	}
 
 	s := newOwnServer(t)

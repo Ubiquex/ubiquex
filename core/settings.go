@@ -125,6 +125,10 @@ var (
 	privateKeyBlock = "PRIVATE KEY-----"
 )
 
+// FirstSettings reports whether p is how a stack begins: it has its settings, and
+// nothing was in its ledger before.
+func (p *Proposal) FirstSettings() bool { return p.Kind == KindSettings && p.Parent == "" }
+
 // ExactVersion reports whether version is one that a provider can have in the
 // settings of a stack.
 func ExactVersion(version string) bool { return exactVersion.MatchString(version) }
