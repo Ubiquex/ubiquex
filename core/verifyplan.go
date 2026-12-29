@@ -430,18 +430,7 @@ func (l *Ledger) disagreements(chain []*Proposal, p *Proposal, t planTarget, sta
 	if err != nil {
 		return nil, err
 	}
-	// What p was planned on. An older ubx took a dot in a key for a step, and
-	// so did its plans.
 	recorded := fold.State
-	if fold.then != nil && p.SchemaVersion < onePathReading {
-		raw, err := json.Marshal(fold.then)
-		if err != nil {
-			return nil, err
-		}
-		if recorded, err = l.maskState(t.addr.Type, raw); err != nil {
-			return nil, err
-		}
-	}
 	stateHash, err := ObservedHash(recorded)
 	if err != nil {
 		return nil, err
@@ -493,27 +482,7 @@ func (l *Ledger) disagreements(chain []*Proposal, p *Proposal, t planTarget, sta
 		}
 	}
 
-	var modify Modification
-	if t.modify != nil {
-		var then map[string]any
-		if err := json.Unmarshal(recorded, &then); err != nil {
-			return nil, err
-		}
-		settled, err := settle(p, t.modify, then)
-		if err != nil {
-			return nil, err
-		}
-		modify = settled.Modification
-		for _, two := range settled.twoReadings {
-			switch {
-			case len(two.Meant) != 1:
-				say(fmt.Sprintf("an older ubx planned it, and %s in it can be read as %s, which the ledger does not settle", two.Path, strings.Join(two.Meant, " or as ")))
-			case p.Acceptance == nil:
-				say(fmt.Sprintf("an older ubx planned it, and what it calls %s is %s, which whoever approves it would not see", two.Path, two.Meant[0]))
-			}
-		}
-	}
-
+	modify := t.modify
 	var paths []string
 	switch {
 	case t.destroy != nil:
@@ -539,18 +508,17 @@ func (l *Ledger) disagreements(chain []*Proposal, p *Proposal, t planTarget, sta
 		say(fmt.Sprintf("its %s at %s", side, nameSome(paths)))
 	}
 
-	if t.modify != nil {
+	if modify != nil {
 		recorded := referencesOf(fold.Secrets)
-		beforeSecrets, unchangedSecrets := refsAsNow(p, t.modify.BeforeSecrets, fold.Secrets), refsAsNow(p, t.modify.UnchangedSecrets, fold.Secrets)
 		var paths []string
 		_, _, reconciles := p.Reconciles()
-		if p.Kind == KindChange || p.Kind == KindDriftAdopt && (reconciles || len(beforeSecrets) > 0) {
-			paths = differingReferences(SecretsUnder(recorded, modify.Before, modify.After), beforeSecrets)
+		if p.Kind == KindChange || p.Kind == KindDriftAdopt && (reconciles || len(modify.BeforeSecrets) > 0) {
+			paths = differingReferences(SecretsUnder(recorded, modify.Before, modify.After), modify.BeforeSecrets)
 		}
-		// One that is missing here is not wrong: a plan made before UBI-355
-		// has none. Ship does not send what the plan does not name.
+		// One that is missing here is not wrong. Ship does not send what the
+		// plan does not name.
 		unchanged := UnchangedSecrets(recorded, modify.Before, modify.After)
-		for path, ref := range unchangedSecrets {
+		for path, ref := range modify.UnchangedSecrets {
 			if !sameJSON(ref, unchanged[path]) {
 				paths = append(paths, path)
 			}

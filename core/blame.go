@@ -3,8 +3,6 @@ package core
 import (
 	"encoding/json"
 	"fmt"
-	"maps"
-	"slices"
 	"sort"
 
 	"github.com/ubiquex/ubiquex/internal/attrpath"
@@ -129,15 +127,6 @@ func Blame(l *Ledger, addr Address) (*BlameResult, error) {
 	destroyed := false
 	var destroyedBy *DestroyProvenance
 
-	chain, err := l.Chain()
-	if err != nil {
-		return nil, fmt.Errorf("blame: %w", err)
-	}
-	fold, err := l.foldStateOverChain(chain, addr)
-	if err != nil {
-		return nil, fmt.Errorf("blame: %w", err)
-	}
-
 	for _, p := range proposals {
 		for _, raw := range p.Delta.Creates {
 			a, ok := createNodeAddress(raw)
@@ -205,15 +194,10 @@ func Blame(l *Ledger, addr Address) (*BlameResult, error) {
 					continue
 				}
 			}
-			settled := fold.Modifies[p.ID].of(mod)
-			if err := settled.foldInto(current, p); err != nil {
+			if err := mod.foldInto(current); err != nil {
 				return nil, fmt.Errorf("blame: %s: %w", addr, err)
 			}
-			set := slices.Collect(maps.Keys(settled.After))
-			for _, two := range settled.unsettled() {
-				set = append(set, two.Meant...)
-			}
-			for _, path := range set {
+			for path := range mod.After {
 				v, _ := valueAt(current, path)
 				stampPath(provenance, path, v, p, p.Resolution.ResolvedAt)
 			}
@@ -336,8 +320,7 @@ func flattenLeaves(v interface{}, prefix string, out map[string]interface{}) {
 		return
 	}
 	_, redacted := m[RedactedMarkerKey]
-	_, unsettled := m[UnsettledMarkerKey]
-	if len(m) == 0 || len(m) == 1 && (redacted || unsettled) {
+	if len(m) == 0 || len(m) == 1 && redacted {
 		out[prefix] = v
 		return
 	}

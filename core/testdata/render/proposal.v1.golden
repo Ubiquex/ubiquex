@@ -186,7 +186,7 @@ resolution.resolved_at = "2026-11-15T12:00:00Z"
 
 ubx-render proposal/v1
 
-proposal        ea6060fe2363f27d5fd30519de32abdf5ddf6b91789224de1a23c81fde056abc
+proposal        141d9298514d12fd2956f3e573661f13b9be509dd5ae98064cf2367cb3c18a3a
 stack           payments
 kind            drift_adopt
 parent          sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd
@@ -198,7 +198,7 @@ This changes no infrastructure. It records what is there now for 1 resource(s) t
 
 = keep payments.aws_db_instance.db
     What is there now wins: the ledger records it. The resource is not touched, and nothing has to be applied.
-    labels["a.b"]: recorded (the ledger does not say), live "c"
+    labels["a.b"]: recorded "was", live "c"
     password: changed. It is sensitive, so no value is shown
               was set from {"$secret":{"name":"db_password"}}
     size: recorded 1, live (not set)
@@ -524,7 +524,7 @@ resolution.resolved_at = "2026-12-28T12:00:00Z"
 
 ubx-render proposal/v1
 
-proposal        e4a735593221a83bb4b1ecec5265787c85ed76ec4f2f5e46b85a66982777a743
+proposal        fcd156a2e6ea10a12d52adae3d59df2622753b1c6fd393a86f1087c735901300
 stack           payments
 kind            drift_adopt
 parent          sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd
@@ -536,7 +536,7 @@ This changes no infrastructure. It records what is there now for 1 resource(s) t
 
 = keep payments.aws_db_instance.db
     What is there now wins: the ledger records it. The resource is not touched, and nothing has to be applied.
-    labels["a.b"]: recorded (the ledger does not say), live "c"
+    labels["a.b"]: recorded "was", live "c"
     password: changed. It is sensitive, so no value is shown
               was set from {"$secret":{"name":"db_password"}}
     size: recorded 1, live (not set)

@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/ubiquex/ubiquex/core"
 )
 
 // UBI-357. A key of a map can have a dot in it, and every place that writes
@@ -193,7 +195,7 @@ func TestDrift_DottedKey(t *testing.T) {
 			if want := []string{`tags["` + dotted + `"]`, `tags["p.q"]`, `tags["x.y"]`}; !reflect.DeepEqual(paths, want) {
 				t.Errorf("the diff has %q, want %q", paths, want)
 			}
-			p, out, err := scanOld(t, h, "b", propose)
+			p, out, err := proposed(t, h, "b", propose)
 			if p == nil {
 				t.Fatalf("%s %v", out, err)
 			}
@@ -210,6 +212,22 @@ func TestDrift_DottedKey(t *testing.T) {
 			}
 		})
 	}
+}
+
+// proposed has ubx scan propose to adopt or to revert, and gives the proposal.
+func proposed(t *testing.T, h *changeHarness, name, propose string) (*core.Proposal, string, error) {
+	t.Helper()
+	file := filepath.Join(t.TempDir(), "p.json")
+	out, err := runUbx(t, nil, "scan", "--type", "fake_vault", "--name", name, "--ledger", h.root, "--no-attribution", "--propose", propose, "--out", file)
+	raw, rerr := os.ReadFile(file)
+	if rerr != nil {
+		return nil, out, err
+	}
+	var p core.Proposal
+	if err := json.Unmarshal(raw, &p); err != nil {
+		t.Fatal(err)
+	}
+	return &p, out, nil
 }
 
 // TestReadBack_DottedKey: the provider makes the change and its answer is

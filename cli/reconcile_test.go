@@ -582,24 +582,6 @@ func TestReconcile_NotKnown(t *testing.T) {
 	})
 }
 
-// TestReconcile_Unsettled: keep says what is there where the ledger does not.
-// undo has nothing to go back to.
-func TestReconcile_Unsettled(t *testing.T) {
-	h := oldStack(t)
-	addr := oldAddr("beside")
-	saysAll(t, "undo", h.reconcileError(t, addr, "undo"), []string{"does not say what to go back to ($unsettled)", "action keep"})
-	var p planJSON
-	callToolJSON(t, h.session, "plan", reconcileArgs(addr, "keep"), &p)
-	saysAll(t, "the page", p.Render, []string{"recorded (the ledger does not say), live "})
-	h.approve(t, p.ApprovalURL)
-	if api, ledger := keyedOf(t, h, "beside"); api != ledger {
-		t.Errorf("the provider has %s, the ledger %s", api, ledger)
-	}
-	if got := scannedOld(t, h, "beside"); got.Status != scanClean {
-		t.Errorf("%+v", got)
-	}
-}
-
 // TestReconcile_GoneIsKept: keep of a resource that is gone is a destroy that
 // finds nothing. It says that it needs apply, unlike every other keep.
 func TestReconcile_GoneIsKept(t *testing.T) {

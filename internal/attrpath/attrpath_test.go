@@ -4,6 +4,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -45,11 +46,11 @@ func must(keys []string, err error) []string {
 	return keys
 }
 
-// A path without such a key is what it always was.
+// A path without such a key has nothing but its dots.
 func TestJoin_KeepsOrdinaryPaths(t *testing.T) {
 	for _, keys := range [][]string{{"tags", "Environment"}, {"login", "0", "token"}, {"tags", "aws:name", "a/b c]"}} {
-		if Of(keys...) != Old(keys) || Quoted(Of(keys...)) {
-			t.Errorf("%q is now %s", keys, Of(keys...))
+		if Of(keys...) != strings.Join(keys, ".") || Quoted(Of(keys...)) {
+			t.Errorf("%q is written %s", keys, Of(keys...))
 		}
 	}
 }
@@ -73,7 +74,7 @@ func TestSplit_RefusesWhatHasNoReading(t *testing.T) {
 	}
 }
 
-func TestOldReadings(t *testing.T) {
+func TestUnquoted(t *testing.T) {
 	for path, want := range map[string][][]string{
 		"a":       {{"a"}},
 		"a.b":     {{"a", "b"}},
@@ -81,8 +82,8 @@ func TestOldReadings(t *testing.T) {
 		"a.b.c.d": {{"a", "b", "c", "d"}, {"a", "b", "c.d"}, {"a", "b.c", "d"}, {"a", "b.c.d"}},
 		"a..b":    {{"a", "", "b"}, {"a", ".b"}},
 	} {
-		if got := OldReadings(path); !reflect.DeepEqual(got, want) {
-			t.Errorf("OldReadings(%s) = %q, want %q", path, got, want)
+		if got := Unquoted(path); !reflect.DeepEqual(got, want) {
+			t.Errorf("Unquoted(%s) = %q, want %q", path, got, want)
 		}
 	}
 }

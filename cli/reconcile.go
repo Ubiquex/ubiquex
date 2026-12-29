@@ -108,8 +108,6 @@ func settle(ctx context.Context, l *core.Ledger, st *stackInCall, providers []re
 	switch {
 	case errors.Is(err, core.ErrNormalizationNoiseOnly):
 		return nil, nothingDiffers(r)
-	case errors.Is(err, core.ErrUnsettled):
-		return nil, fmt.Errorf("%s cannot be undone, because the ledger does not say what to go back to ($unsettled). %s", addr, keepInstead)
 	case errors.Is(err, core.ErrNoSecretToUndo), errors.Is(err, core.ErrOnlyProviderSets):
 		return nil, fmt.Errorf("%s cannot be undone: %w. %s", addr, err, keepInstead)
 	case err != nil:

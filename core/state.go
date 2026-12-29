@@ -366,17 +366,10 @@ type foldResult struct {
 	// Secrets is what SecretReferences returns, each with the fingerprint of
 	// what was last sent from it.
 	Secrets map[string]SecretUse
-	// Modifies is each modify of the address, by the id of its proposal, with
-	// its paths as attrpath writes them, whether it counts or not.
-	Modifies map[string]settledModify
 
 	// takenAway is what applied changes took away that had a fingerprint in
 	// it, each in the objects it was in.
 	takenAway []map[string]any
-
-	// then is the state as every ubx up to UBI-357 folded it, or nil if that
-	// is State. It is what their proposals were planned on.
-	then map[string]any
 
 	// refs is what References is made of.
 	refs trackedRefs
@@ -556,13 +549,15 @@ func createNodeSources(raw json.RawMessage) []IntentSource {
 	return carrier.Sources
 }
 
-// createdConfig is the config of a create.
-func createdConfig(raw json.RawMessage) json.RawMessage {
-	var node struct {
-		Config json.RawMessage `json:"config"`
+// modifyOf is p's modify of addr, as the ledger's files have it, or nil.
+func (p *Proposal) modifyOf(addr Address) *Modification {
+	delta := &p.InFiles().Delta
+	for i := range delta.Modifies {
+		if delta.Modifies[i].Target == addr {
+			return &delta.Modifies[i]
+		}
 	}
-	_ = json.Unmarshal(raw, &node)
-	return node.Config
+	return nil
 }
 
 // foldStateOverChain is the one real fold both FoldState and FoldStateAt
@@ -588,8 +583,6 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 		provider    string
 		found       bool
 		secrets     map[string]SecretUse
-		modifies    map[string]settledModify
-		then        map[string]interface{} // nil if it is current
 		takenAway   []map[string]interface{}
 		refs        trackedRefs
 	)
@@ -609,7 +602,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 				continue
 			}
 			if st, ok := node["state"].(map[string]interface{}); ok {
-				current, then, takenAway = st, nil, nil
+				current, takenAway = st, nil
 				secrets, refs = nil, trackedRefs{}
 				provider = ""
 				sources = createNodeSources(raw)
@@ -629,8 +622,8 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 					if err := json.Unmarshal(result, &seed); err != nil {
 						return foldResult{}, fmt.Errorf("fold state: %s: bad provider_result: %w", addr, err)
 					}
-					current, then, takenAway = seed, nil, nil
-					uses, _, uerr := l.secretUsesOf(p.ID, addr, map[string]json.RawMessage{"": createdConfig(raw)})
+					current, takenAway = seed, nil
+					uses, _, uerr := l.secretUsesOf(p.ID, addr)
 					if uerr != nil {
 						return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, uerr)
 					}
@@ -659,18 +652,6 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 			if mod.Target != addr || current == nil {
 				continue
 			}
-			asOf := then
-			if asOf == nil {
-				asOf = current
-			}
-			settled, serr := settle(p, &mod, asOf)
-			if serr != nil {
-				return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, serr)
-			}
-			if modifies == nil {
-				modifies = map[string]settledModify{}
-			}
-			modifies[p.ID] = settled
 			// UBI-89 P1: a modify counts once it was applied
 			// (shippedModifyFold has the incident this fixes). Until then,
 			// or if its apply failed, current stays as it was. A
@@ -701,30 +682,21 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 			// The resource has what a $computed marker was sent as, and not the
 			// marker (UBI-358).
 			var markers map[string]interface{}
+			var err error
 			if p.Kind.NeedsApply() {
-				if settled, markers, serr = l.sentValues(p, settled); serr != nil {
-					return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, serr)
-				}
-			}
-			if then == nil && !settled.foldsAsThen() {
-				then = cloneValue(current).(map[string]interface{})
-			}
-			if then != nil {
-				if err := foldAsThen(then, p, &mod); err != nil {
+				if mod, markers, err = l.sentValues(p, mod); err != nil {
 					return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, err)
 				}
+				takenAway = append(takenAway, mod.takesFingerprints(current)...)
 			}
-			if p.Kind.NeedsApply() {
-				takenAway = append(takenAway, settled.takesFingerprints(current)...)
-			}
-			if err := settled.foldInto(current, p); err != nil {
+			if err := mod.foldInto(current); err != nil {
 				return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, err)
 			}
-			if err := l.foldSecrets(p, &settled.Modification, current, was, &secrets); err != nil {
+			if err := l.foldSecrets(p, &mod, current, was, &secrets); err != nil {
 				return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, err)
 			}
-			if refs, serr = l.modifiedRefs(refs, p, &settled.Modification, referred, markers, current); serr != nil {
-				return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, serr)
+			if refs, err = l.modifiedRefs(refs, p, &mod, referred, markers, current); err != nil {
+				return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, err)
 			}
 			if p.Kind == KindChange && mod.Provider != nil && mod.Provider.Source != "" {
 				provider = mod.Provider.Source
@@ -750,7 +722,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 				return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, ferr)
 			}
 			if shipped {
-				current, then, takenAway = nil, nil, nil
+				current, takenAway = nil, nil
 				secrets, refs = nil, trackedRefs{}
 				provider = ""
 				sources = nil
@@ -766,7 +738,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 		}
 	}
 	if !found {
-		return foldResult{Modifies: modifies}, nil
+		return foldResult{}, nil
 	}
 	b, err := json.Marshal(current)
 	if err == nil {
@@ -775,7 +747,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 	if err != nil {
 		return foldResult{}, fmt.Errorf("fold state: %w", err)
 	}
-	return foldResult{State: b, Sources: sources, LastContributor: last, CreatedBy: createdBy, SourcesFrom: sourcesFrom, Found: true, ProviderSource: provider, Secrets: secrets, Modifies: modifies, takenAway: takenAway, then: then, refs: refs}, nil
+	return foldResult{State: b, Sources: sources, LastContributor: last, CreatedBy: createdBy, SourcesFrom: sourcesFrom, Found: true, ProviderSource: provider, Secrets: secrets, takenAway: takenAway, refs: refs}, nil
 }
 
 func withSecret(secrets map[string]SecretUse, path string, use SecretUse) map[string]SecretUse {
@@ -801,7 +773,7 @@ func (l *Ledger) foldSecrets(p *Proposal, mod *Modification, current, was map[st
 	if !p.Kind.NeedsApply() {
 		return nil
 	}
-	uses, raw, err := l.secretUsesOf(p.ID, mod.Target, mod.After)
+	uses, raw, err := l.secretUsesOf(p.ID, mod.Target)
 	if err != nil || len(uses) == 0 {
 		return err
 	}
@@ -903,8 +875,7 @@ func DiffAttributes(beforeState, afterState json.RawMessage) (before, after map[
 
 func isAtomic(v map[string]interface{}) bool {
 	_, isSecret := v[SecretMarkerKey]
-	_, isUnsettled := v[UnsettledMarkerKey]
-	return isSecret || isUnsettled || isRedactedMarker(v)
+	return isSecret || isRedactedMarker(v)
 }
 
 func diffObjects(prefix string, b, a map[string]interface{}, beforeOut, afterOut map[string]json.RawMessage) error {

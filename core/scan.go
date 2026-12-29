@@ -347,9 +347,6 @@ func FilterNormalizationNoise(before, after map[string]json.RawMessage, resource
 func isNormalizationExplained(key string, before, after map[string]json.RawMessage, owned AttrOwnership) bool {
 	bRaw, bHas := before[key]
 	aRaw, aHas := after[key]
-	if HoldsUnsettled(bRaw) || HoldsUnsettled(aRaw) {
-		return false // what is there has to be recorded
-	}
 	topAttr := key
 	if keys, err := attrpath.Split(key); err == nil {
 		topAttr = keys[0]
@@ -706,11 +703,6 @@ func GenerateRevertProposal(l *Ledger, stack string, res *ScanResult) (*Proposal
 	before, after = FilterNormalizationNoise(before, after, res.ResourceSchema)
 	if len(before) == 0 && len(after) == 0 {
 		return nil, ErrNormalizationNoiseOnly
-	}
-	for _, path := range sortedPaths(after) {
-		if HoldsUnsettled(after[path]) {
-			return nil, fmt.Errorf("generate revert proposal: %s: %s: %w", res.Address, path, ErrUnsettled)
-		}
 	}
 	left := providerSets(before, after, res.ResourceSchema)
 	if len(before) == 0 && len(after) == 0 {

@@ -8,9 +8,6 @@
 // A key that has a dot or a "[" in it, or is empty, is written as a quoted
 // index, so a path has one reading whatever the keys are. A list element's
 // index is a segment like any other.
-//
-// Before UBI-357 such a key was joined with a dot too. OldReadings is for
-// what was written then.
 package attrpath
 
 import (
@@ -155,14 +152,11 @@ func Rel(path, other string) string {
 	return strings.TrimPrefix(path[len(other):], ".")
 }
 
-// Old is keys as every path was written before UBI-357.
-func Old(keys []string) string { return strings.Join(keys, ".") }
-
-// OldReadings is every way to read a path that Old wrote. The first is the
-// one that ubx read it by, with a key for each part between two dots. The
-// name of an attribute has no dot in it, so the first key is the same in all
-// of them.
-func OldReadings(path string) [][]string {
+// Unquoted is every way to read a path that somebody wrote without quoting
+// the keys that have a dot in them. The first has a key for each part between
+// two dots. The name of an attribute has no dot in it, so the first key is the
+// same in all of them.
+func Unquoted(path string) [][]string {
 	first, rest, more := strings.Cut(path, ".")
 	if !more {
 		return [][]string{{first}}

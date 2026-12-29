@@ -183,11 +183,8 @@ func differs(recorded, live map[string]any, k string) string {
 }
 
 func sideWithoutSensitive(v any, there bool) string {
-	switch {
-	case !there:
+	if !there {
 		return "(not set)"
-	case isMarkerOf(v, UnsettledMarkerKey):
-		return "(the ledger does not say)"
 	}
 	return renderValue(withoutSensitive(v))
 }

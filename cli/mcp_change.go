@@ -210,7 +210,6 @@ var planToolDescription = "Propose a change to a served stack. This is the one p
 	"The settings of the stack are not restored: it works with the providers that the stack has now, and if the settings have changed since restore.to, render says so. " +
 	"A restore needs a declared secret for every sensitive attribute it has to set, because the ledger keeps the name it was set from and never the value. " +
 	"If the ledger has no name for all of one, or the stack no longer declares it, the restore is refused and lists every such attribute. The value sent is the one the name has now, which may not be the one it had then. " +
-	"A restore is also refused if the ledger does not say what an attribute of a resource it touches was then, or is now ($unsettled). " +
 	"A value that the provider chose itself, which no change set, is not put back. render and next list the attributes for which that makes a difference. " +
 	"A value that the ledger records as taken from another resource, such as its id, is taken from that resource again if this restore creates it again, and what needs it waits for it. A resource that is still there and had such a value is modified to have the new one. " +
 	"If a value equals one that the provider had made for a resource that is created again, and nothing says where it came from, the old value is sent, or left where it is, and render and next name both resources. " +
@@ -222,7 +221,7 @@ var planToolDescription = "Propose a change to a served stack. This is the one p
 	"action undo has an apply put back what the ledger recorded, which overwrites what somebody changed. Nothing has happened until that apply succeeds. " +
 	"render has a line for each attribute that differs, with the recorded and the live value, and says which of the two wins. A sensitive one is only said to have changed. " +
 	"If nothing differs, it says so, with nothing_to_plan, and makes no plan. " +
-	"undo sets a sensitive attribute again from the declared secret that the ledger recorded for it, with the value the name has now. If the ledger has none, undo is refused and names the attribute. It is also refused where the ledger does not say what to go back to ($unsettled), and keep settles that. " +
+	"undo sets a sensitive attribute again from the declared secret that the ledger recorded for it, with the value the name has now. If the ledger has none, undo is refused and names the attribute. " +
 	"After keep, a sensitive attribute that somebody changed has a fingerprint in the ledger and no declared secret, so a later change to the resource may have to set it. " +
 	"A sensitive attribute that the provider returned no value for is left as the ledger has it, and render and next name it, because nobody knows whether it changed. " +
 	"For a resource that is gone, keep records it as gone. That one does need apply, which looks again, destroys nothing, and is refused if the resource is there. undo is refused for it, and the refusal says how to create it again in two plans. " +

@@ -445,10 +445,6 @@ type maskFunc func(places [][]string, path string, v any) (any, bool, error)
 // maskDelta is p's delta with what maskOf returns for each resource in the
 // place of its config, state or changed values. p stays as it is.
 func maskDelta(p *Proposal, placesOf func(typeName string) [][]string, maskOf func(Address) maskFunc) (Delta, bool, error) {
-	under := placesUnder
-	if p.SchemaVersion < onePathReading {
-		under = placesUnderOld
-	}
 	d := &p.Delta
 	out, changed := *d, false
 	for i, raw := range d.Creates {
@@ -496,7 +492,7 @@ func maskDelta(p *Proposal, placesOf func(typeName string) [][]string, maskOf fu
 			sideChanged := false
 			for path, raw := range *side {
 				masked[path] = raw
-				in := under(places, path)
+				in := placesUnder(places, path)
 				if len(in) == 0 || len(raw) == 0 {
 					continue
 				}
@@ -698,7 +694,7 @@ func clearParts(v any) (clear, refers bool) {
 }
 
 // markersInState are the keys of the objects that stand for a value.
-var markersInState = []string{RedactedMarkerKey, SecretMarkerKey, UnsettledMarkerKey, "$computed", "$ephemeral"}
+var markersInState = []string{RedactedMarkerKey, SecretMarkerKey, "$computed", "$ephemeral"}
 
 // placesUnder is what is sensitive in the value at path, relative to it.
 func placesUnder(places [][]string, path string) [][]string {
@@ -707,16 +703,6 @@ func placesUnder(places [][]string, path string) [][]string {
 		return [][]string{{}} // nobody can say, so all of it is hidden
 	}
 	return placesUnderKeys(places, keys)
-}
-
-// placesUnderOld is placesUnder for a path of an older ubx. Every way to read
-// it counts: what may be sensitive is hidden.
-func placesUnderOld(places [][]string, path string) [][]string {
-	var out [][]string
-	for _, keys := range attrpath.OldReadings(path) {
-		out = append(out, placesUnderKeys(places, keys)...)
-	}
-	return out
 }
 
 func placesUnderKeys(places [][]string, keys []string) [][]string {

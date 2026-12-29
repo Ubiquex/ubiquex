@@ -78,18 +78,14 @@ func Validate(p *Proposal) error {
 func validatePaths(p *Proposal) error {
 	for i := range p.Delta.Modifies {
 		mod := &p.Delta.Modifies[i]
-		quotes := false
-		if p.SchemaVersion >= onePathReading {
-			for _, path := range mod.paths() {
-				if as, err := attrpath.Canonical(path); err != nil {
-					return fmt.Errorf("delta.modifies entry for %q: %w", mod.Target, err)
-				} else if as != path {
-					return fmt.Errorf("delta.modifies entry for %q: %s has to be written %s", mod.Target, path, as)
-				}
+		for _, path := range mod.paths() {
+			if as, err := attrpath.Canonical(path); err != nil {
+				return fmt.Errorf("delta.modifies entry for %q: %w", mod.Target, err)
+			} else if as != path {
+				return fmt.Errorf("delta.modifies entry for %q: %s has to be written %s", mod.Target, path, as)
 			}
-			quotes = mod.quotesKeys()
 		}
-		if mod.QuotedKeys != quotes {
+		if quotes := mod.quotesKeys(); mod.QuotedKeys != quotes {
 			return fmt.Errorf("delta.modifies entry for %q: quoted_keys is %v, and has to be %v", mod.Target, mod.QuotedKeys, quotes)
 		}
 	}

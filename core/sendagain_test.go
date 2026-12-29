@@ -68,11 +68,7 @@ func TestSetByChange(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		fold, err := l.foldStateOverChain(chain, addr)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got, err := l.setByChange(chain, fold.Modifies, addr, path); err != nil || got != want {
+		if got, err := l.setByChange(chain, addr, path); err != nil || got != want {
 			t.Errorf("%s: %s is set by a change: %v, %v", when, path, got, err)
 		}
 	}

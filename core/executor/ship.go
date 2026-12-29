@@ -531,8 +531,8 @@ func Ship(ctx context.Context, l *core.Ledger, pool ApplierPool, providerSource 
 		return nil, fmt.Errorf("ship: nothing was applied: %w", err)
 	}
 	// With the provider's schema at hand the ledger can turn out to hold a
-	// value in clear, which a plan made by an older ubx repeats. Such a plan
-	// no longer says what the ledger does.
+	// value in clear, which a plan made without that schema repeats. Such a
+	// plan no longer says what the ledger does.
 	if learned, err := learnSensitive(ctx, l, pool, providerSource, p); err != nil {
 		return nil, fmt.Errorf("ship: nothing was applied: %w", err)
 	} else if learned {
@@ -541,9 +541,6 @@ func Ship(ctx context.Context, l *core.Ledger, pool ApplierPool, providerSource 
 		}
 	}
 	p = p.InFiles() // what was approved, with a value it has in clear
-	if p, err = l.AsMeant(p); err != nil {
-		return nil, fmt.Errorf("ship: nothing was applied: %w", err)
-	}
 	if err := notBegun(ctx); err != nil {
 		return nil, err
 	}
@@ -1063,8 +1060,7 @@ type resourceHistory struct {
 
 	// lastSecrets is what the last call for this address that set anything
 	// from a declared secret sent.
-	lastSecrets *core.ResourceApply
-	lastSentIn  *core.ApplyRecord
+	lastSecrets map[string]core.SecretUse
 
 	// lastReconciliationOutcome is the most recent Reconciliation[].Outcome
 	// ever recorded for this address, across all attempts (UBI-30,
@@ -1114,7 +1110,7 @@ func foldResourceHistory(attempts []*core.ApplyRecord, addr core.Address) resour
 				h.lastProviderResult = ra.ProviderResult
 			}
 			if len(ra.Secrets) > 0 {
-				h.lastSecrets, h.lastSentIn = ra, a
+				h.lastSecrets = ra.Secrets
 			}
 			for _, rec := range ra.Reconciliation {
 				h.lastReconciliationOutcome = rec.Outcome // last one wins -- attempts and each one's own Reconciliation slice are both walked in chronological order
@@ -1139,15 +1135,6 @@ func foldResourceHistory(attempts []*core.ApplyRecord, addr core.Address) resour
 		}
 	}
 	return h
-}
-
-// secretsSent is what the last call for m that set anything from declared
-// secrets sent, by the paths that m has.
-func (h resourceHistory) secretsSent(m core.Modification) (map[string]core.SecretUse, error) {
-	if h.lastSecrets == nil {
-		return nil, nil
-	}
-	return h.lastSentIn.SecretsSent(h.lastSecrets, m.After)
 }
 
 func allAlreadyApplied(attempts []*core.ApplyRecord, modifies []core.Modification) bool {
@@ -2442,11 +2429,7 @@ func shipModifyNode(ctx, ready context.Context, app Applier, providerSource stri
 		if err != nil {
 			return rcd.stopped(ready, ra, hist, fmt.Sprintf("resolve dependency output: %v", err), core.ErrorTerminal)
 		}
-		sent, err := hist.secretsSent(m)
-		if err != nil {
-			return rcd.stopped(ready, ra, hist, fmt.Sprintf("read what was sent: %v", err), core.ErrorTerminal)
-		}
-		outcome := reconcileLoop(ready, app, m.Target, lookup, substitutedMod, sent, providerSource, providerConfig, rcd, ra, true)
+		outcome := reconcileLoop(ready, app, m.Target, lookup, substitutedMod, hist.lastSecrets, providerSource, providerConfig, rcd, ra, true)
 		rcd.tally(outcome)
 		return rcd.persist()
 	}

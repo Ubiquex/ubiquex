@@ -191,9 +191,7 @@ func referencesOf(uses map[string]SecretUse) map[string]json.RawMessage {
 // secretUsesOf is what proposalID's applies of addr sent, and the last state
 // the provider answered with. A later attempt that sent it again has the
 // last word on both.
-//
-// sent is what the proposal sets, as secretsSentBy takes it.
-func (l *Ledger) secretUsesOf(proposalID string, addr Address, sent map[string]json.RawMessage) (map[string]SecretUse, json.RawMessage, error) {
+func (l *Ledger) secretUsesOf(proposalID string, addr Address) (map[string]SecretUse, json.RawMessage, error) {
 	attempts, err := l.ApplyAttempts(proposalID)
 	if err != nil {
 		return nil, nil, err
@@ -206,9 +204,7 @@ func (l *Ledger) secretUsesOf(proposalID string, addr Address, sent map[string]j
 				continue
 			}
 			if len(ra.Secrets) > 0 {
-				if uses, err = secretsSentBy(a, ra, sent); err != nil {
-					return nil, nil, err
-				}
+				uses = ra.Secrets
 			}
 			if len(ra.ProviderResult) > 0 {
 				result = ra.ProviderResult

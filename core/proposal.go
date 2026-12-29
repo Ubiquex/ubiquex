@@ -26,7 +26,7 @@ import (
 // with a dot in it is quoted: tags["app.kubernetes.io/name"]. Every other
 // path is what it was. A proposal with a lower version stays as it is and is
 // read by oldpaths.go.
-const SchemaVersion = onePathReading
+const SchemaVersion = 3
 
 // Proposal is the typed proposal object per ubiquex-knowledge/docs/engine/schema.md §Proposal.
 type Proposal struct {

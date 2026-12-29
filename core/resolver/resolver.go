@@ -1469,9 +1469,6 @@ func refuseRedactedConfig(addr core.Address, config map[string]interface{}) erro
 	if err != nil {
 		return fmt.Errorf("resolve %s: %w", addr, err)
 	}
-	if core.HoldsUnsettled(raw) {
-		return fmt.Errorf("resolve %s: %w", addr, core.ErrUnsettled)
-	}
 	return redactedError(addr, core.RedactedPaths(raw))
 }
 
@@ -1479,11 +1476,6 @@ func refuseRedactedConfig(addr core.Address, config map[string]interface{}) erro
 // values, keyed by dot-path as core.DiffAttributes gives them. It uses
 // core.RedactedPathsIn, as ship's own decline does.
 func refuseRedactedAfter(addr core.Address, after map[string]json.RawMessage) error {
-	for path, raw := range after {
-		if core.HoldsUnsettled(raw) {
-			return fmt.Errorf("resolve %s: %s: %w", addr, path, core.ErrUnsettled)
-		}
-	}
 	return redactedError(addr, core.RedactedPathsIn(after))
 }
 

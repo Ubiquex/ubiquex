@@ -21,7 +21,7 @@ const applyHashDomainPrefix = "ubx:apply:v1\n"
 //
 // 2 is UBI-357: the paths that Secrets, SentAgainUnchanged and NotKnown have
 // are read as attrpath writes them, a key with a dot in it quoted.
-const ApplyRecordSchemaVersion = onePathReadingApplied
+const ApplyRecordSchemaVersion = 2
 
 // ResourceState is one state in the executor's per-resource failure-state
 // machine (ubiquex-knowledge/docs/engine/executor.md).
@@ -696,7 +696,7 @@ func ApplyAfter(state json.RawMessage, mod Modification) (json.RawMessage, error
 	if err := json.Unmarshal(state, &current); err != nil {
 		return nil, fmt.Errorf("apply after: decode state: %w", err)
 	}
-	if err := (settledModify{Modification: mod}).foldInto(current, nil); err != nil {
+	if err := mod.foldInto(current); err != nil {
 		return nil, fmt.Errorf("apply after: %w", err)
 	}
 	b, err := json.Marshal(current)

@@ -36,7 +36,7 @@ func fingerprint(of string) string { return `{"$redacted":{"sha256":"` + of + `"
 func keepFixture() *Proposal {
 	p := settledFixture(KindDriftAdopt, Delta{Modifies: []Modification{{
 		Target:        settledAddr,
-		Before:        jsonMap("tags.env", `"prod"`, "size", `1`, "password", fingerprint("aa"), "users", `[{"name":"a","password":`+fingerprint("bb")+`}]`, `labels["a.b"]`, `{"$unsettled":{"path":"a.b","proposal":"x"}}`),
+		Before:        jsonMap("tags.env", `"prod"`, "size", `1`, "password", fingerprint("aa"), "users", `[{"name":"a","password":`+fingerprint("bb")+`}]`, `labels["a.b"]`, `"was"`),
 		After:         jsonMap("tags.env", `"test"`, "tags.owner", `"me"`, "password", fingerprint("cc"), "users", `[{"name":"b","password":`+fingerprint("dd")+`}]`, `labels["a.b"]`, `"c"`),
 		BeforeSecrets: jsonMap("password", `{"$secret":{"name":"db_password"}}`),
 	}}})
