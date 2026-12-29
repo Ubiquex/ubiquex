@@ -213,6 +213,9 @@ the result is saved as a hash-addressed plan file under --to's own .ubx/plans/, 
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}
 			}
+			if err := checkMadeWith(targetCfg, targetLedger, np); err != nil {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}
+			}
 
 			base, err := sourceStackBase(sourceLedger, ledgerDir)
 			if err != nil {

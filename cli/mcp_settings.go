@@ -52,19 +52,19 @@ func sameProviders(one, other *Config) bool {
 
 // errSettingsChanged refuses a plan that was made while other settings were
 // approved.
-var errSettingsChanged = errors.New("other settings of the stack were approved while this was planned, and it was planned with the old ones. Nothing was planned. Call plan again")
+var errSettingsChanged = errors.New("other settings of the stack were approved while this was planned, and it was planned with the old ones. Nothing was planned. Plan it again")
 
-// checkSettingsAt refuses p if it was not made with the settings that the stack
-// had where p was made, in the ledger. If settings are approved after p has
+// checkMadeWith refuses p if it was not made with the settings that the stack had
+// where p was made, in the ledger. cfg is what p was made with. If settings are approved after p has
 // taken its place there, it can't be approved any more, and nothing is wrong.
 // But a plan takes that place late, and with settings that were approved just
 // before it could be approved.
-func (st *stackInCall) checkSettingsAt(ledger *core.Ledger, p *core.Proposal) error {
+func checkMadeWith(cfg *Config, ledger *core.Ledger, p *core.Proposal) error {
 	settings, err := ledger.SettingsAt(p.Parent)
 	if err != nil {
 		return err
 	}
-	if from := settingsID(settings); from != st.Cfg.settingsFrom {
+	if from := settingsID(settings); from != cfg.settingsFrom {
 		return errSettingsChanged
 	}
 	return nil

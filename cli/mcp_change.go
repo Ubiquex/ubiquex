@@ -316,7 +316,7 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 		if err != nil {
 			return nil, nil, fmt.Errorf("plan: %w", err)
 		}
-		if err := st.checkSettingsAt(ledger, p); err != nil {
+		if err := checkMadeWith(st.Cfg, ledger, p); err != nil {
 			return nil, nil, fmt.Errorf("plan: %w", err)
 		}
 		hash, err := core.Hash(p)

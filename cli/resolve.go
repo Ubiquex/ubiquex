@@ -163,6 +163,9 @@ hash, run "ubx plan --full-hashes" instead: it resolves the same input and print
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("resolve: %w", err)}
 			}
+			if err := checkMadeWith(cfg, ledger, p); err != nil {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("resolve: %w", err)}
+			}
 
 			out2 := cmd.OutOrStdout()
 			// UBI-88 vocabulary sweep: "change(s)"/"terminate(s)", matching
