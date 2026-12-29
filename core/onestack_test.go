@@ -163,8 +163,14 @@ func TestOnlyStack_AlteredOrUnreadableEntryKeepsItsError(t *testing.T) {
 			if !errors.Is(err, c.want) || err.Error() != plain.Error() {
 				t.Errorf("Chain: %v\nwithout the view: %v", err, plain)
 			}
-			was, _ := VerifyChain(l)
+			was, wasErr := VerifyChain(l)
 			res, err := VerifyChain(view)
+			if c.want == ErrLedgerEntryNewerFormat {
+				if !errors.Is(err, c.want) || err.Error() != wasErr.Error() {
+					t.Errorf("VerifyChain: %v; without the view %v", err, wasErr)
+				}
+				return
+			}
 			if err != nil || res.ChainIntact || len(res.Findings) != len(was.Findings) {
 				t.Errorf("VerifyChain: %+v, %v; without the view %+v", res, err, was)
 			}

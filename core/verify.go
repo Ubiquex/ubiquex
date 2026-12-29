@@ -80,8 +80,9 @@ func VerifyChain(l *Ledger) (*VerifyResult, error) {
 	}
 
 	type step struct {
-		id string
-		p  *Proposal
+		id  string
+		p   *Proposal
+		raw []byte
 	}
 	var steps []step
 	seen := make(map[string]bool)
@@ -100,7 +101,7 @@ func VerifyChain(l *Ledger) (*VerifyResult, error) {
 
 		// Unverified on purpose: the hash is recomputed below and a
 		// mismatch is a finding, not a reason to stop the walk.
-		p, _, rerr := l.readUnverified(id)
+		p, raw, rerr := l.readUnverified(id)
 		if rerr != nil {
 			kind := FindingCorruptEntry
 			detail := rerr.Error()
@@ -121,7 +122,7 @@ func VerifyChain(l *Ledger) (*VerifyResult, error) {
 			result.ChainIntact = false
 			break
 		}
-		steps = append(steps, step{id: id, p: p})
+		steps = append(steps, step{id: id, p: p, raw: raw})
 		id = p.Parent
 	}
 
@@ -147,6 +148,10 @@ func VerifyChain(l *Ledger) (*VerifyResult, error) {
 		}
 		switch {
 		case !hashOK:
+			if err := refuseNewerEntry(s.raw, s.id); err != nil {
+				// This says nothing about the ledger, so it is no finding.
+				return nil, fmt.Errorf("verify: %w", err)
+			}
 			detail := fmt.Sprintf("recomputed content hash %s does not match its own id", recomputed)
 			if herr != nil {
 				detail = fmt.Sprintf("recomputing content hash failed: %v", herr)
