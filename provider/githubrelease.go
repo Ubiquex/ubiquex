@@ -71,6 +71,9 @@ func fetchRelease(ctx context.Context, httpClient *http.Client, apiBase, owner, 
 	return &rel, nil
 }
 
+// releasesInAnAnswer is the most that GitHub lists at once.
+const releasesInAnAnswer = 100
+
 // listReleases returns every published release for owner/repo, newest
 // first (GitHub's own ordering), paging once at the API's maximum page
 // size. One page of 100 is deliberate rather than a full pager: this is
@@ -78,7 +81,7 @@ func fetchRelease(ctx context.Context, httpClient *http.Client, apiBase, owner, 
 // floor, and a floor more than 100 releases behind the head is a far
 // bigger problem than picking the wrong one of them.
 func listReleases(ctx context.Context, httpClient *http.Client, apiBase, owner, repo string) ([]githubRelease, error) {
-	url := fmt.Sprintf("%s/repos/%s/%s/releases?per_page=100", apiBase, owner, repo)
+	url := fmt.Sprintf("%s/repos/%s/%s/releases?per_page=%d", apiBase, owner, repo, releasesInAnAnswer)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -92,6 +95,9 @@ func listReleases(ctx context.Context, httpClient *http.Client, apiBase, owner, 
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, fmt.Errorf("%w: %s", ErrNotPublished, url)
+	}
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		return nil, fmt.Errorf("github: %s: unexpected status %d: %s", url, resp.StatusCode, body)
