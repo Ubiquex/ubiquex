@@ -20,7 +20,6 @@ import (
 
 	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/core/executor"
-	"github.com/ubiquex/ubiquex/provider"
 )
 
 // errShipDeclined is confirmAndAccept's own sentinel for "the human typed
@@ -50,10 +49,6 @@ var errShipDeclined = errors.New("ship: declined")
 func newShipCmd() *cobra.Command {
 	var (
 		ledgerFlag      string
-		providerPath    string
-		source          string
-		providerVersion string
-		providerConfig  string
 		timeout         time.Duration
 		jsonOut         bool
 		confirmDestroys bool
@@ -117,8 +112,7 @@ now, nothing is accepted or applied, and no provider is started: plan again, or 
 
 A change can set a sensitive attribute from a secret that the stack's settings name, and so can the
 settings of a provider. The value of the secret db_password is read from UBX_SECRET_DB_PASSWORD in ubx's
-own environment, before anything is applied. Without settings in the ledger, .ubx/config declares the
-secrets under [secrets], each with its variable. If one is not set or is empty, nothing is accepted or
+own environment, before anything is applied. If one is not set or is empty, nothing is accepted or
 applied.
 
 Freshness is re-verified for every modified resource, immediately before its own attempt -- not just
@@ -148,16 +142,12 @@ consistency shows its own work instead of sitting silent.`,
 			if timeout < 0 {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: --timeout must not be negative, got %s", timeout)}
 			}
-			file, err := LoadConfigResolved(cmd.ErrOrStderr())
-			if err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: %w", err)}
-			}
 			at, err := ledgerFor(cmd, "ledger", ledgerFlag)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: %w", err)}
 			}
 			// What is shipped can be the ledger's first settings.
-			opened, closeLedger, cfg, noSettings, err := openStackAnyway(cmd.Context(), cmd, at, "", file)
+			opened, closeLedger, cfg, noSettings, err := openStackAnyway(cmd.Context(), at, "")
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: %w", err)}
 			}
@@ -177,8 +167,7 @@ consistency shows its own work instead of sitting silent.`,
 				hashArg = args[0]
 			} else {
 				// Without a name, whatever stack the plans are of.
-				stack, _ := stackOf(ledger, at, cfg)
-				resolved, err := resolveBareShipTarget(cmd, at, stack)
+				resolved, err := resolveBareShipTarget(cmd, at, cfg.Stack)
 				if err != nil {
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: %w", err)}
 				}
@@ -190,12 +179,6 @@ consistency shows its own work instead of sitting silent.`,
 				}
 				hashArg = resolved
 			}
-
-			// The provider this ship would use, for VerifyPlan. By value, as in
-			// preflightProviderRoute.
-			declaredPath, declaredSource, declaredVersion := providerPath, source, providerVersion
-			applyProviderDefaults(cmd, &declaredPath, &declaredSource, &declaredVersion, cfg)
-			providers := stackProviders(cfg, declaredPath, declaredSource, declaredVersion)
 
 			p, err := resolveAcceptedProposal(ledger, hashArg)
 			if err != nil {
@@ -239,8 +222,8 @@ consistency shows its own work instead of sitting silent.`,
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: nothing was accepted or applied: %w", noSettings)}
 				}
 				if draft.Kind == core.KindDriftRevert || draft.Kind == core.KindChange {
-					if perr := preflightProviderRoute(cmd, cfg, providerPath, source, providerVersion); perr != nil {
-						return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: %w", perr)}
+					if perr := cfg.checkHasProvider(); perr != nil {
+						return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: nothing was accepted or applied: %w", perr)}
 					}
 				}
 				// The same window, for the same reason. A proposal whose
@@ -270,7 +253,7 @@ consistency shows its own work instead of sitting silent.`,
 					return &ExitCodeError{Code: acceptErrorCode(lerr), Err: fmt.Errorf("ship: nothing was accepted or applied: %w", lerr)}
 				}
 				release()
-				accepted, cerr := confirmAndAccept(cmd, ledger, withProviderFlags(cfg, providerPath, source, providerVersion), st, draft, providers, yes)
+				accepted, cerr := confirmAndAccept(cmd, ledger, cfg, st, draft, yes)
 				if errors.Is(cerr, errShipDeclined) {
 					return nil
 				}
@@ -305,7 +288,7 @@ consistency shows its own work instead of sitting silent.`,
 				// against executor.Ship's own ErrUnsupportedKind.
 				if p.Kind.OnlyRecords() {
 					fmt.Fprintf(out, "%s (%s) -- record-only, nothing to execute -- %s resolved\n", st.Hash(p.ID), p.Kind, st.Green("✓"))
-					noteNewSettings(out, p, file)
+					noteNewSettings(out, p)
 					return nil
 				}
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: proposal %s is kind %q -- ship only executes drift_revert or change proposals", p.ID, p.Kind)}
@@ -320,16 +303,18 @@ consistency shows its own work instead of sitting silent.`,
 			defer release()
 			// Other settings can have been approved while this waited for an
 			// answer. From here on they stay as they are (LockForAcceptance).
-			if cfg, err = goBy(cmd, at, ledger, p.Stack, file); err != nil {
+			if cfg, err = goBy(ledger, p.Stack); err == nil && cfg.settingsFrom == "" {
+				err = noSettings
+			}
+			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: nothing was applied: %w", err)}
 			}
-			providers = stackProviders(cfg, declaredPath, declaredSource, declaredVersion)
 			// ADR 0009's gate, before a provider is launched. executor.Ship
 			// runs it again authoritatively; this is the early exit.
 			if _, _, err := ledger.ReadForExecution(p.ID); err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: nothing was applied: %w", err)}
 			}
-			if err := ledger.VerifyPlan(p, providers); err != nil {
+			if err := ledger.VerifyPlan(p, declaredProviders(cfg)); err != nil {
 				return &ExitCodeError{Code: acceptErrorCode(err), Err: fmt.Errorf("ship: nothing was applied: %w", err)}
 			}
 
@@ -353,31 +338,12 @@ consistency shows its own work instead of sitting silent.`,
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: %w", err)}
 			}
 
-			// ubiquex-knowledge/docs/engine/executor.md's own "Amendment (UBI-43): multi-provider
-			// stacks" client pool -- a stack with a real provider table in
-			// .ubx/config, [thirdparty_providers] or [providers] or both
-			// (hasProviderTable), gets a genuine multi-entry pool (cli/providerpool.go),
-			// lazily launching whichever providers this specific proposal's
-			// own nodes actually need; a single-provider stack (no table)
-			// keeps working exactly as it always has, one provider launched
-			// up front, wrapped in the trivial SingleApplierPool. Never both
-			// at once -- see ubiquex-knowledge/docs/engine/resolver.md's own staged
-			// --source/--provider-version retirement plan for what happens
-			// when a table AND the singular flags are both given.
-			if hasProviderTable(cfg) {
-				warnIfLegacyProviderFlagsGiven(cmd, cfg)
-			} else {
-				applyProviderDefaults(cmd, &providerPath, &source, &providerVersion, cfg)
-				if err := applyProviderConfigDefault(cmd, &providerConfig, cfg); err != nil {
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: %w", err)}
-				}
-			}
 			secrets := newStackSecrets(cfg, envSecrets{})
-			pool, closePool, err := newShipPool(ctx, cfg, secrets, salt, providerPath, source, providerVersion, providerConfig)
+			pool, err := newShipPool(ctx, cfg, secrets, salt)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: %w", err)}
 			}
-			defer closePool()
+			defer pool.Close()
 
 			// UBI-61's own "progress narration" scope: live per-resource
 			// transition/reconcile-attempt lines as executor.Ship's own
@@ -394,7 +360,7 @@ consistency shows its own work instead of sitting silent.`,
 				ctx = executor.WithProgress(ctx, progressFn)
 			}
 
-			sealed, err := executor.Ship(ctx, ledger, pool, source, p, executor.CreateAgain(again...), secrets.option(ctx))
+			sealed, err := executor.Ship(ctx, ledger, pool, "", p, executor.CreateAgain(again...), secrets.option(ctx))
 			// UBI-83: finish unconditionally, before ANY subsequent write --
 			// success, ErrAlreadyApplied, a real error, all alike -- so a
 			// still-open in-place-redrawn row (the run ending mid-phase,
@@ -426,10 +392,6 @@ consistency shows its own work instead of sitting silent.`,
 	}
 
 	addLedgerFlag(cmd, &ledgerFlag)
-	cmd.Flags().StringVar(&providerPath, "provider", "", "path to the provider binary (mutually exclusive with --source)")
-	cmd.Flags().StringVar(&source, "source", "", "provider source address, e.g. hashicorp/aws (mutually exclusive with --provider; requires --provider-version)")
-	cmd.Flags().StringVar(&providerVersion, "provider-version", "", "explicit provider version to acquire (required with --source)")
-	cmd.Flags().StringVar(&providerConfig, "provider-config", "{}", "JSON object configuring the provider, e.g. {\"region\":\"us-east-1\"}")
 	cmd.Flags().DurationVar(&timeout, "timeout", 0, "start no resource after this time, and finish those that have begun (default: no limit for the whole)")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit one JSON document instead of human text")
 	cmd.Flags().BoolVar(&confirmDestroys, "confirm-destroys", false, "required for inline local-tier acceptance of any plan with blast_radius.destroys > 0 (ubiquex-knowledge/docs/engine/schema.md); unused when <hash> is already an accepted proposal, since that confirmation already happened at its own accept time")
@@ -440,47 +402,17 @@ consistency shows its own work instead of sitting silent.`,
 	return cmd
 }
 
-// newShipPool builds the provider pool executor.Ship applies through,
-// once a caller has settled its provider selection: a stack with a real
-// provider table in .ubx/config gets a genuine multi-entry pool
-// (cli/providerpool.go) that lazily launches whichever providers a
-// proposal's nodes need; a single-provider stack gets the one provider
-// providerPath or source/providerVersion names, launched up front and
-// wrapped in SingleApplierPool. Shared by `ubx ship` and the MCP apply
-// tool, so the two cannot come to apply differently. The returned close
-// releases whatever was launched. secrets are the stack's declared ones, and
-// executor.Ship has to be given their option.
-func newShipPool(ctx context.Context, cfg *Config, secrets *stackSecrets, salt []byte, providerPath, source, providerVersion, providerConfig string) (executor.ApplierPool, func(), error) {
+// newShipPool is the providers of a stack for executor.Ship, which starts those
+// that a proposal needs. Shared by `ubx ship` and the MCP apply tool, so the two
+// cannot come to apply differently. executor.Ship has to be given the option of
+// secrets.
+func newShipPool(ctx context.Context, cfg *Config, secrets *stackSecrets, salt []byte) (*providerPool, error) {
 	// What a provider returns from an apply has to be recorded, and by then it
 	// is too late to find out that the secrets in it can't be looked for.
 	if _, unread := secrets.all(ctx); unread != nil {
-		return nil, nil, fmt.Errorf("nothing was applied: %w", unread)
+		return nil, fmt.Errorf("nothing was applied: %w", unread)
 	}
-	if hasProviderTable(cfg) {
-		pp, err := newProviderPool(salt, secrets, cfg.ThirdpartyProviders, cfg.Providers, cfg.ProviderConfigs)
-		if err != nil {
-			return nil, nil, err
-		}
-		return pp, func() { pp.Close() }, nil
-	}
-	ready, done := executor.GettingReady(ctx)
-	defer done()
-	tooSlow := func(err error) error {
-		if ready.Err() != nil {
-			return fmt.Errorf("nothing was applied: %w: %w", context.Cause(ready), err)
-		}
-		return err
-	}
-	path, _, err := resolveProviderBinary(ready, providerPath, source, providerVersion)
-	if err != nil {
-		return nil, nil, tooSlow(err)
-	}
-	client, err := provider.Launch(ready, path, secrets)
-	if err != nil {
-		return nil, nil, tooSlow(err)
-	}
-	applier := newApplier(client.Provider, salt, source, secrets)
-	return executor.SingleApplierPool(applier, json.RawMessage(providerConfig)), func() { client.Close() }, nil
+	return newProviderPool(salt, secrets, cfg)
 }
 
 // resolveAndValidatePlan is acceptPlanInline's own pre-UBI-62 body, minus
@@ -562,7 +494,7 @@ func renderShipConfirmSummary(out io.Writer, st *styler, p *core.Proposal, age s
 		st.Red(fmt.Sprintf("-%d terminate(s)", p.BlastRadius.Destroys)))
 }
 
-func confirmAndAccept(cmd *cobra.Command, ledger *core.Ledger, cfg *Config, st *styler, draft *core.Proposal, providers core.StackProviders, yes bool) (*core.Proposal, error) {
+func confirmAndAccept(cmd *cobra.Command, ledger *core.Ledger, cfg *Config, st *styler, draft *core.Proposal, yes bool) (*core.Proposal, error) {
 	out := cmd.OutOrStdout()
 
 	// The staleness check runs BEFORE anything is rendered (UBI-263).
@@ -586,7 +518,7 @@ func confirmAndAccept(cmd *cobra.Command, ledger *core.Ledger, cfg *Config, st *
 		return nil, err
 	}
 	// Nobody is asked to approve what Ship would then refuse (UBI-339).
-	if err := ledger.VerifyPlan(draft, providers); err != nil {
+	if err := ledger.VerifyPlan(draft, declaredProviders(cfg)); err != nil {
 		return nil, err
 	}
 

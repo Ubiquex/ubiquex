@@ -41,9 +41,6 @@ import (
 func newPlanCmd() *cobra.Command {
 	var (
 		ledgerFlag       string
-		providerPath     string
-		source           string
-		providerVersion  string
 		out              string
 		timeout          time.Duration
 		knownDependents  []string
@@ -158,16 +155,12 @@ record the approval on its own and "ubx ship <hash>" later.`,
 				}
 			}
 
-			file, err := LoadConfigResolved(cmd.ErrOrStderr())
-			if err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: %w", err)}
-			}
-
 			// UBI-72: resolved up front, before any drafting/resolving
 			// work -- a --show-defaults/--hide-defaults conflict is a
 			// usage error, not something worth doing real work before
 			// discovering.
-			if _, err := resolveShowDefaults(cmd, file.Config); err != nil {
+			showDefaults, err := resolveShowDefaults(cmd)
+			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: %w", err)}
 			}
 
@@ -217,18 +210,13 @@ record the approval on its own and "ubx ship <hash>" later.`,
 
 			outWriter := cmd.OutOrStdout()
 
-			at, ledger, closeLedger, cfg, err := openStack(ctx, cmd, ledgerFlag, intent.Stack, file)
+			at, ledger, closeLedger, cfg, err := openStack(ctx, cmd, ledgerFlag, intent.Stack)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: %w", err)}
 			}
 			defer closeLedger()
 
-			showDefaults, err := resolveShowDefaults(cmd, cfg)
-			if err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: %w", err)}
-			}
-
-			providers, err := loadResolveProviders(ctx, cmd, cfg, &providerPath, &source, &providerVersion)
+			providers, err := loadResolveProviders(ctx, cfg)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: %w", err)}
 			}
@@ -303,7 +291,7 @@ record the approval on its own and "ubx ship <hash>" later.`,
 			if derr != nil {
 				fmt.Fprintf(cmd.ErrOrStderr(), "note: could not check whether this plan changes anything that was set deliberately: %v\n", derr)
 			}
-			unapplied, uerr := ledger.UnappliedChanges(p, stackProviders(cfg, providerPath, source, providerVersion))
+			unapplied, uerr := ledger.UnappliedChanges(p, declaredProviders(cfg))
 			if uerr != nil {
 				fmt.Fprintf(cmd.ErrOrStderr(), "note: could not check whether an approved change that has not been applied touches any of this: %v\n", uerr)
 			}
@@ -334,9 +322,6 @@ record the approval on its own and "ubx ship <hash>" later.`,
 	}
 
 	addLedgerFlag(cmd, &ledgerFlag)
-	cmd.Flags().StringVar(&providerPath, "provider", "", "path to the provider binary (mutually exclusive with --source)")
-	cmd.Flags().StringVar(&source, "source", "", "provider source address, e.g. hashicorp/aws (mutually exclusive with --provider; requires --provider-version)")
-	cmd.Flags().StringVar(&providerVersion, "provider-version", "", "explicit provider version to acquire (required with --source)")
 	cmd.Flags().StringVar(&out, "out", "", "additionally write the full resolved proposal here (it is in .ubx/plans/ of the ledger's directory too. A ledger in a remote store has none, so this is the only copy)")
 	cmd.Flags().DurationVar(&timeout, "timeout", 120*time.Second, "timeout for provider/schema acquisition and SDK program evaluation -- one shared budget for the whole command")
 	cmd.Flags().StringArrayVar(&knownDependents, "known-dependent", nil,
@@ -350,8 +335,8 @@ record the approval on its own and "ubx ship <hash>" later.`,
 	// working invocations for no gain.
 	_ = cmd.Flags().MarkHidden("from-code")
 	cmd.Flags().BoolVar(&fullHashes, "full-hashes", false, "render every hash in full instead of the default 12-char short form")
-	cmd.Flags().BoolVar(&showDefaultsFlag, "show-defaults", false, "render the full \"AI defaults\" block regardless of [intent] show_defaults (mutually exclusive with --hide-defaults)")
-	cmd.Flags().BoolVar(&hideDefaultsFlag, "hide-defaults", false, "collapse the \"AI defaults\" block to a one-line count regardless of [intent] show_defaults (mutually exclusive with --show-defaults) -- full detail is always in the saved plan file and the recorded proposal either way")
+	cmd.Flags().BoolVar(&showDefaultsFlag, "show-defaults", false, "render the full \"AI defaults\" block, which is the default (mutually exclusive with --hide-defaults)")
+	cmd.Flags().BoolVar(&hideDefaultsFlag, "hide-defaults", false, "collapse the \"AI defaults\" block to a one-line count (mutually exclusive with --show-defaults) -- full detail is always in the saved plan file and the recorded proposal either way")
 	return cmd
 }
 
@@ -422,7 +407,7 @@ func autodetectMedium(dir string) ([]detectedMedium, error) {
 // `ubx promote`) and `ubx ship`'s own confirmation header names a plan
 // age instead of a source entirely.
 //
-// showDefaults is UBI-72's own [intent] show_defaults resolution
+// showDefaults is what --show-defaults and --hide-defaults ask for
 // (config.go's resolveShowDefaults) -- `ubx plan` passes its own resolved
 // value; `ubx promote` passes true unconditionally, since it never
 // populates Intent.Assumptions/Defaults with real AI content (no LLM in
@@ -880,4 +865,14 @@ func omittedAttributesNote(generated bool, modifies int) string {
 		return ""
 	}
 	return "attributes this program does not set are preserved, not removed: a change line shows only what it names"
+}
+
+// resolveShowDefaults is what --show-defaults and --hide-defaults ask for. Without
+// either, the defaults are shown. Both at once is refused.
+func resolveShowDefaults(cmd *cobra.Command) (bool, error) {
+	hide := cmd.Flags().Changed("hide-defaults")
+	if hide && cmd.Flags().Changed("show-defaults") {
+		return false, errors.New("--show-defaults and --hide-defaults are mutually exclusive")
+	}
+	return !hide, nil
 }

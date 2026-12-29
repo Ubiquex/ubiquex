@@ -25,8 +25,8 @@ func TestDestroy_HappyPath_ShipsAndTombstones(t *testing.T) {
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 	addr := "payments.fake_widget.old-widget"
 
+	withSettings(t, ledgerDir, "payments")
 	adoptOut, err := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_widget", "--name", "old-widget",
 		"--lookup", `{"id":"old-widget"}`,
 		"--ledger", ledgerDir,
@@ -39,7 +39,7 @@ func TestDestroy_HappyPath_ShipsAndTombstones(t *testing.T) {
 		t.Fatalf("ubx accept (adopt): %v", err)
 	}
 
-	termOut, err := planDestroy(t, env, ledgerDir, addr, "--provider", fakeProviderBinary)
+	termOut, err := planDestroy(t, env, ledgerDir, addr)
 	if err != nil {
 		t.Fatalf("plan the destroy: %v\noutput: %s", err, termOut)
 	}
@@ -48,7 +48,7 @@ func TestDestroy_HappyPath_ShipsAndTombstones(t *testing.T) {
 	}
 	hash := mustExtractPlanHash(t, ledgerDir, termOut)
 
-	shipOut, err := runUbx(t, env, "ship", hash, "--provider", fakeProviderBinary, "--ledger", ledgerDir, "--confirm-destroys", "--yes")
+	shipOut, err := runUbx(t, env, "ship", hash, "--ledger", ledgerDir, "--confirm-destroys", "--yes")
 	if err != nil {
 		t.Fatalf("ubx ship --confirm-destroys: %v\noutput: %s", err, shipOut)
 	}
@@ -74,7 +74,8 @@ func TestDestroy_MissingTarget_Refused(t *testing.T) {
 	ledgerDir := t.TempDir()
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 
-	out, err := planDestroy(t, env, ledgerDir, "payments.fake_widget.never-existed", "--provider", fakeProviderBinary)
+	withSettings(t, ledgerDir, "payments")
+	out, err := planDestroy(t, env, ledgerDir, "payments.fake_widget.never-existed")
 	requireExitCode(t, err, 2, out)
 	if !strings.Contains(err.Error(), "never recorded") {
 		t.Fatalf("expected a missing-destroy-target error, got: %v", err)
@@ -118,16 +119,17 @@ func TestDestroy_OrphanProtection_Refused(t *testing.T) {
 			},
 		},
 	})
-	planOut, err := runUbx(t, env, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger", ledgerDir)
+	withSettings(t, ledgerDir, "payments")
+	planOut, err := runUbx(t, env, "plan", intentPath, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx plan: %v\noutput: %s", err, planOut)
 	}
 	hash := mustExtractPlanHash(t, ledgerDir, planOut)
-	if _, err := runUbx(t, env, "ship", hash, "--provider", fakeProviderBinary, "--ledger", ledgerDir, "--yes"); err != nil {
+	if _, err := runUbx(t, env, "ship", hash, "--ledger", ledgerDir, "--yes"); err != nil {
 		t.Fatalf("ubx ship: %v", err)
 	}
 
-	out, err := planDestroy(t, env, ledgerDir, "payments.fake_widget.primary", "--provider", fakeProviderBinary)
+	out, err := planDestroy(t, env, ledgerDir, "payments.fake_widget.primary")
 	requireExitCode(t, err, 2, out)
 	if !strings.Contains(err.Error(), "still referenced by") {
 		t.Fatalf("expected an orphan-protection error, got: %v", err)
@@ -188,7 +190,8 @@ func TestDestroy_AsTheHelpSays(t *testing.T) {
 	intent["destroys"] = []string{addr}
 	path := filepath.Join(dir, "remove.json")
 	writeIntentFile(t, path, intent)
-	planned, err := runUbx(t, env, "plan", path, "--provider", fakeProviderBinary, "--ledger", dir)
+	withSettings(t, dir, "payments")
+	planned, err := runUbx(t, env, "plan", path, "--ledger", dir)
 	if err != nil {
 		t.Fatalf("ubx plan: %v\n%s", err, planned)
 	}
@@ -197,10 +200,10 @@ func TestDestroy_AsTheHelpSays(t *testing.T) {
 	if len(args) != 3 || args[2] != "--confirm-destroys" {
 		t.Fatalf("next is %q:\n%s", args, planned)
 	}
-	if out, err := runUbx(t, env, args[0], args[1], "--yes", "--provider", fakeProviderBinary, "--ledger", dir); err == nil || !strings.Contains(err.Error(), "pass --confirm-destroys") {
+	if out, err := runUbx(t, env, args[0], args[1], "--yes", "--ledger", dir); err == nil || !strings.Contains(err.Error(), "pass --confirm-destroys") {
 		t.Errorf("without the flag: %v\n%s", err, out)
 	}
-	out, err := runUbx(t, env, append(args, "--yes", "--provider", fakeProviderBinary, "--ledger", dir)...)
+	out, err := runUbx(t, env, append(args, "--yes", "--ledger", dir)...)
 	if err != nil || !strings.Contains(out, "1 shipped") {
 		t.Errorf("ubx ship: %v\n%s", err, out)
 	}

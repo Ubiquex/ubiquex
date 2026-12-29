@@ -12,8 +12,6 @@ import (
 	"time"
 
 	"github.com/ubiquex/ubiquex/core"
-	"github.com/ubiquex/ubiquex/core/resolver"
-	"github.com/ubiquex/ubiquex/provider"
 	"github.com/ubiquex/ubiquex/stateimport"
 )
 
@@ -22,29 +20,16 @@ import (
 // distinct set of required/optional flags -- see ubiquex-knowledge/records/retired/architecture.md's
 // "Bulk onboarding" section for the full design this implements.
 //
-// Providers/ProviderConfigs (UBI-43 session 5) is .ubx/config's own
-// [thirdparty_providers]/[provider_configs] tables, non-empty for a real
-// multi-provider stack -- when set, every enumerated resource gets its
-// provider inferred fresh by type (resolver.InferProvider) against the
-// declared set, since a tfstate-imported resource has no ledger history
-// of its own to fall back on at all (unlike cli/scanfleet.go's mixed
-// legacy/explicit Fleet case). ProviderPath/Source/ProviderVersion are
-// ignored when Providers is non-empty, mirroring cli/resolve.go's own
-// established single-vs-multi branching convention.
+// Every resource gets its provider by its type (resolver.InferProvider), since
+// one from a tfstate file has no history in the ledger that names one.
 type scanAllOptions struct {
-	TFStatePath     string
-	Stack           string
-	Propose         string
-	OutDir          string
-	Ledger          *core.Ledger
-	Config          *Config
-	ProviderPath    string
-	Source          string
-	ProviderVersion string
-	ProviderConfig  string
-	Providers       map[string]string
-	ProviderConfigs map[string]map[string]any
-	Timeout         time.Duration
+	TFStatePath string
+	Stack       string
+	Propose     string
+	OutDir      string
+	Ledger      *core.Ledger
+	Config      *Config
+	Timeout     time.Duration
 }
 
 // runScanAll is UBI-18's bulk onboarding: parses a Terraform state file
@@ -83,42 +68,14 @@ func runScanAll(ctx context.Context, out io.Writer, opts scanAllOptions) error {
 		return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --all: %w", err)}
 	}
 
-	// ubiquex-knowledge/records/retired/architecture.md's own "Bulk onboarding" section, generalized for
-	// UBI-43 session 5: a real [thirdparty_providers] table means every enumerated
-	// resource gets its provider inferred fresh by type, since a
-	// tfstate-imported resource has no ledger history to carry a recorded
-	// provider forward from at all (unlike cli/scanfleet.go's mixed legacy/
-	// explicit Fleet case) -- built eagerly, not lazily, since virtually
-	// every resource in a multi-provider walk needs it.
-	var (
-		stateReader core.StateReader
-		pool        *providerPool
-		declared    []resolver.DeclaredProvider
-		checksum    string
-	)
-	secrets := newStackSecrets(opts.Config, envSecrets{})
-	if len(opts.Providers) > 0 || hasProviderTable(opts.Config) {
-		pool, err = newProviderPool(salt, secrets, opts.Providers, opts.Config.Providers, opts.ProviderConfigs)
-		if err != nil {
-			return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --all: %w", err)}
-		}
-		defer pool.Close()
-		declared, err = declaredProvidersForInference(ctx, pool, declaredProviders(opts.Config))
-		if err != nil {
-			return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --all: %w", err)}
-		}
-	} else {
-		var path string
-		path, checksum, err = resolveProviderBinary(ctx, opts.ProviderPath, opts.Source, opts.ProviderVersion)
-		if err != nil {
-			return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --all: %w", err)}
-		}
-		client, err := provider.Launch(ctx, path, secrets)
-		if err != nil {
-			return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --all: %w", err)}
-		}
-		defer client.Close()
-		stateReader = newStateReader(client.Provider, salt, opts.Source, secrets)
+	// Every provider is started now, since most of the walk needs them.
+	readers, err := newStackReaders(opts.Config, salt, newStackSecrets(opts.Config, envSecrets{}))
+	if err != nil {
+		return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --all: %w", err)}
+	}
+	defer readers.Close()
+	if err := readers.learnTypes(ctx); err != nil {
+		return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --all: %w", err)}
 	}
 
 	// core.GenerateProposal sets each proposal's Parent from the ledger's
@@ -163,34 +120,19 @@ func runScanAll(ctx context.Context, out io.Writer, opts scanAllOptions) error {
 			continue
 		}
 
-		app := stateReader
-		providerConfig := json.RawMessage(opts.ProviderConfig)
-		providerSource := opts.Source
-		through := namedProvider(opts.Source, opts.ProviderVersion)
-		if pool != nil {
-			winner, ierr := resolver.InferProvider(declared, r.Type, nil)
-			if ierr != nil {
-				skipped["provider read failed"]++
-				fmt.Fprintf(out, "skipped: %s -- %v\n", addr, ierr)
-				continue
-			}
-			var cerr error
-			app, providerConfig, cerr = pool.Get(ctx, winner.Source, winner.Version)
-			if cerr != nil {
-				skipped["provider read failed"]++
-				fmt.Fprintf(out, "skipped: %s -- provider unavailable: %v\n", addr, cerr)
-				continue
-			}
-			providerSource, through = winner.Source, winner.Ref()
+		prov, err := readers.forResource(ctx, addr, nil)
+		if err != nil {
+			skipped["provider read failed"]++
+			fmt.Fprintf(out, "skipped: %s -- %v\n", addr, err)
+			continue
 		}
 
-		res, err := core.RunScan(ctx, app, ledger, core.ScanRequest{
-			Address:          addr,
-			ProviderConfig:   providerConfig,
-			CurrentState:     lookup,
-			ProviderChecksum: checksum,
-			ProviderSource:   providerSource,
-			Through:          through,
+		res, err := core.RunScan(ctx, prov.Reader, ledger, core.ScanRequest{
+			Address:        addr,
+			ProviderConfig: prov.Config,
+			CurrentState:   lookup,
+			ProviderSource: prov.Source,
+			Through:        prov.Through,
 		})
 		if err != nil {
 			skipped["provider read failed"]++

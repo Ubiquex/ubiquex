@@ -1,6 +1,6 @@
 // UBI-182's own real, final proof for GitHub, mirroring
 // dynamicprovider_pinned_live_test.go's own Kubernetes proof exactly: a
-// single [providers.github] pin resolves BOTH real members of the group
+// single provider github pin resolves BOTH real members of the group
 // (github resource mode, github_ds data-source mode) together, against
 // the real, live github.com/Ubiquex/ubx-schema-github release, with
 // zero schema_url network at resolution time. Checks actual type names,
@@ -30,7 +30,7 @@ func githubSchemaCacheDir(t *testing.T) string {
 	return filepath.Join(home, ".ubx", "schemas", "ubiquex", "github", "1.0.0")
 }
 
-// pinnedGithubParams is the real, ONLY [providers.github] entry a real
+// pinnedGithubParams is the real, ONLY provider github entry a real
 // stack needs -- source = "ubiquex/github" resolves to
 // github.com/Ubiquex/ubx-schema-github, version 1.0.0 is the real, live
 // GitHub Release cut by that repo's own publish.yml. No separate

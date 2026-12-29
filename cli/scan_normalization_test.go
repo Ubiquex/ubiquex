@@ -45,8 +45,8 @@ func TestScan_NullVsZeroValue_NotDrift(t *testing.T) {
 	adoptViaCLI(t, ledgerDir, "payments", "fake_iamlike_resource", "role-1",
 		`{"id":"role-1","region":null,"labels":null,"force_detach_policies":false,"inline_policy":[]}`, env)
 
+	withSettings(t, ledgerDir, "payments")
 	out, err := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_iamlike_resource", "--name", "role-1",
 		"--lookup", `{"id":"role-1","region":"eu-central-1","labels":{},"force_detach_policies":null,"inline_policy":null}`,
 		"--ledger", ledgerDir,
@@ -78,8 +78,8 @@ func TestScan_NullVsZeroValue_RealChangeStillDrifts(t *testing.T) {
 	adoptViaCLI(t, ledgerDir, "payments", "fake_iamlike_resource", "role-2",
 		`{"id":"role-2","region":null,"labels":null,"force_detach_policies":false,"inline_policy":[]}`, env)
 
+	withSettings(t, ledgerDir, "payments")
 	out, err := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_iamlike_resource", "--name", "role-2",
 		"--lookup", `{"id":"role-2","region":"eu-central-1","labels":{},"force_detach_policies":true,"inline_policy":null}`,
 		"--ledger", ledgerDir,
@@ -117,8 +117,8 @@ func TestScan_GenerateProposal_FiltersNormalizationNoise_KeepsRealChangeVisible(
 		`{"id":"role-3","region":null,"labels":null,"force_detach_policies":false,"inline_policy":[]}`, env)
 
 	proposalPath := filepath.Join(t.TempDir(), "drift.json")
+	withSettings(t, ledgerDir, "payments")
 	scanOut, err := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_iamlike_resource", "--name", "role-3",
 		"--lookup", `{"id":"role-3","region":"eu-central-1","labels":{},"force_detach_policies":true,"inline_policy":null}`,
 		"--ledger", ledgerDir, "--no-attribution",

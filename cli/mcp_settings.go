@@ -2,8 +2,6 @@ package cli
 
 import (
 	"errors"
-	"fmt"
-	"io"
 	"reflect"
 
 	"github.com/ubiquex/ubiquex/core"
@@ -19,25 +17,19 @@ type stackInCall struct {
 	Cfg *Config
 }
 
-// inCall reads the settings of st for one call from ledger, which is st's own
-// (goBy). A config file that says something else is refused, and it is read
-// again for that, so that somebody can correct it while the server runs.
+// inCall reads the settings of st for one call from ledger, which is st's own.
 func (st *servedStack) inCall(ledger *core.Ledger) (*stackInCall, error) {
-	cfg, err := goByWith(ledger, st.Name, st.file, func(string) (*ResolvedConfig, error) { return st.fileNow() })
+	cfg, err := goBy(ledger, st.Name)
 	if err != nil {
 		return nil, err
 	}
 	return &stackInCall{servedStack: st, Cfg: cfg}, nil
 }
 
-// fileNow is the config file of st as it is now.
-func (st *servedStack) fileNow() (*ResolvedConfig, error) { return st.at.file(io.Discard) }
-
 // sameProviders reports whether what one says about the providers of a stack is
 // what other says, so that what was read from them holds for both.
 func sameProviders(one, other *Config) bool {
-	return one.recorded == other.recorded && one.Provider == other.Provider &&
-		reflect.DeepEqual(one.Providers, other.Providers) &&
+	return reflect.DeepEqual(one.Providers, other.Providers) &&
 		reflect.DeepEqual(one.ThirdpartyProviders, other.ThirdpartyProviders) &&
 		reflect.DeepEqual(one.ProviderConfigs, other.ProviderConfigs)
 }
@@ -70,19 +62,14 @@ func settingsID(p *core.Proposal) string {
 }
 
 // settingsInEffect is what a person or an agent is told about p, which has
-// settings and is approved: whether st goes by them, and which config file is in
-// the way.
-func (st *servedStack) settingsInEffect(ledger *core.Ledger, p *core.Proposal) (effect, inTheWay string, err error) {
+// settings and is approved: whether the stack goes by them.
+func settingsInEffect(ledger *core.Ledger, p *core.Proposal) (string, error) {
 	newest, err := ledger.SettingsOfLedger()
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
 	if settingsID(newest) != p.ID {
-		return "Other settings have been approved since then, and ubx goes by those.", "", nil
+		return "Other settings have been approved since then, and ubx goes by those.", nil
 	}
-	file, err := st.fileNow()
-	if err != nil {
-		return settingsUsed, fmt.Sprintf("The config file can't be read, and nothing that needs the settings runs until that is corrected: %v.", err), nil
-	}
-	return settingsUsed, fileInTheWay(p, file), nil
+	return settingsUsed, nil
 }

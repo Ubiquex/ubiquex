@@ -128,27 +128,24 @@ func (s servedScope) OpenNeighbour(ctx context.Context, stack, ref string, folds
 }
 
 // nameFromLedger is the name of the stack whose ledger is at at: the one that its
-// settings give it, or else file's, or else the one that its proposals are of. It
-// is "" if nothing says. The store of another program (serverParts) can't be
-// asked, because it takes the name. There it is file's, and also after an error.
-func nameFromLedger(ctx context.Context, at ledgerPlace, file *Config, parts serverParts) (string, error) {
+// settings give it, or else the one that its proposals are of. It is "" if
+// nothing says. The store of another program (serverParts) can't be asked,
+// because it takes the name.
+func nameFromLedger(ctx context.Context, at ledgerPlace, parts serverParts) (string, error) {
 	if parts.Ledger != nil {
-		return file.Stack, nil
+		return "", nil
 	}
 	ledger, closeLedger, err := at.open(ctx)
 	if err != nil {
-		return file.Stack, err
+		return "", err
 	}
 	defer closeLedger()
 	settings, err := ledger.SettingsOfLedger()
 	if err != nil {
-		return file.Stack, err
+		return "", err
 	}
 	if settings != nil {
 		return settings.Stack, nil
-	}
-	if file.Stack != "" {
-		return file.Stack, nil
 	}
 	names, err := stacksIn(ledger)
 	if err != nil || len(names) == 0 {
@@ -164,8 +161,7 @@ func nameFromLedger(ctx context.Context, at ledgerPlace, file *Config, parts ser
 //
 // A ledger that cannot be read at all does not stop the server, as before:
 // it is reported on warnOut, and every call that opens it checks again and
-// gives the error. So is a config file that says something else than the
-// ledger's settings.
+// gives the error.
 func (s *servedStacks) checkServedLedgers(ctx context.Context, warnOut io.Writer) error {
 	names := s.names()
 	for i, name := range names {

@@ -12,9 +12,7 @@ import (
 	"time"
 
 	"github.com/ubiquex/ubiquex/core"
-	"github.com/ubiquex/ubiquex/core/resolver"
 	"github.com/ubiquex/ubiquex/discovery"
-	"github.com/ubiquex/ubiquex/provider"
 )
 
 // newDiscoveryTaggingAPI is a package-level seam (the same convention
@@ -23,29 +21,6 @@ import (
 // without touching real AWS — production always calls
 // discovery.NewTaggingAPI unchanged.
 var newDiscoveryTaggingAPI = discovery.NewTaggingAPI
-
-// newDiscoveryStateReader is a second package-level seam, the same
-// convention, for the per-resource ReadResource half of `--discover`:
-// production resolves and launches a real provider binary exactly like
-// every other single-provider command already does; a hermetic test
-// overrides this to return a hand-written fake core.StateReader instead
-// (never fakeprovider's own shared fake_widget fixture, whose schema
-// doesn't include any of discovery's own real, AWS-specific tier-table
-// types) -- full, precise control over ReadResource's own behavior per
-// adversarial scenario (a clean read, a permission-style error, a
-// not-found/deleted-since-list null read), with zero risk to the wide
-// existing fakeprovider-based test suite elsewhere in this project.
-var newDiscoveryStateReader = func(ctx context.Context, providerPath, source, providerVersion string, salt []byte, secrets *stackSecrets) (reader core.StateReader, closeReader func() error, checksum string, err error) {
-	path, checksum, err := resolveProviderBinary(ctx, providerPath, source, providerVersion)
-	if err != nil {
-		return nil, nil, "", err
-	}
-	client, err := provider.Launch(ctx, path, secrets)
-	if err != nil {
-		return nil, nil, "", err
-	}
-	return newStateReader(client.Provider, salt, source, secrets), client.Close, checksum, nil
-}
 
 // scanDiscoverOptions is `ubx scan --discover`'s own flag surface
 // (UBI-45, ubiquex-knowledge/docs/engine/discovery.md) -- enumerates real resources via the AWS
@@ -56,23 +31,17 @@ var newDiscoveryStateReader = func(ctx context.Context, providerPath, source, pr
 // GenerateProposal pipeline runScanAll already does -- a new identity
 // source, never a new proposal kind or apply path.
 type scanDiscoverOptions struct {
-	Tags            map[string][]string
-	Types           []string
-	Region          string
-	Limit           int
-	Yes             bool
-	Stack           string
-	OutDir          string
-	Ledger          *core.Ledger
-	Config          *Config
-	ProviderPath    string
-	Source          string
-	ProviderVersion string
-	ProviderConfig  string
-	Providers       map[string]string
-	ProviderConfigs map[string]map[string]any
-	Timeout         time.Duration
-	NoAttribution   bool
+	Tags          map[string][]string
+	Types         []string
+	Region        string
+	Limit         int
+	Yes           bool
+	Stack         string
+	OutDir        string
+	Ledger        *core.Ledger
+	Config        *Config
+	Timeout       time.Duration
+	NoAttribution bool
 }
 
 // runScanDiscover mirrors runScanAll's own structure closely (cli/
@@ -120,41 +89,20 @@ func runScanDiscover(ctx context.Context, out io.Writer, opts scanDiscoverOption
 		return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --discover: %w", err)}
 	}
 
-	// Same multi-provider-vs-single-provider branch runScanAll already
-	// established (ubiquex-knowledge/records/retired/architecture.md's UBI-43 amendment) -- discovery
-	// adds a new identity source only, this provider-selection machinery
-	// is completely unchanged.
-	var (
-		stateReader core.StateReader
-		pool        *providerPool
-		declared    []resolver.DeclaredProvider
-		checksum    string
-	)
+	var readers *stackReaders
 	// A provider is only ever needed if at least one discovered resource
 	// actually bridged to a lookup shape -- a --tag scope that turns up
 	// nothing adoptable at all (every resource "discovered, not yet
-	// adoptable") never launches a provider or requires --provider/
-	// --source, matching this command's own "identity only, no read
-	// unless there's something to read" posture.
+	// adoptable") never launches a provider, matching this command's own "identity only,
+	// no read unless there's something to read" posture.
 	if adoptableCount > 0 {
-		secrets := newStackSecrets(opts.Config, envSecrets{})
-		if len(opts.Providers) > 0 || hasProviderTable(opts.Config) {
-			pool, err = newProviderPool(salt, secrets, opts.Providers, opts.Config.Providers, opts.ProviderConfigs)
-			if err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --discover: %w", err)}
-			}
-			defer pool.Close()
-			declared, err = declaredProvidersForInference(ctx, pool, declaredProviders(opts.Config))
-			if err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --discover: %w", err)}
-			}
-		} else {
-			var closeReader func() error
-			stateReader, closeReader, checksum, err = newDiscoveryStateReader(ctx, opts.ProviderPath, opts.Source, opts.ProviderVersion, salt, secrets)
-			if err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --discover: %w", err)}
-			}
-			defer closeReader()
+		readers, err = newStackReaders(opts.Config, salt, newStackSecrets(opts.Config, envSecrets{}))
+		if err != nil {
+			return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --discover: %w", err)}
+		}
+		defer readers.Close()
+		if err := readers.learnTypes(ctx); err != nil {
+			return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --discover: %w", err)}
 		}
 	}
 
@@ -180,34 +128,19 @@ func runScanDiscover(ctx context.Context, out io.Writer, opts scanDiscoverOption
 		}
 		addr := core.Address{Stack: opts.Stack, Type: d.TerraformType, Name: name}
 
-		app := stateReader
-		providerConfig := json.RawMessage(opts.ProviderConfig)
-		providerSource := opts.Source
-		through := namedProvider(opts.Source, opts.ProviderVersion)
-		if pool != nil {
-			winner, ierr := resolver.InferProvider(declared, d.TerraformType, nil)
-			if ierr != nil {
-				skipped["provider read failed"]++
-				fmt.Fprintf(out, "skipped: %s -- %v\n", addr, ierr)
-				continue
-			}
-			var cerr error
-			app, providerConfig, cerr = pool.Get(ctx, winner.Source, winner.Version)
-			if cerr != nil {
-				skipped["provider read failed"]++
-				fmt.Fprintf(out, "skipped: %s -- provider unavailable: %v\n", addr, cerr)
-				continue
-			}
-			providerSource, through = winner.Source, winner.Ref()
+		prov, err := readers.forResource(ctx, addr, nil)
+		if err != nil {
+			skipped["provider read failed"]++
+			fmt.Fprintf(out, "skipped: %s -- %v\n", addr, err)
+			continue
 		}
 
-		res, err := core.RunScan(ctx, app, ledger, core.ScanRequest{
-			Address:          addr,
-			ProviderConfig:   providerConfig,
-			CurrentState:     d.Lookup,
-			ProviderChecksum: checksum,
-			ProviderSource:   providerSource,
-			Through:          through,
+		res, err := core.RunScan(ctx, prov.Reader, ledger, core.ScanRequest{
+			Address:        addr,
+			ProviderConfig: prov.Config,
+			CurrentState:   d.Lookup,
+			ProviderSource: prov.Source,
+			Through:        prov.Through,
 		})
 		if err != nil {
 			// Covers both adversarial row 3 (a specific resource's own
@@ -247,7 +180,7 @@ func runScanDiscover(ctx context.Context, out io.Writer, opts scanDiscoverOption
 		// path already uses, unchanged -- see attributeGenesis's own doc
 		// comment for the two real differences from drift attribution.
 		if !opts.NoAttribution {
-			attributeGenesis(ctx, addr, res.Observed, proposal, providerConfig, declaredSource(opts.Config, providerSource), opts.Config.K8sAudit, d.CreationVerbs)
+			attributeGenesis(ctx, addr, res.Observed, proposal, prov.Config, declaredSource(opts.Config, prov.Source), opts.Config.K8sAudit, d.CreationVerbs)
 		}
 
 		hash, err := core.Hash(proposal)

@@ -38,9 +38,9 @@ func TestResolveFromCode_SimpleCreate(t *testing.T) {
 	entryPath := filepath.Join("testdata", "sdk_resolve", "create_widget.ts")
 
 	resolvedPath := filepath.Join(ledgerDir, "resolved.json")
+	withSettings(t, ledgerDir, "payments")
 	resolveOut, err := runUbx(t, env, "resolve",
 		"--from-code", entryPath,
-		"--provider", fakeProviderBinary,
 		"--ledger", ledgerDir,
 		"--out", resolvedPath,
 	)
@@ -142,9 +142,9 @@ func TestResolveFromCode_Go_SimpleCreate(t *testing.T) {
 	entryPath := filepath.Join("testdata", "sdk_resolve_go", "create_widget.go")
 
 	resolvedPath := filepath.Join(ledgerDir, "resolved.json")
+	withSettings(t, ledgerDir, "payments")
 	resolveOut, err := runUbx(t, env, "resolve",
 		"--from-code", entryPath,
-		"--provider", fakeProviderBinary,
 		"--ledger", ledgerDir,
 		"--out", resolvedPath,
 		"--timeout", "60s",
@@ -199,9 +199,9 @@ func TestResolveFromCode_Go_MissingRequiredAttribute_Refused(t *testing.T) {
 
 	entryPath := filepath.Join("testdata", "sdk_resolve_go_missing_required", "create_widget_missing_required.go")
 
+	withSettings(t, ledgerDir, "payments")
 	resolveOut, err := runUbx(t, env, "resolve",
 		"--from-code", entryPath,
-		"--provider", fakeProviderBinary,
 		"--ledger", ledgerDir,
 		"--timeout", "60s",
 	)
@@ -236,9 +236,9 @@ func TestResolveFromCode_Py_SimpleCreate(t *testing.T) {
 	entryPath := filepath.Join("testdata", "sdk_resolve_py", "create_widget.py")
 
 	resolvedPath := filepath.Join(ledgerDir, "resolved.json")
+	withSettings(t, ledgerDir, "payments")
 	resolveOut, err := runUbx(t, env, "resolve",
 		"--from-code", entryPath,
-		"--provider", fakeProviderBinary,
 		"--ledger", ledgerDir,
 		"--out", resolvedPath,
 		"--timeout", "120s",

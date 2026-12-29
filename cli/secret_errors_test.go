@@ -63,13 +63,14 @@ func (p quotingProvider) ApplyResourceChange(_ context.Context, _ *provider.Sche
 }
 
 func TestProviderErrors_HoldNoSensitiveValue(t *testing.T) {
+	t.Setenv("UBX_SECRET_TOKEN", "hunter2-token")
 	schemas, _ := quotingProvider{}.Schema(context.Background())
 	res := schemas.Resources["fake_widget"]
 	before, after := json.RawMessage(`{"id":"i","name":"orders","secret":"old-hunter2"}`), json.RawMessage(`{"id":"i","name":"orders","secret":"new-hunter2"}`)
 	for _, diagnostic := range []bool{false, true} {
 		calls := map[string]func(app executor.Applier) error{
 			"configure": func(app executor.Applier) error {
-				return app.Configure(context.Background(), schemas.Provider, json.RawMessage(`{"region":"orders","token":"hunter2-token"}`))
+				return app.Configure(context.Background(), schemas.Provider, json.RawMessage(`{"region":"orders","token":{"$secret":{"name":"token"}}}`))
 			},
 			"read": func(app executor.Applier) error {
 				_, err := app.ReadResource(context.Background(), res, "fake_widget", before)
@@ -85,7 +86,7 @@ func TestProviderErrors_HoldNoSensitiveValue(t *testing.T) {
 			},
 		}
 		for call, do := range calls {
-			err := do(newApplier(quotingProvider{fails: call, diagnostic: diagnostic}, []byte("salt"), "", noSecrets()))
+			err := do(newApplier(quotingProvider{fails: call, diagnostic: diagnostic}, []byte("salt"), "", newStackSecrets(&Config{Secrets: []string{"token"}}, envSecrets{})))
 			if err == nil {
 				t.Fatalf("%s did not fail", call)
 			}
@@ -127,12 +128,12 @@ func TestMCP_AFailedApplysErrorsHoldNoSensitiveValue(t *testing.T) {
 		}
 	}
 	root := t.TempDir()
-	writeConfig(t, root, "stack = \"payments\"\n\n[providers.one]\nsource = \"ubiquex/one\"\n\n[secrets]\npw = { env = \"UBX_TEST_HUNTER\" }\n")
-	t.Setenv("UBX_TEST_HUNTER", "hunter2")
+	withSettings(t, root, "payments", with(own("one")), secrets("pw"))
+	t.Setenv("UBX_SECRET_PW", "hunter2")
 	h := newChangeHarnessForRoots(t, root)
 	schemas, _ := quotingProvider{}.Schema(context.Background())
 	st := h.served.byName["payments"]
-	st.schemas, st.schemasOf = []stackSchema{{Source: "one", Schemas: schemas}}, st.file.Config
+	st.schemas, st.schemasOf = []stackSchema{{Source: "one", Schemas: schemas}}, inCall(t, st).Cfg
 	id := h.planApproved(t, map[string]any{"intent": map[string]any{"summary": "add b"}, "resources": []any{
 		map[string]any{"type": "fake_widget", "name": "b", "op": "create", "config": map[string]any{"name": "orders", "secret": ref("pw")}}}})
 	h.apply(t, id)

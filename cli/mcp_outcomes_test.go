@@ -182,6 +182,9 @@ func TestMCPHistory_SaysWhatHappened(t *testing.T) {
 	out := h.history(t, map[string]any{"stack": "payments"})
 	var got []string
 	for _, e := range out.Entries {
+		if e.Kind == string(core.KindSettings) {
+			continue
+		}
 		line := e.Outcome
 		for _, r := range e.Resources {
 			line += fmt.Sprintf(" / %s %s %s", r.Op, r.Address, r.Outcome)
@@ -391,9 +394,6 @@ func TestMCPWhy_CrossStackPins(t *testing.T) {
 	pinned(networking, "networking", security, "security")
 	id := pinned(payments, "payments", networking, "networking")
 	pinned(security, "security", "", "") // moves on
-	for root, stack := range map[string]string{security: "security", networking: "networking", payments: "payments"} {
-		writeConfig(t, root, "stack = \""+stack+"\"\n")
-	}
 	ask := func(roots ...string) whyServedRecord {
 		t.Helper()
 		served, err := loadServedSet(roots, ubxParts(), &strings.Builder{})

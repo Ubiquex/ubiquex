@@ -32,8 +32,9 @@ func TestShip_AdoptionProposal_InlineAccept_RecordOnlySucceeds(t *testing.T) {
 	ledgerDir := t.TempDir()
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 
+	withSettings(t, ledgerDir, "payments")
 	scanOut, err := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary, "--type", "fake_widget", "--name", "widget-new",
+		"--type", "fake_widget", "--name", "widget-new",
 		"--lookup", `{"name":"widget-new"}`,
 		"--ledger", ledgerDir, "--no-attribution",
 	)
@@ -68,8 +69,9 @@ func TestShip_DriftAdoptProposal_AlreadyAccepted_RecordOnlySucceeds(t *testing.T
 	adoptViaCLI(t, ledgerDir, "payments", "fake_widget", "widget-drift", `{"name":"widget-drift","tags":{"env":"prod"}}`, adoptEnv)
 
 	driftEnv := []string{"FAKEPROVIDER_MODE=ok-v6", "FAKEPROVIDER_EXTRA_TAG=drift=byhand"}
+	withSettings(t, ledgerDir, "payments")
 	scanOut, err := runUbx(t, driftEnv, "scan",
-		"--provider", fakeProviderBinary, "--type", "fake_widget", "--name", "widget-drift",
+		"--type", "fake_widget", "--name", "widget-drift",
 		"--lookup", `{"name":"widget-drift","tags":{"env":"prod"}}`,
 		"--ledger", ledgerDir, "--no-attribution",
 		"--propose", "adopt", "--out", ledgerDir+"/drift.json",

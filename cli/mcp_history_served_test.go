@@ -263,7 +263,7 @@ func TestMCPHistory_HCLBlueprintFixture(t *testing.T) {
 func TestMCPHistory_NeverContactsAProvider(t *testing.T) {
 	root, _ := servedFixtureStack(t)
 	h := brokenProviderStack(t, root, "payments")
-	if out := h.history(t, map[string]any{}); len(out.Entries) != 1 {
+	if out := h.history(t, map[string]any{}); len(out.Entries) != 2 {
 		t.Fatalf("history without a reachable provider: %+v", out)
 	}
 	// The same server's schema does need the provider, which is what

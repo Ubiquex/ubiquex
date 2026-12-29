@@ -25,12 +25,11 @@ import (
 // served stack and is served only where a test says so.
 func billingStack(t *testing.T) (root string) {
 	t.Helper()
-	defer named(t, "billing")()
 	root = t.TempDir()
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 	adopt := filepath.Join(t.TempDir(), "adopt.json")
+	withSettings(t, root, "billing")
 	if _, err := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_widget", "--name", "invoice",
 		"--lookup", `{"name":"invoice-secret-name","tags":{"env":"prod"}}`,
 		"--ledger", root,
@@ -41,7 +40,7 @@ func billingStack(t *testing.T) (root string) {
 	if _, err := runUbx(t, env, "accept", adopt, "--ledger", root); err != nil {
 		t.Fatalf("billing accept: %v", err)
 	}
-	writeConfig(t, root, "stack = \"billing\"\n\n[provider]\npath = \""+fakeProviderBinary+"\"\n")
+	withSettings(t, root, "billing")
 	return root
 }
 
@@ -214,15 +213,16 @@ func TestMCP_HistoryWithAnUnservedCrossStillReadsAndVerifies(t *testing.T) {
 	intentPath := filepath.Join(t.TempDir(), "intent.json")
 	b, _ := json.Marshal(intent)
 	writeFile(t, intentPath, string(b))
-	planOut, err := runUbx(t, env, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger", payments)
+	withSettings(t, payments, "payments")
+	planOut, err := runUbx(t, env, "plan", intentPath, "--ledger", payments)
 	if err != nil {
 		t.Fatalf("ubx plan: %v\n%s", err, planOut)
 	}
 	hash := mustExtractPlanHash(t, payments, planOut)
-	if out, err := runUbx(t, env, "ship", hash, "--provider", fakeProviderBinary, "--ledger", payments, "--yes"); err != nil {
+	if out, err := runUbx(t, env, "ship", hash, "--ledger", payments, "--yes"); err != nil {
 		t.Fatalf("ubx ship: %v\n%s", err, out)
 	}
-	writeConfig(t, payments, "stack = \"payments\"\n\n[provider]\npath = \""+fakeProviderBinary+"\"\n")
+	withSettings(t, payments, "payments")
 
 	// Served alone, billing not.
 	h := newChangeHarnessFor(t, payments, "payments.fake_widget.reader")
@@ -233,8 +233,8 @@ func TestMCP_HistoryWithAnUnservedCrossStillReadsAndVerifies(t *testing.T) {
 	}
 	var hist map[string]any
 	callToolJSON(t, h.session, "history", map[string]any{"stack": "payments"}, &hist)
-	if entries, _ := hist["entries"].([]any); len(entries) != 1 {
-		t.Fatalf("history: want the one entry, got %v", hist)
+	if entries, _ := hist["entries"].([]any); len(entries) != 2 {
+		t.Fatalf("history: want the entry and the settings, got %v", hist)
 	}
 	var st stateJSON
 	callToolJSON(t, h.session, "state", map[string]any{"stack": "payments", "address": "payments.fake_widget.reader"}, &st)
@@ -249,7 +249,7 @@ func TestMCP_HistoryWithAnUnservedCrossStillReadsAndVerifies(t *testing.T) {
 // this one's.
 func TestServedStack_OwnsLedger(t *testing.T) {
 	gitRoot := t.TempDir()
-	writeConfig(t, gitRoot, "stack = \"payments\"\n")
+	withSettings(t, gitRoot, "payments")
 	remote, _ := remoteStacks(t, "orders")
 	remoteRoot := remote["orders"]
 	approveOnLoopback(t, gitRoot, "payments", "a")
@@ -321,15 +321,15 @@ func TestServedStack_OwnsLedgerWithoutItsCredentials(t *testing.T) {
 	}
 }
 
-// The exception ADR 0010 states rather than assumes: known_dependents in
-// the served stack's own .ubx/config is opened even when it is not
+// The exception ADR 0010 states rather than assumes: what a served
+// stack's own settings name as known_dependents is opened even when it is not
 // served, and only to refuse a destroy that would orphan a dependant.
 func TestMCPPlan_KnownDependentsExceptionOnlyRefusesAnOrphaningDestroy(t *testing.T) {
 	producer := t.TempDir()
 	consumer := t.TempDir()
 	target := seedShippedWidget(t, producer, "payments", "target")
 	pinAcross(t, consumer, "networking", producer, target)
-	writeConfig(t, producer, "stack = \"payments\"\nknown_dependents = [\""+consumer+"\"]\n\n[provider]\npath = \""+fakeProviderBinary+"\"\n")
+	recordSettings(t, core.Open(producer), "payments", func(s *core.StackSettings) { s.KnownDependents = []string{consumer} })
 	t.Setenv("FAKEPROVIDER_MODE", "ok-v6")
 
 	consumerBefore := snapshot(t, consumer)

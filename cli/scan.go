@@ -13,38 +13,32 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/ubiquex/ubiquex/core"
-	"github.com/ubiquex/ubiquex/core/resolver"
 	"github.com/ubiquex/ubiquex/discovery"
-	"github.com/ubiquex/ubiquex/provider"
 )
 
 func newScanCmd() *cobra.Command {
 	var (
-		providerPath    string
-		source          string
-		providerVersion string
-		resourceType    string
-		resourceName    string
-		lookup          string
-		providerConfig  string
-		ledgerFlag      string
-		out             string
-		timeout         time.Duration
-		noAttribution   bool
-		propose         string
-		all             bool
-		tfstatePath     string
-		outDir          string
-		jsonOut         bool
-		discover        bool
-		tagFlags        []string
-		discoverTypes   []string
-		region          string
-		limit           int
-		yes             bool
-		suggestStacks   bool
-		stackTag        string
-		fullHashes      bool
+		resourceType  string
+		resourceName  string
+		lookup        string
+		ledgerFlag    string
+		out           string
+		timeout       time.Duration
+		noAttribution bool
+		propose       string
+		all           bool
+		tfstatePath   string
+		outDir        string
+		jsonOut       bool
+		discover      bool
+		tagFlags      []string
+		discoverTypes []string
+		region        string
+		limit         int
+		yes           bool
+		suggestStacks bool
+		stackTag      string
+		fullHashes    bool
 	)
 
 	cmd := &cobra.Command{
@@ -101,10 +95,6 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan: --json is only supported for a single-resource scan, not --all")}
 			}
 
-			file, err := LoadConfigResolved(cmd.ErrOrStderr())
-			if err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan: %w", err)}
-			}
 			if suggestStacks && discover {
 				// For somebody who has no stack yet: it needs neither a
 				// ledger nor a provider.
@@ -117,19 +107,12 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 				return runScanSuggestStacks(ctx, cmd.OutOrStdout(), scanDiscoverOptions{Tags: tags, Types: discoverTypes, Region: region}, stackTag)
 			}
 
-			at, ledger, closeLedger, cfg, err := openStack(cmd.Context(), cmd, ledgerFlag, "", file)
+			at, ledger, closeLedger, cfg, err := openStack(cmd.Context(), cmd, ledgerFlag, "")
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan: %w", err)}
 			}
 			defer closeLedger()
-			stack, err := stackOf(ledger, at, cfg)
-			if err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan: %w", err)}
-			}
-			applyProviderDefaults(cmd, &providerPath, &source, &providerVersion, cfg)
-			if err := applyProviderConfigDefault(cmd, &providerConfig, cfg); err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan: %w", err)}
-			}
+			stack := cfg.Stack
 
 			if all {
 				if cmd.Flags().Changed("type") || cmd.Flags().Changed("name") || cmd.Flags().Changed("lookup") {
@@ -139,25 +122,16 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 				if tfstatePath == "" {
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --all requires --tfstate")}
 				}
-				if len(cfg.ThirdpartyProviders) > 0 {
-					warnIfLegacyProviderFlagsGiven(cmd, cfg)
-				}
 				ctx, cancel := context.WithTimeout(cmd.Context(), timeout)
 				defer cancel()
 				return runScanAll(ctx, cmd.OutOrStdout(), scanAllOptions{
-					TFStatePath:     tfstatePath,
-					Stack:           stack,
-					Propose:         propose,
-					OutDir:          outDir,
-					Ledger:          ledger,
-					Config:          cfg,
-					ProviderPath:    providerPath,
-					Source:          source,
-					ProviderVersion: providerVersion,
-					ProviderConfig:  providerConfig,
-					Providers:       cfg.ThirdpartyProviders,
-					ProviderConfigs: cfg.ProviderConfigs,
-					Timeout:         timeout,
+					TFStatePath: tfstatePath,
+					Stack:       stack,
+					Propose:     propose,
+					OutDir:      outDir,
+					Ledger:      ledger,
+					Config:      cfg,
+					Timeout:     timeout,
 				})
 			}
 
@@ -171,35 +145,26 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 				if err != nil {
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --discover: %w", err)}
 				}
-				if len(cfg.ThirdpartyProviders) > 0 {
-					warnIfLegacyProviderFlagsGiven(cmd, cfg)
-				}
 				ctx, cancel := context.WithTimeout(cmd.Context(), timeout)
 				defer cancel()
 				opts := scanDiscoverOptions{
-					Tags:            tags,
-					Types:           discoverTypes,
-					Region:          region,
-					Limit:           limit,
-					Yes:             yes,
-					Stack:           stack,
-					OutDir:          outDir,
-					Ledger:          ledger,
-					Config:          cfg,
-					ProviderPath:    providerPath,
-					Source:          source,
-					ProviderVersion: providerVersion,
-					ProviderConfig:  providerConfig,
-					Providers:       cfg.ThirdpartyProviders,
-					ProviderConfigs: cfg.ProviderConfigs,
-					Timeout:         timeout,
-					NoAttribution:   noAttribution,
+					Tags:          tags,
+					Types:         discoverTypes,
+					Region:        region,
+					Limit:         limit,
+					Yes:           yes,
+					Stack:         stack,
+					OutDir:        outDir,
+					Ledger:        ledger,
+					Config:        cfg,
+					Timeout:       timeout,
+					NoAttribution: noAttribution,
 				}
 				return runScanDiscover(ctx, cmd.OutOrStdout(), opts)
 			}
 
 			look := func(one core.Address, lookup json.RawMessage) scanLook {
-				return scanLook{stack: stack, cfg: withProviderFlags(cfg, providerPath, source, providerVersion), providerConfig: providerConfig,
+				return scanLook{stack: stack, cfg: cfg,
 					timeout: timeout, noAttribution: noAttribution, json: jsonOut, one: one, lookup: lookup}
 			}
 
@@ -222,15 +187,12 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 				}
 				ctx, cancel := context.WithTimeout(cmd.Context(), timeout)
 				defer cancel()
-				if len(cfg.ThirdpartyProviders) > 0 {
-					warnIfLegacyProviderFlagsGiven(cmd, cfg)
-				}
 				st := newStylerFull(cmd, fullHashes)
 				if looks {
 					return look(core.Address{}, nil).run(cmd, st, ledger)
 				}
 				defer warnRecordedInClear(cmd.ErrOrStderr(), ledger)
-				return runScanFleet(ctx, cmd.OutOrStdout(), st, ledger, at, stack, propose, noAttribution, cfg, providerPath, source, providerVersion, providerConfig)
+				return runScanFleet(ctx, cmd.OutOrStdout(), st, ledger, at, stack, propose, noAttribution, cfg)
 			}
 			if resourceType == "" || resourceName == "" {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan stack %s: pass both --type and --name to scan one resource, or neither to scan every resource this stack's ledger already tracks", stack)}
@@ -249,9 +211,6 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 					if out != "" || outDir != "" {
 						return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan %s: --out is for a proposal, and without --propose this scan makes none", addr)}
 					}
-					if hasProviderTable(cfg) {
-						warnIfLegacyProviderFlagsGiven(cmd, cfg)
-					}
 					var given json.RawMessage
 					if cmd.Flags().Changed("lookup") {
 						given = json.RawMessage(lookup)
@@ -265,90 +224,14 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan %s: %w", addr, err)}
 			}
 
-			// UBI-49 finding #4: single-resource scan used to resolve a
-			// provider ONLY through the legacy singular --provider/--source
-			// flags/[provider] config, even on a stack whose real authority
-			// is a provider table (the same table --all/--discover/ship/
-			// status already honor) -- unreadable there without falling
-			// back to flags the stack doesn't otherwise need. When a table
-			// is declared, infer which provider owns resourceType instead of
-			// taking the legacy path.
-			//
-			// That fix read [thirdparty_providers] only, and went on reading
-			// only it after ccd8b8d3 split the table in two, so a stack
-			// declaring nothing but [providers] was invisible to it: the
-			// same unfinished migration that left `ubx ship` unable to use a
-			// dynamic provider, in a differently-shaped place. ship's half
-			// was one condition, because ship already built a pool. This one
-			// was structural -- there was no pool here at all, just a single
-			// acquire-and-launch, and a dynamic provider is not acquired
-			// from a registry, so no condition could have reached it.
-			//
-			// It now goes through exactly the mechanism the five commands
-			// swept by d2d235ac already use: a pool, declaredProvidersForInference
-			// to launch each declared provider and read its schema, and
-			// resolver.InferProvider to pick the owner. Both kinds of table
-			// entry route through pool.Get, which dispatches on the key
-			// itself, so neither is a special case here.
-			var reader core.StateReader
-			var through *core.ProviderRef
-			var checksum string
-
-			secrets := newStackSecrets(cfg, envSecrets{})
-			if hasProviderTable(cfg) {
-				warnIfLegacyProviderFlagsGiven(cmd, cfg)
-				pool, perr := newProviderPool(salt, secrets, cfg.ThirdpartyProviders, cfg.Providers, cfg.ProviderConfigs)
-				if perr != nil {
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan %s: %w", addr, perr)}
-				}
-				defer pool.Close()
-
-				declared, derr := declaredProvidersForInference(ctx, pool, declaredProviders(cfg))
-				if derr != nil {
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan %s: %w", addr, derr)}
-				}
-				winner, ierr := resolver.InferProvider(declared, resourceType, nil)
-				if ierr != nil {
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan %s: %w", addr, ierr)}
-				}
-
-				app, poolConfig, gerr := pool.Get(ctx, winner.Source, winner.Version)
-				if gerr != nil {
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan %s: %w", addr, gerr)}
-				}
-				// The pool hands back an executor.Applier, and the concrete
-				// value behind it is stateReaderAdapter -- the identical
-				// struct newStateReader builds, since it implements the read
-				// and apply surfaces both. The assertion is the seam between
-				// those two views of one object, not a conversion.
-				sr, ok := app.(core.StateReader)
-				if !ok {
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan %s: provider %q cannot read state", addr, winner.Source)}
-				}
-				reader = sr
-				source, through = winner.Source, winner.Ref()
-				providerVersion = winner.Version
-				providerPath = ""
-				if !cmd.Flags().Changed("provider-config") && len(poolConfig) > 0 {
-					providerConfig = string(poolConfig)
-				}
-				// checksum stays empty, matching resolveProviderBinary's own
-				// answer for a direct --provider path: nothing was acquired
-				// from a registry, so there is no release digest to attribute.
-				// Recording a made-up one would be worse than recording none.
-			} else {
-				path, ck, rerr := resolveProviderBinary(ctx, providerPath, source, providerVersion)
-				if rerr != nil {
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan %s: %w", addr, rerr)}
-				}
-				client, lerr := provider.Launch(ctx, path, secrets)
-				if lerr != nil {
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan %s: %w", addr, lerr)}
-				}
-				defer client.Close()
-				reader = newStateReader(client.Provider, salt, source, secrets)
-				checksum = ck
-				through = namedProvider(source, providerVersion)
+			readers, err := newStackReaders(cfg, salt, newStackSecrets(cfg, envSecrets{}))
+			if err != nil {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan %s: %w", addr, err)}
+			}
+			defer readers.Close()
+			prov, err := readers.forResource(ctx, addr, nil)
+			if err != nil {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan %s: %w", addr, err)}
 			}
 
 			// UBI-49 finding #5: an already-tracked address's own recorded
@@ -366,13 +249,12 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 				}
 			}
 
-			res, err := core.RunScan(ctx, reader, ledger, core.ScanRequest{
-				Address:          addr,
-				ProviderConfig:   json.RawMessage(providerConfig),
-				CurrentState:     currentState,
-				ProviderChecksum: checksum,
-				ProviderSource:   source,
-				Through:          through,
+			res, err := core.RunScan(ctx, prov.Reader, ledger, core.ScanRequest{
+				Address:        addr,
+				ProviderConfig: prov.Config,
+				CurrentState:   currentState,
+				ProviderSource: prov.Source,
+				Through:        prov.Through,
 			})
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: err}
@@ -462,7 +344,7 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 				}
 			}
 			if adoptProposal != nil && !noAttribution {
-				attributeDrift(ctx, ledger, addr, res, adoptProposal, json.RawMessage(providerConfig), declaredSource(cfg, source), cfg.K8sAudit)
+				attributeDrift(ctx, ledger, addr, res, adoptProposal, prov.Config, declaredSource(cfg, prov.Source), cfg.K8sAudit)
 			}
 			kindLabel := "new"
 			if res.Outcome == core.ScanDrifted {
@@ -547,13 +429,9 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 		},
 	}
 
-	cmd.Flags().StringVar(&providerPath, "provider", "", "path to the provider binary (mutually exclusive with --source)")
-	cmd.Flags().StringVar(&source, "source", "", "provider source address, e.g. hashicorp/aws (mutually exclusive with --provider; requires --provider-version)")
-	cmd.Flags().StringVar(&providerVersion, "provider-version", "", "explicit provider version to acquire, e.g. 6.54.0 (required with --source; no \"latest\" resolution)")
 	cmd.Flags().StringVar(&resourceType, "type", "", "resource type, e.g. aws_s3_bucket -- pass both --type and --name to scan one resource, or neither to walk every resource this stack's ledger already tracks")
 	cmd.Flags().StringVar(&resourceName, "name", "", "resource name within the stack -- pass both --type and --name to scan one resource, or neither to walk every resource this stack's ledger already tracks")
 	cmd.Flags().StringVar(&lookup, "lookup", "{}", "JSON object identifying the resource to the provider -- the attributes vary by resource type and are frequently not \"id\" (an aws_sqs_queue is identified by queue_url); if the shape is wrong, the error names what this provider expects")
-	cmd.Flags().StringVar(&providerConfig, "provider-config", "{}", "JSON object configuring the provider (e.g. {\"region\":\"us-east-1\"})")
 	addLedgerFlag(cmd, &ledgerFlag)
 	cmd.Flags().StringVar(&out, "out", "", "write the generated proposal here too (a single resource only, with --propose or for one to adopt; use --out-dir with --all)")
 	cmd.Flags().DurationVar(&timeout, "timeout", 60*time.Second, "overall timeout for the scan (or the whole --all walk)")

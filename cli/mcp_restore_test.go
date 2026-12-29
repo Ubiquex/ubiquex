@@ -481,18 +481,14 @@ func TestPlanRestore_RefusesWhatItCannotSend(t *testing.T) {
 		t.Fatal(head, err)
 	}
 	vaultApplied(t, h, destroyed("b", "c"))
-	raw, err := os.ReadFile(filepath.Join(h.root, ".ubx", "config"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeConfig(t, h.root, strings.Replace(string(raw), "other = {", "renamed = {", 1))
+	recordSettings(t, core.Open(h.root), "payments", secrets("db_password", "renamed"))
 	h = newChangeHarnessFor(t, h.root, "")
 	msg := h.restoreError(t, head)
 	saysAll(t, "the refusal", msg, []string{
 		vaultAddr + ": one.token (the ledger has no secret for it)",
 		vaultAddr + ": settings (it was set from other, which the stack does not declare)",
 		"payments.fake_vault.c: password (it was set from other, which the stack does not declare)",
-		"It declares: db_password, renamed",
+		"The stack's settings name: db_password, renamed",
 	})
 	if strings.Contains(msg, vaultAddr+": password") {
 		t.Errorf("the password can be sent: %s", msg)
@@ -530,11 +526,7 @@ func TestPlanRestore_SecretLeftAsItIs(t *testing.T) {
 	h := vaultStack(t)
 	created := vaultApplied(t, h, change("add b", vault("create", obj{"note": "one", "password": ref("db_password"), "one": obj{"label": "l", "token": ref("other")}})))
 	vaultApplied(t, h, change("change b", vault("modify", obj{"note": "two", "password": ref("db_password"), "one": obj{"label": "l", "token": ref("other")}})))
-	raw, err := os.ReadFile(filepath.Join(h.root, ".ubx", "config"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeConfig(t, h.root, strings.Replace(string(raw), "other = {", "renamed = {", 1))
+	recordSettings(t, core.Open(h.root), "payments", secrets("db_password", "renamed"))
 	h = newChangeHarnessFor(t, h.root, vaultAddr)
 	p := h.restored(t, created)
 	saysAll(t, "the page", p.Render, []string{"password", `unchanged`})
@@ -798,6 +790,9 @@ func TestPlanRestore_WhyAndHistorySayWhatItWas(t *testing.T) {
 	says("the resource", h.why(t, obj{"subject": vaultAddr}).Records[0].Sources)
 	got := map[string]string{}
 	for _, e := range h.history(t, obj{}).Entries {
+		if e.Kind == string(core.KindSettings) {
+			continue
+		}
 		got[e.ID] = e.Restored
 	}
 	if want := (map[string]string{created: "", modified: "", p.ProposalHash: created}); !maps.Equal(got, want) {

@@ -67,7 +67,6 @@ func runTerraform(t *testing.T, dir string, args ...string) string {
 // touched.
 func TestScanAll_LiveEndToEnd(t *testing.T) {
 	requireAttributionLive(t)
-	providerPath := realAWSProviderPathForAttribution(t)
 
 	if _, err := exec.LookPath("terraform"); err != nil {
 		t.Skip("skipping: terraform binary not found on PATH (used only as a test-fixture generator here)")
@@ -94,12 +93,11 @@ func TestScanAll_LiveEndToEnd(t *testing.T) {
 	}
 
 	ledgerDir := t.TempDir()
+	withLiveAWS(t, ledgerDir)
 	outDir := filepath.Join(t.TempDir(), "proposals")
 
 	onboardOut, err := runUbx(t, nil, "scan", "--all",
 		"--tfstate", statePath,
-		"--provider", providerPath,
-		"--provider-config", `{"region":"us-east-1"}`,
 		"--ledger", ledgerDir,
 		"--out-dir", outDir,
 	)
@@ -125,7 +123,6 @@ func TestScanAll_LiveEndToEnd(t *testing.T) {
 
 	scanOut, err := runUbx(t, nil, "scan",
 		"--ledger", ledgerDir,
-		"--provider", providerPath, "--provider-config", `{"region":"us-east-1"}`,
 	)
 	if err != nil {
 		t.Fatalf("ubx scan (expected clean): %v\noutput: %s", err, scanOut)

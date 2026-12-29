@@ -22,7 +22,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -42,7 +41,7 @@ import (
 const (
 	serveFlagName  = "serve"
 	serveFlagUsage = "the ledger of a stack for this server to serve, as a directory or as the address of a remote store; repeatable. " +
-		"The stack has its name from its ledger, or else from stack in its .ubx/config. " +
+		"The stack has its name from its ledger. " +
 		"A place with nothing in it is a new stack. It gets its name from the first plan of its settings, or here, as <name>=<directory or address>, which several new ones need. " +
 		"Without --serve, the ledger that " + ledgerVariable + " names, or else the working directory, if it holds .ubx/. " +
 		"Every tool sees only the served stacks: none takes a path, and a $cross or cross-stack pin outside them is refused. " +
@@ -112,10 +111,9 @@ A human can also decline a plan there and say why. The server remembers that in 
 agent when it calls apply or why, and writes nothing about it to the ledger.
 
 The served stacks are the ledgers named with --serve (repeatable), each a directory or the address of a
-remote store, as stacks returns it. A stack has its name from the settings in its ledger, or else from
-stack = "<name>" in its .ubx/config, or else from the proposals in its ledger. Without --serve the server
-serves one stack: the one whose ledger UBX_LEDGER names, or else the one in its own working directory, if
-that holds .ubx/. Only that directory counts, with no walk upward to a parent. Started anywhere else, it
+remote store, as stacks returns it. A stack has its name from the settings in its ledger, or else from the
+proposals there. Without --serve the server serves one stack: the one whose ledger UBX_LEDGER names, or
+else the one in its own working directory, if that holds .ubx/. Only that directory counts, with no walk upward to a parent. Started anywhere else, it
 exits non-zero before the MCP handshake and says why. The approval page always starts.
 
 To start a new stack, make a directory and name it, or name a place in a remote store that has nothing:
@@ -158,16 +156,11 @@ assistant does on a human's behalf mid-conversation. apply ships only what the l
 a human accepted; the approval page, not any tool, appends acceptances.
 
 No tool takes a path to a stack. A stack's settings are its providers, the names of its secrets, its
-known dependents and where its Kubernetes audit log is. They come from its ledger, and each call reads
+known dependents and where its Kubernetes audit log is. They are in its ledger and nowhere else, and each call reads
 them there: settings that a human approves count from the next call on, without a restart, and a call
 goes by the same ones from its beginning to its end. apply reads them once no other apply can run.
-A stack whose ledger is in a directory and has no settings has them from its .ubx/config, cascading
-upward from that directory as it does from cwd for every other ubx command. So a call against one stack
-never inherits another stack's providers. A ledger in a remote store has no config file.
-
-A stack whose ledger has its settings needs no config file. If one says something else than the
-settings, the server starts and says so on stderr, and schema, plan, apply, scan and the approval page
-refuse to work until the file is corrected. That needs no restart.
+A ledger without settings, as an older ubx left it, still has its history and its state. schema, scan and
+every plan but the one for its settings wait until those are approved.
 
 The value of a secret in the settings comes from this server's environment, from UBX_SECRET_<NAME>.
 
@@ -248,6 +241,9 @@ func newMCPServer(served *servedStacks, channel approval.Channel) *mcp.Server {
 	return server
 }
 
+// userHomeDir is os.UserHomeDir but in tests.
+var userHomeDir = os.UserHomeDir
+
 // expandTilde resolves a leading "~/" (or a bare "~") in where a ledger is
 // against ubx's own home directory.
 //
@@ -261,7 +257,7 @@ func newMCPServer(served *servedStacks, channel approval.Channel) *mcp.Server {
 // home is not portably available here, and a wrong guess produces a
 // real-looking absolute path.
 //
-// Resolved through userHomeDir, the package var (configcascade.go), not
+// Resolved through userHomeDir, the package var, not
 // a bare os.UserHomeDir call, so tests point it at a scratch directory
 // instead of depending on the host's own $HOME.
 func expandTilde(p string) (string, error) {
@@ -291,47 +287,29 @@ func expandTilde(p string) (string, error) {
 // new stack, and every tool says so (mcp_new_stack.go).
 //
 // Absolute, because it is what a $cross target is compared against
-// (servedStacks.ledgerScope), and because the search for a config file goes
-// upward from it.
-//
-// bare is that it has no .ubx/, as an address never has. checkNewRoot refuses a
-// directory that has the entries of a ledger and not its head.
-func resolveServed(v string) (at ledgerPlace, bare bool, err error) {
-	if at, err = placeOf(v); err != nil || at.remote() {
-		return at, true, err
+// (servedStacks.ledgerScope). checkNewRoot refuses a directory that has the
+// entries of a ledger and not its head.
+func resolveServed(v string) (ledgerPlace, error) {
+	at, err := placeOf(v)
+	if err != nil || at.remote() {
+		return at, err
 	}
 	dir, err := filepath.Abs(at.dir)
 	if err != nil {
-		return at, false, fmt.Errorf("resolve %q: %w", at.dir, err)
+		return at, fmt.Errorf("resolve %q: %w", at.dir, err)
 	}
 	at.dir = dir
-	info, statErr := os.Stat(filepath.Join(dir, ".ubx"))
-	if statErr == nil && info.IsDir() {
-		return at, false, nil
-	}
-	info, err = os.Stat(dir)
+	info, err := os.Stat(dir)
 	if errors.Is(err, os.ErrNotExist) {
-		return at, false, fmt.Errorf("%s does not exist. For a new stack, make the directory first; otherwise check the path", dir)
+		return at, fmt.Errorf("%s does not exist. For a new stack, make the directory first; otherwise check the path", dir)
 	}
 	if err != nil {
-		return at, false, err
+		return at, err
 	}
 	if !info.IsDir() {
-		return at, false, fmt.Errorf("%s is not a directory", dir)
+		return at, fmt.Errorf("%s is not a directory", dir)
 	}
-	return at, true, nil
-}
-
-// providerConfigJSON marshals a .ubx/config [provider_config] table
-// (map[string]any, the same shape applyProviderConfigDefault marshals
-// for the CLI) to the JSON string --provider-config/provider_config
-// already takes.
-func providerConfigJSON(m map[string]any) (string, error) {
-	b, err := json.Marshal(m)
-	if err != nil {
-		return "", fmt.Errorf("marshal provider_config: %w", err)
-	}
-	return string(b), nil
+	return at, nil
 }
 
 // Every tool handler returns `any` as its output type, not the concrete

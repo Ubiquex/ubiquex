@@ -65,8 +65,8 @@ func TestResolveAcceptShip_NumericConfig_SurvivesEncodeUnchanged(t *testing.T) {
 	})
 
 	resolvedPath := filepath.Join(ledgerDir, "resolved.json")
+	withSettings(t, ledgerDir, "payments")
 	resolveOut, err := runUbx(t, env, "resolve", intentPath,
-		"--provider", fakeProviderBinary,
 		"--ledger", ledgerDir,
 		"--out", resolvedPath,
 	)
@@ -90,7 +90,6 @@ func TestResolveAcceptShip_NumericConfig_SurvivesEncodeUnchanged(t *testing.T) {
 
 	stderrCapture := captureStderr(t, func() {
 		shipOut, err := runUbx(t, env, "ship", changeID,
-			"--provider", fakeProviderBinary,
 			"--ledger", ledgerDir,
 		)
 		if err != nil {

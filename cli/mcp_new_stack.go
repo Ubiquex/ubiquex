@@ -15,7 +15,7 @@ import (
 )
 
 // How a stack begins (UBI-383). A stack is new as long as its ledger has nothing
-// in it and no config file names a provider. Then plan takes only settings for
+// in it. Then plan takes only settings for
 // it, and every other tool says that they come first. Nothing is written to its
 // directory, or its store, before a human has approved them.
 //
@@ -25,8 +25,7 @@ import (
 
 // unnamedRoot is where a served stack is that has no name yet.
 type unnamedRoot struct {
-	at   ledgerPlace
-	file *ResolvedConfig
+	at ledgerPlace
 
 	// called is the stack under the name that the newest plan gives it, or nil.
 	// Only that plan's name can still be approved: another one takes its place.
@@ -66,7 +65,7 @@ func (s *servedStacks) settle(ctx context.Context) error {
 		return nil
 	}
 	at, st := s.unnamed.at, s.unnamed.called
-	name, err := nameFromLedger(ctx, at, s.unnamed.file.Config, s.parts)
+	name, err := nameFromLedger(ctx, at, s.parts)
 	if err != nil {
 		return fmt.Errorf("the ledger at %s could not be asked for the name of its stack: %w", at, err)
 	}
@@ -82,7 +81,7 @@ func (s *servedStacks) settle(ctx context.Context) error {
 				return err
 			}
 		}
-		st = &servedStack{Name: name, at: at, file: s.unnamed.file, set: s}
+		st = &servedStack{Name: name, at: at, set: s}
 	}
 	s.byName[name], s.unnamed = st, nil
 	return nil
@@ -147,8 +146,7 @@ func (st *servedStack) dropPlans(ctx context.Context) ([]string, error) {
 	return waiting, nil
 }
 
-// isNew reports whether st has nothing in its ledger and nowhere else what it
-// is. A ledger that can't be read is not new: whatever opens it next says why.
+// isNew reports whether st has nothing in its ledger. A ledger that can't be read is not new: whatever opens it next says why.
 func (st *servedStack) isNew(ctx context.Context) bool {
 	if st.begun.Load() {
 		return false
@@ -162,15 +160,10 @@ func (st *servedStack) isNew(ctx context.Context) bool {
 	if err != nil {
 		return false
 	}
-	begun := head != "" || !st.bare && namesProvider(st.file.Config)
-	if begun {
+	if head != "" {
 		st.begun.Store(true)
 	}
-	return !begun
-}
-
-func namesProvider(cfg *Config) bool {
-	return cfg.Provider.Path != "" || cfg.Provider.Source != "" || len(resolveProviderPrecedence(cfg)) > 0
+	return head == ""
 }
 
 // newStackSays is what every tool says of a new stack, and stacks too. name is
@@ -261,7 +254,7 @@ func (s *servedStacks) getForPlan(ctx context.Context, name string, settings boo
 	if err := checkNewStackName(name); err != nil {
 		return nil, err
 	}
-	return &servedStack{Name: name, at: unnamed.at, file: unnamed.file, set: s, gotName: true, bare: true}, nil
+	return &servedStack{Name: name, at: unnamed.at, set: s, gotName: true}, nil
 }
 
 // getForApply is get for apply, which waits for the answer to the plan of a new

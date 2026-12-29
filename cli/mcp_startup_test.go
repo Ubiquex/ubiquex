@@ -19,7 +19,7 @@ import (
 
 func TestMCPStartup_UbxRootWithoutServeServesThatStack(t *testing.T) {
 	root, _ := servedFixtureStack(t)
-	withConfigSearchDir(t, root)
+	t.Chdir(root)
 
 	var errOut bytes.Buffer
 	served, page, err := startServing(nil, "127.0.0.1:0", &errOut)
@@ -44,7 +44,7 @@ func TestMCPStartup_NoWalkUpwardFromASubdirectory(t *testing.T) {
 	if err := os.MkdirAll(sub, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	withConfigSearchDir(t, sub)
+	t.Chdir(sub)
 	if _, _, err := startServing(nil, "127.0.0.1:0", &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "which holds no stack") {
 		t.Fatalf("a directory inside a ubx root must not serve the root above it: got %v", err)
 	}
@@ -55,7 +55,7 @@ func TestMCPStartup_NoWalkUpwardFromASubdirectory(t *testing.T) {
 func TestMCPStartup_TheVariable(t *testing.T) {
 	here := t.TempDir()
 	recordSettings(t, core.Open(here), "here")
-	withConfigSearchDir(t, here)
+	t.Chdir(here)
 	address, _ := remoteStoreFixture(t)
 	recordSettings(t, openAt(t, address), "payments")
 	web := t.TempDir()
@@ -90,7 +90,7 @@ func TestMCPStartup_TheVariable(t *testing.T) {
 
 func TestMCPStartup_OutsideAUbxRootExitsNonZeroBeforeTheHandshake(t *testing.T) {
 	dir := t.TempDir()
-	withConfigSearchDir(t, dir)
+	t.Chdir(dir)
 
 	out, err := runUbx(t, nil, "mcp")
 	if err == nil {

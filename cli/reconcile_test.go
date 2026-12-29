@@ -301,7 +301,6 @@ func TestReconcile_ChangedAgain(t *testing.T) {
 	for _, action := range []string{"keep", "undo"} {
 		t.Run(action, func(t *testing.T) {
 			h := vaultStack(t)
-			withConfigSearchDir(t, h.root)
 			vaultApplied(t, h, change("add b", vault("create", obj{"note": "one"})))
 			setInAPI(t, "note", "somebody's")
 			p := h.reconcile(t, action)
@@ -316,7 +315,7 @@ func TestReconcile_ChangedAgain(t *testing.T) {
 			if strings.Contains(body, "another&#39;s") {
 				t.Errorf("the page shows the value:\n%s", body)
 			}
-			for _, cmd := range [][]string{{"accept", p.ProposalHash}, {"ship", p.ProposalHash, "--yes", "--provider", fakeProviderBinary}} {
+			for _, cmd := range [][]string{{"accept", p.ProposalHash}, {"ship", p.ProposalHash, "--yes"}} {
 				out, err := runUbx(t, nil, append(cmd, "--ledger", h.root)...)
 				if err == nil {
 					t.Errorf("ubx %s took it", cmd[0])
@@ -355,7 +354,6 @@ func TestReconcile_ApprovalWaitsForAnApply(t *testing.T) {
 	for _, action := range []string{"keep", "undo", "gone"} {
 		t.Run(action, func(t *testing.T) {
 			h := vaultStack(t)
-			withConfigSearchDir(t, h.root)
 			vaultApplied(t, h, change("add b", vault("create", obj{"note": "one"})))
 			if action == "gone" {
 				removeInAPI(t, "b")
@@ -373,7 +371,7 @@ func TestReconcile_ApprovalWaitsForAnApply(t *testing.T) {
 				t.Errorf("the page answered %d", status)
 			}
 			saysAll(t, "the page", body, []string{"An apply is running", "Nothing was recorded", "approve again when it has ended"})
-			for _, cmd := range [][]string{{"accept", p.ProposalHash}, {"ship", p.ProposalHash, "--yes", "--provider", fakeProviderBinary}} {
+			for _, cmd := range [][]string{{"accept", p.ProposalHash}, {"ship", p.ProposalHash, "--yes"}} {
 				out, err := runUbx(t, nil, append(cmd, "--ledger", h.root, "--confirm-destroys")...)
 				if err == nil {
 					t.Errorf("ubx %s took it", cmd[0])
@@ -486,7 +484,7 @@ func TestReconcile_Sensitive(t *testing.T) {
 
 	t.Run("undo with a secret the stack does not declare any more", func(t *testing.T) {
 		h := setUp(t)
-		writeConfig(t, h.root, "stack = \"payments\"\n\n[provider]\npath = \""+fakeProviderBinary+"\"\n")
+		recordSettings(t, core.Open(h.root), "payments")
 		h = newChangeHarnessFor(t, h.root, vaultAddr)
 		saysAll(t, "undo", h.reconcileError(t, vaultAddr, "undo"), []string{"db_password", "action keep"})
 	})
@@ -636,7 +634,6 @@ func TestReconcile_GoneIsKept(t *testing.T) {
 // by a plan that was to record it as gone.
 func TestReconcile_GoneAndBack(t *testing.T) {
 	h := vaultStack(t)
-	withConfigSearchDir(t, h.root)
 	vaultApplied(t, h, change("add b", vault("create", obj{"note": "one"})))
 	was := inAPI(t)
 	back := func() {
@@ -663,7 +660,7 @@ func TestReconcile_GoneAndBack(t *testing.T) {
 		t.Error("it was touched")
 	}
 	saysAll(t, "apply", lastError([]*core.ApplyRecord{out.ApplyRecord}, paymentsAddr("fake_vault", "b"), out.Outcome, 2000), []string{"there"})
-	if msg, err := runUbx(t, nil, "ship", p.ProposalHash, "--provider", fakeProviderBinary, "--ledger", h.root); err == nil || inAPIAs(t, "b") == nil {
+	if msg, err := runUbx(t, nil, "ship", p.ProposalHash, "--ledger", h.root); err == nil || inAPIAs(t, "b") == nil {
 		t.Errorf("ubx ship: %v %s", err, msg)
 	}
 	saysAll(t, "keep now", h.nothingToPlan(t, "keep"), []string{"nothing that differs"})
@@ -758,7 +755,7 @@ func TestReconcile_ReadsWithTheRecordedLookup(t *testing.T) {
 	h := newChangeHarnessFor(t, root, "")
 	made := "payments.fake_widget.made"
 	keep := func() (*core.Proposal, error) {
-		p, _, err := planReconcile(context.Background(), core.Open(root), &stackInCall{h.served.byName["payments"], h.served.byName["payments"].file.Config}, nil, &planReconcileInput{Address: made, Action: core.ReconcileKeep}, "keep it")
+		p, _, err := planReconcile(context.Background(), core.Open(root), inCall(t, h.served.byName["payments"]), nil, &planReconcileInput{Address: made, Action: core.ReconcileKeep}, "keep it")
 		return p, err
 	}
 	p, err := keep()
@@ -774,7 +771,7 @@ func TestReconcile_ReadsWithTheRecordedLookup(t *testing.T) {
 
 	// The check at the approval reads it in the same way.
 	liveErr = errors.New("Throttled")
-	if err := recheckReconcile(context.Background(), core.Open(root), h.served.byName["payments"].file.Config, newStackSecrets(h.served.byName["payments"].file.Config, envSecrets{}), p); err == nil || !strings.Contains(err.Error(), "Throttled") || errors.Is(err, core.ErrStaleObservation) {
+	if err := recheckReconcile(context.Background(), core.Open(root), inCall(t, h.served.byName["payments"]).Cfg, newStackSecrets(inCall(t, h.served.byName["payments"]).Cfg, envSecrets{}), p); err == nil || !strings.Contains(err.Error(), "Throttled") || errors.Is(err, core.ErrStaleObservation) {
 		t.Errorf("%v", err)
 	}
 	if reads := l.take(); !strings.HasPrefix(reads, "two ") {
@@ -789,19 +786,18 @@ func TestReconcile_ReadsWithTheRecordedLookup(t *testing.T) {
 // stand in the way of adopting what is there.
 func TestScan_ProposeBothWithoutASecret(t *testing.T) {
 	h := vaultStack(t)
-	withConfigSearchDir(t, h.root)
 	vaultApplied(t, h, change("add b", vault("create", obj{"password": ref("db_password")})))
 	setInAPI(t, "password", "somebody-elses-password")
 	h.approve(t, h.reconcile(t, "keep").ApprovalURL)
 	setInAPI(t, "password", "a third one")
-	for _, args := range [][]string{{"--type", "fake_vault", "--name", "b", "--provider", fakeProviderBinary}, {}} {
+	for _, args := range [][]string{{"--type", "fake_vault", "--name", "b"}, {}} {
 		out, err := runUbx(t, nil, append([]string{"scan", "--ledger", h.root, "--propose", "both", "--no-attribution"}, args...)...)
 		if exitCode(err) != 1 {
 			t.Errorf("%v: %v", args, err)
 		}
 		saysAll(t, "ubx scan", out, []string{"no revert was proposed", "password", "ubx ship "})
 	}
-	if _, err := runUbx(t, nil, "scan", "--ledger", h.root, "--propose", "revert", "--no-attribution", "--type", "fake_vault", "--name", "b", "--provider", fakeProviderBinary); exitCode(err) != 2 || !strings.Contains(errText(err), "password") {
+	if _, err := runUbx(t, nil, "scan", "--ledger", h.root, "--propose", "revert", "--no-attribution", "--type", "fake_vault", "--name", "b"); exitCode(err) != 2 || !strings.Contains(errText(err), "password") {
 		t.Errorf("%v", err)
 	}
 }

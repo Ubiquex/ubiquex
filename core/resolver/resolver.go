@@ -109,9 +109,8 @@ type RequiredAttributeIssue struct {
 // version) paired with its own SchemaInspector -- ubiquex-knowledge/docs/engine/resolver.md's own
 // "Amendment: multi-provider stacks — type→provider inference". Resolve
 // asks every DeclaredProvider's own Schema.HasType, never guessing a
-// type's owner from its name. A single-provider stack (today's
-// --provider/--source path, ubiquex-knowledge/docs/engine/resolver.md's own staged retirement
-// plan) is simply a one-element slice -- there is no separate
+// type's owner from its name. A single-provider stack
+// is simply a one-element slice -- there is no separate
 // single-provider code path in this package anymore, only a set of size
 // one.
 type DeclaredProvider struct {
@@ -918,9 +917,6 @@ type resolveOptions struct {
 	inferOp bool
 	scope   LedgerScope
 	secrets []string
-	// inSettings is that secrets are from the settings in the stack's ledger,
-	// and not from a .ubx/config.
-	inSettings bool
 
 	recorded bool // see recordedValues
 }

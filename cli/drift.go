@@ -43,16 +43,14 @@ type DriftedResource struct {
 // clean, unreadable, or has no recorded lookup key is silently skipped,
 // never an error: a fleet with SOME resources ubx currently can't read
 // shouldn't block rendering or override-generation for the ones it CAN.
-// Mirrors runScanFleet's own single-provider/multi-provider branching
-// exactly (cli/scanfleet.go), so a real user's own [thirdparty_providers]
-// config works here identically to how it already does for `ubx scan`.
-func scanDrift(ctx context.Context, ledger *core.Ledger, cfg *Config, providerPath, source, providerVersion, providerConfig string, fleet []core.FleetEntry) ([]DriftedResource, error) {
+// It reads through the same providers as runScanFleet.
+func scanDrift(ctx context.Context, ledger *core.Ledger, cfg *Config, fleet []core.FleetEntry) ([]DriftedResource, error) {
 	salt, err := ledger.Salt()
 	if err != nil {
 		return nil, err
 	}
 
-	readers, err := commandReaders(ctx, withProviderFlags(cfg, providerPath, source, providerVersion), salt, newStackSecrets(cfg, envSecrets{}), providerConfig)
+	readers, err := newStackReaders(cfg, salt, newStackSecrets(cfg, envSecrets{}))
 	if err != nil {
 		return nil, err
 	}

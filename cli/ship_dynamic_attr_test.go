@@ -86,8 +86,8 @@ func TestResolveAcceptShip_DynamicAttribute_SurvivesTheRealWire(t *testing.T) {
 	})
 
 	resolvedPath := filepath.Join(ledgerDir, "resolved.json")
+	withSettings(t, ledgerDir, "payments")
 	resolveOut, err := runUbx(t, env, "resolve", intentPath,
-		"--provider", fakeProviderBinary,
 		"--ledger", ledgerDir,
 		"--out", resolvedPath,
 	)
@@ -105,7 +105,6 @@ func TestResolveAcceptShip_DynamicAttribute_SurvivesTheRealWire(t *testing.T) {
 	// "encode planned state: encode value: attribute
 	// \"policy_document\": unsupported type dynamic".
 	shipOut, err := runUbx(t, env, "ship", changeID,
-		"--provider", fakeProviderBinary,
 		"--ledger", ledgerDir,
 	)
 	if err != nil {
@@ -121,7 +120,6 @@ func TestResolveAcceptShip_DynamicAttribute_SurvivesTheRealWire(t *testing.T) {
 	// reached the output, though see the note above for why it does not
 	// catch that path's own regression on its own.
 	scanOut, _ := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary,
 		"--ledger", ledgerDir,
 	)
 	// scan exits nonzero when it has something to report, which is not a
@@ -157,7 +155,6 @@ func TestResolveAcceptShip_DynamicAttribute_SurvivesTheRealWire(t *testing.T) {
 
 	reresolvedPath := filepath.Join(ledgerDir, "reresolved.json")
 	reresolveOut, err := runUbx(t, env, "resolve", modifyPath,
-		"--provider", fakeProviderBinary,
 		"--ledger", ledgerDir,
 		"--out", reresolvedPath,
 	)

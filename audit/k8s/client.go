@@ -22,8 +22,8 @@
 // "ONE configured backend in v1": which cluster, and which CloudWatch log
 // group, is not derivable from anything ubx already has on hand the way
 // AWS's region or GCP's project is — this requires explicit,
-// optional .ubx/config ([k8s_audit]) configuration; see cli/config.go and
-// cli/attribution.go for the not_configured fallback when it's absent.
+// optional k8s_audit in the stack's settings; see cli/attribution.go
+// for the not_configured fallback when it's absent.
 package k8s
 
 import (
@@ -78,8 +78,8 @@ type Client struct {
 }
 
 // LogGroupForCluster derives EKS's own default control-plane log group
-// naming convention for cluster, used when .ubx/config's [k8s_audit]
-// table doesn't set an explicit log_group override.
+// naming convention for cluster, used when k8s_audit in the
+// stack's settings has no log_group.
 func LogGroupForCluster(cluster string) string {
 	return "/aws/eks/" + cluster + "/cluster"
 }

@@ -28,12 +28,13 @@ func createThenDestroy(t *testing.T) (ledgerDir, addr string) {
 
 	addr = seedShippedWidget(t, ledgerDir, "payments", "ephemeral")
 
-	termOut, err := planDestroy(t, env, ledgerDir, addr, "--provider", fakeProviderBinary)
+	withSettings(t, ledgerDir, "payments")
+	termOut, err := planDestroy(t, env, ledgerDir, addr)
 	if err != nil {
 		t.Fatalf("plan the destroy: %v\n%s", err, termOut)
 	}
 	hash := mustExtractPlanHash(t, ledgerDir, termOut)
-	if _, err := runUbx(t, env, "ship", hash, "--provider", fakeProviderBinary,
+	if _, err := runUbx(t, env, "ship", hash,
 		"--ledger", ledgerDir, "--confirm-destroys", "--yes"); err != nil {
 		t.Fatalf("ship destroy: %v", err)
 	}

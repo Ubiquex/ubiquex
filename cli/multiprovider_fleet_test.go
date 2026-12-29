@@ -52,8 +52,8 @@ func TestResourceTypeSchemaInspector_HasType(t *testing.T) {
 // status/scanall walk already launched -- never a second, independent
 // launch (UBI-43 session 5).
 func TestDeclaredProvidersForInference_BuildsFromPool(t *testing.T) {
-	versions := map[string]string{"hashicorp/aws": "6.60.0", "hashicorp/helm": "3.0.2"}
-	pool, err := newProviderPool(nil, noSecrets(), versions, nil, nil)
+	cfg := &Config{ThirdpartyProviders: map[string]string{"hashicorp/aws": "6.60.0", "hashicorp/helm": "3.0.2"}}
+	pool, err := newProviderPool(nil, noSecrets(), cfg)
 	if err != nil {
 		t.Fatalf("newProviderPool: %v", err)
 	}
@@ -71,7 +71,7 @@ func TestDeclaredProvidersForInference_BuildsFromPool(t *testing.T) {
 		}
 	}
 
-	declared, err := declaredProvidersForInference(context.Background(), pool, declaredProviders(&Config{ThirdpartyProviders: versions}))
+	declared, err := declaredProvidersForInference(context.Background(), pool, declaredProviders(cfg))
 	if err != nil {
 		t.Fatalf("declaredProvidersForInference: %v", err)
 	}
@@ -96,7 +96,7 @@ func TestDeclaredProvidersForInference_BuildsFromPool(t *testing.T) {
 	// A second call must reuse the pool's own cached launches, never
 	// re-launch either provider -- the same "no double-launching a
 	// provider just for inference" property scanfleet.go/scanall.go rely on.
-	if _, err := declaredProvidersForInference(context.Background(), pool, declaredProviders(&Config{ThirdpartyProviders: versions})); err != nil {
+	if _, err := declaredProvidersForInference(context.Background(), pool, declaredProviders(cfg)); err != nil {
 		t.Fatalf("declaredProvidersForInference (second call): %v", err)
 	}
 	if len(launches) != 2 {
@@ -110,8 +110,8 @@ func TestDeclaredProvidersForInference_BuildsFromPool(t *testing.T) {
 // provider set that would make InferProvider report a false
 // ErrUnknownType.
 func TestDeclaredProvidersForInference_LaunchFailure_Propagates(t *testing.T) {
-	versions := map[string]string{"hashicorp/aws": "6.60.0"}
-	pool, err := newProviderPool(nil, noSecrets(), versions, nil, nil)
+	cfg := &Config{ThirdpartyProviders: map[string]string{"hashicorp/aws": "6.60.0"}}
+	pool, err := newProviderPool(nil, noSecrets(), cfg)
 	if err != nil {
 		t.Fatalf("newProviderPool: %v", err)
 	}
@@ -120,7 +120,7 @@ func TestDeclaredProvidersForInference_LaunchFailure_Propagates(t *testing.T) {
 		return nil, nil, wantErr
 	}
 
-	if _, err := declaredProvidersForInference(context.Background(), pool, declaredProviders(&Config{ThirdpartyProviders: versions})); err == nil {
+	if _, err := declaredProvidersForInference(context.Background(), pool, declaredProviders(cfg)); err == nil {
 		t.Fatal("expected the launch failure to propagate")
 	}
 }
@@ -130,7 +130,7 @@ func TestDeclaredProvidersForInference_LaunchFailure_Propagates(t *testing.T) {
 // `ubx resolve` also reaches the legacy/adopted-Fleet-entry inference
 // path scanall.go/scanfleet.go/drift.go/scandiscover.go share
 // (declaredProviders feeding declaredProvidersForInference): a
-// stack declaring "aws" under both [providers] and [thirdparty_providers]
+// stack declaring "aws" as one of ubx's own and as one of Terraform's
 // resolves through the dynamic entry, and the shadowed thirdparty entry
 // is never even launched.
 func TestDeclaredProvidersForInference_ResolvedVersions_PrecedenceReachesInferProvider(t *testing.T) {
@@ -142,7 +142,7 @@ func TestDeclaredProvidersForInference_ResolvedVersions_PrecedenceReachesInferPr
 			"hashicorp/aws": "6.60.0",
 		},
 	}
-	pool, err := newProviderPool(nil, noSecrets(), cfg.ThirdpartyProviders, cfg.Providers, nil)
+	pool, err := newProviderPool(nil, noSecrets(), cfg)
 	if err != nil {
 		t.Fatalf("newProviderPool: %v", err)
 	}
@@ -164,7 +164,7 @@ func TestDeclaredProvidersForInference_ResolvedVersions_PrecedenceReachesInferPr
 		t.Fatalf("dynamic launches = %v, want exactly one for key \"aws\"", dynamicLaunches)
 	}
 	if len(thirdpartyLaunches) != 0 {
-		t.Fatalf("thirdparty launches = %v, want zero -- the shadowed [thirdparty_providers] entry must never be launched", thirdpartyLaunches)
+		t.Fatalf("thirdparty launches = %v, want zero -- the shadowed Terraform provider must never be launched", thirdpartyLaunches)
 	}
 
 	winner, err := resolver.InferProvider(declared, "aws_sqs_queue", nil)

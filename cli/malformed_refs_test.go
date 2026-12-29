@@ -67,9 +67,8 @@ func TestCLI_RefusesMalformedReferences(t *testing.T) {
 	writeFile(t, intent, string(written))
 	refused := func(t *testing.T, root, name string, args ...string) {
 		t.Helper()
-		withConfigSearchDir(t, root)
 		before := snapshot(t, root)
-		out, err := runUbx(t, nil, append(args, "--provider", fakeProviderBinary)...)
+		out, err := runUbx(t, nil, args...)
 		requireExitCode(t, err, 2, out)
 		saysAll(t, "ubx "+args[0], err.Error(), []string{": tags.vpc: ", `Write {"$ref": {"to": "payments.fake_widget.` + name + `.id"}}`})
 		if !maps.Equal(before, snapshot(t, root)) {
@@ -162,19 +161,7 @@ const (
 
 func malformedRefsStack(t *testing.T) *changeHarness {
 	t.Helper()
-	h := vaultStack(t)
-	for path, content := range snapshot(t, filepath.Join("testdata", "ledger_malformed_refs")) {
-		to := filepath.Join(h.root, path)
-		if file, is := strings.CutPrefix(filepath.ToSlash(path), "api/"); is {
-			to = filepath.Join(os.Getenv("FAKEPROVIDER_STATE_DIR"), file)
-		}
-		if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		writeFile(t, to, content)
-	}
-	withConfigSearchDir(t, h.root)
-	return newChangeHarnessFor(t, h.root, vaultAddr)
+	return vaultStackFrom(t, filepath.Join("testdata", "ledger_malformed_refs"))
 }
 
 // TestMalformedRefs_LedgersStillRead: over MCP and in the CLI, and the ledger
@@ -185,6 +172,9 @@ func TestMalformedRefs_LedgersStillRead(t *testing.T) {
 
 	var ids []string
 	for _, e := range h.history(t, obj{}).Entries {
+		if e.Kind == string(core.KindSettings) {
+			continue
+		}
 		if e.Outcome != outcomeApplied {
 			t.Errorf("%s: %+v", e.ID, e)
 		}
@@ -200,7 +190,7 @@ func TestMalformedRefs_LedgersStillRead(t *testing.T) {
 	saysAll(t, "why", text, []string{`"payments.fake_vault.a.id"`, `"network.fake_vault.a.id"`})
 	var held stateJSON
 	callToolJSON(t, h.session, "state", obj{"stack": "payments", "address": vaultAddr}, &held)
-	saysAll(t, "ubx verify", ubx(t, "verify", "--ledger", h.root), []string{"2 proposal(s) checked", "chain: intact"})
+	saysAll(t, "ubx verify", ubx(t, "verify", "--ledger", h.root), []string{"3 proposal(s) checked", "chain: intact"})
 
 	if diff := changed(before, snapshot(t, h.root)); len(diff) > 0 {
 		t.Errorf("reading it changed %q", diff)

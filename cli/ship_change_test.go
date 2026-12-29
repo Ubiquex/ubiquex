@@ -55,8 +55,8 @@ func TestResolveAcceptShip_CreateChain_RealFakeProvider(t *testing.T) {
 	})
 
 	resolvedPath := filepath.Join(ledgerDir, "resolved.json")
+	withSettings(t, ledgerDir, "payments")
 	resolveOut, err := runUbx(t, env, "resolve", intentPath,
-		"--provider", fakeProviderBinary,
 		"--ledger", ledgerDir,
 		"--out", resolvedPath,
 	)
@@ -74,7 +74,6 @@ func TestResolveAcceptShip_CreateChain_RealFakeProvider(t *testing.T) {
 	changeID := mustExtractID(t, acceptOut)
 
 	shipOut, err := runUbx(t, env, "ship", changeID,
-		"--provider", fakeProviderBinary,
 		"--ledger", ledgerDir,
 	)
 	if err != nil {

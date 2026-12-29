@@ -4,9 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -35,9 +36,6 @@ import (
 func newResolveCmd() *cobra.Command {
 	var (
 		ledgerFlag      string
-		providerPath    string
-		source          string
-		providerVersion string
 		out             string
 		timeout         time.Duration
 		knownDependents []string
@@ -86,10 +84,6 @@ hash, run "ubx plan --full-hashes" instead: it resolves the same input and print
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			file, err := LoadConfigResolved(cmd.ErrOrStderr())
-			if err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("resolve: %w", err)}
-			}
 
 			// A positional SDK program needs no flag:
 			// `ubx resolve stack.ts`. Promoted before the mutual-exclusion
@@ -148,13 +142,13 @@ hash, run "ubx plan --full-hashes" instead: it resolves the same input and print
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("resolve: %w", err)}
 			}
 
-			_, ledger, closeLedger, cfg, err := openStack(ctx, cmd, ledgerFlag, intent.Stack, file)
+			_, ledger, closeLedger, cfg, err := openStack(ctx, cmd, ledgerFlag, intent.Stack)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("resolve: %w", err)}
 			}
 			defer closeLedger()
 
-			providers, err := loadResolveProviders(ctx, cmd, cfg, &providerPath, &source, &providerVersion)
+			providers, err := loadResolveProviders(ctx, cfg)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("resolve: %w", err)}
 			}
@@ -194,9 +188,6 @@ hash, run "ubx plan --full-hashes" instead: it resolves the same input and print
 	}
 
 	addLedgerFlag(cmd, &ledgerFlag)
-	cmd.Flags().StringVar(&providerPath, "provider", "", "path to the provider binary (mutually exclusive with --source)")
-	cmd.Flags().StringVar(&source, "source", "", "provider source address, e.g. hashicorp/aws (mutually exclusive with --provider; requires --provider-version)")
-	cmd.Flags().StringVar(&providerVersion, "provider-version", "", "explicit provider version to acquire (required with --source)")
 	cmd.Flags().StringVar(&out, "out", "", "write the resolved proposal here instead of stdout")
 	cmd.Flags().DurationVar(&timeout, "timeout", 120*time.Second, "timeout for launching the provider and fetching its schema, and evaluating an SDK program -- one shared budget for the whole command, not per sub-operation")
 	cmd.Flags().StringArrayVar(&knownDependents, "known-dependent", nil,
@@ -235,9 +226,9 @@ func evaluateSDKProgram(ctx context.Context, entryFile string) ([]byte, error) {
 
 // fetchThirdpartySchema/fetchDynamicSchema are loadResolveProviders' own
 // two real, swappable per-entry schema fetchers -- package-level seams
-// (the same convention scandiscover.go's own newDiscoveryTaggingAPI/
-// newDiscoveryStateReader already establish) so a hermetic test can
-// prove the real precedence rule (a resolved [providers] entry never
+// (the same convention scandiscover.go's own newDiscoveryTaggingAPI
+// already establishes) so a hermetic test can
+// prove the real precedence rule (one of ubx's own providers never
 // even calls fetchThirdpartySchema for the same real key) without
 // launching a real provider binary or a real ubx-provider-dynamic
 // checkout. Production always uses the real Acquire/Launch/Schema/Close
@@ -268,25 +259,9 @@ var fetchThirdpartySchema = func(ctx context.Context, source, version string, se
 
 var fetchDynamicSchema = loadDynamicProviderSchema
 
-// loadResolveProviders is `ubx resolve`'s own provider-loading logic
-// (ubiquex-knowledge/docs/engine/resolver.md's "Amendment (UBI-43): multi-provider stacks"),
-// extracted so `ubx plan` (UBI-49) can resolve any medium input through
-// the identical, unmodified path rather than a second copy of it: a stack
-// with a real [thirdparty_providers] and/or [providers] table in
-// .ubx/config gets a genuine multi-provider set, one declared provider
-// per real key, each launched to fetch its own schema; a single-provider
-// stack (neither table) keeps working exactly as it always has, one
-// provider launched, wrapped as the one-element case.
-//
-// Amendment (2026-08-20): closes the resolver preference gap the prior
-// checkpoint named -- providerPool.Get already routed a [providers] key
-// through a real dynamic-provider launch, but this function built its
-// own declared set directly from cfg.ThirdpartyProviders, so a
-// [providers] entry was never even a candidate for an unrecorded
-// resource's own inference. Now iterates resolveProviderPrecedence's own
-// real, precedence-resolved set (one entry per real key, [providers]
-// wins on collision -- the identical real rule providerPool.Get already
-// applies) instead of cfg.ThirdpartyProviders directly.
+// loadResolveProviders is what `ubx plan`, `ubx resolve` and `ubx promote` resolve
+// a document with: every provider in the stack's settings
+// (resolveProviderPrecedence), each started once for its full schema.
 //
 // Real, deliberate choice, not declaredProvidersForInference (the
 // mechanism status/scanall/scanfleet/drift already share for their own
@@ -303,18 +278,13 @@ var fetchDynamicSchema = loadDynamicProviderSchema
 // keeps fetching a real, full *provider.Schemas via the two swappable
 // fetchThirdpartySchema/fetchDynamicSchema seams below (the identical
 // real package-level-var convention scandiscover.go's own
-// newDiscoveryTaggingAPI/newDiscoveryStateReader already establish for
+// newDiscoveryTaggingAPI already establishes for
 // hermetic testability) -- production always resolves a real provider;
 // cli/resolve_test.go's own hermetic tests swap in fakes to prove the
 // real precedence rule without launching anything real. The pool
 // declaredProvidersForInference itself uses is not needed here at all.
-func loadResolveProviders(ctx context.Context, cmd *cobra.Command, cfg *Config, providerPath, source, providerVersion *string) ([]resolver.DeclaredProvider, error) {
-	if len(resolveProviderPrecedence(cfg)) > 0 {
-		warnIfLegacyProviderFlagsGiven(cmd, cfg)
-	} else {
-		applyProviderDefaults(cmd, providerPath, source, providerVersion, cfg)
-	}
-	loaded, err := loadStackSchemas(ctx, cfg, newStackSecrets(cfg, envSecrets{}), *providerPath, *source, *providerVersion)
+func loadResolveProviders(ctx context.Context, cfg *Config) ([]resolver.DeclaredProvider, error) {
+	loaded, err := loadStackSchemas(ctx, cfg, newStackSecrets(cfg, envSecrets{}))
 	if err != nil {
 		return nil, err
 	}
@@ -334,70 +304,41 @@ type stackSchema struct {
 	Schemas      *provider.Schemas
 }
 
-// loadStackSchemas fetches the full schema of every provider a stack
-// declares, with no cobra command in sight: the provider tables in cfg
-// when it has any, otherwise the single provider named by providerPath or
-// source/providerVersion, whose defaults the caller has already applied.
-// loadResolveProviders wraps it for the CLI; `ubx mcp`'s plan and schema
-// tools call it directly, since an MCP call has no flags to consult.
+// loadStackSchemas fetches the full schema of every provider that the settings
+// of a stack have. loadResolveProviders wraps it for the commands. The plan and
+// schema tools of `ubx mcp` call it directly.
 //
-// Order is the declared keys sorted, so two calls over one config always
+// Order is the declared keys sorted, so two calls over the same settings always
 // agree.
-func loadStackSchemas(ctx context.Context, cfg *Config, secrets *stackSecrets, providerPath, source, providerVersion string) (loaded []stackSchema, err error) {
-	resolved := resolveProviderPrecedence(cfg)
-	if len(resolved) == 0 && cfg.recorded {
-		return nil, errNoProviderInSettings
+func loadStackSchemas(ctx context.Context, cfg *Config, secrets *stackSecrets) ([]stackSchema, error) {
+	if err := cfg.checkHasProvider(); err != nil {
+		return nil, err
 	}
-	if len(resolved) > 0 {
-		keys := make([]string, 0, len(resolved))
-		for k := range resolved {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-
-		var out []stackSchema
-		for _, key := range keys {
-			r := resolved[key]
-			if r.Dynamic {
-				schemas, err := fetchDynamicSchema(ctx, r.Key, r.Params, secrets)
-				if err != nil {
-					return nil, err
-				}
-				ref := ownProvider(r.Key, r.Params)
-				out = append(out, stackSchema{Source: ref.Source, Version: ref.Version, SchemaSource: ref.Schema, Schemas: schemas})
-				continue
-			}
-			schemas, err := fetchThirdpartySchema(ctx, r.Source, r.Version, secrets)
+	resolved := resolveProviderPrecedence(cfg)
+	var out []stackSchema
+	for _, key := range slices.Sorted(maps.Keys(resolved)) {
+		r := resolved[key]
+		if r.Dynamic {
+			schemas, err := fetchDynamicSchema(ctx, r.Key, r.Params, secrets)
 			if err != nil {
 				return nil, err
 			}
-			if cfg.recorded && schemas.Provider != nil {
-				if err := refuseWrittenOut(r.Source, schemas.Provider.Block, cfg.ProviderConfigs[r.Source]); err != nil {
-					return nil, err
-				}
-			}
-			out = append(out, stackSchema{Source: r.Source, Version: r.Version, Schemas: schemas})
+			ref := ownProvider(r.Key, r.Params)
+			out = append(out, stackSchema{Source: ref.Source, Version: ref.Version, SchemaSource: ref.Schema, Schemas: schemas})
+			continue
 		}
-		return out, nil
+		schemas, err := fetchThirdpartySchema(ctx, r.Source, r.Version, secrets)
+		if err != nil {
+			return nil, err
+		}
+		if schemas.Provider != nil {
+			if err := refuseWrittenOut(r.Source, schemas.Provider.Block, cfg.ProviderConfigs[r.Source]); err != nil {
+				return nil, err
+			}
+		}
+		out = append(out, stackSchema{Source: r.Source, Version: r.Version, Schemas: schemas})
 	}
-
-	path, _, err := resolveProviderBinary(ctx, providerPath, source, providerVersion)
-	if err != nil {
-		return nil, err
-	}
-	client, err := provider.Launch(ctx, path, secrets)
-	if err != nil {
-		return nil, err
-	}
-	schemas, err := client.Provider.Schema(ctx)
-	closeErr := client.Close()
-	if err != nil {
-		return nil, fmt.Errorf("fetch provider schema: %w", err)
-	}
-	if closeErr != nil {
-		return nil, fmt.Errorf("close provider: %w", closeErr)
-	}
-	return []stackSchema{{Source: source, Version: providerVersion, Schemas: schemas}}, nil
+	return out, nil
 }
 
 // inferOpIfGenerated turns the generated/authored distinction into the

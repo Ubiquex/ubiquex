@@ -13,15 +13,13 @@ import (
 // TestNewAttributionBackend_K8sNotConfigured and
 // TestNewAttributionBackend_HelmNotConfigured are UBI-22's core dispatch
 // adversarial case: a kubernetes_*/helm_release drift with no
-// .ubx/config [k8s_audit] table must produce errK8sAuditNotConfigured --
+// k8s_audit in the stack's settings must produce errK8sAuditNotConfigured --
 // never attempt a real AWS client construction, never block. Both direct
-// (not CLI-level) since --provider/--source are mutually exclusive at
-// the flag layer, and this dispatch is keyed by ProviderSource, which
-// only --source ever populates (which would force a real network
-// provider acquire) -- see ubiquex-knowledge/records/retired/architecture.md's "Kubernetes support"
+// (not CLI-level) since this dispatch is keyed by the provider's source,
+// and a scan would have to acquire a real one of that -- see ubiquex-knowledge/records/retired/architecture.md's "Kubernetes support"
 // §3 for the full reasoning.
 func TestNewAttributionBackend_K8sNotConfigured(t *testing.T) {
-	_, backend, closeFn, err := newAttributionBackend(context.Background(), "hashicorp/kubernetes", nil, K8sAuditConfig{})
+	_, backend, closeFn, err := newAttributionBackend(context.Background(), "hashicorp/kubernetes", nil, core.K8sAudit{})
 	if !errors.Is(err, errK8sAuditNotConfigured) {
 		t.Fatalf("expected errK8sAuditNotConfigured, got %v", err)
 	}
@@ -34,7 +32,7 @@ func TestNewAttributionBackend_K8sNotConfigured(t *testing.T) {
 }
 
 func TestNewAttributionBackend_HelmNotConfigured(t *testing.T) {
-	_, backend, _, err := newAttributionBackend(context.Background(), "hashicorp/helm", nil, K8sAuditConfig{})
+	_, backend, _, err := newAttributionBackend(context.Background(), "hashicorp/helm", nil, core.K8sAudit{})
 	if !errors.Is(err, errK8sAuditNotConfigured) {
 		t.Fatalf("expected errK8sAuditNotConfigured for helm, got %v", err)
 	}
@@ -51,7 +49,7 @@ func TestNewAttributionBackend_HelmNotConfigured(t *testing.T) {
 // TestScan_AttributionDegradesGracefully_NoCredentials's own existing
 // precedent).
 func TestNewAttributionBackend_K8sConfiguredDispatchesToK8sAudit(t *testing.T) {
-	lookup, backend, closeFn, err := newAttributionBackend(context.Background(), "hashicorp/kubernetes", nil, K8sAuditConfig{
+	lookup, backend, closeFn, err := newAttributionBackend(context.Background(), "hashicorp/kubernetes", nil, core.K8sAudit{
 		Cluster: "test-cluster", Region: "us-east-1",
 	})
 	if err != nil {
@@ -81,7 +79,7 @@ func TestAttributeDrift_K8sNotConfigured_RecordsNotConfiguredReason(t *testing.T
 	res := &core.ScanResult{Address: addr, Observed: json.RawMessage(`{"id":"default/web"}`), ObservedHash: "deadbeef"}
 	proposal := &core.Proposal{Resolution: core.Resolution{ResolvedAt: time.Now().UTC().Format(time.RFC3339)}}
 
-	attributeDrift(context.Background(), ledger, addr, res, proposal, json.RawMessage(`{}`), "hashicorp/kubernetes", K8sAuditConfig{})
+	attributeDrift(context.Background(), ledger, addr, res, proposal, json.RawMessage(`{}`), "hashicorp/kubernetes", core.K8sAudit{})
 
 	if len(proposal.Intent.Sources) != 1 {
 		t.Fatalf("expected exactly one intent source, got %d: %+v", len(proposal.Intent.Sources), proposal.Intent.Sources)
@@ -108,7 +106,7 @@ func TestAttributeDrift_HelmNotConfigured_RecordsNotConfiguredReason(t *testing.
 	res := &core.ScanResult{Address: addr, Observed: json.RawMessage(`{"id":"myrelease"}`), ObservedHash: "deadbeef"}
 	proposal := &core.Proposal{Resolution: core.Resolution{ResolvedAt: time.Now().UTC().Format(time.RFC3339)}}
 
-	attributeDrift(context.Background(), ledger, addr, res, proposal, json.RawMessage(`{}`), "hashicorp/helm", K8sAuditConfig{})
+	attributeDrift(context.Background(), ledger, addr, res, proposal, json.RawMessage(`{}`), "hashicorp/helm", core.K8sAudit{})
 
 	if len(proposal.Intent.Sources) != 1 {
 		t.Fatalf("expected exactly one intent source, got %d: %+v", len(proposal.Intent.Sources), proposal.Intent.Sources)
@@ -126,7 +124,7 @@ func TestAttributeDrift_HelmNotConfigured_RecordsNotConfiguredReason(t *testing.
 // ubiquex-knowledge/records/retired/architecture.md's "Kubernetes support" §3 on why dispatch is by
 // ProviderSource, not by resource type).
 func TestNewAttributionBackend_AWSStillDefaultsToCloudTrail(t *testing.T) {
-	_, backend, _, _ := newAttributionBackend(context.Background(), "hashicorp/aws", nil, K8sAuditConfig{})
+	_, backend, _, _ := newAttributionBackend(context.Background(), "hashicorp/aws", nil, core.K8sAudit{})
 	if backend.SuccessKind != "cloudtrail" {
 		t.Fatalf("expected cloudtrail.Backend for hashicorp/aws, got %+v", backend)
 	}

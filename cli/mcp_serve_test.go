@@ -35,15 +35,11 @@ func connectMCPTestClientServing(t *testing.T, roots ...string) *mcp.ClientSessi
 }
 
 // servedFixtureStack is a real ledger holding one adopted fake_widget,
-// whose .ubx/config names its stack and points at the fake provider.
+// whose settings name its stack and the fake provider.
 func servedFixtureStack(t *testing.T) (root, addr string) {
 	t.Helper()
 	root, addr, _ = buildFixtureLedger(t)
-	writeConfig(t, root, `stack = "payments"
-
-[provider]
-path = "`+fakeProviderBinary+`"
-`)
+	withSettings(t, root, "payments")
 	t.Setenv("FAKEPROVIDER_MODE", "ok-v6")
 	return root, addr
 }
@@ -107,8 +103,7 @@ func TestMCPServe_NothingServed(t *testing.T) {
 // names, never resolved as a path.
 func TestMCPServe_OnlyServedStacksAreVisible(t *testing.T) {
 	root, _ := servedFixtureStack(t)
-	other, _, _ := buildFixtureLedger(t)
-	writeConfig(t, other, "stack = \"billing\"\n")
+	other := billingStack(t)
 	session := connectMCPTestClientServing(t, root)
 
 	for _, args := range []map[string]any{
@@ -197,8 +192,6 @@ func TestMCPServe_Schema(t *testing.T) {
 func TestMCPServe_RefusesBadRoots(t *testing.T) {
 	a, _, _ := buildFixtureLedger(t)
 	b, _, _ := buildFixtureLedger(t)
-	writeConfig(t, a, "stack = \"payments\"\n")
-	writeConfig(t, b, "stack = \"payments\"\n")
 	if _, err := loadServedStacks([]string{a, b}, ubxParts(), &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "named by both") {
 		t.Fatalf("duplicate stack names: got %v", err)
 	}

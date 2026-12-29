@@ -142,8 +142,7 @@ func (st *servedStack) holds(ctx context.Context, hash string) (bool, error) {
 }
 
 // approvable is holds for a plan that a person is about to be asked about. It
-// refuses if the page could not take their answer, because a config file says
-// something else than the stack's settings.
+// refuses if the page could not take their answer.
 func (st *servedStack) approvable(ctx context.Context, hash string) (inLedger bool, err error) {
 	ledger, closeLedger, err := st.openLedger(ctx)
 	if err != nil {

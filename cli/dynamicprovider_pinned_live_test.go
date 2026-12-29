@@ -1,4 +1,4 @@
-// UBI-182's own real, final proof: a single [providers.kubernetes] pin
+// UBI-182's own real, final proof: a single provider kubernetes pin
 // resolves BOTH real members of the group (kubernetes resource mode,
 // kubernetes_ds data-source mode) together, against the real, live
 // github.com/Ubiquex/ubx-schema-kubernetes release, with zero
@@ -8,7 +8,7 @@
 // detail (ubx-provider-dynamic's own internal/snapshot.MergeOpenAPIGroup
 // merges every real member of the group into one served schema before
 // this test ever sees it) -- a user never needs a second
-// [providers.kubernetes_ds] entry. Gated behind UBX_CONFORMANCE_LIVE,
+// provider kubernetes_ds entry. Gated behind UBX_CONFORMANCE_LIVE,
 // matching every other real-network-touching test in this codebase
 // (conformance.RequireLive) -- go test ./... stays hermetic and
 // credential-free everywhere else.
@@ -63,7 +63,7 @@ func kubernetesSchemaCacheDir(t *testing.T) string {
 	return filepath.Join(home, ".ubx", "schemas", "ubiquex", "kubernetes", "3.0.1")
 }
 
-// pinnedKubernetesParams is the real, ONLY [providers.kubernetes] entry
+// pinnedKubernetesParams is the real, ONLY provider kubernetes entry
 // a real stack needs -- source = "ubiquex/kubernetes" resolves to
 // github.com/Ubiquex/ubx-schema-kubernetes (provider/schemasource.go's
 // own schemaRepoPrefix). version 3.0.1 is UBI-194's own real

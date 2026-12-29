@@ -161,12 +161,12 @@ func TestSendAgain_EveryKind(t *testing.T) {
 // password, its secret is not read, and having no value for it is no problem.
 // plan says beforehand that it is not set.
 func TestSendAgain_OnlyWhatIsNotReturned(t *testing.T) {
-	says := map[string]string{"not set": "is not set, or is empty", "not declared": "does not declare"}
+	says := map[string]string{"not set": "is not set, or is empty", "not declared": "do not name"}
 	for _, returned := range []bool{true, false} {
 		for name, lose := range map[string]func(*testing.T, *changeHarness){
 			"not set": func(t *testing.T, _ *changeHarness) { t.Setenv(pwVar, "") },
-			"not declared": func(_ *testing.T, h *changeHarness) {
-				delete(h.served.byName["payments"].file.Config.Secrets, "db_password")
+			"not declared": func(t *testing.T, h *changeHarness) {
+				recordSettings(t, core.Open(h.root), "payments")
 			},
 		} {
 			t.Run(map[bool]string{true: "returned, ", false: "not returned, "}[returned]+name, func(t *testing.T) {
@@ -227,7 +227,6 @@ func TestSendAgain_ValueGoesOnlyToTheProvider(t *testing.T) {
 		for _, by := range []string{"mcp", "cli"} {
 			t.Run(by+", "+mode, func(t *testing.T) {
 				h := unreturned(t, "password", withPassword)
-				withConfigSearchDir(t, h.root)
 				var seen strings.Builder
 				tool := func(name string, args map[string]any) {
 					args["stack"] = "payments"
@@ -245,7 +244,7 @@ func TestSendAgain_ValueGoesOnlyToTheProvider(t *testing.T) {
 						h.approve(t, plan.ApprovalURL)
 						tool("apply", map[string]any{"proposal_hash": plan.ProposalHash})
 					} else {
-						cli("ship", plan.ProposalHash, "--provider", fakeProviderBinary, "--yes")
+						cli("ship", plan.ProposalHash, "--yes")
 					}
 					if ra := lastApply(t, h.root, plan.ProposalHash); len(ra.SentAgainUnchanged) != 1 || len(ra.Secrets) > 0 {
 						t.Errorf("%+v", ra)
@@ -284,7 +283,6 @@ func TestSendAgain_ValueGoesOnlyToTheProvider(t *testing.T) {
 // modify, and says if it has no value here.
 func TestPlan_SaysASecretMayBeNeeded(t *testing.T) {
 	h := unreturned(t, "password", withPassword)
-	withConfigSearchDir(t, h.root)
 	intent := note("two", withPassword)
 	intent["stack"], intent["kind"], intent["schema_version"] = "payments", "ubx:intent/v1", 1
 	raw, _ := json.Marshal(intent)
@@ -403,7 +401,6 @@ func TestSendAgain_ProviderMadeIt(t *testing.T) {
 	t.Setenv("FAKEPROVIDER_MAKES_KEY", "1")
 	vaultApplied(t, h, change("add b", vault("create", nil)))
 	t.Setenv("FAKEPROVIDER_UNRETURNED", "api_key")
-	withConfigSearchDir(t, h.root)
 	for _, by := range []string{"mcp", "cli"} {
 		plan := h.plan(t, note(by, nil))
 		if strings.Contains(plan.Render, "sends its secret again") {
@@ -418,7 +415,7 @@ func TestSendAgain_ProviderMadeIt(t *testing.T) {
 			}
 			said = out.Note
 		} else {
-			out, err := runUbx(t, nil, "ship", plan.ProposalHash, "--provider", fakeProviderBinary, "--ledger", h.root, "--yes")
+			out, err := runUbx(t, nil, "ship", plan.ProposalHash, "--ledger", h.root, "--yes")
 			if err != nil {
 				t.Fatalf("%v\n%s", err, out)
 			}
@@ -555,7 +552,7 @@ func acceptScan(t *testing.T, h *changeHarness, more ...string) {
 func scanProposal(t *testing.T, h *changeHarness, more ...string) *core.Proposal {
 	t.Helper()
 	out := filepath.Join(t.TempDir(), "proposal.json")
-	msg, err := runUbx(t, nil, append([]string{"scan", "--provider", fakeProviderBinary, "--ledger", h.root, "--type", "fake_vault", "--name", "b", "--propose", "adopt", "--out", out}, more...)...)
+	msg, err := runUbx(t, nil, append([]string{"scan", "--ledger", h.root, "--type", "fake_vault", "--name", "b", "--propose", "adopt", "--out", out}, more...)...)
 	raw, rerr := os.ReadFile(out)
 	if rerr != nil {
 		t.Fatalf("%v\n%s", err, msg)

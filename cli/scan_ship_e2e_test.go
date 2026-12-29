@@ -18,8 +18,8 @@ func TestScanPropose_ShipShortHash_ZeroManualFileHandling(t *testing.T) {
 
 	// A never-seen resource always generates an adoption proposal --
 	// no --out, no hand-authored file, nothing but the CLI's own stdout.
+	withSettings(t, ledgerDir, "payments")
 	scanOut, err := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_widget",
 		"--name", "widget-e2e",
 		"--lookup", `{"name":"widget-e2e","tags":{"env":"prod"}}`,
@@ -48,7 +48,8 @@ func TestScanPropose_Revert_ShipShortHash_AppliesAgainstLedger(t *testing.T) {
 	hash := mustExtractShipHash(t, out)
 
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
-	shipOut, err := runUbx(t, env, "ship", hash, "--provider", fakeProviderBinary, "--ledger", ledgerDir, "--yes")
+	withSettings(t, ledgerDir, "payments")
+	shipOut, err := runUbx(t, env, "ship", hash, "--ledger", ledgerDir, "--yes")
 	if err != nil {
 		t.Fatalf("ubx ship %s (plan-store short hash from scan --propose): %v\noutput: %s", hash, err, shipOut)
 	}

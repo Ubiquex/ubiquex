@@ -140,10 +140,7 @@ type ApplierPool interface {
 
 // SingleApplierPool wraps one already-launched Applier and its own fixed
 // config into the trivial, always-succeeds ApplierPool a single-provider
-// stack needs -- exactly today's `--provider`/`--source`/`--provider-config`
-// CLI flow (ubiquex-knowledge/docs/engine/resolver.md's own staged retirement plan: single-provider
-// stays fully functional, unchanged, once real `providers` config wiring
-// lands). Get ignores its own source/version arguments entirely and always
+// stack needs. Only tests use it. Get ignores its own source/version arguments entirely and always
 // returns (app, config) -- there is only one provider in this pool, so
 // there is nothing to route between.
 func SingleApplierPool(app Applier, config json.RawMessage) ApplierPool {

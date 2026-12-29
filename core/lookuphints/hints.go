@@ -50,8 +50,7 @@ func init() {
 // means "id" alone is the verified shape, or that source is unrecognized
 // -- not that this type was never checked. "Verified" means checked live
 // against the real provider (conformance/lookuphints_live_test.go), not
-// inferred from documentation. An empty source (e.g. a scan via a raw
-// --provider path, with no known registry source) always returns false --
+// inferred from documentation. An empty source always returns false --
 // see core.ScanRequest.ProviderSource's own doc comment for why that's an
 // accepted narrowing, not a bug.
 func For(source, resourceType string) ([]string, bool) {

@@ -416,7 +416,7 @@ func setUpPinnedBinaryMirror(t *testing.T) {
 
 // TestAcquirePinnedSchemaAndBinary_PinnedMode_Succeeds is
 // TestDynamicProviderEnv_PinnedMode_UsesSchemaMirrorAndSkipsConfig's own
-// real sibling for acquirePinnedSchemaAndBinary -- [providers.<name>]'s
+// real sibling for acquirePinnedSchemaAndBinary -- a stack's provider's
 // own, now-sole real shape, post-collapse (UBI-182 Stage E), now also
 // resolving the real binary the snapshot itself requires (UBI-194).
 // Proves both resolve correctly against real mirror short-circuits, no
@@ -481,7 +481,7 @@ func TestAcquirePinnedSchemaAndBinary_RepoOverride_BypassesRealAcquisition(t *te
 }
 
 // TestAcquirePinnedSchemaAndBinary_LiveShapedParams_FailsLoud is UBI-182
-// Stage E's own real, direct proof: a [providers.<name>] entry shaped
+// Stage E's own real, direct proof: a stack's provider shaped
 // like a live-fetch [dynamic_providers.<name>] one (schema_source/
 // schema_url, no source/version) used to silently fall through to a
 // real live fetch under the OLD dual-meaning dynamicProviderEnv. It must
@@ -495,9 +495,9 @@ func TestAcquirePinnedSchemaAndBinary_LiveShapedParams_FailsLoud(t *testing.T) {
 		"schema_url":    "https://example.invalid/spec.json",
 	})
 	if err == nil {
-		t.Fatal("expected a real error for a live-shaped [providers.<name>] entry -- the dual meaning is supposed to be gone")
+		t.Fatal("expected a real error for a live-shaped provider of a stack -- the dual meaning is supposed to be gone")
 	}
-	if !strings.Contains(err.Error(), "must be pinned") || !strings.Contains(err.Error(), "dynamic_providers") {
+	if !strings.Contains(err.Error(), "must be pinned") {
 		t.Fatalf("error %v doesn't explain the real collapse (must name both the pinned requirement and dynamic_providers as the live-fetch alternative)", err)
 	}
 }

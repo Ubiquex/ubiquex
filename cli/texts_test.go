@@ -36,17 +36,22 @@ var (
 	quotedSub     = regexp.MustCompile("[\"`']ubx ([a-z][a-z-]*) ([a-z][a-z-]*)")
 	removedNamed  = regexp.MustCompile(`\bubx (` + strings.Join(removedCommands, "|") + `)\b|[a-z]/(` + strings.Join(removedCommands, "|") + `)/[a-z]`)
 	saysSigned    = regexp.MustCompile(`(?i)\b(?:un|co|counter|re)?-?sign(?:s|ed|ing|er|ers|ature|atures|-?off)?\b`)
+	configFile    = regexp.MustCompile(`(?i)\.ubx/config|\bconfig files?\b|\bconfig\.(?:hcl|toml|yaml)\b|\bcascad|\[{1,2}(?:thirdparty_providers|dynamic_provider(?:s|_groups)|provider_configs|providers|secrets|k8s_audit|known_dependents)\b|\bthirdparty_providers\b|\bshow_defaults\b|\binit_format\b`)
+	noConfigFile  = regexp.MustCompile(`there is no config file|\*\*ubx doesn't read a config file any more\.\*\* Neither ` + "`\\.ubx/config`" + ` nor`)
 	namedFlag     = regexp.MustCompile(`(?:^|[\s"` + "`" + `(/])--([a-z][a-z0-9-]*)`)
 )
 
 // TestTexts_NameOnlyWhatExists reads every help text there is, and every other
-// text in the code: errors, hints, what the MCP tools say of themselves, the
-// config that `ubx init` writes. A command, a command under another or a flag
+// text in the code: errors, hints, what the MCP tools say of themselves. A command, a command under another or a flag
 // that one names has to be there (UBI-371, UBI-319, UBI-375).
 //
 // None of them, nor the README or the release notes, says that something is
 // signed, except for what is (UBI-297). An approval is recorded, and nothing
 // signs it.
+//
+// And none speaks of a config file, of a table in one, or of where one comes from,
+// but for the texts of `ubx sdk gen`, which has one of its own, and the notice that
+// ubx does not read it (UBI-384).
 func TestTexts_NameOnlyWhatExists(t *testing.T) {
 	commands, flags := map[string]bool{}, map[string]bool{"help": true}
 	under, takesWords := map[string][]string{}, map[string]bool{}
@@ -90,6 +95,9 @@ func TestTexts_NameOnlyWhatExists(t *testing.T) {
 		if m := saysSigned.FindString(text); m != "" && !slices.Contains(reallySigned, file+".go") {
 			t.Errorf("%s says %q. An approval or a proposal is not signed. If this is about something that is, add the file to reallySigned: %s", where, m, text)
 		}
+		if m := configFile.FindString(text); m != "" && text != "[dynamic_providers.%s]: %w" && !slices.Contains(readsAFile, file+".go") && !slices.Contains(readsAFile, strings.TrimSpace(strings.Split(where, " --")[0])) {
+			t.Errorf("%s says %q, and the settings of a stack are in its ledger: %s", where, m, text)
+		}
 		if !strings.Contains(text, " ") {
 			return // an argument that ubx gives another program
 		}
@@ -126,6 +134,9 @@ func TestTexts_NameOnlyWhatExists(t *testing.T) {
 		if m := saysSigned.FindString(string(b)); m != "" {
 			t.Errorf("%s says %q, and an approval or a proposal is not signed", path, m)
 		}
+		if m := configFile.FindString(noConfigFile.ReplaceAllString(string(b), "")); m != "" {
+			t.Errorf("%s says %q, and the settings of a stack are in its ledger", path, m)
+		}
 	}
 	texts := textsInCode(t)
 	if len(texts) < 5000 {
@@ -151,6 +162,9 @@ var alsoNamed = map[string][]string{
 // reallySigned is the code whose texts are about a signature that there is: the
 // one of a provider that ubx downloads. The last has the name of a key.
 var reallySigned = []string{"../provider/acquire.go", "../provider/verify.go", "../core/secretnames.go"}
+
+// readsAFile is `ubx sdk gen` and what belongs to it, and the notice.
+var readsAFile = []string{"ubx sdk gen", "ubx sdk init-repo", "../cli/sdk.go", "../cli/sdkinitrepo.go", "../cli/sdkgenconfig.go"}
 
 type textInCode struct{ where, text string }
 
@@ -224,7 +238,8 @@ func TestScan_NoAuditLogForTheProvider(t *testing.T) {
 	ledgerDir := t.TempDir()
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 	adoptViaCLI(t, ledgerDir, "payments", "fake_widget", "w", `{"name":"w","tags":{"env":"prod"}}`, env)
-	out, err := runUbx(t, env, "scan", "--provider", fakeProviderBinary, "--type", "fake_widget", "--name", "w",
+	withSettings(t, ledgerDir, "payments")
+	out, err := runUbx(t, env, "scan", "--type", "fake_widget", "--name", "w",
 		"--lookup", `{"name":"w","tags":{"env":"staging"}}`, "--ledger", ledgerDir, "--propose", "adopt")
 	requireExitCode(t, err, 1, out)
 	if !strings.Contains(out, "attribution: not known (ubx has no audit log to read for this provider)") {
@@ -248,8 +263,8 @@ func TestScan_NoAuditLogForTheProvider(t *testing.T) {
 	}
 }
 
-// TestAuditLog_ByProvider: which log is opened, by the source as the config
-// names it or by the resource type.
+// TestAuditLog_ByProvider: which log is opened, by the source as the settings
+// name it or by the resource type.
 func TestAuditLog_ByProvider(t *testing.T) {
 	cfg := &Config{Providers: map[string]map[string]any{"prod": {"source": "ubiquex/google"}, "watch": {"source": "ubiquex/datadog"}}}
 	for _, tt := range []struct{ source, typ, want string }{
@@ -264,17 +279,17 @@ func TestAuditLog_ByProvider(t *testing.T) {
 	} {
 		opened := ""
 		orig := openAuditLog
-		openAuditLog = func(ctx context.Context, source string, _ json.RawMessage, _ K8sAuditConfig) (core.EventLookup, core.AttributionBackend, func() error, error) {
+		openAuditLog = func(ctx context.Context, source string, _ json.RawMessage, _ core.K8sAudit) (core.EventLookup, core.AttributionBackend, func() error, error) {
 			opened = source
 			return auditLog{}, core.AttributionBackend{UnattributedKind: "audit_unattributed"}, func() error { return nil }, nil
 		}
 		addr := core.Address{Stack: "s", Type: tt.typ, Name: "x"}
 		now := core.Resolution{ResolvedAt: time.Now().UTC().Format(time.RFC3339)}
 		drift, genesis := &core.Proposal{Resolution: now}, &core.Proposal{Resolution: now}
-		attributeDrift(context.Background(), core.Open(t.TempDir()), addr, &core.ScanResult{Address: addr, Observed: json.RawMessage(`{"id":"x"}`)}, drift, nil, declaredSource(cfg, tt.source), K8sAuditConfig{})
+		attributeDrift(context.Background(), core.Open(t.TempDir()), addr, &core.ScanResult{Address: addr, Observed: json.RawMessage(`{"id":"x"}`)}, drift, nil, declaredSource(cfg, tt.source), core.K8sAudit{})
 		driftOpened := opened
 		opened = ""
-		attributeGenesis(context.Background(), addr, json.RawMessage(`{"id":"x"}`), genesis, nil, declaredSource(cfg, tt.source), K8sAuditConfig{}, nil)
+		attributeGenesis(context.Background(), addr, json.RawMessage(`{"id":"x"}`), genesis, nil, declaredSource(cfg, tt.source), core.K8sAudit{}, nil)
 		openAuditLog = orig
 		if driftOpened != tt.want || opened != tt.want {
 			t.Errorf("%s %s: opened %q for drift and %q for a new resource, want %q", tt.source, tt.typ, driftOpened, opened, tt.want)

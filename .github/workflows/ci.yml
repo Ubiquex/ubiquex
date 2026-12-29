@@ -196,7 +196,7 @@ jobs:
           # likely to succeed.
           #
           # Bumping this is a deliberate decision, like bumping a
-          # provider version in .ubx/config. Unlike the CPython pin
+          # provider version in a stack's settings. Unlike the CPython pin
           # there is no digest here: install.sh takes a version and not
           # a checksum, so matching that would mean replacing the
           # installer with a hand-rolled download, verify and extract.

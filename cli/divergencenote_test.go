@@ -132,12 +132,13 @@ func TestPlan_SaysWhenItWouldChangeSomethingSetDeliberately(t *testing.T) {
 	// resource currently holds rather than a pending idea.
 	restoreID := planRestoreOf(t, ledgerDir, targetHead)
 	planPath := filepath.Join(ledgerDir, ".ubx", "plans", restoreID+".json")
+	withSettings(t, ledgerDir, "payments")
 	acceptOut, err := runUbx(t, env, "accept", planPath, "--ledger", ledgerDir, "--confirm-destroys")
 	if err != nil {
 		t.Fatalf("ubx accept restore: %v\noutput: %s", err, acceptOut)
 	}
 	acceptedID := mustExtractID(t, acceptOut)
-	if shipOut, err := runUbx(t, env, "ship", acceptedID, "--provider", fakeProviderBinary, "--ledger", ledgerDir); err != nil {
+	if shipOut, err := runUbx(t, env, "ship", acceptedID, "--ledger", ledgerDir); err != nil {
 		t.Fatalf("ubx ship restore: %v\noutput: %s", err, shipOut)
 	}
 
@@ -159,7 +160,7 @@ func TestPlan_SaysWhenItWouldChangeSomethingSetDeliberately(t *testing.T) {
 	if err := os.WriteFile(intentPath, []byte(nextPlanIntent), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	planOut, err := runUbx(t, env, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger", ledgerDir, "--timeout", "60s")
+	planOut, err := runUbx(t, env, "plan", intentPath, "--ledger", ledgerDir, "--timeout", "60s")
 	if err != nil {
 		t.Fatalf("ubx plan: %v\noutput: %s", err, planOut)
 	}

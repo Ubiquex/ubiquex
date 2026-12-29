@@ -22,8 +22,8 @@ func TestScan_UsesLedgerRecordedLookup_WhenFlagNotGiven(t *testing.T) {
 	ledgerDir := t.TempDir()
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 
+	withSettings(t, ledgerDir, "payments")
 	scanOut, err := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_widget",
 		"--name", "widget1",
 		"--lookup", `{"name":"widget1","tags":{"env":"prod"}}`,
@@ -43,7 +43,6 @@ func TestScan_UsesLedgerRecordedLookup_WhenFlagNotGiven(t *testing.T) {
 	// recorded lookup for this address becomes {"name":"widget1",
 	// "tags":{"env":"staging"}}.
 	scanOut2, err := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_widget",
 		"--name", "widget1",
 		"--lookup", `{"name":"widget1","tags":{"env":"staging"}}`,
@@ -67,7 +66,6 @@ func TestScan_UsesLedgerRecordedLookup_WhenFlagNotGiven(t *testing.T) {
 	// wrongly reported drift. With the fix, ledger.LastLookup supplies the
 	// real recorded lookup automatically.
 	scanOut3, err := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_widget",
 		"--name", "widget1",
 		"--ledger", ledgerDir,
@@ -82,22 +80,14 @@ func TestScan_UsesLedgerRecordedLookup_WhenFlagNotGiven(t *testing.T) {
 
 // TestScan_MultiProviderConfig_NoProviderFlagsNeeded is UBI-49 finding
 // #4's own acceptance test: a stack whose only provider declaration is a
-// real [thirdparty_providers] table (no [provider]/--provider/--source at all) can
-// still run `ubx scan --type --name` -- previously "either --provider or
-// --source (with --provider-version) is required" even though the exact
-// same config already worked for `ubx scan --all`/`--discover`/`ubx ship`.
+// provider from Terraform's in its settings can run `ubx scan --type --name`, as
+// it can `ubx scan --all`, `--discover` and `ubx ship`.
 func TestScan_MultiProviderConfig_NoProviderFlagsNeeded(t *testing.T) {
 	dir := t.TempDir()
 	mirrorDir := t.TempDir()
 
 	writeMirrorProvider(t, mirrorDir, "fake", "widget", "0.1.0")
-	withConfigSearchDir(t, dir)
-	writeConfig(t, dir, `
-stack = "playground"
-
-[thirdparty_providers]
-"fake/widget" = "0.1.0"
-`)
+	withSettings(t, dir, "playground", with(terraform("fake/widget", "0.1.0")))
 
 	env := []string{"FAKEPROVIDER_MODE=ok-v6", "UBX_PROVIDER_MIRROR=" + mirrorDir}
 	out, err := runUbx(t, env, "scan",

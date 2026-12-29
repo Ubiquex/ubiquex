@@ -25,16 +25,7 @@ const (
 // removedCommandsStack is a served copy of that ledger.
 func removedCommandsStack(t *testing.T) *changeHarness {
 	t.Helper()
-	h := vaultStack(t)
-	for path, content := range snapshot(t, filepath.Join("testdata", "ledger_removed_commands")) {
-		to := filepath.Join(h.root, path)
-		if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		writeFile(t, to, content)
-	}
-	withConfigSearchDir(t, h.root)
-	return newChangeHarnessFor(t, h.root, vaultAddr)
+	return vaultStackFrom(t, filepath.Join("testdata", "ledger_removed_commands"))
 }
 
 // TestRemovedCommands_LedgersStillRead: what `ubx restore` and `ubx terminate`
@@ -48,7 +39,8 @@ func TestRemovedCommands_LedgersStillRead(t *testing.T) {
 		counts                [3]int64
 	}
 	var got []entry
-	for _, e := range h.history(t, obj{}).Entries {
+	entries := h.history(t, obj{}).Entries
+	for _, e := range entries[1:] { // the newest are its first settings
 		if e.Outcome != outcomeApplied {
 			t.Errorf("%s: %+v", e.ID, e)
 		}
@@ -92,8 +84,8 @@ func TestRemovedCommands_LedgersStillRead(t *testing.T) {
 	if err := json.Unmarshal([]byte(ubx(t, "verify", "--json", "--ledger", h.root)), &verified); err != nil {
 		t.Fatal(err)
 	}
-	saysAll(t, "ubx verify", ubx(t, "verify", "--ledger", h.root), []string{"4 proposal(s) checked", "chain: intact"})
-	if len(verified.Acceptance.Checks) != 4 {
+	saysAll(t, "ubx verify", ubx(t, "verify", "--ledger", h.root), []string{"5 proposal(s) checked", "chain: intact"})
+	if len(verified.Acceptance.Checks) != 5 {
 		t.Errorf("ubx verify --json: %+v", verified)
 	}
 	if w := h.why(t, obj{"subject": vaultAddr}); len(w.Records) != 2 || w.Records[0].Summary != "terminate payments.fake_vault.b" {

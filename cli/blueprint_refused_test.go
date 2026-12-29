@@ -54,9 +54,11 @@ func TestResolveAndPlan_RefuseBlueprintContent(t *testing.T) {
 			}
 			outPath := filepath.Join(dir, "resolved.json")
 
+			withSettings(t, ledgerDir, "payments")
+			before := snapshot(t, ledgerDir)
 			for _, args := range [][]string{
-				{"resolve", intentPath, "--provider", fakeProviderBinary, "--ledger", ledgerDir, "--out", outPath},
-				{"plan", intentPath, "--provider", fakeProviderBinary, "--ledger", ledgerDir},
+				{"resolve", intentPath, "--ledger", ledgerDir, "--out", outPath},
+				{"plan", intentPath, "--ledger", ledgerDir},
 			} {
 				out, err := runUbx(t, nil, args...)
 				if code := exitCode(err); code != 2 {
@@ -72,9 +74,8 @@ func TestResolveAndPlan_RefuseBlueprintContent(t *testing.T) {
 			if _, err := os.Stat(outPath); !os.IsNotExist(err) {
 				t.Errorf("ubx resolve wrote %s for a refused document (stat: %v)", outPath, err)
 			}
-			entries, _ := os.ReadDir(ledgerDir)
-			for _, e := range entries {
-				t.Errorf("a refused document left %s in the ledger directory", e.Name())
+			if got := changed(before, snapshot(t, ledgerDir)); len(got) > 0 {
+				t.Errorf("a refused document left %q in the ledger directory", got)
 			}
 		})
 	}

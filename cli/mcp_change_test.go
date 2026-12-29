@@ -91,6 +91,7 @@ func newChangeHarness(t *testing.T) *changeHarness {
 func newChangeHarnessFor(t *testing.T, root, addr string) *changeHarness {
 	t.Helper()
 	h := newChangeHarnessForRoots(t, root)
+	h.root = strings.TrimPrefix(root, "payments=")
 	h.addr = addr
 	return h
 }

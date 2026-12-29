@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"html"
@@ -86,9 +85,9 @@ func (h *changeHarness) scan(t *testing.T, args map[string]any) *mcp.CallToolRes
 	return callTool(t, h.session, "scan", all)
 }
 
-// TestMCPSettings_WithoutAConfigFile: every tool on a stack that has its
+// TestMCPSettings_EveryTool: every tool on a stack that has its
 // settings in its ledger, with a provider of either kind.
-func TestMCPSettings_WithoutAConfigFile(t *testing.T) {
+func TestMCPSettings_EveryTool(t *testing.T) {
 	for where, remote := range map[string]bool{"here": false, "in a remote store": true} {
 		t.Run(where, func(t *testing.T) {
 			s := newRecordedStack(t)
@@ -295,118 +294,11 @@ func TestMCPSettings_ServerAndShipByTurns(t *testing.T) {
 	s.ok(t, "verify")
 }
 
-// usesTheSettings is a call of each tool that does, on a stack with b.
-func usesTheSettings(approved, waits string) map[string]map[string]any {
-	return map[string]map[string]any{
-		"schema":            {"stack": "payments"},
-		"plan":              planArgs("payments", change("a change", vaultAs("b", "modify", obj{"note": "three"}))),
-		"scan":              {"stack": "payments"},
-		"apply":             {"stack": "payments", "proposal_hash": approved},
-		"apply of a plan":   {"stack": "payments", "proposal_hash": waits},
-		"why a plan waits":  {"stack": "payments", "subject": waits},
-		"scan of one":       {"stack": "payments", "address": vaultAddr},
-		"schema of a type":  {"stack": "payments", "type": "fake_vault"},
-		"plan to reconcile": {"stack": "payments", "summary": "put it back", "reconcile": map[string]any{"address": vaultAddr, "action": core.ReconcileUndo}},
-	}
-}
-
-func toolOf(call string) string { return strings.Fields(call)[0] }
-
-// TestMCPSettings_AConfigThatSaysSomethingElse: the server starts, says what is
-// wrong, and refuses what needs the settings until the file is corrected.
-func TestMCPSettings_AConfigThatSaysSomethingElse(t *testing.T) {
-	s := recordedStackWithB(t)
-	differs := func() {
-		writeConfig(t, s.root, "[thirdparty_providers]\n\"acme/widgets\" = \"1.5.0\"\n")
-	}
-	file := filepath.Join(s.root, ".ubx", "config")
-	wants := []string{"The ledger is right", file + ` differs in thirdparty_providers."acme/widgets" (the settings have "1.4.0")`, "Remove from the file"}
-
-	// The commands' own words.
-	intent := intentOf(t, "payments", vaultAs("b", "modify", obj{"note": "two"}))
-	differs()
-	_, err := s.run(t, "plan", intent)
-	command := strings.TrimPrefix(errText(err), "plan: ")
-	saysAll(t, "ubx plan", command, wants)
-
-	var stderr bytes.Buffer
-	if _, err := loadServedStacks([]string{s.root}, ubxParts(), &stderr); err != nil {
-		t.Fatalf("the server did not start: %v", err)
-	}
-	saysAll(t, "stderr", stderr.String(), append(wants, command))
-	h := s.served(t)
-	if msg := callToolError(t, h.session, "schema", map[string]any{"stack": "payments"}); !strings.Contains(msg, command) {
-		t.Errorf("schema says %s\nand ubx plan %s", msg, command)
-	}
-
-	// Corrected, and the server was not restarted.
-	noConfigFile(t, s.root)
-	approved := h.planFor(t, vaultAs("b", "modify", obj{"note": "two"}))
-	waits := h.plan(t, change("a change", widgetAs("create", "a", "prod")))
-	page := func() (int, string) { return getPage(t, waits.ApprovalURL) }
-	_, form := page()
-	opened, err := pendingLookup(h.served)(t.Context(), "payments", waits.ProposalHash)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer opened.Close()
-
-	differs()
-	if err := opened.Recheck(t.Context(), opened.Ledger); err == nil || !strings.Contains(err.Error(), command) {
-		t.Errorf("the check at the approval says %v", err)
-	}
-	s.started(t)
-	before := snapshot(t, s.root)
-	for call, args := range usesTheSettings(approved, waits.ProposalHash) {
-		msg := callToolError(t, h.session, toolOf(call), args)
-		if !strings.Contains(msg, command) {
-			t.Errorf("%s says %s", call, msg)
-		}
-		if strings.Contains(msg, "can no longer be approved") {
-			t.Errorf("%s says that the plan is lost: %s", call, msg)
-		}
-	}
-	if status, text := page(); status == http.StatusOK || !strings.Contains(text, "The ledger is right") {
-		t.Errorf("the page: %d\n%s", status, text)
-	}
-	rh, token, _ := formOf(t, form)
-	if status, text := postApproval(t, waits.ApprovalURL, map[string][]string{"rendered_hash": {rh}, "token": {token}}, nil); status == http.StatusSeeOther {
-		t.Errorf("approved:\n%s", text)
-	}
-	if got := changed(before, snapshot(t, s.root)); len(got) > 0 || s.started(t) != "" {
-		t.Errorf("a refused call left %v, or started a provider", got)
-	}
-	// These don't use them.
-	for tool, args := range map[string]map[string]any{
-		"stacks": {}, "state": {"stack": "payments"}, "history": {"stack": "payments"}, "why": {"stack": "payments", "subject": approved},
-	} {
-		if res := callTool(t, h.session, tool, args); res.IsError {
-			t.Errorf("%s: %s", tool, toolTextContent(t, res))
-		}
-	}
-
-	noConfigFile(t, s.root)
-	h.approveAll(t, waits)
-	if out := h.apply(t, waits.ProposalHash); out.Outcome != outcomeApplied {
-		t.Errorf("%+v", out)
-	}
-	// Nor can the file be read, if it is no TOML.
-	writeConfig(t, s.root, "[[[\n")
-	if msg := callToolError(t, h.session, "schema", map[string]any{"stack": "payments"}); !strings.Contains(msg, file) {
-		t.Errorf("schema: %s", msg)
-	}
-	noConfigFile(t, s.root)
-	if got := h.versions(t); got != "acme/widgets 1.4.0, vault 1.4.0" {
-		t.Errorf("schema answers from %s", got)
-	}
-}
-
 // TestMCPSettings_SaysWhetherTheyAreInEffect: the page and apply, after an
 // approval of settings.
 func TestMCPSettings_SaysWhetherTheyAreInEffect(t *testing.T) {
 	s := newRecordedStack(t)
-	writeConfig(t, s.root, "stack = \"payments\"\n[thirdparty_providers]\n\"acme/widgets\" = \"1.4.0\"\n")
-	h := s.served(t)
+	h := newChangeHarnessFor(t, "payments="+s.root, vaultAddr)
 	says := func(hash string, wants, not []string) {
 		t.Helper()
 		_, page := getPage(t, h.pageOf(hash))
@@ -419,31 +311,12 @@ func TestMCPSettings_SaysWhetherTheyAreInEffect(t *testing.T) {
 			}
 		}
 	}
-	const inTheWay, others = "A config file says something else", "Other settings have been approved since then"
+	const others = "Other settings have been approved since then"
 	first := s.approveOn(t, h, s.settings("1.4.0", "1.4.0", nil))
-	says(first, []string{settingsUsed}, []string{inTheWay, others})
+	says(first, []string{settingsUsed}, []string{others})
 	second := s.approveOn(t, h, s.settings("1.5.0", "1.4.0", nil))
-	file := filepath.Join(s.root, ".ubx", "config")
-	says(second, []string{settingsUsed, inTheWay, file + ` differs in thirdparty_providers."acme/widgets" (the settings have "1.5.0")`}, []string{others})
-	says(first, []string{others}, []string{settingsUsed, inTheWay})
-	writeConfig(t, s.root, "[[[\n")
-	says(second, []string{settingsUsed, "The config file can't be read", file}, []string{others})
-	noConfigFile(t, s.root)
-	says(second, []string{settingsUsed}, []string{inTheWay, "can't be read"})
-}
-
-// TestMCPSettings_NameTheStack: a file with another name is one that says
-// something else.
-func TestMCPSettings_NameTheStack(t *testing.T) {
-	s := newRecordedStack(t)
-	s.approve(t, s.settings("1.4.0", "1.4.0", nil))
-	writeConfig(t, s.root, "stack = \"billing\"\n")
-	var stderr bytes.Buffer
-	served, err := loadServedStacks([]string{s.root}, ubxParts(), &stderr)
-	if err != nil || !slices.Equal(served.names(), []string{"payments"}) {
-		t.Fatalf("%v %v", served, err)
-	}
-	saysAll(t, "stderr", stderr.String(), []string{`differs in stack (the settings have "payments")`})
+	says(second, []string{settingsUsed}, []string{others})
+	says(first, []string{others}, []string{settingsUsed})
 }
 
 // waitUntilStarted returns once a provider has been.

@@ -4,11 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"net"
 	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -35,16 +35,9 @@ func requireNoCredentials(t *testing.T, what, text string) {
 	}
 }
 
-// closedPort is an address on this machine nothing listens on.
-func closedPort(t *testing.T) string {
-	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer l.Close()
-	return l.Addr().String()
-}
+// closedPort is an address on this machine nothing listens on. A port that was
+// just free will not do: the system can give it to somebody else.
+const closedPort = "127.0.0.1:1"
 
 // TestMCP_NoCredentialsWhenTheStoreFails calls every tool on a stack whose
 // store cannot be opened, or opens and then cannot be read. The errors are
@@ -52,9 +45,8 @@ func closedPort(t *testing.T) string {
 func TestMCP_NoCredentialsWhenTheStoreFails(t *testing.T) {
 	t.Setenv("AWS_ACCESS_KEY_ID", "from-env")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "from-env")
-	t.Setenv("AWS_MAX_ATTEMPTS", "1")
 	t.Setenv("FAKEPROVIDER_MODE", "ok-v6")
-	refused := url.QueryEscape("http://usr1name:pw2word@" + closedPort(t))
+	refused := url.QueryEscape("http://usr1name:pw2word@" + closedPort)
 
 	for name, c := range map[string]struct{ given, address, says string }{
 		"cannot be opened": {
@@ -136,22 +128,42 @@ func TestMCP_NoCredentialsWhenTheStoreFails(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			// All at once: the driver tries each request to the store again, and
+			// waits a while in between.
+			type call struct {
+				tool   string
+				args   map[string]any
+				result *mcp.CallToolResult
+				err    error
+			}
+			var made []*call
 			for _, tool := range res.Tools {
-				cases := calls[tool.Name]
-				if len(cases) == 0 {
+				if len(calls[tool.Name]) == 0 {
 					t.Errorf("%s has no case here: show that it returns no credentials when the store fails", tool.Name)
 				}
-				for _, args := range cases {
-					result := callTool(t, session, tool.Name, args)
-					raw, err := json.Marshal(result)
-					if err != nil {
-						t.Fatal(err)
-					}
-					text := toolTextContent(t, result)
-					requireNoCredentials(t, tool.Name, string(raw))
-					if !result.IsError || !strings.Contains(text, c.says) || !strings.Contains(text, c.address) {
-						t.Errorf("%s %v does not say that %s fails, and why (%s):\n%s", tool.Name, args, c.address, c.says, text)
-					}
+				for _, args := range calls[tool.Name] {
+					made = append(made, &call{tool: tool.Name, args: args})
+				}
+			}
+			var wg sync.WaitGroup
+			for _, m := range made {
+				wg.Go(func() {
+					m.result, m.err = session.CallTool(ctx, &mcp.CallToolParams{Name: m.tool, Arguments: m.args})
+				})
+			}
+			wg.Wait()
+			for _, m := range made {
+				if m.err != nil {
+					t.Fatalf("%s %v: %v", m.tool, m.args, m.err)
+				}
+				raw, err := json.Marshal(m.result)
+				if err != nil {
+					t.Fatal(err)
+				}
+				text := toolTextContent(t, m.result)
+				requireNoCredentials(t, m.tool, string(raw))
+				if !m.result.IsError || !strings.Contains(text, c.says) || !strings.Contains(text, c.address) {
+					t.Errorf("%s %v does not say that %s fails, and why (%s):\n%s", m.tool, m.args, c.address, c.says, text)
 				}
 			}
 			_, body := getPage(t, page.URL()+"/approve/payments/"+hash)
@@ -243,7 +255,6 @@ func TestPlan_PinHasNoCredentials(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			roots, opened := secretStacks(t)
 			root := roots["payments"]
-			noConfig(t)
 			cross["to"] = "billing.fake_widget.main.name"
 			intent := crossTo(cross)
 			intent["schema_version"], intent["kind"], intent["stack"] = 1, "ubx:intent/v1", "payments"
@@ -395,7 +406,6 @@ func TestPendingPlan_WithCredentialsIsRefused(t *testing.T) {
 	// apply sends the reader to the page, as for any plan not approved.
 	requireNoCredentials(t, "apply", callToolError(t, h.session, "apply", map[string]any{"stack": "payments", "proposal_hash": hash}))
 
-	noConfig(t)
 	out, err := runUbx(t, nil, "accept", jsonFile(t, draft), "--ledger", root)
 	if err == nil || !strings.Contains(err.Error(), "lan the change again") {
 		t.Fatalf("ubx accept: %v\n%s", err, out)

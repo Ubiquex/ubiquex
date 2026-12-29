@@ -49,7 +49,6 @@ func newRecordedStack(t *testing.T) *recordedStack {
 	s := &recordedStack{root: t.TempDir(), startedLog: filepath.Join(logs, "started"), configuredLog: filepath.Join(logs, "configured"), gate: filepath.Join(logs, "gate")}
 	s.at = s.root
 	s.ledger = func() *core.Ledger { return core.Open(s.root) }
-	withConfigSearchDir(t, s.root)
 
 	schemas, programs, providers := t.TempDir(), t.TempDir(), t.TempDir()
 	platform := runtime.GOOS + "_" + runtime.GOARCH
@@ -221,7 +220,7 @@ func (s *recordedStack) inARemoteStore(t *testing.T) {
 }
 
 // TestCommands_TakeTheSettingsFromTheLedger: from an empty directory to an
-// applied change without a config file, with a provider of either kind.
+// applied change, with a provider of either kind.
 func TestCommands_TakeTheSettingsFromTheLedger(t *testing.T) {
 	for where, remote := range map[string]bool{"here": false, "in a remote store": true} {
 		t.Run(where, func(t *testing.T) {
@@ -343,124 +342,6 @@ func recordedStackWithB(t *testing.T) *recordedStack {
 
 const vendorToken = "made-up-vendor-token-9f31"
 
-// TestCommands_AConfigThatSaysSomethingElse is refused by every command that
-// goes by the settings, with a text that names it, before a provider is started. One that says the same,
-// or less, is not in the way.
-func TestCommands_AConfigThatSaysSomethingElse(t *testing.T) {
-	s := recordedStackWithB(t)
-	const same = `
-stack = "payments"
-known_dependents = ["/stacks/web", "/stacks/dns"]
-[k8s_audit]
-cluster = "prod"
-region = "eu-west-1"
-[providers.vault]
-source = "github.com/ubiquex/vault"
-version = "1.4.0"
-[thirdparty_providers]
-"acme/widgets" = "1.4.0"
-[provider_configs."acme/widgets"]
-region = "eu-west-1"
-[provider_configs."acme/widgets".login]
-user = "deploy"
-`
-	for what, content := range map[string]string{
-		"all of it":          same,
-		"only the store":     "[ledger]\nstore = \"git\"\n",
-		"what is no setting": "[intent]\nshow_defaults = false\n[ledger.external]\ndns = \"s3://made-up/dns\"\n",
-		"one provider":       "[provider]\nsource = \"acme/widgets\"\nversion = \"1.4.0\"\n[provider_config]\nregion = \"eu-west-1\"\n",
-		"nothing":            "stack = \"\"\n[thirdparty_providers]\n",
-	} {
-		writeConfig(t, s.root, content)
-		if out, err := s.run(t, "plan", intentOf(t, "payments", vaultAs("b", "modify", obj{"note": "two"}))); err != nil {
-			t.Errorf("%s: %v\n%s", what, err, out)
-		}
-	}
-	if err := os.Remove(filepath.Join(s.root, ".ubx", "config")); err != nil {
-		t.Fatal(err)
-	}
-	commands := s.everyCommand(t)
-	file := filepath.Join(s.root, ".ubx", "config")
-	refused := func(what string, args, wants []string) {
-		t.Helper()
-		out, err := s.run(t, args...)
-		if exitCode(err) != 2 {
-			t.Errorf("%s ended with %d\n%s", what, exitCode(err), out)
-		}
-		says := out + errText(err)
-		for _, want := range append(wants, file, "The ledger is right", "Remove from the file") {
-			if !strings.Contains(says, want) {
-				t.Errorf("%s does not say %q: %s", what, want, says)
-			}
-		}
-		if strings.Contains(says, "made-up") {
-			t.Errorf("%s repeats a value: %s", what, says)
-		}
-		if got := s.started(t); got != "" {
-			t.Errorf("%s started %s", what, got)
-		}
-	}
-	for what, c := range map[string]struct {
-		config string
-		wants  []string
-	}{
-		"the stack":                      {`stack = "billing"`, []string{`stack (the settings have "payments")`}},
-		"a program":                      {"[provider]\npath = \"/made-up/provider\"", []string{"provider.path (it names a program on this computer"}},
-		"the one provider":               {"[provider]\nsource = \"acme/other\"\nversion = \"1.4.0\"", []string{"provider.source (the settings have no such provider)"}},
-		"its version":                    {"[provider]\nsource = \"acme/widgets\"\nversion = \"1.5.0\"", []string{`provider.version (the settings have "1.4.0")`}},
-		"a version of nothing":           {"[provider]\nversion = \"1.4.0\"", []string{"provider.version"}},
-		"its settings":                   {"[provider]\nsource = \"acme/widgets\"\n[provider_config]\nregion = \"made-up\"", []string{"provider_config.region (the settings have another value)"}},
-		"settings of no provider":        {"[provider_config]\nregion = \"made-up\"", []string{"provider_config (no provider is named for it)"}},
-		"a provider of ubx's own":        {"[providers.dns]\nsource = \"ubiquex/dns\"\nversion = \"1.4.0\"", []string{"providers.dns (the settings have no such provider)"}},
-		"where its schema is from":       {"[providers.vault]\nsource = \"acme/vault\"\nversion = \"1.4.0\"", []string{`providers.vault.source (the settings have "ubiquex/vault")`}},
-		"ubx's own, by another name":     {"[providers.\"acme/widgets\"]\nsource = \"acme/widgets\"\nversion = \"1.4.0\"", []string{`providers."acme/widgets" (the settings have no such provider)`}},
-		"which schema":                   {"[providers.vault]\nsource = \"ubiquex/vault\"\nversion = \"1.5.0\"", []string{`providers.vault.version (the settings have "1.4.0")`}},
-		"another way to give a schema":   {"[providers.vault]\nschema_url = \"https://made-up.example\"", []string{"providers.vault.schema_url ("}},
-		"a Terraform provider":           {"[thirdparty_providers]\n\"acme/other\" = \"1.4.0\"", []string{`thirdparty_providers."acme/other" (the settings have no such provider)`}},
-		"ubx's own among them":           {"[thirdparty_providers]\nvault = \"1.4.0\"", []string{`thirdparty_providers.vault (the settings have no such provider)`}},
-		"the version of one":             {"[thirdparty_providers]\n\"acme/widgets\" = \"1.5.0\"", []string{`thirdparty_providers."acme/widgets" (the settings have "1.4.0")`}},
-		"a setting of one":               {"[provider_configs.\"acme/widgets\"]\nregion = \"made-up\"", []string{`provider_configs."acme/widgets".region (the settings have another value)`}},
-		"one more setting":               {"[provider_configs.\"acme/widgets\"]\naccount = \"made-up\"", []string{`provider_configs."acme/widgets".account (the settings have none)`}},
-		"a setting in a table":           {"[provider_configs.\"acme/widgets\".login]\nentry = \"made-up\"", []string{`provider_configs."acme/widgets".login.entry (the settings have another value)`}},
-		"settings of one that isn't":     {"[provider_configs.\"acme/other\"]\nregion = \"made-up\"", []string{`provider_configs."acme/other" (the settings have no such provider)`}},
-		"the dependents":                 {`known_dependents = ["../dns"]`, []string{"known_dependents ("}},
-		"the cluster":                    {"[k8s_audit]\ncluster = \"test\"", []string{`k8s_audit.cluster (the settings have "prod")`}},
-		"its log":                        {"[k8s_audit]\nlog_group = \"made-up\"", []string{"k8s_audit.log_group (the settings have none)"}},
-		"its region":                     {"[k8s_audit]\nregion = \"us-east-1\"", []string{`k8s_audit.region (the settings have "eu-west-1")`}},
-		"a secret":                       {"[secrets]\nother = { env = \"OTHER\" }", []string{"secrets.other (the settings have no secret with this name)"}},
-		"where a secret is":              {"[secrets]\ndb_password = { env = \"MADE_UP\" }", []string{"secrets.db_password (its value comes from the environment variable UBX_SECRET_DB_PASSWORD"}},
-		"a secret where it is anyway":    {"[secrets]\ndb_password = { env = \"UBX_SECRET_DB_PASSWORD\" }", []string{"secrets.db_password ("}},
-		"two things, and both are named": {"stack = \"billing\"\n[k8s_audit]\ncluster = \"test\"", []string{"stack (", "k8s_audit.cluster ("}},
-	} {
-		writeConfig(t, s.root, c.config+"\n")
-		refused(what, commands["plan"], c.wants)
-	}
-	writeConfig(t, s.root, "[thirdparty_providers]\n\"acme/widgets\" = \"1.5.0\"\n")
-	before := snapshot(t, s.root)
-	for name, args := range commands {
-		if name == "stats" || name == "verify" {
-			s.ok(t, args...) // they read the ledger, and nothing that a file could say
-			continue
-		}
-		refused(name, args, []string{`thirdparty_providers."acme/widgets" (`})
-	}
-	if got := changed(before, snapshot(t, s.root)); len(got) > 0 {
-		t.Errorf("a refused command left %v", got)
-	}
-
-	// An empty entry is one too, and no file is known for it.
-	writeConfig(t, s.root, "[provider_configs.\"acme/other\"]\n")
-	_, err := s.run(t, commands["plan"]...)
-	saysAll(t, "an empty entry", errText(err), []string{`the config file differs in provider_configs."acme/other" (`})
-	writeConfig(t, s.root, "[thirdparty_providers]\n\"acme/widgets\" = \"1.5.0\"\n")
-
-	// Each file is named with what it has.
-	child := filepath.Join(s.root, "child")
-	writeConfig(t, child, "stack = \"billing\"\n")
-	withConfigSearchDir(t, child)
-	refused("two files", commands["plan"], []string{filepath.Join(child, ".ubx", "config") + " differs in stack (", file + ` differs in thirdparty_providers`})
-}
-
 // approvesOnOutput approves settings the first time that a command prints says.
 type approvesOnOutput struct {
 	bytes.Buffer
@@ -495,50 +376,21 @@ func TestShip_ReadsTheSettingsOnceNobodyCanChangeThem(t *testing.T) {
 	}
 }
 
-// TestCommands_AfterSettingsAreApproved: whoever approves settings hears which
-// file is in the way, since that made no difference before.
-func TestCommands_AfterSettingsAreApproved(t *testing.T) {
-	s := newRecordedStack(t)
-	writeConfig(t, s.root, "stack = \"payments\"\n[thirdparty_providers]\n\"acme/widgets\" = \"1.5.0\"\n")
-	out := s.approve(t, s.settings("1.4.0", "1.4.0", nil))
-	saysAll(t, "accept", out, []string{settingsUsed, "A config file says something else, and nothing that needs the settings runs until that is gone",
-		filepath.Join(s.root, ".ubx", "config") + ` differs in thirdparty_providers."acme/widgets" (the settings have "1.4.0")`})
-}
-
-// TestCommands_NothingElseNamesAProvider: the flags that do are refused on a
-// ledger with settings, and so is another name for the stack.
-func TestCommands_NothingElseNamesAProvider(t *testing.T) {
+// TestCommands_ForAnotherStack: a document that is for another one than the
+// ledger's is refused before a provider is started.
+func TestCommands_ForAnotherStack(t *testing.T) {
 	s := recordedStackWithB(t)
-	commands := s.everyCommand(t)
-	refused := func(what string, args []string, wants ...string) {
-		t.Helper()
-		out, err := runUbx(t, nil, append(slices.Clone(args), "--ledger", s.at)...)
-		if exitCode(err) != 2 {
-			t.Errorf("%s ended with %d\n%s", what, exitCode(err), out)
-		}
-		saysAll(t, what, errText(err), wants)
-		if got := s.started(t); got != "" {
-			t.Errorf("%s started %s", what, got)
-		}
-	}
-	for name, args := range commands {
-		cmd, _, err := NewRootCmd().Find(args)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, flag := range providerFlags {
-			if cmd.Flags().Lookup(flag) != nil {
-				refused(name+" --"+flag, append(slices.Clone(args), "--"+flag, "{}"), "--"+flag+" can't be used here", `the stack "payments"`, "UBX_PROVIDER_MIRROR")
-			}
-		}
-		if cmd.Flags().Lookup("stack") != nil {
-			t.Errorf("%s has --stack", name)
-		}
-	}
+	s.started(t)
 	for _, name := range []string{"plan", "resolve"} {
-		refused(name+" for another stack", []string{name, intentOf(t, "billing", vaultAs("b", "modify", obj{"note": "two"}))}, `the ledger of the stack "payments"`, `The stack given is "billing"`)
+		out, err := s.run(t, name, intentOf(t, "billing", vaultAs("b", "modify", obj{"note": "two"})))
+		if exitCode(err) != 2 {
+			t.Errorf("%s ended with %d\n%s", name, exitCode(err), out)
+		}
+		saysAll(t, name, errText(err), []string{`the ledger of the stack "payments"`, `The stack given is "billing"`})
+		if got := s.started(t); got != "" {
+			t.Errorf("%s started %s", name, got)
+		}
 	}
-	refused("providers check --write", append(commands["providers check"], "--write"), "Propose settings with the new version")
 }
 
 // TestCommands_ASecretInTheSettingsOfAProvider: the provider gets its value,
@@ -659,7 +511,7 @@ func sameJSONLines(t *testing.T, got, want []string) bool {
 		if json.Unmarshal([]byte(a), &x) != nil || json.Unmarshal([]byte(b), &y) != nil {
 			return false
 		}
-		return sameValue(x, y)
+		return reflect.DeepEqual(x, y)
 	})
 }
 
@@ -741,37 +593,9 @@ func TestCommands_AValueWrittenOutInTheSettings(t *testing.T) {
 	}
 }
 
-// TestCommands_WhatIsNoSetting: show_defaults in a file changes nothing for a
-// stack with settings, and a neighbour's address still comes from there.
-func TestCommands_WhatIsNoSetting(t *testing.T) {
-	s := newRecordedStack(t)
-	writeConfig(t, s.root, "[intent]\nshow_defaults = false\n")
-	doc := func() string {
-		return jsonFile(t, obj{"schema_version": 1, "kind": "ubx:intent/v1", "stack": "payments", "resources": []any{vaultAs("b", "create", obj{})},
-			"intent": obj{"summary": "a change", "defaults": []any{obj{"text": "nobody said how many"}}}})
-	}
-	s.approve(t, s.settings("1.4.0", "1.4.0", nil))
-	const shown = "nobody said how many"
-	if out := s.ok(t, "plan", doc()); !strings.Contains(out, shown) {
-		t.Errorf("the config hid it:\n%s", out)
-	}
-	if out := s.ok(t, "plan", doc(), "--hide-defaults"); strings.Contains(out, shown) {
-		t.Errorf("the flag did not hide it:\n%s", out)
-	}
-	file, err := LoadConfigResolved(os.Stderr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg, err := goBy(NewRootCmd(), inDir(s.root), s.ledger(), "", file)
-	if err != nil || cfg.Intent.ShowDefaults != nil {
-		t.Errorf("%+v %v", cfg, err)
-	}
-}
-
 // TestVerify_ABrokenLedgerIsAFinding also if its settings can't be read then.
 func TestVerify_ABrokenLedgerIsAFinding(t *testing.T) {
 	s := recordedStackWithB(t)
-	writeConfig(t, s.root, "stack = \"billing\"\n")
 	chain, err := s.ledger().Chain()
 	if err != nil {
 		t.Fatal(err)
@@ -790,8 +614,7 @@ func TestVerify_ABrokenLedgerIsAFinding(t *testing.T) {
 	}
 }
 
-// TestCommands_SettingsWithoutAProvider say so, instead of asking for a flag
-// that is refused.
+// TestCommands_SettingsWithoutAProvider say so.
 func TestCommands_SettingsWithoutAProvider(t *testing.T) {
 	s := newRecordedStack(t)
 	s.approve(t, core.StackSettings{Secrets: []string{"db_password"}})
@@ -808,7 +631,7 @@ func TestCommands_SettingsWithoutAProvider(t *testing.T) {
 	s.ok(t, "scan")
 }
 
-// TestProvidersCheck_TakesThemFromTheLedger, without a config.
+// TestProvidersCheck_TakesThemFromTheLedger.
 func TestProvidersCheck_TakesThemFromTheLedger(t *testing.T) {
 	s := newRecordedStack(t)
 	s.approve(t, s.settings("1.4.0", "1.4.0", nil))
@@ -845,29 +668,12 @@ func TestPromote_TakesTheSettingsOfTheTarget(t *testing.T) {
 	if ref := providerIn(t, p.Delta.Creates[0]); ref == nil || ref.Source != "acme/widgets" || ref.Version != "1.5.0" {
 		t.Errorf("planned with %+v", ref)
 	}
-	for want, args := range map[string][]string{
-		"--provider can't be used here": append(slices.Clone(promote), "--provider", fakeProviderBinary),
-	} {
-		if out, err := runUbx(t, nil, args...); exitCode(err) != 2 || !strings.Contains(errText(err), want) || s.started(t) != "" {
-			t.Errorf("%v\n%s", err, out)
-		}
-	}
-	writeConfig(t, s.root, "[thirdparty_providers]\n\"acme/widgets\" = \"1.4.0\"\n")
-	withConfigSearchDir(t, source)
-	if out, err := runUbx(t, nil, promote...); exitCode(err) != 2 || !strings.Contains(errText(err), "The ledger is right") || s.started(t) != "" {
-		t.Errorf("%v\n%s", err, out)
-	}
 }
 
-// TestGoBy_HasAllOfTheSettings, and nothing from the file.
+// TestGoBy_HasAllOfTheSettings, and none without them.
 func TestGoBy_HasAllOfTheSettings(t *testing.T) {
 	s := recordedStackWithB(t)
-	writeConfig(t, s.root, "[intent]\nshow_defaults = false\n[sdk]\n")
-	file, err := LoadConfigResolved(os.Stderr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := goBy(NewRootCmd(), inDir(s.root), s.ledger(), "", file)
+	got, err := goBy(s.ledger(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -876,31 +682,27 @@ func TestGoBy_HasAllOfTheSettings(t *testing.T) {
 		t.Fatal(from, err)
 	}
 	want := &Config{
-		recorded: true, settingsFrom: settingsID(from), Stack: "payments", KnownDependents: []string{"/stacks/dns", "/stacks/web"},
+		settingsFrom: settingsID(from), Stack: "payments", KnownDependents: []string{"/stacks/dns", "/stacks/web"},
 		Providers:           map[string]map[string]any{"vault": {"source": "ubiquex/vault", "version": "1.4.0"}},
 		ThirdpartyProviders: map[string]string{"acme/widgets": "1.4.0"},
 		ProviderConfigs:     map[string]map[string]any{"acme/widgets": {"region": "eu-west-1", "login": map[string]any{"user": "deploy", "entry": map[string]any{"$secret": map[string]any{"name": "vendor.token"}}}}},
-		Secrets:             map[string]SecretSource{"db_password": {Env: "UBX_SECRET_DB_PASSWORD"}, "vendor.token": {Env: "UBX_SECRET_VENDOR_TOKEN"}},
-		K8sAudit:            K8sAuditConfig{Cluster: "prod", Region: "eu-west-1"},
+		Secrets:             []string{"db_password", "vendor.token"},
+		K8sAudit:            core.K8sAudit{Cluster: "prod", Region: "eu-west-1"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
 	}
-	// Without settings the file counts as it is, if it names a provider.
-	empty := inDir(t.TempDir())
-	other, err := goBy(NewRootCmd(), empty, core.Open(empty.dir), "", file)
-	if none := (*noSettingsError)(nil); !errors.As(err, &none) {
-		t.Errorf("%+v, %v", other, err)
+	if _, err := goBy(s.ledger(), "billing"); err == nil {
+		t.Error("it is the ledger of billing too")
 	}
-	file.Config.ThirdpartyProviders = map[string]string{"acme/widgets": "1.4.0"}
-	if other, err := goBy(NewRootCmd(), empty, core.Open(empty.dir), "", file); err != nil || other != file.Config {
-		t.Errorf("%+v, %v", other, err)
+	if none, err := goBy(core.Open(t.TempDir()), "payments"); err != nil || !reflect.DeepEqual(none, &Config{Stack: "payments"}) {
+		t.Errorf("%+v, %v", none, err)
 	}
 }
 
-// TestProviderPool_WhatTheSettingsDoNotHave is said of them, not of a config.
+// TestProviderPool_WhatTheSettingsDoNotHave is said of them.
 func TestProviderPool_WhatTheSettingsDoNotHave(t *testing.T) {
-	pool, err := newProviderPool(nil, newStackSecrets(&Config{recorded: true}, envSecrets{}), nil, nil, nil)
+	pool, err := newProviderPool(nil, noSecrets(), &Config{})
 	if err != nil {
 		t.Fatal(err)
 	}

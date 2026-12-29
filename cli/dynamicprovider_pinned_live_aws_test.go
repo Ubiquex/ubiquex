@@ -1,6 +1,6 @@
 // UBI-193's own real, final proof for AWS, mirroring
 // dynamicprovider_pinned_live_google_test.go's own proof exactly: a
-// single [providers.aws] pin resolves ALL 430 real members of the
+// single provider aws pin resolves ALL 430 real members of the
 // group together, against the real, live
 // github.com/Ubiquex/ubx-schema-aws release, with zero schema_url
 // network at resolution time. AWS is the only real mixed-source group
@@ -36,7 +36,7 @@ func awsSchemaCacheDir(t *testing.T) string {
 	return filepath.Join(home, ".ubx", "schemas", "ubiquex", "aws", "1.0.0")
 }
 
-// pinnedAWSParams is the real, ONLY [providers.aws] entry a real stack
+// pinnedAWSParams is the real, ONLY provider aws entry a real stack
 // needs -- source = "ubiquex/aws" resolves to
 // github.com/Ubiquex/ubx-schema-aws, version 1.0.0 is the real, live
 // GitHub Release cut by that repo's own publish.yml. No separate entry

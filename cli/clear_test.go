@@ -74,7 +74,7 @@ func clearStack(t *testing.T) (h *changeHarness, created, modified string) {
 	modified = record(core.Delta{Modifies: []core.Modification{{Target: paymentsAddr("fake_vault", "b"),
 		Before:   map[string]json.RawMessage{"one.token": json.RawMessage(`"Clear-first-token"`)},
 		After:    map[string]json.RawMessage{"one.token": json.RawMessage(`"Clear-second-token"`)},
-		Provider: &core.ProviderRef{}}}},
+		Provider: &core.ProviderRef{Source: fakeSource, Version: fakeVersion}}}},
 		core.BlastRadius{Modifies: 1}, []core.ResolutionInput{{Kind: "live_state", Resource: vaultAddr, ObservedHash: hash, Lookup: json.RawMessage(`{"id":"vault-vault-b","name":"vault-b"}`)}},
 		result("Clear-second-token"))
 	writeFile(t, filepath.Join(os.Getenv("FAKEPROVIDER_STATE_DIR"), "vault-b.json"),
@@ -176,7 +176,7 @@ func TestClear_NothingShowsWhatTheLedgerHoldsInClear(t *testing.T) {
 		t.Errorf("sensitive.json: %v\n%s", err, places)
 	}
 
-	for _, args := range [][]string{{"verify"}, {"scan", "--provider", fakeProviderBinary}} {
+	for _, args := range [][]string{{"verify"}, {"scan"}} {
 		text, err := runUbx(t, nil, append(args, "--ledger", h.root)...)
 		if err != nil {
 			t.Errorf("ubx %v: %v\n%s", args, err, text)
@@ -212,7 +212,7 @@ func TestClear_AListFromANewerUbx(t *testing.T) {
 		refused(tool, callToolError(t, h.session, tool, args))
 	}
 	for _, args := range [][]string{
-		{"scan", "--provider", fakeProviderBinary},
+		{"scan"},
 		{"stats"},
 		{"verify"},
 	} {
@@ -259,12 +259,12 @@ func TestClear_TheResourceCanStillBeChanged(t *testing.T) {
 func TestClear_DestroyFromTheCLI(t *testing.T) {
 	h, _, _ := clearStack(t)
 	files := ledgerFiles(t, h.root)
-	out, err := planDestroy(t, nil, h.root, vaultAddr, "--provider", fakeProviderBinary)
+	out, err := planDestroy(t, nil, h.root, vaultAddr)
 	if err != nil {
 		t.Fatalf("plan the destroy: %v\n%s", err, out)
 	}
 	hash := mustExtractPlanHash(t, h.root, out)
-	shipped, err := runUbx(t, nil, "ship", hash, "--provider", fakeProviderBinary, "--ledger", h.root, "--yes", "--confirm-destroys")
+	shipped, err := runUbx(t, nil, "ship", hash, "--ledger", h.root, "--yes", "--confirm-destroys")
 	if err != nil {
 		t.Fatalf("ship: %v\n%s", err, shipped)
 	}
@@ -308,11 +308,11 @@ func TestClear_PlansMadeBefore(t *testing.T) {
 		radius core.BlastRadius
 	}{
 		"a modify of something else": {func(json.RawMessage) core.Delta {
-			return core.Delta{Modifies: []core.Modification{{Target: addr, Provider: &core.ProviderRef{},
+			return core.Delta{Modifies: []core.Modification{{Target: addr, Provider: &core.ProviderRef{Source: fakeSource, Version: fakeVersion},
 				Before: map[string]json.RawMessage{"note": json.RawMessage(`"one"`)}, After: map[string]json.RawMessage{"note": json.RawMessage(`"two"`)}}}}
 		}, "live_state", core.BlastRadius{Modifies: 1}},
 		"a destroy": {func(state json.RawMessage) core.Delta {
-			return core.Delta{Destroys: []core.DestroyEntry{{Address: addr, State: state, Provider: &core.ProviderRef{}}}}
+			return core.Delta{Destroys: []core.DestroyEntry{{Address: addr, State: state, Provider: &core.ProviderRef{Source: fakeSource, Version: fakeVersion}}}}
 		}, "destroy_target", core.BlastRadius{Destroys: 1}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -358,7 +358,8 @@ func TestClear_ACrossDoesNotBringItOver(t *testing.T) {
 	intent := filepath.Join(other, "intent.json")
 	writeFile(t, intent, `{"schema_version":1,"kind":"ubx:intent/v1","stack":"billing","intent":{"summary":"copy it"},"resources":[{"type":"fake_vault","name":"c","op":"create",`+
 		`"config":{"name":"vault-c","note":{"$cross":{"ledger_dir":"`+h.root+`","to":"`+vaultAddr+`.one.token"}}}}]}`)
-	out, err := runUbx(t, nil, "plan", intent, "--provider", fakeProviderBinary, "--ledger", other)
+	withSettings(t, other, "billing")
+	out, err := runUbx(t, nil, "plan", intent, "--ledger", other)
 	if err == nil || !strings.Contains(err.Error(), "redacted value can't be applied") {
 		t.Errorf("%v\n%s", err, out)
 	}

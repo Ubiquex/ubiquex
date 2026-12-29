@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -96,12 +95,23 @@ func (at ledgerPlace) open(ctx context.Context) (*core.Ledger, func() error, err
 	return core.OpenStoreAt(store, at.address), closeStore, nil
 }
 
-// file is the config file of the ledger at at. A remote one has none.
-func (at ledgerPlace) file(warnOut io.Writer) (*ResolvedConfig, error) {
+// noteConfigFile says so if there is a config file beside the ledger at at. An
+// older ubx took the stack's settings from there.
+func (at ledgerPlace) noteConfigFile(out io.Writer) {
 	if at.remote() {
-		return &ResolvedConfig{Config: &Config{}}, nil
+		return
 	}
-	return loadConfigResolvedFromDir(at.dir, warnOut)
+	for _, ext := range []string{"", ".toml", ".hcl", ".yaml"} {
+		if file := filepath.Join(at.dir, ".ubx", "config"+ext); isFile(file) {
+			fmt.Fprintf(out, "note: ubx does not read %s. The settings of a stack are in its ledger\n", file)
+			return
+		}
+	}
+}
+
+func isFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
 }
 
 const ledgerFlagUsage = "the stack's ledger: a directory, or the address of a remote store, as the stacks tool of ubx mcp returns it. " +
@@ -114,12 +124,22 @@ func addPlaceFlag(cmd *cobra.Command, v *string, name, usage string) {
 }
 
 // howStacksBegin ends each message about a ledger that isn't there.
-const howStacksBegin = "A new stack begins with `ubx mcp --serve <directory>` and an agent that plans its settings, or in a terminal with `ubx init`"
+const howStacksBegin = "A ledger is where ubx keeps the settings of one stack, and every change to it. " +
+	"A new stack begins with an AI agent: connect it to `ubx mcp --serve <directory>` and tell it what the stack is for. It proposes the settings, and you approve them. " +
+	"Without an agent, run `ubx init --name <stack> --provider <source>` in the stack's directory, for example with ubiquex/aws"
 
 // ledgerFor is the ledger that a command has to work on: v, the value of its flag
 // called name, or else what ledgerVariable says, or else the working directory if
 // that has one.
 func ledgerFor(cmd *cobra.Command, name, v string) (ledgerPlace, error) {
+	at, err := ledgerNamed(cmd, name, v)
+	if err == nil {
+		at.noteConfigFile(cmd.ErrOrStderr())
+	}
+	return at, err
+}
+
+func ledgerNamed(cmd *cobra.Command, name, v string) (ledgerPlace, error) {
 	from := "--" + name
 	if !cmd.Flags().Changed(name) {
 		if v = os.Getenv(ledgerVariable); v == "" {
@@ -127,7 +147,7 @@ func ledgerFor(cmd *cobra.Command, name, v string) (ledgerPlace, error) {
 			if mustExist(here, core.Open(here.dir)) == nil {
 				return here, nil
 			}
-			return ledgerPlace{}, fmt.Errorf("the working directory has no ledger, and nothing says where it is. Name it with %s <directory or address>, or in the variable %s. %s", from, ledgerVariable, howStacksBegin)
+			return ledgerPlace{}, fmt.Errorf("there is no ledger in this directory. If the stack has one somewhere else, name it with %s <directory or address>, or in the variable %s. %s", from, ledgerVariable, howStacksBegin)
 		}
 		from = ledgerVariable
 	}
@@ -193,24 +213,6 @@ func stacksIn(ledger *core.Ledger) ([]string, error) {
 	}
 	slices.Sort(names)
 	return slices.Compact(names), nil
-}
-
-// stackOf is the name of the stack whose ledger this is: what its settings say,
-// or else the file, or else its proposals.
-func stackOf(ledger *core.Ledger, at ledgerPlace, cfg *Config) (string, error) {
-	if cfg.Stack != "" {
-		return cfg.Stack, nil
-	}
-	names, err := stacksIn(ledger)
-	switch {
-	case err != nil:
-		return "", err
-	case len(names) == 1:
-		return names[0], nil
-	case len(names) == 0:
-		return "", fmt.Errorf("nothing says what the stack at %s is called, because its ledger has nothing in it. Its settings give it its name. %s", at, howStacksBegin)
-	}
-	return "", fmt.Errorf("the ledger at %s has proposals of several stacks (%s), and this works on a ledger that has one. `ubx verify` and `ubx stats` read it", at, strings.Join(names, ", "))
 }
 
 // errNoPlansKept is that a ledger in a remote store has no directory for plans.
@@ -285,19 +287,19 @@ func init() {
 	})
 }
 
-// openStack opens the ledger of a command, and returns what it has to go by
-// (goBy). stack is the one that a plan or a document says it is of, or "".
-func openStack(ctx context.Context, cmd *cobra.Command, v, stack string, file *ResolvedConfig) (ledgerPlace, *core.Ledger, func() error, *Config, error) {
+// openStack opens the ledger of a command, and returns the settings that it has
+// to go by (goBy). stack is the one that a plan or a document says it is of, or "".
+func openStack(ctx context.Context, cmd *cobra.Command, v, stack string) (ledgerPlace, *core.Ledger, func() error, *Config, error) {
 	at, err := ledgerFor(cmd, "ledger", v)
 	if err != nil {
 		return at, nil, nil, nil, err
 	}
-	ledger, closeLedger, cfg, err := openStackAt(ctx, cmd, at, stack, file)
+	ledger, closeLedger, cfg, err := openStackAt(ctx, at, stack)
 	return at, ledger, closeLedger, cfg, err
 }
 
-func openStackAt(ctx context.Context, cmd *cobra.Command, at ledgerPlace, stack string, file *ResolvedConfig) (*core.Ledger, func() error, *Config, error) {
-	ledger, closeLedger, cfg, noSettings, err := openStackAnyway(ctx, cmd, at, stack, file)
+func openStackAt(ctx context.Context, at ledgerPlace, stack string) (*core.Ledger, func() error, *Config, error) {
+	ledger, closeLedger, cfg, noSettings, err := openStackAnyway(ctx, at, stack)
 	if err == nil && noSettings != nil {
 		closeLedger()
 		err = noSettings
@@ -310,40 +312,37 @@ func openStackAt(ctx context.Context, cmd *cobra.Command, at ledgerPlace, stack 
 
 // openStackAnyway is openStackAt for a command that can also be what gives the
 // ledger its first settings. noSettings refuses everything else.
-func openStackAnyway(ctx context.Context, cmd *cobra.Command, at ledgerPlace, stack string, file *ResolvedConfig) (_ *core.Ledger, closeLedger func() error, cfg *Config, noSettings, err error) {
+func openStackAnyway(ctx context.Context, at ledgerPlace, stack string) (_ *core.Ledger, closeLedger func() error, cfg *Config, noSettings, err error) {
 	ledger, closeLedger, err := at.open(ctx)
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
-	cfg, err = goBy(cmd, at, ledger, stack, file)
-	if none := (*noSettingsError)(nil); errors.As(err, &none) {
-		return ledger, closeLedger, file.Config, none, nil
+	if cfg, err = goBy(ledger, stack); err != nil {
+		closeLedger()
+		return nil, nil, nil, nil, err
 	}
+	if cfg.settingsFrom != "" {
+		return ledger, closeLedger, cfg, nil, nil
+	}
+	names, err := stacksIn(ledger)
 	if err != nil {
 		closeLedger()
 		return nil, nil, nil, nil, err
 	}
-	return ledger, closeLedger, cfg, nil, nil
+	if len(names) > 1 {
+		return ledger, closeLedger, cfg, fmt.Errorf("the ledger at %s has proposals of several stacks (%s), and this works on a ledger that has one. `ubx verify` and `ubx stats` read it", at, strings.Join(names, ", ")), nil
+	}
+	if stack == "" && len(names) == 1 {
+		cfg.Stack = names[0]
+	}
+	return ledger, closeLedger, cfg, &noSettingsError{at, cfg.Stack}, nil
 }
 
 // openStackFor is openStackAt for the approval of p.
-func openStackFor(ctx context.Context, cmd *cobra.Command, at ledgerPlace, p *core.Proposal, file *ResolvedConfig) (*core.Ledger, func() error, *Config, error) {
+func openStackFor(ctx context.Context, at ledgerPlace, p *core.Proposal) (*core.Ledger, func() error, *Config, error) {
 	if p.Kind != core.KindSettings {
-		return openStackAt(ctx, cmd, at, p.Stack, file)
+		return openStackAt(ctx, at, p.Stack)
 	}
-	ledger, closeLedger, cfg, _, err := openStackAnyway(ctx, cmd, at, p.Stack, file)
+	ledger, closeLedger, cfg, _, err := openStackAnyway(ctx, at, p.Stack)
 	return ledger, closeLedger, cfg, err
-}
-
-// noSettingsError refuses a ledger that has no settings, where nothing else
-// names a provider.
-type noSettingsError struct {
-	at    ledgerPlace
-	stack string // or "" if nothing says
-}
-
-func (e *noSettingsError) Error() string {
-	at := e.at.arg()
-	return fmt.Sprintf("the ledger at %s has no settings. They are what says which providers the stack has, and nothing is downloaded or started before they are approved. "+
-		"To propose them, run `ubx init --ledger %s --name %s --provider <source>`, for example with ubiquex/aws, or start `ubx mcp --serve %s` and have an agent plan them", e.at, at, cmp.Or(e.stack, "<name>"), at)
 }

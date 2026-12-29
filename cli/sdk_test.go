@@ -11,6 +11,16 @@ import (
 	"testing"
 )
 
+// sdkDir is this repo's own sdk directory. It is found before a test runs,
+// because the tests of ubx sdk gen change to a directory of their own.
+var sdkDir = func() string {
+	dir, err := filepath.Abs(filepath.Join("..", "sdk"))
+	if err != nil {
+		panic(err)
+	}
+	return dir
+}()
+
 // writeMirrorProvider places fakeProviderBinary (built once by TestMain,
 // see scan_test.go) at the exact path provider.Acquire's
 // UBX_PROVIDER_MIRROR resolution order expects
@@ -46,7 +56,7 @@ func writeMirrorProvider(t *testing.T, mirrorDir, namespace, typ, version string
 // an unrelated config error.
 func TestSDKGen_StaleBuild_RefusesToRun(t *testing.T) {
 	dir := t.TempDir()
-	withConfigSearchDir(t, dir)
+	t.Chdir(dir)
 	writeConfig(t, dir, "") // config content is irrelevant -- staleness must be caught first
 
 	origVersion := Version
@@ -71,7 +81,7 @@ func TestSDKGen_StaleBuild_RefusesToRun(t *testing.T) {
 
 func TestSDKGen_NoProvidersDeclared_Errors(t *testing.T) {
 	dir := t.TempDir()
-	withConfigSearchDir(t, dir)
+	t.Chdir(dir)
 	writeConfig(t, dir, "") // no [thirdparty_providers] table at all
 
 	out, err := runUbx(t, nil, "sdk", "gen", "--out", filepath.Join(dir, "out"))
@@ -103,7 +113,7 @@ func TestSDKGen_MultipleLanguagesSameOut_DoNotCollide(t *testing.T) {
 	outDir := filepath.Join(dir, "generated")
 
 	writeMirrorProvider(t, mirrorDir, "fake", "widget", "0.1.0")
-	withConfigSearchDir(t, dir)
+	t.Chdir(dir)
 	writeConfig(t, dir, `
 [thirdparty_providers]
 "fake/widget" = "0.1.0"
@@ -154,7 +164,7 @@ func TestSDKGen_GeneratesBindingsFromRealSchema_ViaMirror(t *testing.T) {
 	outDir := filepath.Join(dir, "generated")
 
 	writeMirrorProvider(t, mirrorDir, "fake", "widget", "0.1.0")
-	withConfigSearchDir(t, dir)
+	t.Chdir(dir)
 	writeConfig(t, dir, `
 [thirdparty_providers]
 "fake/widget" = "0.1.0"
@@ -270,7 +280,7 @@ func TestSDKGen_GeneratesGoBindingsFromRealSchema_ViaMirror(t *testing.T) {
 	outDir := filepath.Join(dir, "generated")
 
 	writeMirrorProvider(t, mirrorDir, "fake", "widget", "0.1.0")
-	withConfigSearchDir(t, dir)
+	t.Chdir(dir)
 	writeConfig(t, dir, `
 [thirdparty_providers]
 "fake/widget" = "0.1.0"
@@ -352,10 +362,7 @@ func TestSDKGen_GeneratesGoBindingsFromRealSchema_ViaMirror(t *testing.T) {
 // real, compilable Go across every package it wrote, not just one file.
 func assertGoRepoCompiles(t *testing.T, repoDir string) {
 	t.Helper()
-	sdkGoRoot, err := filepath.Abs(filepath.Join("..", "sdk", "go"))
-	if err != nil {
-		t.Fatalf("resolve sdk/go path: %v", err)
-	}
+	sdkGoRoot := filepath.Join(sdkDir, "go")
 
 	goModPath := filepath.Join(repoDir, "go.mod")
 	goMod, err := os.ReadFile(goModPath)
@@ -390,7 +397,7 @@ func TestSDKGen_ExistingGoModDirective_PreservedNotOverwritten(t *testing.T) {
 	outDir := filepath.Join(dir, "generated")
 
 	writeMirrorProvider(t, mirrorDir, "fake", "widget", "0.1.0")
-	withConfigSearchDir(t, dir)
+	t.Chdir(dir)
 	writeConfig(t, dir, `
 [thirdparty_providers]
 "fake/widget" = "0.1.0"
@@ -439,7 +446,7 @@ func TestSDKGen_NoExistingGoMod_FallsBackToRuntimeGoVersion(t *testing.T) {
 	outDir := filepath.Join(dir, "generated")
 
 	writeMirrorProvider(t, mirrorDir, "fake", "widget", "0.1.0")
-	withConfigSearchDir(t, dir)
+	t.Chdir(dir)
 	writeConfig(t, dir, `
 [thirdparty_providers]
 "fake/widget" = "0.1.0"
@@ -474,7 +481,7 @@ func TestSDKGen_GeneratesPyBindingsFromRealSchema_ViaMirror(t *testing.T) {
 	outDir := filepath.Join(dir, "generated")
 
 	writeMirrorProvider(t, mirrorDir, "fake", "widget", "0.1.0")
-	withConfigSearchDir(t, dir)
+	t.Chdir(dir)
 	writeConfig(t, dir, `
 [thirdparty_providers]
 "fake/widget" = "0.1.0"
@@ -601,7 +608,7 @@ func TestSDKGen_GeneratesDataSourceBindingsFromRealSchema_ViaMirror(t *testing.T
 	outDir := filepath.Join(dir, "generated")
 
 	writeMirrorProvider(t, mirrorDir, "fake", "widget", "0.1.0")
-	withConfigSearchDir(t, dir)
+	t.Chdir(dir)
 	writeConfig(t, dir, `
 [thirdparty_providers]
 "fake/widget" = "0.1.0"
@@ -699,10 +706,7 @@ func requirePython3(t *testing.T) {
 // needed no package machinery at all).
 func assertPyRepoImports(t *testing.T, repoDir, dottedModule, bindingName, configName string) {
 	t.Helper()
-	sdkPyDir, err := filepath.Abs(filepath.Join("..", "sdk", "py"))
-	if err != nil {
-		t.Fatalf("resolve sdk/py path: %v", err)
-	}
+	sdkPyDir := filepath.Join(sdkDir, "py")
 
 	script := fmt.Sprintf(`
 import importlib
@@ -740,10 +744,7 @@ func requireDenoCLI(t *testing.T) {
 // real, type-checkable TypeScript.
 func assertTSRepoChecks(t *testing.T, repoDir string) {
 	t.Helper()
-	sdkTSRuntime, err := filepath.Abs(filepath.Join("..", "sdk", "ts", "runtime", "src", "index.ts"))
-	if err != nil {
-		t.Fatalf("resolve sdk/ts/runtime/src/index.ts path: %v", err)
-	}
+	sdkTSRuntime := filepath.Join(sdkDir, "ts", "runtime", "src", "index.ts")
 
 	importMap := fmt.Sprintf(`{"imports":{"@ubx/sdk":%q}}`, sdkTSRuntime)
 	if err := os.WriteFile(filepath.Join(repoDir, "deno.json"), []byte(importMap), 0o644); err != nil {
@@ -751,7 +752,7 @@ func assertTSRepoChecks(t *testing.T, repoDir string) {
 	}
 
 	var tsFiles []string
-	err = filepath.WalkDir(repoDir, func(path string, d os.DirEntry, err error) error {
+	err := filepath.WalkDir(repoDir, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -835,7 +836,7 @@ func TestSDKGen_DumpIR_WritesEnrichedIRJSONAndSkipsCodegen(t *testing.T) {
 	descDir := filepath.Join(dir, "descriptions")
 
 	writeMirrorProvider(t, mirrorDir, "fake", "widget", "0.1.0")
-	withConfigSearchDir(t, dir)
+	t.Chdir(dir)
 	writeConfig(t, dir, `
 [thirdparty_providers]
 "fake/widget" = "0.1.0"
@@ -952,7 +953,7 @@ func TestSDKGen_Only_RestrictsToNamedProvider(t *testing.T) {
 
 	writeMirrorProvider(t, mirrorDir, "fake", "widget", "0.1.0")
 	writeMirrorProvider(t, mirrorDir, "fake", "other", "0.1.0")
-	withConfigSearchDir(t, dir)
+	t.Chdir(dir)
 	writeConfig(t, dir, `
 [thirdparty_providers]
 "fake/widget" = "0.1.0"

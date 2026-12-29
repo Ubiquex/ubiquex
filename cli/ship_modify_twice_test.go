@@ -75,7 +75,8 @@ func TestShip_SecondRealModify_LookupRefreshedNotFrozen(t *testing.T) {
 		t.Fatal(err)
 	}
 	resolvedPath := filepath.Join(dir, "modify2-resolved.json")
-	if _, err := runUbx(t, env, "resolve", intentPath, "--provider", fakeProviderBinary, "--ledger", ledgerDir, "--out", resolvedPath); err != nil {
+	withSettings(t, ledgerDir, "payments")
+	if _, err := runUbx(t, env, "resolve", intentPath, "--ledger", ledgerDir, "--out", resolvedPath); err != nil {
 		t.Fatalf("modify2 resolve: %v", err)
 	}
 	var doc struct {
@@ -117,7 +118,7 @@ func TestShip_SecondRealModify_LookupRefreshedNotFrozen(t *testing.T) {
 		t.Fatalf("modify2 accept: %v\noutput: %s", err, acceptOut)
 	}
 	acceptedID := mustExtractID(t, acceptOut)
-	shipOut, err := runUbx(t, env, "ship", acceptedID, "--provider", fakeProviderBinary, "--ledger", ledgerDir)
+	shipOut, err := runUbx(t, env, "ship", acceptedID, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("modify2 ship: %v\noutput: %s", err, shipOut)
 	}

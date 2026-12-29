@@ -21,12 +21,11 @@ import (
 // this test -- GetBucketTagging returned NoSuchTagSet).
 func TestRevertPath_LiveEndToEnd(t *testing.T) {
 	requireAttributionLive(t)
-	providerPath := realAWSProviderPathForAttribution(t)
 
 	const bucket = "ubx-states"
 	const lookup = `{"id":"ubx-states","bucket":"ubx-states"}`
-	const providerConfig = `{"region":"us-east-1"}`
 	ledgerDir := t.TempDir()
+	withLiveAWS(t, ledgerDir)
 
 	// Starting state confirmed untagged; restore that regardless of how
 	// far this test gets.
@@ -39,11 +38,9 @@ func TestRevertPath_LiveEndToEnd(t *testing.T) {
 
 	adoptPath := filepath.Join(ledgerDir, "adopt.json")
 	if _, err := runUbx(t, nil, "scan",
-		"--provider", providerPath,
 		"--type", "aws_s3_bucket",
 		"--name", bucket,
 		"--lookup", lookup,
-		"--provider-config", providerConfig,
 		"--ledger", ledgerDir,
 		"--out", adoptPath,
 		"--no-attribution",
@@ -64,11 +61,9 @@ func TestRevertPath_LiveEndToEnd(t *testing.T) {
 	// block out of it -- it's always the second (and therefore last)
 	// proposal printed, per scan.go's "both" branch ordering.
 	bothOut, err := runUbx(t, nil, "scan",
-		"--provider", providerPath,
 		"--type", "aws_s3_bucket",
 		"--name", bucket,
 		"--lookup", lookup,
-		"--provider-config", providerConfig,
 		"--ledger", ledgerDir,
 		"--no-attribution",
 		"--propose", "both",
@@ -125,11 +120,9 @@ func TestRevertPath_LiveEndToEnd(t *testing.T) {
 		"--tagging", "TagSet=[{Key=Environment,Value=prod}]")
 
 	cleanOut, err := runUbx(t, nil, "scan",
-		"--provider", providerPath,
 		"--type", "aws_s3_bucket",
 		"--name", bucket,
 		"--lookup", lookup,
-		"--provider-config", providerConfig,
 		"--ledger", ledgerDir,
 		"--no-attribution",
 	)

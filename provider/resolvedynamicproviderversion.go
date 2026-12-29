@@ -104,9 +104,7 @@ var dynamicProviderBinaryBootstrapVersions = map[int]string{
 // dynamicProviderBinaryBootstrapVersions, keyed by the snapshot's own
 // real SchemaFormat, ONLY when that field is genuinely absent (a real,
 // explicit, LOGGED bootstrap case, never a silent, permanent second
-// resolution mode -- the identical shape UBI-182 Stage E's own
-// [providers.<name>] dual-meaning collapse just eliminated one layer
-// up, deliberately not repeated here). The log line names the real
+// resolution mode). The log line names the real
 // provider and version every time the fallback fires, so which of the
 // six real releases still need to regenerate past it stays visible,
 // not something only discoverable by reading this file's own source.

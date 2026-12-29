@@ -47,9 +47,8 @@ func TestExitCode_Init_ConflictingFlags_ExitsTwo(t *testing.T) {
 	requireExitCode(t, err, 2, "")
 }
 
-// TestExitCode_Accept_ParentMismatch_ExitsOne: two draft proposals both
-// claim Parent="" (the empty/genesis ledger head). Accepting the first
-// moves the head; accepting the second against a now-stale claimed parent
+// TestExitCode_Accept_ParentMismatch_ExitsOne: accepting a proposal moves the
+// head; accepting the second against a now-stale claimed parent
 // must report ErrParentMismatch -- the world (ledger) moved since this
 // proposal was resolved, the same "stale" family as a reverify block, an
 // actionable finding rather than a plain error (UBI-20 exit-code
@@ -58,7 +57,7 @@ func TestExitCode_Accept_ParentMismatch_ExitsOne(t *testing.T) {
 	ledgerDir := t.TempDir()
 
 	firstPath := filepath.Join(t.TempDir(), "first.json")
-	writeFile(t, firstPath, draftProposalJSON)
+	writeFile(t, firstPath, nextIn(t, ledgerDir, "payments", draftProposalJSON))
 	if _, err := runUbx(t, nil, "accept", firstPath, "--ledger", ledgerDir); err != nil {
 		t.Fatalf("ubx accept (first): %v", err)
 	}
@@ -84,7 +83,7 @@ func TestExitCode_Accept_ParentMismatch_ExitsOne(t *testing.T) {
 // through this once) is a caller mistake, not an actionable infra finding
 // -- exit 2.
 func TestExitCode_Accept_AlreadyAccepted_ExitsTwo(t *testing.T) {
-	ledgerDir := t.TempDir()
+	ledgerDir := stackIn(t, "payments")
 	proposalPath := filepath.Join(t.TempDir(), "already-accepted.json")
 	writeFile(t, proposalPath, `{
 		"schema_version": 1, "id": "`+strings.Repeat("a", 64)+`", "stack": "payments", "parent": "", "kind": "change",
@@ -109,7 +108,7 @@ func TestExitCode_Accept_AlreadyAccepted_ExitsTwo(t *testing.T) {
 func TestExitCode_Accept_DuplicateProposal_ExitsTwo(t *testing.T) {
 	ledgerDir := t.TempDir()
 	proposalPath := filepath.Join(t.TempDir(), "dup.json")
-	writeFile(t, proposalPath, draftProposalJSON)
+	writeFile(t, proposalPath, nextIn(t, ledgerDir, "payments", draftProposalJSON))
 
 	if _, err := runUbx(t, nil, "accept", proposalPath, "--ledger", ledgerDir); err != nil {
 		t.Fatalf("ubx accept (first): %v", err)

@@ -13,41 +13,23 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// ubxRoot creates an initialized-but-empty ubx root: `.ubx/` holding a
-// config file, and no `ledger/` at all -- exactly what `ubx init`
-// leaves behind before anything has been accepted. It is a new stack that has
-// a name.
+// ubxRoot is a directory with an empty .ubx/ and no ledger/, as it is before
+// anything has been accepted.
 func ubxRoot(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, ".ubx"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, ".ubx", "config.hcl"), []byte("stack = \"payments\"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	return dir
 }
 
-// withFakeProvider rewrites root's .ubx/config.hcl to name stack payments
-// and the fake provider, which is now the only way a tool reaches a
-// provider: no call can name one (UBI-328).
+// withFakeProvider gives the ledger in root settings of the stack payments with the
+// fake provider. No call can name one (UBI-328).
 func withFakeProvider(t *testing.T, root string) string {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(root, ".ubx", "config.hcl"),
-		[]byte("stack = \"payments\"\n\nprovider = {\n  path = "+quoteHCL(fakeProviderBinary)+"\n}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	withSettings(t, root, "payments")
 	return root
-}
-
-// connectServingFixture names root's stack payments in its .ubx/config,
-// as buildFixtureLedger's ledger does not, and connects a client to a
-// server serving exactly that root.
-func connectServingFixture(t *testing.T, root string) *mcp.ClientSession {
-	t.Helper()
-	writeConfig(t, root, "stack = \"payments\"\n")
-	return connectMCPTestClientServing(t, root)
 }
 
 // connectMCPTestClient wires an in-memory (never a real stdio
@@ -112,13 +94,12 @@ func buildFixtureLedger(t *testing.T) (ledgerDir string, addr, proposalID string
 // t.TempDir() happens to land.
 func buildFixtureLedgerAt(t *testing.T, dir string) (ledgerDir string, addr, proposalID string) {
 	t.Helper()
-	defer named(t, "payments")()
 	ledgerDir = dir
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 	adoptPath := filepath.Join(ledgerDir, "adopt.json")
 
+	withSettings(t, ledgerDir, "payments")
 	if _, err := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_widget",
 		"--name", "mcp-fixture",
 		"--lookup", `{"name":"mcp-fixture","tags":{"env":"prod"}}`,

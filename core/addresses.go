@@ -8,7 +8,7 @@ import "fmt"
 // scan re-observe this resource"), but the same Provider *ProviderRef a caller needs to fetch
 // the real schema this address's own referenceable attributes are drawn
 // from, at the version this address itself was actually built against --
-// never whatever a stack's [providers] table happens to pin today.
+// never whatever the stack's settings pin today.
 type AddressEntry struct {
 	Address    Address
 	Kind       ProposalKind

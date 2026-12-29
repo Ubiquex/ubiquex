@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -204,11 +206,11 @@ func TestMCPScan_WritesOnlyTheSalt(t *testing.T) {
 func TestMCPScan_RefusedCalls(t *testing.T) {
 	g := newApplyGate(t)
 	destroyed := seedShippedWidget(t, g.root, "payments", "old")
-	planOut, err := planDestroy(t, nil, g.root, destroyed, "--provider", fakeProviderBinary)
+	planOut, err := planDestroy(t, nil, g.root, destroyed)
 	if err != nil {
 		t.Fatalf("plan the destroy: %v\n%s", err, planOut)
 	}
-	if out, err := runUbx(t, nil, "ship", mustExtractPlanHash(t, g.root, planOut), "--provider", fakeProviderBinary, "--ledger", g.root, "--yes", "--confirm-destroys"); err != nil {
+	if out, err := runUbx(t, nil, "ship", mustExtractPlanHash(t, g.root, planOut), "--ledger", g.root, "--yes", "--confirm-destroys"); err != nil {
 		t.Fatalf("ship: %v\n%s", err, out)
 	}
 	if err := os.Remove(filepath.Join(g.root, ".ubx", "salt")); err != nil {
@@ -357,7 +359,8 @@ func (l *liveProviders) take() string {
 	return reads
 }
 
-// serveLive serves a payments stack whose [providers] table is l's keys.
+// serveLive serves a payments stack with l's keys as its providers, which are
+// ubx's own.
 func serveLive(t *testing.T, l *liveProviders) (root string, session *mcp.ClientSession) {
 	t.Helper()
 	noCloudCredentials(t)
@@ -369,11 +372,11 @@ func serveLive(t *testing.T, l *liveProviders) (root string, session *mcp.Client
 		}
 	}
 	root = t.TempDir()
-	config := "stack = \"payments\"\n"
-	for key := range l.types {
-		config += "\n[providers." + key + "]\nsource = \"ubiquex/" + key + "\"\n"
+	var providers []core.SettingsProvider
+	for _, key := range slices.Sorted(maps.Keys(l.types)) {
+		providers = append(providers, own(key))
 	}
-	writeConfig(t, root, config)
+	withSettings(t, root, "payments", with(providers...))
 	return root, connectMCPTestClientServing(t, root)
 }
 
@@ -416,47 +419,16 @@ func TestMCPScan_ReadsThroughTheRecordedProvider(t *testing.T) {
 }
 
 // TestMCPScan_RecordedProviderTheStackDoesNotDeclare: a resource is not
-// read through some other provider because the config has moved on. Nothing
+// read through some other provider because the settings have moved on. Nothing
 // is acquired: these sources do not exist.
 func TestMCPScan_RecordedProviderTheStackDoesNotDeclare(t *testing.T) {
-	for name, c := range map[string]struct{ config, want string }{
-		"single, other source": {"[provider]\nsource = \"acme/other\"\nversion = \"1.0.0\"\n", "does not declare it"},
-		"table, other source":  {"[thirdparty_providers]\n\"acme/other\" = \"1.0.0\"\n", "does not declare it"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			root := t.TempDir()
-			writeConfig(t, root, "stack = \"payments\"\n\n"+c.config)
-			createdBy(t, root, "made", "acme/widgets", "1.0.0")
-			out, text := scanCall(t, connectMCPTestClientServing(t, root), nil)
-			if len(out.Resources) != 1 || out.Resources[0].Status != scanUnreadable ||
-				!strings.HasPrefix(out.Resources[0].Reason, "the ledger recorded provider acme/widgets") || !strings.Contains(out.Resources[0].Reason, c.want) {
-				t.Errorf("got %s\nwant %q", text, c.want)
-			}
-		})
-	}
-}
-
-// TestMCPScan_PathProviderRecordsNoName: a resource made through a provider
-// configured by path has a recorded provider with no name. It is read by
-// the path, and by type once the stack has a table. The path also reads a
-// resource recorded under a name, which it cannot compare.
-func TestMCPScan_PathProviderRecordsNoName(t *testing.T) {
-	root, _ := servedFixtureStack(t)
-	address := seedShippedWidget(t, root, "payments", "made")
-	out, text := scanCall(t, connectMCPTestClientServing(t, root), map[string]any{"address": address})
-	if out.Resources[0].Status != scanClean {
-		t.Errorf("by path: %s", text)
-	}
-	createdBy(t, root, "named", "acme/widgets", "1.0.0")
-	out, text = scanCall(t, connectMCPTestClientServing(t, root), map[string]any{"address": "payments.fake_widget.named"})
-	if out.Resources[0].Status == scanUnreadable || strings.Contains(text, "_version") {
-		t.Errorf("recorded under a name, by path: %s", text)
-	}
-	withFakeDynamicLaunch(t)
-	writeConfig(t, root, "stack = \"payments\"\n\n[providers.fake]\nsource = \"ubiquex/fake\"\n")
-	out, text = scanCall(t, connectMCPTestClientServing(t, root), map[string]any{"address": address})
-	if out.Resources[0].Status != scanClean {
-		t.Errorf("by a table: %s", text)
+	root := t.TempDir()
+	withSettings(t, root, "payments", with(terraform("acme/other", "1.0.0")))
+	createdBy(t, root, "made", "acme/widgets", "1.0.0")
+	out, text := scanCall(t, connectMCPTestClientServing(t, root), nil)
+	if len(out.Resources) != 1 || out.Resources[0].Status != scanUnreadable ||
+		!strings.HasPrefix(out.Resources[0].Reason, "the ledger recorded provider acme/widgets") || !strings.Contains(out.Resources[0].Reason, "does not declare it") {
+		t.Errorf("got %s", text)
 	}
 }
 

@@ -20,7 +20,6 @@ func TestStackProviders_Check(t *testing.T) {
 		says    string // "" if it is fine
 	}{
 		{nil, ""},
-		{&ProviderRef{}, ""},
 		{&ProviderRef{Source: "aws", Version: "1.5.0", Schema: "ubiquex/aws"}, ""},
 		{&ProviderRef{Source: "aws"}, ""},
 		{&ProviderRef{Source: "aws", Version: "1.5.0"}, ""},
@@ -37,6 +36,12 @@ func TestStackProviders_Check(t *testing.T) {
 		if err := StackProviders(nil).Check(c.planned); err != nil {
 			t.Errorf("nothing is known of the stack, %+v: %v", c.planned, err)
 		}
+	}
+	if err := stack.Check(&ProviderRef{}); !errors.Is(err, ErrUnnamedProvider) {
+		t.Errorf("one with no name: %v", err)
+	}
+	if err := (StackProviders{"": {}}).Check(&ProviderRef{}); err != nil {
+		t.Errorf("the only provider there is has no name either: %v", err)
 	}
 	if !stack.Declares("aws") || stack.Declares("other") || !StackProviders(nil).Declares("other") || (StackProviders{}).Declares("aws") {
 		t.Error("Declares")

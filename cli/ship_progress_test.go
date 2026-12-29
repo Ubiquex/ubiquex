@@ -25,8 +25,8 @@ func TestShip_Destroy_NarratesReadBackAttempts(t *testing.T) {
 	}
 
 	adoptPath := filepath.Join(ledgerDir, "adopt.json")
+	withSettings(t, ledgerDir, "payments")
 	scanOut, err := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_widget", "--name", "narrated",
 		"--lookup", `{"id":"narrated"}`,
 		"--ledger", ledgerDir,
@@ -37,13 +37,13 @@ func TestShip_Destroy_NarratesReadBackAttempts(t *testing.T) {
 		t.Fatalf("ubx accept (adopt): %v", err)
 	}
 
-	termOut, err := planDestroy(t, env, ledgerDir, "payments.fake_widget.narrated", "--provider", fakeProviderBinary)
+	termOut, err := planDestroy(t, env, ledgerDir, "payments.fake_widget.narrated")
 	if err != nil {
 		t.Fatalf("plan the destroy: %v\noutput: %s", err, termOut)
 	}
 	hash := mustExtractPlanHash(t, ledgerDir, termOut)
 
-	shipOut, err := runUbx(t, env, "ship", hash, "--provider", fakeProviderBinary, "--ledger", ledgerDir, "--confirm-destroys", "--yes")
+	shipOut, err := runUbx(t, env, "ship", hash, "--ledger", ledgerDir, "--confirm-destroys", "--yes")
 	if err != nil {
 		t.Fatalf("ubx ship: %v\noutput: %s", err, shipOut)
 	}

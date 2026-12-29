@@ -37,12 +37,13 @@ func toolDescription(t *testing.T, session *mcp.ClientSession, name string) stri
 // that did.
 func destroyViaCLI(t *testing.T, root, addr string) string {
 	t.Helper()
-	out, err := planDestroy(t, nil, root, addr, "--provider", fakeProviderBinary)
+	withSettings(t, root, "payments")
+	out, err := planDestroy(t, nil, root, addr)
 	if err != nil {
 		t.Fatalf("plan the destroy %s: %v\n%s", addr, err, out)
 	}
 	hash := mustExtractPlanHash(t, root, out)
-	if out, err := runUbx(t, nil, "ship", hash, "--provider", fakeProviderBinary, "--ledger", root, "--yes", "--confirm-destroys"); err != nil {
+	if out, err := runUbx(t, nil, "ship", hash, "--ledger", root, "--yes", "--confirm-destroys"); err != nil {
 		t.Fatalf("ship %s: %v\n%s", hash, err, out)
 	}
 	return hash

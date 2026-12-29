@@ -420,8 +420,8 @@ func TestPlanSettings_WhatIsRefused(t *testing.T) {
 	}
 }
 
-// TestPlanSettings_SaysWhatFollows: a secret without a value, approved changes
-// that nothing applies then, and a config file that is in the way.
+// TestPlanSettings_SaysWhatFollows: a secret without a value, and approved
+// changes that nothing applies then.
 func TestPlanSettings_SaysWhatFollows(t *testing.T) {
 	_, h := servedWithSettings(t)
 	h.applied(t, vaultAs("b", "create", obj{"note": "one"}))
@@ -437,7 +437,7 @@ func TestPlanSettings_SaysWhatFollows(t *testing.T) {
 		t.Errorf("%+v, want %+v", p.UnappliedChanges, want)
 	}
 	saysAll(t, "next", p.Next, []string{"UBX_SECRET_API_KEY, UBX_SECRET_VENDOR_TOKEN are not set", "restart loses a plan", "proposal " + waits + " is to create payments.fake_widget.a", "Apply them first, or plan them again"})
-	if strings.Contains(p.Next, "config file") || strings.Contains(p.Next, "made-up") {
+	if strings.Contains(p.Next, "made-up") {
 		t.Error(p.Next)
 	}
 	// Taken away, it is as if it had another version.
@@ -455,28 +455,24 @@ func TestPlanSettings_SaysWhatFollows(t *testing.T) {
 	}
 }
 
-// TestPlanSettings_OfAStackFromBefore, which has entries in its ledger and its
-// providers in a config file. Its name stays.
+// TestPlanSettings_OfAStackFromBefore, which has a resource of a provider in its
+// ledger and no settings. Its name stays, and the settings have to have that
+// provider.
 func TestPlanSettings_OfAStackFromBefore(t *testing.T) {
 	s := newRecordedStack(t)
-	writeConfig(t, s.root, "stack = \"payments\"\n[thirdparty_providers]\n\"acme/widgets\" = \"1.4.0\"\n[providers.vault]\nsource = \"ubiquex/vault\"\nversion = \"1.4.0\"\n[secrets]\ndb_password = { env = \"DB_PASSWORD\" }\n")
+	createdBy(t, s.root, "a", "acme/widgets", "1.4.0")
 	h := s.served(t)
-	h.applied(t, vaultAs("b", "create", obj{"note": "one"}))
 	var state stateJSON
 	callToolJSON(t, h.session, "state", obj{"stack": "payments"}, &state)
 	if state.Settings != nil {
 		t.Errorf("%+v", state.Settings)
 	}
-
-	saysAll(t, "without what is needed", h.settingsRefused(t, obj{"providers": obj{"acme/widgets": obj{"version": "1.4.0"}}}), []string{"leave out the provider vault", "payments.fake_vault.b still needs it"})
-	p := h.planSettings(t, obj{"providers": obj{"vault": obj{"version": "1.5.0"}}})
-	saysAll(t, "next", p.Next, []string{"what they have to do after the approval", "thirdparty_providers", "providers.vault.version", "secrets.db_password", "Remove from the file what is named here"})
-	h.approveAll(t, p)
-	writeConfig(t, s.root, "")
-	if got := h.versions(t); got != "vault 1.5.0" {
+	saysAll(t, "without what is needed", h.settingsRefused(t, obj{"providers": obj{"vault": obj{"version": "1.4.0"}}}), []string{"leave out the provider acme/widgets", "payments.fake_widget.a still needs it"})
+	h.approveAll(t, h.planSettings(t, obj{"providers": obj{"vault": obj{"version": "1.5.0"}, "acme/widgets": obj{"version": "1.5.0"}}}))
+	if got := h.versions(t); got != "acme/widgets 1.5.0, vault 1.5.0" {
 		t.Errorf("schema answers from %s", got)
 	}
-	h.applied(t, vaultAs("b", "modify", obj{"note": "two"}))
+	h.applied(t, vaultAs("b", "create", obj{"note": "two"}))
 }
 
 // TestPlanSettings_OtherOnesAreApprovedMeanwhile, while the versions are looked

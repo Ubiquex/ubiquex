@@ -16,12 +16,8 @@ const defaultSchemaHost = "github.com"
 // schemaRepoPrefix is the naming convention every schema-snapshot
 // distribution repo follows, mirroring the SDK bindings repos' own
 // "ubx-sdk-<provider>-<lang>" convention: "ubx-schema-<type>" under
-// Namespace (the GitHub org/user). A config entry
-//
-//	[providers.aws]
-//	source = "ubiquex/aws"
-//
-// resolves to github.com/ubiquex/ubx-schema-aws.
+// Namespace (the GitHub org/user). The source "ubiquex/aws" resolves to
+// github.com/ubiquex/ubx-schema-aws.
 const schemaRepoPrefix = "ubx-schema-"
 
 // SchemaSource identifies a schema snapshot's own distribution repo by
@@ -49,8 +45,7 @@ func (s SchemaSource) repo() string {
 	return schemaRepoPrefix + s.Type
 }
 
-// ParseSchemaSource parses a config's own [providers.<name>] source
-// string. Both "ubiquex/aws" (shorthand, hostname defaults to
+// ParseSchemaSource parses the source of a provider of ubx's own. Both "ubiquex/aws" (shorthand, hostname defaults to
 // defaultSchemaHost) and "github.com/ubiquex/aws" (fully qualified) are
 // accepted, mirroring ParseSource's own real two-part/three-part shape
 // exactly ("copy the discipline verbatim").

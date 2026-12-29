@@ -41,9 +41,7 @@ const (
 // else, including every hermetic test's bytes.Buffer/strings.Reader,
 // which is exactly what makes color/interactive-prompt behavior
 // automatically inert in tests without any test needing to opt out
-// explicitly. A package var (not a bare inline check), following the
-// same test-swappable pattern already established by
-// configSearchStartDir (cli/config.go) and userHomeDir, since Go's
+// explicitly. A package var (not a bare inline check), since Go's
 // testing framework has no way to fake a real terminal otherwise -- a
 // test that specifically wants to exercise TTY-on behavior swaps this
 // var for its own duration.

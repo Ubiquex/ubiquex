@@ -32,8 +32,8 @@ func adoptThenDrift(t *testing.T, extraArgs ...string) (ledgerDir, scanOut strin
 	ledgerDir = t.TempDir()
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 
+	withSettings(t, ledgerDir, "payments")
 	_, err := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_widget",
 		"--name", "widget-propose",
 		"--lookup", `{"name":"widget-propose","tags":{"env":"prod"}}`,
@@ -47,7 +47,6 @@ func adoptThenDrift(t *testing.T, extraArgs ...string) (ledgerDir, scanOut strin
 
 	args := append([]string{
 		"scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_widget",
 		"--name", "widget-propose",
 		"--lookup", `{"name":"widget-propose","tags":{"env":"prod"}}`,
@@ -169,8 +168,8 @@ func TestScan_ProposeInvalidValue_Errors(t *testing.T) {
 func TestScan_ProposeBoth_WithOutFlag_Errors(t *testing.T) {
 	ledgerDir := t.TempDir()
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
+	withSettings(t, ledgerDir, "payments")
 	if _, err := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_widget",
 		"--name", "widget-both-out",
 		"--lookup", `{"name":"widget-both-out","tags":{"env":"prod"}}`,
@@ -184,7 +183,6 @@ func TestScan_ProposeBoth_WithOutFlag_Errors(t *testing.T) {
 	}
 
 	_, err := runUbx(t, append(env, "FAKEPROVIDER_EXTRA_TAG=env=staging"), "scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_widget",
 		"--name", "widget-both-out",
 		"--lookup", `{"name":"widget-both-out","tags":{"env":"prod"}}`,
@@ -203,8 +201,8 @@ func TestScan_ProposeHasNoEffectOnNewResource(t *testing.T) {
 	ledgerDir := t.TempDir()
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 
+	withSettings(t, ledgerDir, "payments")
 	out, err := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_widget",
 		"--name", "widget-new-propose",
 		"--lookup", `{"name":"widget-new-propose","tags":{"env":"prod"}}`,
@@ -228,8 +226,8 @@ func adoptThenDriftExpectErr(t *testing.T, extraArgs ...string) (scanOut string,
 	ledgerDir := t.TempDir()
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 
+	withSettings(t, ledgerDir, "payments")
 	if _, err := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_widget",
 		"--name", "widget-propose-err",
 		"--lookup", `{"name":"widget-propose-err","tags":{"env":"prod"}}`,
@@ -244,7 +242,6 @@ func adoptThenDriftExpectErr(t *testing.T, extraArgs ...string) (scanOut string,
 
 	args := append([]string{
 		"scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_widget",
 		"--name", "widget-propose-err",
 		"--lookup", `{"name":"widget-propose-err","tags":{"env":"prod"}}`,

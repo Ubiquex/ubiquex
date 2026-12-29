@@ -12,10 +12,9 @@ import (
 
 func adoptViaCLI(t *testing.T, ledgerDir, stack, resourceType, name, lookup string, env []string) {
 	t.Helper()
-	defer named(t, stack)()
 	adoptPath := filepath.Join(t.TempDir(), name+".json")
+	withSettings(t, ledgerDir, stack)
 	scanOut, err := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary,
 		"--type", resourceType,
 		"--name", name,
 		"--lookup", lookup,
@@ -71,7 +70,8 @@ func TestScanFleet_MissingLookup_Unreadable_ExitTwo(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	out, err := runUbx(t, []string{"FAKEPROVIDER_MODE=ok-v6"}, "scan", "--ledger", ledgerDir, "--provider", fakeProviderBinary)
+	withSettings(t, ledgerDir, "payments")
+	out, err := runUbx(t, []string{"FAKEPROVIDER_MODE=ok-v6"}, "scan", "--ledger", ledgerDir)
 	if err == nil {
 		t.Fatal("expected a non-nil error (exit code 2) for an unreadable resource")
 	}
@@ -121,7 +121,8 @@ func TestScanFleet_ProviderFailureMidFleet_ContinuesWalk(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	out, err := runUbx(t, append(env, "FAKEPROVIDER_EXTRA_TAG=mutated=yes"), "scan", "--ledger", ledgerDir, "--provider", fakeProviderBinary)
+	withSettings(t, ledgerDir, "payments")
+	out, err := runUbx(t, append(env, "FAKEPROVIDER_EXTRA_TAG=mutated=yes"), "scan", "--ledger", ledgerDir)
 	if err == nil {
 		t.Fatal("expected a non-nil error (exit code 2) -- one resource is unreadable")
 	}
@@ -137,7 +138,7 @@ func TestScanFleet_ProviderFailureMidFleet_ContinuesWalk(t *testing.T) {
 	if !strings.Contains(out, "unreadable: payments.aws_totally_made_up.widget-unknown-type") {
 		t.Fatalf("expected the bad resource reported unreadable, got: %s", out)
 	}
-	if !strings.Contains(out, "unknown resource type") {
+	if !strings.Contains(out, `provider schema has no such type: "aws_totally_made_up"`) {
 		t.Fatalf("expected the underlying error surfaced, got: %s", out)
 	}
 	if !strings.Contains(out, "2 resource(s) scanned, 1 drifted, 1 unreadable") {
@@ -183,7 +184,8 @@ func TestScanFleet_MixedDriftedAndUnreadable_SummaryCorrectness(t *testing.T) {
 	}
 
 	driftEnv := []string{"FAKEPROVIDER_MODE=ok-v6", "FAKEPROVIDER_EXTRA_TAG=mutated=yes"}
-	out, err := runUbx(t, driftEnv, "scan", "--ledger", ledgerDir, "--provider", fakeProviderBinary)
+	withSettings(t, ledgerDir, "payments")
+	out, err := runUbx(t, driftEnv, "scan", "--ledger", ledgerDir)
 	if err == nil {
 		t.Fatal("expected a non-nil error (exit code 2, unreadable wins over drifted)")
 	}
@@ -210,7 +212,8 @@ func TestScanFleet_ProviderLaunchFailure_ExitTwo(t *testing.T) {
 	// adopt call above otherwise persists for the rest of this test) --
 	// the provider process itself fails to complete its handshake, a
 	// whole-command failure, not a per-resource one.
-	_, err := runUbx(t, []string{"FAKEPROVIDER_MODE="}, "scan", "--ledger", ledgerDir, "--provider", fakeProviderBinary)
+	withSettings(t, ledgerDir, "payments")
+	_, err := runUbx(t, []string{"FAKEPROVIDER_MODE="}, "scan", "--ledger", ledgerDir)
 	if err == nil {
 		t.Fatal("expected an error when the provider itself fails to launch")
 	}

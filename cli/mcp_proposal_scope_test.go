@@ -1,11 +1,13 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -35,7 +37,7 @@ func stackChange(stack, parent, name string) *core.Proposal {
 		Kind:          core.KindChange,
 		Intent:        core.Intent{Summary: "add " + stack + " " + name},
 		Delta: core.Delta{Creates: []json.RawMessage{json.RawMessage(fmt.Sprintf(
-			`{"stack":%q,"type":"fake_widget","name":%q,"config":{"name":%q}}`, stack, name, name))}},
+			`{"stack":%q,"type":"fake_widget","name":%q,"config":{"name":%q},"provider":{"source":%q,"version":%q}}`, stack, name, name, fakeSource, fakeVersion))}},
 		Resolution:  core.Resolution{ResolvedAt: "2026-12-20T00:00:00Z"},
 		CostDelta:   core.CostDelta{MonthlyUSD: json.RawMessage(`0`)},
 		BlastRadius: core.BlastRadius{Creates: 1},
@@ -56,8 +58,12 @@ func ledgerHead(t *testing.T, root string) string {
 // the way the page does it: rendered, stored and accepted. Not applied.
 func approveOnLoopback(t *testing.T, root, stack, name string) string {
 	t.Helper()
+	return onLoopback(t, root, stackChange(stack, ledgerHead(t, root), name))
+}
+
+func onLoopback(t *testing.T, root string, p *core.Proposal) string {
+	t.Helper()
 	l := core.Open(root)
-	p := stackChange(stack, ledgerHead(t, root), name)
 	rh, _, err := l.StageRender(p)
 	if err != nil {
 		t.Fatal(err)
@@ -314,7 +320,8 @@ func TestMCPApproval_AnotherStacksProposalIsNotShown(t *testing.T) {
 // stack's provider logs its own launches, so a change run with the other
 // stack's provider would show.
 func TestMCP_ProposalScope_BothStacksServed(t *testing.T) {
-	payments, _ := servedFixtureStack(t)
+	t.Setenv("FAKEPROVIDER_MODE", "ok-v6")
+	payments := t.TempDir()
 	billing := t.TempDir()
 	logs := t.TempDir()
 	launches := func(stack string) int {
@@ -325,17 +332,24 @@ func TestMCP_ProposalScope_BothStacksServed(t *testing.T) {
 		return strings.Count(string(b), "launch\n")
 	}
 	roots := map[string]string{"payments": payments, "billing": billing}
+	mirror := t.TempDir()
+	t.Setenv("UBX_PROVIDER_MIRROR", mirror)
 	for stack, root := range roots {
-		wrapper := filepath.Join(logs, stack+"-provider")
+		wrapper := filepath.Join(mirror, "acme", stack, fakeVersion, runtime.GOOS+"_"+runtime.GOARCH, "provider")
+		if err := os.MkdirAll(filepath.Dir(wrapper), 0o755); err != nil {
+			t.Fatal(err)
+		}
 		script := "#!/bin/sh\necho launch >> '" + filepath.Join(logs, stack) + "'\nexec '" + fakeProviderBinary + "' \"$@\"\n"
 		if err := os.WriteFile(wrapper, []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		writeConfig(t, root, "stack = \""+stack+"\"\n\n[provider]\npath = \""+wrapper+"\"\n")
+		recordSettings(t, core.Open(root), stack, with(terraform("acme/"+stack, fakeVersion)))
 	}
 	ids := map[string]string{}
 	for _, stack := range []string{"payments", "billing"} {
-		ids[stack] = approveOnLoopback(t, roots[stack], stack, "shared")
+		p := stackChange(stack, ledgerHead(t, roots[stack]), "shared")
+		p.Delta.Creates[0] = bytes.ReplaceAll(p.Delta.Creates[0], []byte(fakeSource), []byte("acme/"+stack))
+		ids[stack] = onLoopback(t, roots[stack], p)
 	}
 	h := newChangeHarnessForRoots(t, payments, billing)
 

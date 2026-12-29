@@ -12,6 +12,10 @@ import (
 // returns its own id and the ledger dir it landed in.
 func acceptLocalProposal(t *testing.T, ledgerDir, summary, parent string) string {
 	t.Helper()
+	if parent == "" {
+		withSettings(t, ledgerDir, "payments")
+		parent = ledgerHead(t, ledgerDir)
+	}
 	proposalPath := filepath.Join(t.TempDir(), "proposal.json")
 	writeFile(t, proposalPath, `{
 		"schema_version": 1, "stack": "payments", "parent": "`+parent+`", "kind": "change",
@@ -36,11 +40,11 @@ func TestVerify_ValidChain_ExitsZero(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ubx verify: %v\noutput: %s", err, out)
 	}
-	if !strings.Contains(out, "2 proposal(s) checked") || !strings.Contains(out, "chain: intact") {
+	if !strings.Contains(out, "3 proposal(s) checked") || !strings.Contains(out, "chain: intact") {
 		t.Fatalf("unexpected output: %s", out)
 	}
-	if !strings.Contains(out, "2 convenience-tier (local)") {
-		t.Fatalf("expected both local acceptances reported convenience-tier, got: %s", out)
+	if !strings.Contains(out, "3 convenience-tier (local)") {
+		t.Fatalf("expected all local acceptances reported convenience-tier, got: %s", out)
 	}
 }
 
@@ -97,10 +101,10 @@ func TestVerify_JSON_Shape(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &payload); err != nil {
 		t.Fatalf("unmarshal: %v\noutput: %s", err, out)
 	}
-	if payload.Format != 1 || payload.ProposalsChecked != 1 || !payload.ChainIntact {
+	if payload.Format != 1 || payload.ProposalsChecked != 2 || !payload.ChainIntact {
 		t.Fatalf("unexpected payload: %+v", payload)
 	}
-	if payload.Acceptance.Convenience != 1 {
-		t.Fatalf("expected 1 convenience-tier acceptance, got: %+v", payload.Acceptance)
+	if payload.Acceptance.Convenience != 2 {
+		t.Fatalf("expected 2 convenience-tier acceptance, got: %+v", payload.Acceptance)
 	}
 }

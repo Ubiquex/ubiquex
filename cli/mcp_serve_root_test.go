@@ -72,7 +72,6 @@ func TestMCPServeRoot_TildeExpandsToTheRealLedger(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, addr, _ := buildFixtureLedgerAt(t, stackDir)
-	writeConfig(t, stackDir, "stack = \"payments\"\n")
 
 	served, err := loadServedStacks([]string{"~/payments"}, ubxParts(), &bytes.Buffer{})
 	if err != nil {
@@ -99,7 +98,6 @@ func TestMCPServeRoot_BareTildeIsHome(t *testing.T) {
 	userHomeDir = func() (string, error) { return home, nil }
 	t.Cleanup(func() { userHomeDir = orig })
 	buildFixtureLedgerAt(t, home)
-	writeConfig(t, home, "stack = \"payments\"\n")
 
 	served, err := loadServedStacks([]string{"~"}, ubxParts(), &bytes.Buffer{})
 	if err != nil {

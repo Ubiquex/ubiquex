@@ -103,8 +103,7 @@ func flattenRaw(prefix string, raw []byte, out map[string]string) {
 }
 
 // sortedRawKeys is the stable iteration order the attribute renderers
-// use over a raw-JSON config map. Named apart from configcascade.go's
-// own sortedKeys, which is typed for a different map.
+// use over a raw-JSON config map.
 func sortedRawKeys(m map[string]json.RawMessage) []string {
 	keys := make([]string, 0, len(m))
 	for k := range m {

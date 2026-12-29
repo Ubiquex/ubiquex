@@ -20,9 +20,8 @@ import (
 // the same thing from a reviewer's chair -- an interpretive choice the
 // human is being asked to approve, not two separate kinds of content.
 //
-// showDefaults is UBI-72's own [intent]
-// show_defaults/--show-defaults/--hide-defaults resolution (config.go's
-// resolveShowDefaults) -- false collapses the AI-defaults block to a
+// showDefaults is what --show-defaults and --hide-defaults ask for
+// (resolveShowDefaults) -- false collapses the AI-defaults block to a
 // one-line count; Questions are never affected by it (see renderQuestions'
 // own unconditional call below) -- a blocking ambiguity is never
 // informational the way an assumption/default is, so it never collapses,
@@ -71,12 +70,11 @@ func renderAIDefaults(w io.Writer, st *styler, assumptions, defaults []core.Ambi
 	}
 }
 
-// renderAIDefaultsCollapsed is UBI-72's own [intent] show_defaults=false
+// renderAIDefaultsCollapsed is the --hide-defaults
 // rendering: the same content renderAIDefaults would render, replaced
 // with a one-line count and a pointer to how to see it in full -- never
 // an omission (the full content is always in the saved plan file and the
-// recorded proposal itself, this is a display toggle only, see
-// IntentConfig.ShowDefaults's own doc comment). Never called when the
+// recorded proposal itself, this is a display toggle only). Never called when the
 // merged list is empty, matching renderAIDefaults' own early return.
 func renderAIDefaultsCollapsed(w io.Writer, st *styler, assumptions, defaults []core.AmbiguityNote) {
 	n := len(assumptions) + len(defaults)
@@ -319,7 +317,7 @@ func renderOrphanCheck(out io.Writer, st *styler, inputs []core.ResolutionInput)
 			st.Green("cross-stack check:"), strings.Join(checkedDirs, ", "), joinAddresses(cleared))
 	}
 	if len(unchecked) > 0 {
-		fmt.Fprintf(out, "%s no dependent stacks were checked, so another stack may still reference %s -- name the stacks that depend on this one in the known_dependents of its settings (or of .ubx/config), or pass --known-dependent <ledger_dir>, to check before destroying\n",
+		fmt.Fprintf(out, "%s no dependent stacks were checked, so another stack may still reference %s -- name the stacks that depend on this one in the known_dependents of its settings, or pass --known-dependent <ledger_dir>, to check before destroying\n",
 			st.Yellow("warning:"), joinAddresses(unchecked))
 	}
 }

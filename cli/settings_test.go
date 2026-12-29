@@ -27,29 +27,20 @@ func (l *localOnly) RoundTrip(r *http.Request) (*http.Response, error) {
 	return l.next.RoundTrip(r)
 }
 
-// watchedStack is a served recordedStack without settings yet. Its config file
-// has the providers. used says which were started, or what was asked for over
+// watchedStack is a served recordedStack without settings yet. used says which were started, or what was asked for over
 // the network, since the last call.
 func watchedStack(t *testing.T) (s *recordedStack, h *changeHarness, used func() string) {
 	t.Helper()
 	s = newRecordedStack(t)
-	writeConfig(t, s.root, "stack = \"payments\"\n\n[providers.vault]\nsource = \"ubiquex/vault\"\nversion = \"1.4.0\"\n")
 	was := http.DefaultTransport
 	watch := &localOnly{next: was}
 	http.DefaultTransport = watch
 	t.Cleanup(func() { http.DefaultTransport = was })
-	h = newChangeHarnessFor(t, s.root, vaultAddr)
+	h = newChangeHarnessFor(t, "payments="+s.root, vaultAddr)
 	return s, h, func() string {
 		got := s.started(t) + strings.Join(watch.left, "\n")
 		watch.left = nil
 		return got
-	}
-}
-
-func noConfigFile(t *testing.T, root string) {
-	t.Helper()
-	if err := os.Remove(filepath.Join(root, ".ubx", "config")); err != nil {
-		t.Fatal(err)
 	}
 }
 
@@ -80,7 +71,6 @@ func (h *changeHarness) settingsApproved(t *testing.T, s core.StackSettings) str
 // back, and no provider is downloaded or started for any of it.
 func TestSettings_ApprovedOnThePage(t *testing.T) {
 	stack, h, used := watchedStack(t)
-	noConfigFile(t, h.root)
 	first := h.settingsApproved(t, awsSettings("5.60.0", "eu-west-1"))
 	p := proposeSettings(t, h.root, awsSettings("5.61.0", "eu-central-1"))
 	hash := h.pending(t, p)
@@ -151,13 +141,10 @@ func TestSettings_ApprovedOnThePage(t *testing.T) {
 }
 
 // TestSettings_AcceptedByACommand: `ubx accept` and `ubx ship` show what the
-// page shows, record it, and start nothing. Neither needs a config file.
+// page shows, record it, and start nothing.
 func TestSettings_AcceptedByACommand(t *testing.T) {
 	_, h, used := watchedStack(t)
 	root := t.TempDir()
-	prev := configSearchStartDir
-	configSearchStartDir = func() (string, error) { return root, nil }
-	t.Cleanup(func() { configSearchStartDir = prev })
 
 	file := filepath.Join(t.TempDir(), "p.json")
 	raw, err := json.Marshal(proposeSettings(t, root, awsSettings("5.60.0", "eu-west-1")))
@@ -220,10 +207,11 @@ func forStackOf(t *testing.T, root string, p *core.Proposal) *core.Proposal {
 // TestSettings_APlanMadeBefore can't be approved after them.
 func TestSettings_APlanMadeBefore(t *testing.T) {
 	stack, h, _ := watchedStack(t)
+	h.settingsApproved(t, stack.settings("1.4.0", "1.4.0", nil))
 	p := h.plan(t, change("add b", vault("create", obj{"note": "one"})))
 	_, body := getPage(t, p.ApprovalURL)
 	rh, token, _ := formOf(t, body)
-	h.settingsApproved(t, stack.settings("1.4.0", "1.4.0", nil))
+	h.settingsApproved(t, stack.settings("1.5.0", "1.4.0", nil))
 	if status, b := postApproval(t, p.ApprovalURL, url.Values{"rendered_hash": {rh}, "token": {token}}, nil); status == http.StatusSeeOther {
 		t.Errorf("it was approved:\n%s", b)
 	}

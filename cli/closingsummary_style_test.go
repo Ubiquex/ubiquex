@@ -14,7 +14,8 @@ func TestScanFleet_TTY_ClosingSummary_StyledByOutcome(t *testing.T) {
 
 	cleanDir := t.TempDir()
 	adoptViaCLI(t, cleanDir, "payments", "fake_widget", "widget-fleet-clean", `{"name":"widget-fleet-clean","tags":{"env":"prod"}}`, adoptEnv)
-	cleanOut, err := runUbxTTY(t, "", []string{"FAKEPROVIDER_MODE=ok-v6", "NO_COLOR="}, "scan", "--ledger", cleanDir, "--provider", fakeProviderBinary, "--no-attribution")
+	withSettings(t, cleanDir, "payments")
+	cleanOut, err := runUbxTTY(t, "", []string{"FAKEPROVIDER_MODE=ok-v6", "NO_COLOR="}, "scan", "--ledger", cleanDir, "--no-attribution")
 	if err != nil {
 		t.Fatalf("ubx scan (clean): %v\noutput: %s", err, cleanOut)
 	}
@@ -25,7 +26,8 @@ func TestScanFleet_TTY_ClosingSummary_StyledByOutcome(t *testing.T) {
 
 	driftDir := t.TempDir()
 	adoptViaCLI(t, driftDir, "payments", "fake_widget", "widget-fleet-drifted", `{"name":"widget-fleet-drifted","tags":{"env":"prod"}}`, adoptEnv)
-	driftOut, err := runUbxTTY(t, "", []string{"FAKEPROVIDER_MODE=ok-v6", "FAKEPROVIDER_EXTRA_TAG=mutated=yes", "NO_COLOR="}, "scan", "--ledger", driftDir, "--provider", fakeProviderBinary, "--no-attribution")
+	withSettings(t, driftDir, "payments")
+	driftOut, err := runUbxTTY(t, "", []string{"FAKEPROVIDER_MODE=ok-v6", "FAKEPROVIDER_EXTRA_TAG=mutated=yes", "NO_COLOR="}, "scan", "--ledger", driftDir, "--no-attribution")
 	if err == nil {
 		t.Fatal("expected a non-zero exit for a drifted fleet scan")
 	}

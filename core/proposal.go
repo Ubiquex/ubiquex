@@ -213,8 +213,8 @@ type IntentSource struct {
 	//
 	// Declaration is the declared source verbatim, exactly as written.
 	// The rest are what blueprint.Pull derives from it. Both, rather
-	// than either, and for different reasons: .ubx/config's own
-	// blueprints table is map[name]string, so the verbatim form IS the
+	// than either, and for different reasons: the
+	// table that declared blueprints was map[name]string, so the verbatim form IS the
 	// table's own unit and is what any reconciliation writes back, while
 	// the derived triple pins how ubx UNDERSTOOD that string at the time.
 	// A later revision of the URL parsing would otherwise silently change
@@ -574,7 +574,8 @@ type Resolution struct {
 // produced this observation, once acquired/verified via provider.Acquire.
 // Attribution evidence — which build of which provider is responsible for
 // this reading — independent of ObservedHash, which fingerprints the
-// resource's state, not the tool that read it.
+// resource's state, not the tool that read it. Only older ledgers have it:
+// nothing writes it any more, and Provider says which version was used.
 //
 // PinnedHead was added 2026-07-17 (ubiquex-knowledge/docs/engine/schema.md — "Amendment: intent
 // files and resolved change proposals", UBI-27): populated only for

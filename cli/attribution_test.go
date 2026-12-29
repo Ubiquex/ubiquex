@@ -33,8 +33,8 @@ func TestScan_AttributionDegradesGracefully_NoCredentials(t *testing.T) {
 	ledgerDir := t.TempDir()
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 
+	withSettings(t, ledgerDir, "payments")
 	if _, err := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_widget",
 		"--name", "widget-attribution",
 		"--lookup", `{"name":"widget-attribution","tags":{"env":"prod"}}`,
@@ -52,7 +52,6 @@ func TestScan_AttributionDegradesGracefully_NoCredentials(t *testing.T) {
 	// CloudTrail attribution. It must still produce a normal drift_adopt
 	// proposal, not an error.
 	driftOut, err := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_widget",
 		"--name", "widget-attribution",
 		"--lookup", `{"name":"widget-attribution","tags":{"env":"staging"}}`,

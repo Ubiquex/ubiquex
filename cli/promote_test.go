@@ -50,8 +50,6 @@ func appendAcceptedProposalAfter(t *testing.T, ledgerDir, stack, parent string, 
 // promoteTarget is a directory whose stack has its settings.
 func promoteTarget(t *testing.T) string {
 	t.Helper()
-	noConfig(t)
-	mirrorFakeProvider(t)
 	dir := t.TempDir()
 	recordSettings(t, core.Open(dir), "payments")
 	return dir
@@ -270,7 +268,6 @@ func promoteCrossStackTargetFixture(t *testing.T, vpcID string) (target string) 
 	seedLedgerWithPinForTest(t, neighbor, core.Address{Stack: "networking", Type: "aws_vpc", Name: "main"},
 		fmt.Sprintf(`{"id":%q}`, vpcID), "", "", "")
 
-	mirrorFakeProvider(t)
 	recordSettings(t, openAt(t, remoteAddress), "payments")
 	return remoteAddress
 }
@@ -305,7 +302,6 @@ func TestPromote_SDKAuthoredSource_ContextAwareDrafting_DiffersByTarget(t *testi
 	}).ID
 
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
-	noConfig(t)
 
 	targetA := promoteCrossStackTargetFixture(t, "vpc-target-a-111")
 	fileA := filepath.Join(t.TempDir(), "plan.json")

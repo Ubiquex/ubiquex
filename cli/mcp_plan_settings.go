@@ -386,14 +386,14 @@ func unasked(name, at, want string, mirrored []string, why error) (version strin
 
 // settingsNext is what next says of a plan that changes the stack's settings, on
 // what follows from them: the secrets that have no value here, the approved
-// changes that nothing applies then, and the config file that is in the way.
+// changes that nothing applies then.
 func (st *servedStack) settingsNext(p *core.Proposal, stopped []core.UnappliedChange, notSet []string) string {
 	next := ""
 	if p.FirstSettings() {
 		next += fmt.Sprintf("Tell the human: this starts a new stack, called %s, at %s. It keeps that name for good. If they want another one, plan it again with that. ", p.Stack, st.at)
 	}
 	if len(notSet) > 0 {
-		next += "Tell the human: the settings have " + withoutValue(notSet, true) + ". What needs it is refused until this server has been restarted with it. A restart loses a plan that is still waiting, so do that after the approval. "
+		next += "Tell the human: the settings have " + withoutValue(notSet) + ". What needs it is refused until this server has been restarted with it. A restart loses a plan that is still waiting, so do that after the approval. "
 	}
 	if len(stopped) > 0 {
 		var each []string
@@ -402,11 +402,6 @@ func (st *servedStack) settingsNext(p *core.Proposal, stopped []core.UnappliedCh
 		}
 		next += "Tell the human before they approve: these approved changes have not been applied yet, and apply refuses them once these settings are approved, because the stack then has another version of their provider or does not have it: " +
 			strings.Join(each, "; ") + ". Apply them first, or plan them again afterwards. "
-	}
-	if file, err := st.fileNow(); err == nil {
-		if says := fileInTheWay(p, file); says != "" {
-			next += "Tell the human what they have to do after the approval: " + strings.TrimSuffix(says, ".") + ". "
-		}
 	}
 	return next
 }

@@ -43,7 +43,8 @@ func TestShip_ModifyRefusedAsStale_LedgerNeverLies(t *testing.T) {
 	// ship," not "the fixture is misconfigured throughout."
 	seedEnv := []string{"FAKEPROVIDER_MODE=ok-v6"}
 	resolvedPath := filepath.Join(ledgerDir, "seed-resolved.json")
-	if _, err := runUbx(t, seedEnv, "resolve", seedPath, "--provider", fakeProviderBinary, "--ledger", ledgerDir, "--out", resolvedPath); err != nil {
+	withSettings(t, ledgerDir, "playground")
+	if _, err := runUbx(t, seedEnv, "resolve", seedPath, "--ledger", ledgerDir, "--out", resolvedPath); err != nil {
 		t.Fatalf("seed resolve: %v", err)
 	}
 	acceptOut, err := runUbx(t, seedEnv, "accept", resolvedPath, "--ledger", ledgerDir)
@@ -51,7 +52,7 @@ func TestShip_ModifyRefusedAsStale_LedgerNeverLies(t *testing.T) {
 		t.Fatalf("seed accept: %v", err)
 	}
 	seedID := mustExtractID(t, acceptOut)
-	if _, err := runUbx(t, seedEnv, "ship", seedID, "--provider", fakeProviderBinary, "--ledger", ledgerDir, "--yes"); err != nil {
+	if _, err := runUbx(t, seedEnv, "ship", seedID, "--ledger", ledgerDir, "--yes"); err != nil {
 		t.Fatalf("seed ship: %v", err)
 	}
 
@@ -65,7 +66,7 @@ func TestShip_ModifyRefusedAsStale_LedgerNeverLies(t *testing.T) {
 			{"type": "fake_widget", "name": "ci-notifications", "op": "modify", "config": map[string]interface{}{"name": "ci-notifications-v2"}},
 		},
 	})
-	planOut, err := runUbx(t, seedEnv, "plan", modifyPath, "--provider", fakeProviderBinary, "--ledger", ledgerDir)
+	planOut, err := runUbx(t, seedEnv, "plan", modifyPath, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx plan (modify): %v\noutput: %s", err, planOut)
 	}
@@ -74,7 +75,7 @@ func TestShip_ModifyRefusedAsStale_LedgerNeverLies(t *testing.T) {
 	// Reality moves between plan and ship: the live read at ship time
 	// returns something the plan-time snapshot never saw.
 	shipEnv := []string{"FAKEPROVIDER_MODE=ok-v6", "FAKEPROVIDER_EXTRA_TAG=drift=injected-between-plan-and-ship"}
-	shipOut, shipErr := runUbx(t, shipEnv, "ship", hash, "--provider", fakeProviderBinary, "--ledger", ledgerDir, "--yes")
+	shipOut, shipErr := runUbx(t, shipEnv, "ship", hash, "--ledger", ledgerDir, "--yes")
 	if shipErr == nil {
 		t.Fatalf("expected the ship attempt to fail (stale observation), got success: %s", shipOut)
 	}
@@ -111,7 +112,7 @@ func TestShip_ModifyRefusedAsStale_LedgerNeverLies(t *testing.T) {
 			{"type": "fake_widget", "name": "ci-notifications", "op": "modify", "config": map[string]interface{}{"name": "ci-notifications-v3"}},
 		},
 	})
-	secondPlanOut, err := runUbx(t, seedEnv, "plan", secondModifyPath, "--provider", fakeProviderBinary, "--ledger", ledgerDir)
+	secondPlanOut, err := runUbx(t, seedEnv, "plan", secondModifyPath, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx plan (second modify): %v\noutput: %s", err, secondPlanOut)
 	}

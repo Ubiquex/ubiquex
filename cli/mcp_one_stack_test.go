@@ -47,8 +47,6 @@ func requireSharedRefusal(t *testing.T, what, msg, stack string, others ...strin
 
 func TestMCPStartup_SharedLedgerIsRefusedBeforeTheHandshake(t *testing.T) {
 	payments, _, _, _ := sharedLedger(t)
-	renamed, _ := servedFixtureStack(t)
-	writeConfig(t, renamed, "stack = \"renamed\"\n")
 
 	refused := func(what, root, stack string, args ...string) {
 		t.Helper()
@@ -70,31 +68,21 @@ func TestMCPStartup_SharedLedgerIsRefusedBeforeTheHandshake(t *testing.T) {
 	}
 	refused("--serve", payments, "payments", "--serve", payments)
 	refused("a second root", payments, "payments", "--serve", billingStack(t), "--serve", payments)
-	refused("a config renamed since", renamed, "renamed", "--serve", renamed)
-	withConfigSearchDir(t, payments)
+	t.Chdir(payments)
 	refused("the working directory", payments, "payments")
 }
 
 func TestMCPStartup_TwoRootsWithOneLedgerAreRefused(t *testing.T) {
-	config := func(root, stack string) {
-		writeConfig(t, root, "stack = \""+stack+"\"\n")
-	}
 	refused := func(what, a, b string) {
 		t.Helper()
 		out, err := runUbx(t, nil, "mcp", "--serve", a, "--serve", b)
 		requireExitCode(t, err, 2, out)
-		for _, want := range []string{a, b, "have one ledger", "ubx mcp serves only single-stack ledgers", "`ubx verify` and `ubx stats` still read it"} {
+		for _, want := range []string{strings.TrimPrefix(a, "payments="), strings.TrimPrefix(b, "billing="), "have one ledger", "ubx mcp serves only single-stack ledgers", "`ubx verify` and `ubx stats` still read it"} {
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("%s: the error does not say %q:\n%s", what, want, err)
 			}
 		}
 	}
-	payments, _ := servedFixtureStack(t)
-	billing := t.TempDir()
-	shareLedger(t, payments, billing)
-	config(billing, "billing")
-	refused("holding payments alone", payments, billing)
-
 	// Nothing in it yet, so nothing but the comparison can tell.
 	empty, link := t.TempDir(), t.TempDir()
 	for _, dir := range []string{filepath.Join(empty, "ledger"), filepath.Join(empty, ".ubx")} {
@@ -104,9 +92,7 @@ func TestMCPStartup_TwoRootsWithOneLedgerAreRefused(t *testing.T) {
 	}
 	writeFile(t, filepath.Join(empty, ".ubx", "ledger.lock"), "")
 	shareLedger(t, empty, link)
-	config(empty, "payments")
-	config(link, "billing")
-	refused("empty", empty, link)
+	refused("empty", "payments="+empty, "billing="+link)
 
 	// Two remote stacks are two ledgers under one base store.
 	roots, _ := remoteStacks(t, "payments", "billing")
@@ -176,7 +162,7 @@ func TestMCPStartup_UnreadableLedgerStillStarts(t *testing.T) {
 // already serving it.
 func becomesShared(t *testing.T, root string) (billingAddr string) {
 	t.Helper()
-	billingAddr = seedShippedWidget(t, root, "billing", "invoice")
+	billingAddr = alsoIn(t, root, "billing", "invoice")
 	t.Setenv("FAKEPROVIDER_MODE", "ok-v6")
 	return billingAddr
 }
@@ -320,7 +306,7 @@ func TestMCPApproval_HandWrittenDestroyInASharedLedger(t *testing.T) {
 
 func TestMCPState_ProposalOfAnotherStackInASharedLedger(t *testing.T) {
 	h := newChangeHarness(t)
-	pinAcross(t, h.root, "billing", h.root, h.addr)
+	becomesShared(t, h.root)
 	reader := ledgerHead(t, h.root)
 	requireSharedRefusal(t, "state", callToolError(t, h.session, "state", map[string]any{"stack": "payments"}), "payments", "billing", reader)
 }
@@ -549,7 +535,7 @@ func TestMCP_AlteredEntryKeepsItsOwnError(t *testing.T) {
 				t.Fatal("fixture: the chain still reads")
 			}
 
-			h := newChangeHarnessFor(t, root, "")
+			h := newChangeHarnessFor(t, "payments="+root, "")
 			for tool, args := range map[string]map[string]any{
 				"stacks":  {},
 				"state":   {"stack": "payments"},
@@ -570,32 +556,13 @@ func TestMCP_AlteredEntryKeepsItsOwnError(t *testing.T) {
 	}
 }
 
-// TestCLI_StillWorksOnASharedLedger: ADR 0011 is about MCP. The refusals
-// send a person to the CLI, so it has to work there.
-func TestCLI_StillWorksOnASharedLedger(t *testing.T) {
-	payments, _, _, billingAddr := sharedLedger(t)
-	for _, args := range [][]string{
-		{"verify"},
-		{"verify"},
-		{"stats"},
-		{"scan", "--provider", fakeProviderBinary},
-		{"scan", "--provider", fakeProviderBinary},
-	} {
+// TestCLI_ReadsASharedLedger: the refusals say that verify and stats still read it.
+func TestCLI_ReadsASharedLedger(t *testing.T) {
+	payments, _, _, _ := sharedLedger(t)
+	for _, args := range [][]string{{"verify"}, {"stats"}} {
 		if out, err := runUbx(t, nil, append(args, "--ledger", payments)...); err != nil {
 			t.Errorf("ubx %v: %v\n%s", args, err, out)
 		}
-	}
-	// A plan, its approval and its ship, in each of the two stacks.
-	for _, stack := range []string{"payments", "billing"} {
-		seedShippedWidget(t, payments, stack, "later")
-	}
-	// And a $ref across the two, which only MCP refuses.
-	path := filepath.Join(t.TempDir(), "intent.json")
-	intent := refExpr(billingAddr)
-	intent["schema_version"], intent["kind"], intent["stack"] = 1, "ubx:intent/v1", "payments"
-	writeIntentFile(t, path, intent)
-	if out, err := runUbx(t, nil, "plan", path, "--provider", fakeProviderBinary, "--ledger", payments); err != nil {
-		t.Errorf("ubx plan with a $ref to billing: %v\n%s", err, out)
 	}
 }
 

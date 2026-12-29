@@ -23,7 +23,8 @@ func TestFleetWalks_AfterARenameThereIsNoDrift(t *testing.T) {
   "resources": [{"type": "fake_widget", "name": "renamed", "op": "modify", "config": {"name": "new-name"}}],
   "destroys": []
 }`, "rename")
-	provider := []string{"--ledger", root, "--provider", fakeProviderBinary}
+	withSettings(t, root, "payments")
+	provider := []string{"--ledger", root}
 
 	out, err := runUbx(t, nil, append([]string{"scan", "--propose", "adopt"}, provider...)...)
 	if err != nil || !strings.Contains(out, "no drift: all 2 resource(s)") {
@@ -35,7 +36,7 @@ func TestFleetWalks_AfterARenameThereIsNoDrift(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	drifted, err := scanDrift(context.Background(), ledger, &Config{}, fakeProviderBinary, "", "", "{}", fleet)
+	drifted, err := scanDrift(context.Background(), ledger, configOf(t, ledger), fleet)
 	if err != nil || len(fleet) != 2 || len(drifted) != 0 {
 		t.Errorf("render's drift walk over %d: %v, %+v", len(fleet), err, drifted)
 	}

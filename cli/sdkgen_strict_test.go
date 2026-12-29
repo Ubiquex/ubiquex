@@ -26,7 +26,7 @@ func TestSDKGen_AgainstAResourceWithNoID(t *testing.T) {
 	outDir := filepath.Join(dir, "generated")
 
 	writeMirrorProvider(t, mirrorDir, "fake", "widget", "0.1.0")
-	withConfigSearchDir(t, dir)
+	t.Chdir(dir)
 	writeConfig(t, dir, `
 [thirdparty_providers]
 "fake/widget" = "0.1.0"
