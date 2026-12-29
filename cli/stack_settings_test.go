@@ -35,6 +35,9 @@ type recordedStack struct {
 
 	// gate is a file. A provider that is started while it is there waits.
 	gate string
+
+	// published is what plan is told if it asks which versions there are.
+	published *published
 }
 
 func newRecordedStack(t *testing.T) *recordedStack {
@@ -72,6 +75,7 @@ func newRecordedStack(t *testing.T) *recordedStack {
 	t.Setenv("UBX_PROVIDER_MIRROR", providers)
 	t.Setenv("FAKEPROVIDER_STATE_DIR", t.TempDir())
 	t.Setenv("FAKEPROVIDER_CONFIGURED", s.configuredLog)
+	s.published = newPublished(t)
 	return s
 }
 

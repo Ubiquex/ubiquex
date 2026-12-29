@@ -116,7 +116,7 @@ func refuseWrittenOut(source string, block provider.Block, config any) error {
 		return err
 	}
 	return fmt.Errorf("the settings of the provider %s in the ledger have a value written out for %s, and its schema says that this is sensitive. The provider was not configured. "+
-		"Replace the value at the provider, because the ledger keeps this one for good. Then propose settings that refer to a secret there, as {\"$secret\": {\"name\": \"...\"}}, and have them approved",
+		"Replace the value at the provider, because the ledger keeps this one for good. Then propose settings that refer to a secret there, as {\"$secret\": {\"name\": \"...\"}}, with the plan tool of ubx mcp, and have them approved",
 		source, strings.Join(paths, ", "))
 }
 

@@ -87,7 +87,7 @@ func goByWith(ledger *core.Ledger, stack string, file *ResolvedConfig, beside fu
 	}
 	if says := differsFromSettings(of, settings, file); says != "" {
 		return nil, fmt.Errorf("the ledger has the settings of the stack %q, and a config file says something else. The ledger is right. %s. "+
-			"Remove from the file what is named here: ubx takes none of it from there any more. To change a setting, propose new settings and have them approved", of, says)
+			"Remove from the file what is named here: ubx takes none of it from there any more. To change a setting, propose new settings, with the plan tool of ubx mcp, and have them approved", of, says)
 	}
 	cfg := settingsConfig(of, settings, file.Config)
 	cfg.settingsFrom = from.ID
@@ -362,7 +362,7 @@ func noteNewSettings(out io.Writer, p *core.Proposal, file *ResolvedConfig) {
 }
 
 // errNoProviderInSettings is that nothing can be read or changed yet.
-var errNoProviderInSettings = errors.New("the stack's settings have no provider. Propose settings with one and have them approved")
+var errNoProviderInSettings = errors.New("the stack's settings have no provider. Propose settings with one, with the plan tool of ubx mcp, and have them approved")
 
 // writeSettings writes what the approval page says about the settings that p
 // changes, if it changes any.

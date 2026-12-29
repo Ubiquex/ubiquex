@@ -80,10 +80,14 @@ type servedStacks struct {
 
 	// clock measures the applies. It is nil, for the real one, but in tests.
 	clock executor.Clock
+
+	// askVersionsFor is how long plan waits for what versions there are of a
+	// provider.
+	askVersionsFor time.Duration
 }
 
 func newServedStacks(parts serverParts) *servedStacks {
-	return &servedStacks{byName: map[string]*servedStack{}, parts: parts, startTimer: startTimer}
+	return &servedStacks{byName: map[string]*servedStack{}, parts: parts, startTimer: startTimer, askVersionsFor: askVersionsFor}
 }
 
 // servedRoots is where the served set comes from (UBI-302, decided
@@ -504,6 +508,9 @@ type stateJSON struct {
 	Address  string            `json:"address,omitempty"`
 	Provider *core.ProviderRef `json:"provider,omitempty"`
 	State    json.RawMessage   `json:"state,omitempty"`
+	// Settings are the stack's, unless an address is asked for or the ledger has
+	// none.
+	Settings *settingsJSON `json:"settings,omitempty"`
 }
 
 func registerStateTool(server *mcp.Server, served *servedStacks) {
@@ -511,6 +518,7 @@ func registerStateTool(server *mcp.Server, served *servedStacks) {
 		Name: "state",
 		Description: "Report what a served stack holds now, from its ledger: every live resource, with the last proposal that took effect on it (kind and proposal_id) and when that one was approved (accepted_at). " +
 			"One that was approved and not applied, or whose apply failed or was refused, changed nothing, so it is not the one named here; history lists it. " +
+			"Without an address it also shows settings, which is what the stack is: its providers with their versions and configs, the names of its secrets and never a value, its known dependents and its Kubernetes audit log, as plan takes them. proposal_id there is the proposal that made them. A stack that has them in a config file still has none here. " +
 			"Pass address to also get that one resource's full recorded state (every attribute's current value), which is what a modify " +
 			"in plan has to be written against, and provider, the source and version of the provider that the ledger recorded with the last change approved for that resource. " +
 			"One of ubx's own has the name that the stack gives it as its source, and schema says where its schema is from. An empty version means that an older ubx did not record it. " +
@@ -524,12 +532,13 @@ func registerStateTool(server *mcp.Server, served *servedStacks) {
 		if err != nil {
 			return nil, nil, err
 		}
-		status, err := computeStatusJSON(ctx, st)
+		status, settings, err := computeStatusJSON(ctx, st)
 		if err != nil {
 			return nil, nil, err
 		}
 		out := stateJSON{statusJSON: *status}
 		if in.Address == "" {
+			out.Settings = settings
 			return nil, out, nil
 		}
 		addr, ok := core.ParseAddress(in.Address)
@@ -635,7 +644,7 @@ func registerSchemaTool(server *mcp.Server, served *servedStacks) {
 			"with nested blocks. sensitive_parts lists the parts of a value that are sensitive when all of it is not, by their paths in it. " +
 			"A sensitive attribute, or part, is never given its value in a plan. Write exactly {\"$secret\": {\"name\": \"<name>\"}} in its place, " +
 			"or as an element of it if it is a map or a list, with a name from secrets, which lists what this stack's settings declare. " +
-			"Where a value comes from is not shown here, and only a person can add a name. Read this before writing a plan, so " +
+			"Where a value comes from is not shown here, and the value is a person's to set. To have another name, or another provider, propose it with plan and settings. Read this before writing a plan, so " +
 			"the config you propose matches what the provider takes.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in schemaToolInput) (*mcp.CallToolResult, any, error) {
 		served, err := served.get(in.Stack)

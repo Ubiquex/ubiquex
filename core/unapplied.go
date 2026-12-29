@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"fmt"
+	"slices"
 )
 
 // The verbs of UnappliedChange.Op.
@@ -71,6 +72,63 @@ func (l *Ledger) UnappliedChanges(p *Proposal, stack StackProviders) ([]Unapplie
 		}
 	}
 	return out, nil
+}
+
+// StoppedChanges lists what approved changes of stack would still do, and no
+// apply will any more once the stack has the providers after instead of before:
+// they were planned with one that it then has in another version, or not at all.
+// They are oldest first.
+func (l *Ledger) StoppedChanges(stack string, before, after StackProviders) ([]UnappliedChange, error) {
+	chain, err := l.Chain()
+	if err != nil {
+		return nil, fmt.Errorf("stopped changes: %w", err)
+	}
+	var out []UnappliedChange
+	for _, p := range chain {
+		if p.Stack != stack || !p.Kind.NeedsApply() {
+			continue
+		}
+		if err := l.VerifyPlan(p, before); refusesPlan(err) {
+			continue
+		} else if err != nil {
+			return nil, fmt.Errorf("stopped changes: %w", err)
+		}
+		err := l.VerifyPlan(p, after)
+		if err != nil && !refusesPlan(err) {
+			return nil, fmt.Errorf("stopped changes: %w", err)
+		}
+		gone := slices.ContainsFunc(p.providers(), func(r *ProviderRef) bool {
+			return r != nil && before.Declares(r.Source) && !after.Declares(r.Source)
+		})
+		if !errors.Is(err, ErrOtherProviderVersion) && !gone {
+			continue
+		}
+		attempts, err := l.ApplyAttempts(p.ID)
+		if err != nil {
+			return nil, fmt.Errorf("stopped changes: %w", err)
+		}
+		for _, addr := range changedAddresses(p) {
+			if last := lastCall(attempts, addr); last != ResourceApplied {
+				out = append(out, UnappliedChange{Address: addr.String(), Op: p.opOn(addr), ProposalID: p.ID, ResultUnknown: resultUnknown(last)})
+			}
+		}
+	}
+	return out, nil
+}
+
+// providers are those that p's entries name. One that names none has nil.
+func (p *Proposal) providers() []*ProviderRef {
+	var out []*ProviderRef
+	for _, raw := range p.Delta.Creates {
+		out = append(out, createNodeProvider(raw))
+	}
+	for i := range p.Delta.Modifies {
+		out = append(out, p.Delta.Modifies[i].Provider)
+	}
+	for i := range p.Delta.Destroys {
+		out = append(out, p.Delta.Destroys[i].Provider)
+	}
+	return out
 }
 
 // refusesPlan tells what VerifyPlan says of a proposal from a ledger it

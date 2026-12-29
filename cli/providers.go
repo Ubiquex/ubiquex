@@ -117,7 +117,7 @@ well-scoped thing, the caller owns the surrounding workflow" posture.`,
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("providers check: %w", err)}
 			}
 			if cfg.recorded && write {
-				return &ExitCodeError{Code: 2, Err: errors.New("providers check: --write changes a config file, and the settings of this stack are in its ledger. Propose settings with the new version and have them approved")}
+				return &ExitCodeError{Code: 2, Err: errors.New("providers check: --write changes a config file, and the settings of this stack are in its ledger. Propose settings with the new version, with the plan tool of ubx mcp, and have them approved")}
 			}
 			if cfg.recorded && len(cfg.ThirdpartyProviders) == 0 {
 				return &ExitCodeError{Code: 2, Err: errors.New("providers check: the stack's settings have no Terraform provider, so there is none to check")}
