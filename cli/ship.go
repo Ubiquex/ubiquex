@@ -360,7 +360,7 @@ consistency shows its own work instead of sitting silent.`,
 				ctx = executor.WithProgress(ctx, progressFn)
 			}
 
-			sealed, err := executor.Ship(ctx, ledger, pool, "", p, executor.CreateAgain(again...), secrets.option(ctx))
+			sealed, err := executor.Ship(ctx, ledger, pool, p, executor.CreateAgain(again...), secrets.option(ctx))
 			// UBI-83: finish unconditionally, before ANY subsequent write --
 			// success, ErrAlreadyApplied, a real error, all alike -- so a
 			// still-open in-place-redrawn row (the run ending mid-phase,

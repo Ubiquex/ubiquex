@@ -56,12 +56,6 @@ func (l *Ledger) CheckExecutable(p *Proposal) (string, error) {
 	case MethodLocal:
 		return AcceptanceTierConvenience, nil
 	}
-	if removed := RemovedAcceptanceMethod(a.Method); removed != "" {
-		return "", fmt.Errorf("proposal %s: %w: its acceptance is method %s. "+
-			"It stays in the ledger as history and `ubx verify` still reports on it, but it is never executed. "+
-			"To make this change, plan it again and approve it on the approval page",
-			p.ID, ErrAcceptanceNotExecutable, removed)
-	}
 	method := fmt.Sprintf("%q", a.Method)
 	if a.Method == "" {
 		method = "empty"

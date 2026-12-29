@@ -8,25 +8,11 @@ import (
 	"strings"
 )
 
-// SchemaVersion is the current schema_version for Proposal objects. The
-// ledger is forever; any change to hashed-content shape requires bumping
-// this and providing a migration (ubiquex-knowledge/docs/engine/schema.md Ratification note).
-//
-// Bumped 1 -> 2 (2026-07-17, UBI-30, ubiquex-knowledge/docs/engine/schema.md "Amendment: destroys"):
-// Delta.Destroys' own element shape changed from a bare Address to
-// DestroyEntry (address + full folded state + depends_on) -- a real,
-// hashed-content shape change, not an additive field. The migration cost
-// is genuinely near-zero, checked rather than assumed: core.Validate has
-// forbidden a non-empty delta.destroys unconditionally for every proposal
-// kind this codebase has ever produced, since before this shape existed --
-// there is no real ledger entry anywhere with the old bare-Address shape
-// populated to migrate.
-//
-// Bumped 2 -> 3 (UBI-357): a path has one reading. In Delta.Modifies, a key
-// with a dot in it is quoted: tags["app.kubernetes.io/name"]. Every other
-// path is what it was. A proposal with a lower version stays as it is and is
-// read by oldpaths.go.
-const SchemaVersion = onePathReading
+// SchemaVersion is the schema_version of a Proposal. A field that is added, and
+// that an entry without it hashes the same without, does not change it. Anything
+// else that a hashed entry has in another form does, and then ubx has to read both
+// (ubiquex-knowledge/docs/engine/schema.md). checkVersion says which number is next.
+const SchemaVersion = 1
 
 // Proposal is the typed proposal object per ubiquex-knowledge/docs/engine/schema.md §Proposal.
 type Proposal struct {
@@ -58,7 +44,6 @@ const (
 	KindAdoption    ProposalKind = "adoption"
 	KindDriftAdopt  ProposalKind = "drift_adopt"
 	KindDriftRevert ProposalKind = "drift_revert"
-	KindRevert      ProposalKind = "revert"
 	KindSettings    ProposalKind = "settings"
 )
 
@@ -79,11 +64,7 @@ type Status string
 
 const (
 	StatusDraft    Status = "draft"
-	StatusRefined  Status = "refined"
 	StatusAccepted Status = "accepted"
-	StatusApplied  Status = "applied"
-	StatusStale    Status = "stale"
-	StatusRejected Status = "rejected"
 )
 
 // Intent is Proposal.Intent.
@@ -135,137 +116,33 @@ type Question struct {
 	Blocking bool     `json:"blocking,omitempty"`
 }
 
-// IntentSource is one entry of Intent.Sources. ContentHash is a
-// "sha256:<hex>" content hash of the referenced dialogue/PR/issue at
-// resolution time (ubiquex-knowledge/docs/engine/schema.md — tamper-evidence for intent evidence
+// IntentSource is one entry of Intent.Sources: where an intent came from.
+// ContentHash is a "sha256:<hex>" content hash of what Ref names, at resolution
+// time (ubiquex-knowledge/docs/engine/schema.md: tamper-evidence for intent evidence
 // that otherwise lives outside the proposal's own hash chain).
 //
-// CloudTrailEvent/Unattributed fields were added 2026-07-10 (ubiquex-knowledge/docs/engine/schema.md
-// — "Amendment: CloudTrail attribution intent sources", UBI-10) for two new
-// kinds, "cloudtrail" and "cloudtrail_unattributed" — see AttributeDrift
-// (attribution.go). Purely additive/optional, same reasoning as every
-// other schema.md amendment since the hashing ratification: existing
-// proposals with only dialogue/manual_edit/issue sources are unaffected.
+// ubx writes these kinds. Others are what the author of a change wrote, such as
+// "issue", and they can carry only a Ref and a ContentHash.
 //
-// UBI-21 (ubiquex-knowledge/records/retired/architecture.md — GCP support) adds two more kinds for the
-// GCP Cloud Audit Logs backend: "gcp_audit" (a matched event, GCP's
-// counterpart to "cloudtrail") and "audit_unattributed" (a generalized,
-// backend-tagged counterpart to "cloudtrail_unattributed" -- see Backend
-// below). "cloudtrail_unattributed" is not deprecated or migrated; it
-// remains permanently valid, and cloudtrail/'s own AWS backend keeps
-// emitting it unchanged, not "audit_unattributed" -- only the newer GCP
-// backend uses the generalized kind, since there's no existing AWS output
-// to preserve compatibility with there.
-//
-// UBI-41 (ubiquex-knowledge/docs/engine/schema.md's own "Amendment: intent-provider drafts") adds
-// two more kinds, both provenance for an intent-provider-authored draft:
-// "document" (the authoring markdown file itself -- ContentHash covers the
-// RAW, unredacted file exactly as committed, never the redacted copy an
-// adapter actually saw) and "intent_provider" (which adapter/model
-// produced the draft, Ref shaped "<adapter>:<model>", ContentHash pinning
-// the adapter's own raw structured-output response as tamper-evident
-// audit content -- evidence of provenance, never an enforced binding: a
-// human editing the draft file before resolve is legitimate and
-// unaffected). See intentprovider.PopulateSources.
-//
-// UBI-55 (ubiquex-knowledge/docs/engine/schema.md's own "Amendment: promotion evidence") adds
-// "promotion": {kind: "promotion", ref: <source proposal id>, base:
-// <source stack base>} -- a provenance claim, not an equality claim
-// (ubiquex-knowledge/records/retired/architecture.md's own "Environments & promotion"): the target
-// proposal's own values may legitimately differ from the source's, and
-// nothing here is ever validated against it. Additive to whatever
-// document/intent_provider/dialogue sources the fresh re-resolution
-// already produced, never replacing them -- see cli/promote.go.
+//   - "document": the SDK program that the change was made from
+//     (SourceKindDocument).
+//   - "promotion": the proposal that this one was promoted from, and Base the
+//     ledger that has it. It says where a change came from, and not that the
+//     values are the same (cli/promote.go).
+//   - "restore": the proposal that a restore takes the stack back to.
+//   - "reconcile": what a person was asked to decide about a resource.
+//   - "cloudtrail", "gcp_audit", "azure_activity_log" and "k8s_audit": the event
+//     in an audit log that a drift was attributed to (AttributeDrift).
+//   - "cloudtrail_unattributed" and "audit_unattributed": that none was found,
+//     and why. The first is CloudTrail's, and has no Backend.
 type IntentSource struct {
-	Kind        string `json:"kind"` // dialogue | manual_edit | issue | cloudtrail | cloudtrail_unattributed | gcp_audit | audit_unattributed | document | intent_provider | promotion | restore | blueprint (history only, see below)
+	Kind        string `json:"kind"`
 	Ref         string `json:"ref,omitempty"`
 	ContentHash string `json:"content_hash,omitempty"`
 
 	// Base is populated only for Kind == "promotion": the
-	// ledger of the source proposal, without a login. Before UBI-384 it was
-	// the store that a stack's name was added to -- the "staging"
-	// half of why's own "promoted from staging/8f3c…" rendering.
+	// ledger of the source proposal, without a login.
 	Base string `json:"base,omitempty"`
-
-	// The following four are populated only for Kind == "blueprint"
-	// (UBI-282): what was declared, as against Ref above, which is what
-	// it resolved to.
-	//
-	// History only. Blueprints were removed in ADR 0008: nothing writes a
-	// "blueprint" source now (resolver.RefuseBlueprintContent refuses
-	// one), and blueprint.Pull, the blueprints table and the lock file
-	// this comment names went with them. The fields stay because they are
-	// hashed content of entries already written, which still read and
-	// verify.
-	//
-	// Ref answers "which bytes produced this resource". Until these
-	// existed, nothing in the ledger answered "which tag, URL or path
-	// asked for those bytes", and a content hash is not reversible into
-	// one. The two places that knew were ~/.ubx/blueprints/index.json, a
-	// machine-local cache that accumulates every source ever observed to
-	// produce a hash and so is not even a function, and
-	// .ubx/blueprints.lock, which holds only the CURRENT mapping, making
-	// the provenance of an older head a git-history question and
-	// unanswerable at all for a ledger read without its repository.
-	//
-	// So this is recorded in the ledger rather than derived: permanent,
-	// hashed, and approved with the proposal that used it.
-	//
-	// Declaration is the declared source verbatim, exactly as written.
-	// The rest are what blueprint.Pull derives from it. Both, rather
-	// than either, and for different reasons: the
-	// table that declared blueprints was map[name]string, so the verbatim form IS the
-	// table's own unit and is what any reconciliation writes back, while
-	// the derived triple pins how ubx UNDERSTOOD that string at the time.
-	// A later revision of the URL parsing would otherwise silently change
-	// what an old declaration means, which is the same reasoning that
-	// puts resolved_at inside hashed content rather than recomputing it.
-	//
-	// DeclaredRev is the git ref (branch, tag or commit). Not "ref",
-	// because Ref above already means something else entirely here, and
-	// two fields called ref on one struct meaning the content hash and
-	// the git branch would be a trap rather than a shorthand.
-	//
-	// All empty for a source form that has no such part: an oci://
-	// reference embeds its own tag and sets neither rev nor path, and a
-	// local path has neither.
-	// DeclaredArgs is what the call was made with (UBI-287), name to
-	// raw string value, for the arguments safe to record.
-	//
-	// Until this existed, ExpandCalls expanded a call into resources and
-	// cleared it, so a proposal held the expanded RESULT and never the
-	// argument that produced it. That was read twice as a property of the
-	// system when it was a line of code discarding a value it had in
-	// hand, and it is the reason reconciling a blueprint's version can
-	// still leave a plan that disagrees: same blueprint, same version,
-	// different argument.
-	//
-	// WithheldArgs names the rest. A parameter declared sensitive
-	// (UBI-289) has its value recorded nowhere: this is hashed, approved,
-	// permanent content, and a ledger entry cannot be edited, so a
-	// credential written here is written forever.
-	//
-	// Two fields rather than a sentinel value inside one, because "this
-	// argument was withheld" is a different fact from any value it could
-	// have had. Folding it into a magic string would make a real argument
-	// equal to that string indistinguishable from a withheld one, which
-	// is the exact ambiguity the $redacted marker exists to avoid
-	// elsewhere.
-	//
-	// Withheld rather than fingerprinted, for now. A salted fingerprint
-	// would additionally answer "did this argument change between these
-	// two proposals", which is worth having, and it needs a salt the
-	// resolve path does not currently carry. Recorded as open on UBI-289
-	// rather than improvised here: a fingerprint can be added later
-	// without invalidating anything, and a wrong salt cannot be taken
-	// back.
-	DeclaredArgs map[string]string `json:"declared_args,omitempty"`
-	WithheldArgs []string          `json:"withheld_args,omitempty"`
-
-	Declaration    string `json:"declaration,omitempty"`
-	DeclaredSource string `json:"declared_source,omitempty"`
-	DeclaredRev    string `json:"declared_rev,omitempty"`
-	DeclaredPath   string `json:"declared_path,omitempty"`
 
 	// The following are populated only for Kind == "cloudtrail" or
 	// "gcp_audit". ActorARN carries the GCP caller's principal email for
@@ -290,25 +167,13 @@ type IntentSource struct {
 	// Backend is populated only for Kind == "audit_unattributed": which
 	// platform's attribution backend came up empty -- "gcp_audit_logs"
 	// today, more values as more backends are added. Never populated for
-	// "cloudtrail_unattributed", which predates this field and needs no
-	// disambiguation (it only ever meant CloudTrail).
+	// "cloudtrail_unattributed", which only ever means CloudTrail.
 	Backend string `json:"backend,omitempty"`
 }
 
-// UBI-224: the two intent.sources kinds a historical proposal may carry
-// from an authoring medium this project no longer supports drafting new
-// intent from. Explaining an existing proposal is not authoring, so
-// these stay real, exported constants rather than being deleted with
-// the drafting machinery that used to produce them -- the why
-// tool still reads a proposal accepted before this change and must be
-// able to name what kind of source it came from. SourceKindIntentProvider
-// named the LLM's own tamper-evident audit entry that always accompanied
-// a document/dialogue source; it stays for the same reason.
-const (
-	SourceKindDocument       = "document"
-	SourceKindDialogue       = "dialogue"
-	SourceKindIntentProvider = "intent_provider"
-)
+// SourceKindDocument is the kind of the source that names the SDK program a
+// proposal was made from, with its path and content hash.
+const SourceKindDocument = "document"
 
 // Address identifies one resource within a stack: (stack, type, name).
 // This is the pinned shape for Delta.Destroys elements and
@@ -365,26 +230,16 @@ func ParseAddress(s string) (addr Address, ok bool) {
 // position).
 // Provider was added 2026-07-18 (ubiquex-knowledge/docs/engine/schema.md — "Amendment: the
 // provider field returns", UBI-43): which provider binary owns this
-// resource. Nil for a drift_revert's own Modification entries (single-
-// provider by construction, core/scan.go never populates it) and for any
-// change proposal resolved before this amendment (schema_version 1/2) --
-// an absent field there is never ambiguous, since every proposal predating
-// this amendment was resolved against exactly one provider per invocation.
-// core/resolver populates it for every Modification a change proposal's
-// own resolveOnce produces, going forward, single-provider stacks
-// included -- see ubiquex-knowledge/docs/engine/resolver.md's own amendment.
+// resource. Nil for a drift_revert's or a drift_adopt's own Modification entries:
+// the live_state input has the provider that the resource was read through
+// (ResolutionInput.Provider). core/resolver populates it for every
+// Modification a change proposal's own resolveOnce produces -- see ubiquex-knowledge/docs/engine/resolver.md's own amendment.
 type Modification struct {
 	Target    Address                    `json:"target"`
 	Before    map[string]json.RawMessage `json:"before,omitempty"`
 	After     map[string]json.RawMessage `json:"after,omitempty"`
 	DependsOn []string                   `json:"depends_on,omitempty"`
 	Provider  *ProviderRef               `json:"provider,omitempty"`
-
-	// QuotedKeys is set if a path in this modify has a quoted key (UBI-357).
-	// Its only use is to an ubx from before that, which would take the path
-	// for another one and doesn't look at schema_version: it doesn't know
-	// this field, and refuses a proposal with one it doesn't know.
-	QuotedKeys bool `json:"quoted_keys,omitempty"`
 
 	// BeforeSecrets is what the ledger recorded as the origin of the
 	// sensitive attributes this changes, for the ones that were set from a
@@ -404,9 +259,8 @@ type Modification struct {
 
 	// Sources is what produced this change, the same shape a create
 	// records (UBI-281). Until this existed, provenance lived only on
-	// creates, so a resource created by a blueprint at v1 and modified
-	// by the same blueprint at v2 had exactly one recorded reference,
-	// naming v1, and every later change was anonymous.
+	// creates, so a resource had exactly one recorded reference, and
+	// every later change was anonymous.
 	//
 	// Additive and omitempty, the same shape Provider above already
 	// established: a proposal that carries none produces byte-identical
@@ -439,8 +293,7 @@ type Modification struct {
 // stack gives it, such as aws, because that is what the stack finds it by. The
 // name alone does not say what it was: a stack can point it at another source,
 // and two stacks can use it for different ones. Schema says it, and Version is
-// a version of that (UBI-381). In an entry from before that, Version is empty
-// and there is no Schema: what ran was not recorded.
+// a version of that (UBI-381).
 type ProviderRef struct {
 	Source  string `json:"source"`
 	Version string `json:"version"`
@@ -451,11 +304,9 @@ type ProviderRef struct {
 }
 
 // DestroyEntry is one element of Delta.Destroys (ubiquex-knowledge/docs/engine/schema.md —
-// "Amendment: destroys", UBI-30) — re-pinned from a bare Address
-// (2026-07-10 draft) to this richer shape, a real hashed-content shape
-// change (SchemaVersion 1 -> 2).
+// "Amendment: destroys", UBI-30).
 //
-// Address is unchanged in shape, now nested rather than being the whole
+// Address is nested and not the whole
 // element (deltaSortKey, canonical.go, reads it the same way it already
 // reads Modification.Target).
 //
@@ -508,14 +359,12 @@ type DestroyEntry struct {
 	// It records the provenance of the state this entry destroys, not the
 	// resource's whole history. That is deliberate and mirrors State
 	// beside it, which is likewise the folded final value rather than
-	// every value the resource ever held. So for a resource created by a
-	// blueprint at v1 and re-declared by the same blueprint at v2, this
-	// names v2: the thing being destroyed is what v2 described. The
+	// every value the resource ever held. The
 	// earlier references are still in the chain, which is where a history
 	// belongs.
 	//
 	// Nil is ordinary and means no declaration claims the resource:
-	// hand-written, or blueprint-produced and since re-declared by hand.
+	// its author said nothing of where it came from.
 	//
 	// Additive and omitempty, the same rule Provider and
 	// Modification.Sources above already set: a proposal carrying none
@@ -524,14 +373,6 @@ type DestroyEntry struct {
 	// not move. The forward-compatibility consequence is the same one, and
 	// UBI-285 now makes it audible rather than silent.
 	Sources []IntentSource `json:"sources,omitempty"`
-
-	// OnlyIfGone is set if this only records that the resource is gone, and
-	// never destroys it: the proposal is a reconcile of the Reconcile word
-	// "gone" (UBI-359). This ubx knows that from the resolution input. The
-	// field is for one that doesn't, and would destroy the resource if it is
-	// back. It refuses an entry with a field it doesn't know. One built before
-	// 20 December 2026 (commit f6e04454) does not, and olderUbxNote is for that.
-	OnlyIfGone bool `json:"only_if_gone,omitempty"`
 }
 
 // Delta is Proposal.Delta. Creates stays opaque JSON — typed IR resource
@@ -568,14 +409,6 @@ type Resolution struct {
 // it lets a proposal be independently re-verified later (see
 // core.VerifyFreshness) without the caller having to already know, or
 // re-supply, exactly what was used to look the resource up the first time.
-//
-// ProviderChecksum was added 2026-07-10 (ubiquex-knowledge/records/retired/architecture.md — provider
-// acquisition, UBI-8): "sha256:<hex>" of the exact provider binary that
-// produced this observation, once acquired/verified via provider.Acquire.
-// Attribution evidence — which build of which provider is responsible for
-// this reading — independent of ObservedHash, which fingerprints the
-// resource's state, not the tool that read it. Only older ledgers have it:
-// nothing writes it any more, and Provider says which version was used.
 //
 // PinnedHead was added 2026-07-17 (ubiquex-knowledge/docs/engine/schema.md — "Amendment: intent
 // files and resolved change proposals", UBI-27): populated only for
@@ -621,7 +454,8 @@ type Resolution struct {
 // schema_version bump" reasoning as PinnedHead/LedgerDir before it).
 //
 // Provider is the provider that the resource was read through, in the
-// live_state entry of a proposal that a scan or a reconcile made (UBI-381). It
+// live_state entry of a proposal that a scan or a reconcile made (UBI-381), and
+// in a data_source entry. It
 // is here and not on the modify, because a modify with a provider restates the
 // declaration (restatesDeclaration).
 type ResolutionInput struct {
@@ -630,7 +464,6 @@ type ResolutionInput struct {
 	From              string          `json:"from,omitempty"`
 	ObservedHash      string          `json:"observed_hash"`
 	Lookup            json.RawMessage `json:"lookup,omitempty"`
-	ProviderChecksum  string          `json:"provider_checksum,omitempty"`
 	Provider          *ProviderRef    `json:"provider,omitempty"`
 	PinnedHead        string          `json:"pinned_head,omitempty"`
 	LedgerDir         string          `json:"ledger_dir,omitempty"`
@@ -666,43 +499,6 @@ type InvariantCheck struct {
 // Acceptance is Proposal.Acceptance — excluded from the content hash (it is
 // recorded after the hash exists, and must not perturb it).
 //
-// PRNumber and ProposalFile were added 2026-07-11 (ubiquex-knowledge/docs/engine/schema.md —
-// "Amendment: pr_merge acceptance fields", UBI-11 stage 1), both for
-// method "pr_merge": PRNumber is the GitHub pull request (or, since
-// UBI-160 Phase 1, GitLab merge request) number MergeSHA belongs to;
-// ProposalFile is the repo-relative path the proposal file lived at, at
-// that commit. Both are conveniences in the sense that everything needed
-// to re-derive acceptance is already derivable from MergeSHA alone (the
-// platform's own API resolves a commit to its PR/MR; the PR/MR's own
-// history holds the diff) — but recording them directly means
-// re-verification, while there was one, was self-contained from
-// the ledger entry alone, never needing the operator to remember or
-// re-supply what path a proposal lived at just to re-check it.
-//
-// Platform was added 2026-08-14 (ubiquex-knowledge/docs/engine/schema.md — "Amendment: pr_merge
-// acceptance platform field", UBI-160): "github" | "gitlab" | "azure-devops" | "bitbucket-server",
-// which platform's API MergeSHA/PRNumber/Approvers were actually derived
-// against. Without it, a pr_merge acceptance record alone couldn't say
-// which API a later re-derivation should call — GitHub's PR numbers and
-// GitLab's MR IIDs are both plain integers, so PRNumber's value alone
-// can't disambiguate. Additive/optional, same hash-exclusion reasoning as
-// every other Acceptance field.
-//
-// Method "pr_review" and ReviewComment were added 2026-08-18 (ubiquex-knowledge/docs/engine/schema.md
-// — "Amendment: pr_review acceptance method", UBI-28 Phase 1): `ubx
-// server`'s GitHub App triggers acceptance from a native "Approve" review
-// action on a still-open PR, structurally different from "pr_merge" (which
-// derives acceptance from a commit already on the base branch, after the
-// fact) — a pr_review acceptance can be recorded well before the PR ever
-// merges, or independently of whether it merges at all. ReviewComment
-// carries the reviewer's own optional review body verbatim, captured
-// alongside the acceptance rather than folded into Intent.Sources: it's
-// provenance for *how this was approved*, the same category Approvers/
-// AcceptedAt already occupy, not provenance for the proposal's own
-// content the way every existing IntentSource kind is (dialogue, PR,
-// document, attribution match, promotion lineage). Additive/optional,
-// same hash-exclusion reasoning as every other Acceptance field.
-//
 // Method "loopback" and RenderedHash were added 2026-11-15 (ubiquex-knowledge/docs/engine/schema.md
 // -- "Amendment: rendered_hash and loopback acceptance", UBI-294): the
 // local MCP server's approval page, where a human approves a proposal an
@@ -715,35 +511,18 @@ type InvariantCheck struct {
 // every other Acceptance field, and for the same reason twice over: it is
 // recorded after the hash exists, and it is derived FROM the hashed
 // content (the render is a view of it), so it could not be inside it
-// without a cycle. Additive and optional: a record without it reads
-// exactly as before, and since Acceptance is outside hashed content, a
-// binary predating this field that drops it on read still verifies the
-// chain (unlike Modification.Sources, UBI-285, which is hashed).
+// without a cycle. Additive and optional: a "local"
+// acceptance has none.
 //
 // A loopback acceptance's Approvers is always exactly [LoopbackApprover]
 // ("loopback:presence"): the channel attests that someone at this machine
 // clicked, and nothing about who. No OS username is recorded, because
 // nobody verified it. "local" keeps recording the OS user unchanged: a
 // human typed `ubx accept` in their own shell there, which is at least
-// weak evidence, and records already written keep their meaning.
-//
-// pr_merge and pr_review were removed on 2026-11-15 (UBI-300), with the
-// pull-request workflow that produced them: nothing writes either any
-// more. Platform, MergeSHA, PRNumber, ProposalFile and ReviewComment were
-// written only by those two, and stay, read-only: a ledger holding such a
-// record is history, and dropping the fields would make every one of them
-// silently lose its merge commit and approvers on read. Removing a field
-// costs nothing in hashing (Acceptance is outside hashed content) but
-// everything in what the record can still say. RemovedAcceptanceMethod
-// names them for readers.
+// weak evidence.
 type Acceptance struct {
-	Method        string   `json:"method"`             // local | loopback; pr_merge | pr_review are removed methods, read only as history ("crypto" was reserved here and never implemented)
-	Platform      string   `json:"platform,omitempty"` // github | gitlab | azure-devops -- only for the removed "pr_merge"/"pr_review"
-	MergeSHA      string   `json:"merge_sha,omitempty"`
-	PRNumber      int64    `json:"pr_number,omitempty"`
-	ProposalFile  string   `json:"proposal_file,omitempty"`
-	Approvers     []string `json:"approvers,omitempty"`
-	ReviewComment string   `json:"review_comment,omitempty"` // only for method "pr_review" -- the approving reviewer's own optional review body
-	AcceptedAt    string   `json:"accepted_at,omitempty"`
-	RenderedHash  string   `json:"rendered_hash,omitempty"` // only for method "loopback" -- SHA-256 of the exact bytes the approver was shown
+	Method       string   `json:"method"` // local | loopback
+	Approvers    []string `json:"approvers,omitempty"`
+	AcceptedAt   string   `json:"accepted_at,omitempty"`
+	RenderedHash string   `json:"rendered_hash,omitempty"` // only for method "loopback" -- SHA-256 of the exact bytes the approver was shown
 }

@@ -26,12 +26,12 @@ func TestAcceptThenWhy(t *testing.T) {
 		"intent": {
 			"summary": "postgres for payments, modeled on staging",
 			"sources": [
-				{"kind": "dialogue", "ref": "d-99f2", "content_hash": "sha256:abc123"}
+				{"kind": "document", "ref": "d-99f2", "content_hash": "sha256:abc123"}
 			]
 		},
 		"delta": {
 			"creates": [
-				{"stack": "payments", "type": "aws_db_instance", "name": "payments-db"}
+				{"stack": "payments", "type": "aws_db_instance", "name": "payments-db", "provider": {"source": "hashicorp/aws", "version": "6.60.0"}}
 			]
 		},
 		"resolution": {"resolved_at": "2026-07-10T00:00:00Z"},

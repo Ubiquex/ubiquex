@@ -177,8 +177,6 @@ record the approval on its own and "ubx ship <hash>" later.`,
 			var generated bool
 			switch {
 			case fromCode != "":
-				// The evaluator refuses blueprint content itself, before
-				// returning (resolver.RefuseBlueprintContent).
 				canon, err := evaluateSDKProgram(ctx, fromCode)
 				if err != nil {
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: %w", err)}
@@ -193,12 +191,11 @@ record the approval on its own and "ubx ship <hash>" later.`,
 				if err != nil {
 					return &ExitCodeError{Code: 2, Err: err}
 				}
-				if err := resolver.RefuseBlueprintContent(data); err != nil {
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: %s: %w", args[0], err)}
+				written, err := resolver.ParseIntent(data)
+				if err != nil {
+					return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: parse intent file %s: %w", args[0], err)}
 				}
-				if err := json.Unmarshal(data, &intent); err != nil {
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: parse intent file: %w", err)}
-				}
+				intent = *written
 				sourceLabel = args[0]
 			}
 

@@ -5,30 +5,11 @@ import (
 	"strings"
 )
 
-func saysSettings(version string) bool {
-	switch version {
-	case rendererV1, rendererV2, rendererV3, rendererV4, rendererV5, rendererV6, rendererV7, rendererV8, rendererV9, rendererV10, rendererV11, rendererV12:
-		return false
-	}
-	return true
-}
-
-// saysSettingsAlone is that the page says "settings" for what an older one took
-// from a config.
-func saysSettingsAlone(version string) bool { return saysSettings(version) && version != rendererV13 }
-
-// saysPublishers is that the page says which publishers ubx does not know.
-func saysPublishers(version string) bool {
-	return saysSettingsAlone(version) && version != rendererV14
-}
-
 // settingsPage is a change of settings as an approver reads it.
 type settingsPage struct {
 	first bool
 	letIn []letIn
 	diffs []SettingDiff
-
-	publishers bool // whether to say which are not known
 }
 
 // letIn is a provider that the change adds, or takes from somewhere else or in
@@ -40,12 +21,12 @@ type letIn struct {
 	replaces string
 }
 
-func newSettingsPage(c *SettingsChange, version string) (*settingsPage, error) {
+func newSettingsPage(c *SettingsChange) (*settingsPage, error) {
 	diffs, err := c.Diffs()
 	if err != nil {
 		return nil, err
 	}
-	page := &settingsPage{first: c.Before == nil, diffs: diffs, publishers: saysPublishers(version)}
+	page := &settingsPage{first: c.Before == nil, diffs: diffs}
 	for _, p := range c.After.Providers {
 		in := letIn{SettingsProvider: p}
 		if c.Before != nil {
@@ -64,14 +45,13 @@ func newSettingsPage(c *SettingsChange, version string) (*settingsPage, error) {
 	return page, nil
 }
 
-// takeSettings takes the settings out of doc, which is p, if this version of the
-// page has a layout for them.
-func takeSettings(p *Proposal, doc map[string]interface{}, version string) (*settingsPage, error) {
-	if p.Settings == nil || !saysSettings(version) {
+// takeSettings takes the settings out of doc, which is p.
+func takeSettings(p *Proposal, doc map[string]interface{}) (*settingsPage, error) {
+	if p.Settings == nil {
 		return nil, nil
 	}
 	delete(doc, "settings")
-	return newSettingsPage(p.Settings, version)
+	return newSettingsPage(p.Settings)
 }
 
 // renderHead says what approving is. It says nothing about when ubx uses the
@@ -96,9 +76,7 @@ func (s *settingsPage) render(r *renderBuf) {
 		for _, p := range s.letIn {
 			r.blank()
 			p.render(r)
-			if s.publishers {
-				p.renderPublisher(r)
-			}
+			p.renderPublisher(r)
 		}
 	}
 	var stay []SettingDiff
@@ -198,7 +176,7 @@ func renderSetting(raw []byte) string {
 // SettingsText is what the approval page says about c, for a command that
 // asks a person about it.
 func SettingsText(c *SettingsChange, stack string) ([]string, error) {
-	page, err := newSettingsPage(c, RendererVersion)
+	page, err := newSettingsPage(c)
 	if err != nil {
 		return nil, err
 	}

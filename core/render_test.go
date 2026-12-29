@@ -43,7 +43,7 @@ func renderFixture() *Proposal {
 						"engine": "postgres",
 						"instance_class": "db.r6g.large",
 						"allocated_storage": 100,
-						"password": {"$secret": {"backend": "aws_secrets_manager", "path": "db-password"}},
+						"password": {"$secret": {"name": "db_password"}},
 						"replicate_source_db": {"$computed": {"from": "payments.aws_db_instance.payments-db.identifier"}},
 						"tags": {"Environment": "prod", "Owner": "payments-team"},
 						"parameter_overrides": {}
@@ -97,59 +97,35 @@ func mustRender(t *testing.T, p *Proposal) []byte {
 }
 
 // TestRenderProposal_Golden fixes the output format. A change to it shows
-// up as a diff to testdata/render/proposal.v13.golden, never as a silent
-// change to what approvers see. Regenerate deliberately with
-// UBX_UPDATE_GOLDEN=1, and bump RendererVersion in the same change. The
-// file of an older version is never regenerated: approvals hold its bytes.
+// up as a diff to testdata/render/proposal.v1.golden, never as a silent
+// change to what approvers see. Until v0.1.0 is released, regenerate it with
+// UBX_UPDATE_GOLDEN=1. After that a change needs a new RendererVersion with a
+// file of its own, because approvals hold the bytes of this one.
 func TestRenderProposal_Golden(t *testing.T) {
 	now := renderFixture()
 	mod := &now.Delta.Modifies[0]
 	mod.After[`tags["app.kubernetes.io/name"]`] = json.RawMessage(`"api"`)
 	mod.After["tags.aws:owner"] = json.RawMessage(`"payments"`)
-	now.QuotesKeys()
-	v6, err := renderProposalAs(now, rendererV6)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantGolden(t, filepath.Join("testdata", "render", "proposal.v6.golden"), v6)
 	replica := Address{Stack: "payments", Type: "aws_db_instance", Name: "payments-db-replica"}
+	bucket := Address{Stack: "payments", Type: "aws_s3_bucket", Name: "payments-logs"}
 	now.Resolution.Inputs = append(now.Resolution.Inputs,
 		ResolutionInput{Kind: inputKindRestoreTarget, From: strings.Repeat("ab", 32), Status: effectAll + " 2026-11-01T09:30:00Z"},
 		NotRestored(replica, "master_user_secret.0.secret_arn", NotRestoredNewValue),
 		NotRestored(mod.Target, `tags_all["a.b"]`, NotRestoredProviderSets),
-		NotRestored(mod.Target, "password", NotRestoredNotReturned))
-	now.Delta.Creates[0] = json.RawMessage(strings.Replace(string(now.Delta.Creates[0]), `{"backend": "aws_secrets_manager", "path": "db-password"}`, `{"name": "db_password"}`, 1))
-	v7, err := renderProposalAs(now, rendererV7)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantGolden(t, filepath.Join("testdata", "render", "proposal.v7.golden"), v7)
-
-	all := func(version string, gone *Proposal) (got []byte) {
-		for _, p := range []*Proposal{now, keepFixture(), undoFixture(), gone} {
-			page, err := renderProposalAs(p, version)
-			if err != nil {
-				t.Fatal(err)
-			}
-			got = append(append(got, page...), "\n--------\n\n"...)
-		}
-		return got
-	}
-	wantGolden(t, filepath.Join("testdata", "render", "proposal.v8.golden"), all(rendererV8, asFirstWritten(goneFixture())))
-
-	wantGolden(t, filepath.Join("testdata", "render", "proposal.v9.golden"), all(rendererV9, goneFixture()))
-
-	bucket := Address{Stack: "payments", Type: "aws_s3_bucket", Name: "payments-logs"}
-	now.Resolution.Inputs = append(now.Resolution.Inputs,
+		NotRestored(mod.Target, "password", NotRestoredNotReturned),
 		OldValue(replica, "kms_key_id", true, bucket, "arn"),
 		OldValue(mod.Target, `tags_all["a.b"]`, false, bucket, "id"))
-	now.Delta.Creates[0] = json.RawMessage(strings.Replace(string(now.Delta.Creates[0]), `"depends_on": [`, `"depends_on": ["`+now.Delta.Destroys[0].Address.String()+`", `, 1))
-	wantGolden(t, filepath.Join("testdata", "render", "proposal.v10.golden"), all(rendererV10, goneFixture()))
 
 	// Next to a value, on what is in a string of JSON, on a list, and on one
 	// that a modify leaves as it is.
-	now.Delta.Creates[0] = json.RawMessage(strings.Replace(string(now.Delta.Creates[0]), `"engine": "postgres",`,
-		`"engine": "postgres", "kms_key_id": "k-1", "groups": ["sg-1", "sg-2"], "zones": ["a", "b"], "policy": "{\"Resource\":\"b-1\"}",`, 1))
+	create := string(now.Delta.Creates[0])
+	for old, new := range map[string]string{
+		`"depends_on": [`:       `"depends_on": ["` + now.Delta.Destroys[0].Address.String() + `", `,
+		`"engine": "postgres",`: `"engine": "postgres", "kms_key_id": "k-1", "groups": ["sg-1", "sg-2"], "zones": ["a", "b"], "policy": "{\"Resource\":\"b-1\"}",`,
+	} {
+		create = strings.Replace(create, old, new, 1)
+	}
+	now.Delta.Creates[0] = json.RawMessage(create)
 	key := "payments.aws_kms_key.main"
 	for _, ref := range []Reference{
 		{Resource: replica, Path: "kms_key_id", From: key + ".key_id"},
@@ -161,69 +137,32 @@ func TestRenderProposal_Golden(t *testing.T) {
 	} {
 		now.Resolution.Inputs = append(now.Resolution.Inputs, ref.input())
 	}
-	wantGolden(t, filepath.Join("testdata", "render", "proposal.v11.golden"), all(rendererV11, goneFixture()))
-
 	for _, resource := range []Address{replica, mod.Target} {
 		now.Resolution.Inputs = append(now.Resolution.Inputs, Dependency{Resource: resource, On: Address{Stack: "payments", Type: "aws_vpc", Name: "main"}}.input())
 	}
-	if strings.Contains(string(all(rendererV11, goneFixture())), "It depends on") {
-		t.Error("version 11 says something that it did not")
-	}
-	wantGolden(t, filepath.Join("testdata", "render", "proposal.v12.golden"), all(rendererV12, goneFixture()))
-
 	now.Resolution.Inputs = append(now.Resolution.Inputs, ResolutionInput{Kind: inputKindSettingsKept, From: strings.Repeat("cd", 32)})
-	withSettings := func(version string, gone *Proposal) []byte {
-		got := all(version, gone)
-		for _, p := range settingsFixtures(t) {
-			page, err := renderProposalAs(p, version)
-			if err != nil {
-				t.Fatal(err)
-			}
-			got = append(append(got, page...), "\n--------\n\n"...)
-		}
-		return got
-	}
-	wantGolden(t, filepath.Join("testdata", "render", "proposal.v13.golden"), withSettings(rendererV13, goneFixture()))
 
 	notConfigured := keepFixture()
 	notConfigured.Intent.Sources = []IntentSource{{Kind: "audit_unattributed", Reason: ReasonNotConfigured, Backend: "kubernetes"}}
-	then, err := renderProposalAs(notConfigured, rendererV13)
-	if err != nil || !strings.Contains(string(then), "because the config does not say where it is") {
-		t.Errorf("version 13 does not say what it did: %v\n%s", err, then)
+
+	var got []byte
+	for _, p := range append([]*Proposal{now, keepFixture(), undoFixture(), goneFixture()}, settingsFixtures(t)...) {
+		got = append(append(got, mustRender(t, p)...), "\n--------\n\n"...)
 	}
-	then, err = renderProposalAs(notConfigured, rendererV14)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantGolden(t, filepath.Join("testdata", "render", "proposal.v14.golden"), append(withSettings(rendererV14, goneFixture()), then...))
-	today, err := RenderProposal(notConfigured)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := append(withSettings(RendererVersion, goneFixture()), today...)
-	path := filepath.Join("testdata", "render", "proposal.v15.golden")
+	got = append(got, mustRender(t, notConfigured)...)
+
+	path := filepath.Join("testdata", "render", "proposal.v1.golden")
 	if os.Getenv("UBX_UPDATE_GOLDEN") == "1" {
 		if err := os.WriteFile(path, got, 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
 	wantGolden(t, path, got)
-
-	for version, file := range map[string]string{rendererV1: "proposal.v1.golden", rendererV2: "proposal.v2.golden", rendererV3: "proposal.v3.golden", rendererV4: "proposal.v4.golden", rendererV5: "proposal.v5.golden"} {
-		p := renderFixture()
-		p.SchemaVersion = 2
-		old, err := renderProposalAs(p, version)
-		if err != nil {
-			t.Fatal(err)
-		}
-		wantGolden(t, filepath.Join("testdata", "render", file), old)
-	}
 }
 
 // TestRenderProposal_EarlierCreateMayHaveGoneThrough: under a create, the
 // approver reads that the resource may be there already and which proposal
-// asked for it (UBI-353). It stands under that create only, and the older
-// versions, which approvals hold bytes of, do not say it.
+// asked for it (UBI-353). It stands under that create only.
 func TestRenderProposal_EarlierCreateMayHaveGoneThrough(t *testing.T) {
 	p := sampleProposal()
 	p.Delta = widgetDelta([]string{"maybe", "new"}, nil, nil)
@@ -243,13 +182,6 @@ func TestRenderProposal_EarlierCreateMayHaveGoneThrough(t *testing.T) {
 	}
 	if line := under(got, "new"); strings.Contains(line, "there already") {
 		t.Errorf("under another create: %q", line)
-	}
-	old, err := renderProposalAs(p, rendererV2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if line := under(old, "maybe"); strings.Contains(line, "there already") {
-		t.Errorf("version 2 says it: %q", line)
 	}
 }
 
@@ -421,7 +353,7 @@ func TestRenderProposal_RendersEveryValue(t *testing.T) {
 
 func TestRenderProposal_SecretRendersAsReference(t *testing.T) {
 	got := string(mustRender(t, renderFixture()))
-	want := `config.password = {"$secret":{"backend":"aws_secrets_manager","path":"db-password"}}`
+	want := `config.password = {"$secret":{"name":"db_password"}}`
 	if !strings.Contains(got, want) {
 		t.Fatalf("secret reference not rendered whole as %q:\n%s", want, got)
 	}
@@ -429,8 +361,7 @@ func TestRenderProposal_SecretRendersAsReference(t *testing.T) {
 
 // TestRenderProposal_NamesSecrets: the approver reads which declared secrets
 // are used, that a name is what they approve, and for a modify which secret
-// the attribute was set from before (ADR 0013). The older versions, which
-// approvals hold bytes of, do not say it, and still show before_secrets.
+// the attribute was set from before (ADR 0013).
 func TestRenderProposal_NamesSecrets(t *testing.T) {
 	p := sampleProposal()
 	p.Delta = Delta{
@@ -466,13 +397,6 @@ func TestRenderProposal_NamesSecrets(t *testing.T) {
 	if strings.Contains(got, "before_secrets") {
 		t.Errorf("shown twice:\n%s", got)
 	}
-	old, err := renderProposalAs(p, rendererV3)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(old), "You approve the names") || !strings.Contains(string(old), `before_secrets.password = {"$secret":{"name":"first_pw"}}`) {
-		t.Errorf("version 3:\n%s", old)
-	}
 	p.Delta = widgetDelta([]string{"plain"}, nil, nil)
 	if got := string(mustRender(t, p)); strings.Contains(got, "You approve the names") {
 		t.Errorf("a change without a secret says it:\n%s", got)
@@ -481,8 +405,7 @@ func TestRenderProposal_NamesSecrets(t *testing.T) {
 
 // TestRenderProposal_SecretsSentAgain: under a modify, the approver reads which
 // secrets may be sent again although their attributes stay as they are, and
-// why. Under one it does not concern there is nothing of it. Version 4, which
-// approvals hold bytes of, has them among the rest.
+// why. Under one it does not concern there is nothing of it.
 func TestRenderProposal_SecretsSentAgain(t *testing.T) {
 	p := sampleProposal()
 	note := jsonMap("note", `"two"`)
@@ -494,13 +417,6 @@ func TestRenderProposal_SecretsSentAgain(t *testing.T) {
 	want := "      after   \"two\"\n    " + MaySendAgain + "\n      password  {\"$secret\":{\"name\":\"db_pw\"}}\n"
 	if !strings.Contains(got, want) || strings.Count(got, MaySendAgain) != 1 || strings.Contains(got, "unchanged_secrets") || strings.Contains(got, "It sets something from") {
 		t.Errorf("the page does not have, once:\n%s\nin:\n%s", want, got)
-	}
-	old, err := renderProposalAs(p, rendererV4)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(old), MaySendAgain) || !strings.Contains(string(old), `unchanged_secrets.password = {"$secret":{"name":"db_pw"}}`) {
-		t.Errorf("version 4:\n%s", old)
 	}
 }
 

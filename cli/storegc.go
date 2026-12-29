@@ -6,6 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/ledgerstore"
 )
 
@@ -74,6 +75,9 @@ listing alone.`,
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("store gc: open %s: %w", at, err)}
 			}
 			defer closeFn()
+			if err := core.OpenStoreAt(store, at.address).CheckVersion(); err != nil {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("store gc: %w", err)}
+			}
 
 			out := cmd.OutOrStdout()
 			ctx := cmd.Context()

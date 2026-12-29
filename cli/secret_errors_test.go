@@ -133,7 +133,7 @@ func TestMCP_AFailedApplysErrorsHoldNoSensitiveValue(t *testing.T) {
 	h := newChangeHarnessForRoots(t, root)
 	schemas, _ := quotingProvider{}.Schema(context.Background())
 	st := h.served.byName["payments"]
-	st.schemas, st.schemasOf = []stackSchema{{Source: "one", Schemas: schemas}}, inCall(t, st).Cfg
+	st.schemas, st.schemasOf = []stackSchema{{Source: "one", Version: "1.0.0", SchemaSource: "ubiquex/one", Schemas: schemas}}, inCall(t, st).Cfg
 	id := h.planApproved(t, map[string]any{"intent": map[string]any{"summary": "add b"}, "resources": []any{
 		map[string]any{"type": "fake_widget", "name": "b", "op": "create", "config": map[string]any{"name": "orders", "secret": ref("pw")}}}})
 	h.apply(t, id)

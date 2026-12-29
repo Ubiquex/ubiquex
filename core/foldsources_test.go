@@ -12,14 +12,13 @@ import (
 	"time"
 )
 
-// bpSource is the provenance shape blueprint.ExpandCalls stamps onto every
-// resource it produces: {kind: "blueprint", ref: "<name>:<content-hash>"}.
+// bpSource is what the author of a change can say of one resource: {kind, ref}.
 func bpSource(ref string) []IntentSource {
-	return []IntentSource{{Kind: "blueprint", Ref: ref}}
+	return []IntentSource{{Kind: "issue", Ref: ref}}
 }
 
 // adoptWithSourcesForTest seeds a resource whose create node carries
-// provenance, the shape a blueprint-produced create has had since
+// provenance, the shape a create has had since
 // 2026-08-05. adoptForTest (destroy_tombstone_test.go) is the same thing
 // without the "sources" key, which is the hand-written shape.
 func adoptWithSourcesForTest(t *testing.T, l *Ledger, addr Address, state json.RawMessage, sources []IntentSource) *Proposal {
@@ -178,8 +177,8 @@ func onlyRef(t *testing.T, got []IntentSource) string {
 }
 
 // TestFoldSources_LaterDeclarationWins is UBI-284's own which-version
-// question, answered: a resource created by a blueprint at v1 and
-// re-declared by the same blueprint at v2 is, right now, what v2 describes.
+// question, answered: a resource created from an issue at v1 and
+// re-declared from the same issue at v2 is, right now, what v2 describes.
 // The destroy that removes it should say v2, not v1, for the same reason
 // DestroyEntry.State records the folded final state rather than the state
 // it was created with.
@@ -208,7 +207,7 @@ func TestFoldSources_LaterDeclarationWins(t *testing.T) {
 // TestFoldSources_DriftAdoptDoesNotErase is the whole reason
 // restatesDeclaration exists. A drift adopt says the cloud changed and the
 // ledger should record it. It does not say the resource stopped being
-// blueprint-managed, and a fold that took provenance from the last
+// from there, and a fold that took provenance from the last
 // state-contributing operation regardless would make it say exactly that,
 // silently, on every adoption.
 func TestFoldSources_DriftAdoptDoesNotErase(t *testing.T) {
@@ -244,8 +243,8 @@ func TestFoldSources_DriftAdoptDoesNotErase(t *testing.T) {
 
 // TestFoldSources_HandWrittenModifyClearsIt is the other half, and the
 // reason "pass through whenever sources are empty" would be wrong. A modify
-// that re-states the declaration and names no blueprint IS a statement:
-// nothing in a blueprint describes this resource any more.
+// that re-states the declaration and names no source IS a statement:
+// nothing there describes this resource any more.
 func TestFoldSources_HandWrittenModifyClearsIt(t *testing.T) {
 	l := Open(t.TempDir())
 	addr := Address{Stack: "s", Type: "aws_sqs_queue", Name: "q"}

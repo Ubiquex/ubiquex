@@ -3,10 +3,12 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"testing"
 
+	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/core/executor"
 )
 
@@ -120,7 +122,7 @@ func TestResolveProviderPrecedence_IndependentKeysBothSurvive(t *testing.T) {
 // never the thirdparty one -- the real mechanism a provider aws entry
 // depends on to actually run infrastructure.
 func TestProviderPool_DynamicRouting_LaunchesViaDynamicLaunch(t *testing.T) {
-	pool, err := newProviderPool(nil, noSecrets(), &Config{Providers: map[string]map[string]any{"aws": {"schema_source": "cloudformation"}}})
+	pool, err := newProviderPool(nil, noSecrets(), &Config{Providers: map[string]map[string]any{"aws": {"source": "ubiquex/aws", "version": "1.0.0"}}})
 	if err != nil {
 		t.Fatalf("newProviderPool: %v", err)
 	}
@@ -134,11 +136,11 @@ func TestProviderPool_DynamicRouting_LaunchesViaDynamicLaunch(t *testing.T) {
 		return fakeApplierStub{}, &fakeCloser{}, nil
 	}
 
-	app1, _, err := pool.Get(context.Background(), "aws", "")
+	app1, _, err := pool.Get(context.Background(), "aws", "1.0.0")
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	app2, _, err := pool.Get(context.Background(), "aws", "")
+	app2, _, err := pool.Get(context.Background(), "aws", "1.0.0")
 	if err != nil {
 		t.Fatalf("Get (second): %v", err)
 	}
@@ -245,17 +247,12 @@ func TestProviderPool_VersionMismatch_Refused(t *testing.T) {
 	}
 }
 
-// TestProviderPool_VersionEmpty_UsesPinned covers Ship's own drift_revert
-// dispatch (core/executor: pool.Get(ctx, providerSource, "")) -- a
-// version-empty request means "whatever this stack currently pins,"
-// never a real request for "any version."
-func TestProviderPool_VersionEmpty_UsesPinned(t *testing.T) {
+// TestProviderPool_NoVersion_Refused: a request without a version is not one for
+// whatever the stack has now.
+func TestProviderPool_NoVersion_Refused(t *testing.T) {
 	pool, launches := newTestPool(t, map[string]string{"hashicorp/aws": "6.60.0"}, nil)
-	if _, _, err := pool.Get(context.Background(), "hashicorp/aws", ""); err != nil {
-		t.Fatalf("Get with empty version: %v", err)
-	}
-	if len(*launches) != 1 || (*launches)[0] != "hashicorp/aws@6.60.0" {
-		t.Fatalf("launches = %v, want exactly [hashicorp/aws@6.60.0]", *launches)
+	if _, _, err := pool.Get(context.Background(), "hashicorp/aws", ""); !errors.Is(err, core.ErrNoProviderNamed) || len(*launches) != 0 {
+		t.Fatalf("Get without a version: %v, launched %v", err, *launches)
 	}
 }
 

@@ -441,7 +441,7 @@ func TestVerifyDataSourceFreshness_PassesWhenUnchanged(t *testing.T) {
 		}},
 	}
 
-	if err := VerifyDataSourceFreshness(context.Background(), fp, "", nil, proposal); err != nil {
+	if err := VerifyDataSourceFreshness(context.Background(), fp, "", nil, proposal.Resolution.Inputs[0]); err != nil {
 		t.Fatalf("VerifyDataSourceFreshness: %v", err)
 	}
 }
@@ -472,36 +472,9 @@ func TestVerifyDataSourceFreshness_BlocksWhenLookedUpValueChanged(t *testing.T) 
 	// different region by someone else, after this proposal resolved.
 	fp := &fakeProvider{state: json.RawMessage(`{"id":"prod-logs","region":"eu-west-1"}`)}
 
-	err = VerifyDataSourceFreshness(context.Background(), fp, "", nil, proposal)
+	err = VerifyDataSourceFreshness(context.Background(), fp, "", nil, proposal.Resolution.Inputs[0])
 	if !errors.Is(err, ErrStaleObservation) {
 		t.Fatalf("got %v, want ErrStaleObservation", err)
-	}
-}
-
-// TestVerifyDataSourceFreshness_IgnoresNonDataSourceKinds proves the
-// unconditional iteration doesn't re-verify -- or, worse, misinterpret
-// -- a "live_state"/"cross_stack_pin"/other Kind entry as if it were a
-// data source. A live_state entry's own Resource is a real resource
-// address VerifyFreshness already owns checking; this pass must leave
-// it alone even when it's sitting right next to a data_source entry in
-// the same slice.
-func TestVerifyDataSourceFreshness_IgnoresNonDataSourceKinds(t *testing.T) {
-	liveAddr := Address{Stack: "payments", Type: "aws_s3_bucket", Name: "managed"}
-	proposal := &Proposal{
-		SchemaVersion: SchemaVersion,
-		Stack:         "payments",
-		Kind:          KindChange,
-		Resolution: Resolution{Inputs: []ResolutionInput{
-			// A deliberately WRONG hash/lookup for the live_state entry --
-			// if VerifyDataSourceFreshness touched it at all, this would
-			// fail. It must not even look.
-			{Kind: "live_state", Resource: liveAddr.String(), ObservedHash: "deliberately-wrong", Lookup: json.RawMessage(`{"id":"whatever"}`)},
-		}},
-	}
-	fp := &fakeProvider{readErr: errors.New("ReadResource must never be called for a non-data_source entry")}
-
-	if err := VerifyDataSourceFreshness(context.Background(), fp, "", nil, proposal); err != nil {
-		t.Fatalf("VerifyDataSourceFreshness: %v (should have skipped the only entry, it isn't Kind data_source)", err)
 	}
 }
 
@@ -522,7 +495,7 @@ func TestVerifyDataSourceFreshness_MissingLookupErrors(t *testing.T) {
 	}
 	fp := &fakeProvider{state: json.RawMessage(`{"id":"prod-logs"}`)}
 
-	err := VerifyDataSourceFreshness(context.Background(), fp, "", nil, proposal)
+	err := VerifyDataSourceFreshness(context.Background(), fp, "", nil, proposal.Resolution.Inputs[0])
 	if err == nil {
 		t.Fatal("expected an error for a data_source entry with no recorded lookup key, got nil")
 	}
@@ -542,7 +515,7 @@ func TestVerifyDataSourceFreshness_InvalidAddressErrors(t *testing.T) {
 	}
 	fp := &fakeProvider{state: json.RawMessage(`{"id":"x"}`)}
 
-	err := VerifyDataSourceFreshness(context.Background(), fp, "", nil, proposal)
+	err := VerifyDataSourceFreshness(context.Background(), fp, "", nil, proposal.Resolution.Inputs[0])
 	if err == nil {
 		t.Fatal("expected an error for a malformed Resource address, got nil")
 	}

@@ -20,8 +20,8 @@ const draftProposalJSON = `{
 	"stack": "payments",
 	"parent": "",
 	"kind": "change",
-	"intent": {"summary": "postgres for payments", "sources": [{"kind": "dialogue", "ref": "d-1"}]},
-	"delta": {"creates": [{"stack": "payments", "type": "aws_db_instance", "name": "payments-db"}]},
+	"intent": {"summary": "postgres for payments", "sources": [{"kind": "document", "ref": "d-1"}]},
+	"delta": {"creates": [{"stack": "payments", "type": "aws_db_instance", "name": "payments-db", "provider": {"source": "hashicorp/aws", "version": "6.60.0"}}]},
 	"resolution": {"resolved_at": "2026-07-11T00:00:00Z"},
 	"cost_delta": {"monthly_usd": 59},
 	"blast_radius": {"creates": 1, "modifies": 0, "destroys": 0},
@@ -66,7 +66,7 @@ func TestExitCode_Accept_ParentMismatch_ExitsOne(t *testing.T) {
 	writeFile(t, secondPath, `{
 		"schema_version": 1, "stack": "payments", "parent": "", "kind": "change",
 		"intent": {"summary": "a different draft, same stale (genesis) parent"},
-		"delta": {"creates": [{"stack": "payments", "type": "aws_db_instance", "name": "payments-db-2"}]},
+		"delta": {"creates": [{"stack": "payments", "type": "aws_db_instance", "name": "payments-db-2", "provider": {"source": "hashicorp/aws", "version": "6.60.0"}}]},
 		"resolution": {"resolved_at": "2026-07-11T00:00:00Z"},
 		"cost_delta": {"monthly_usd": 1}, "blast_radius": {"creates": 1, "modifies": 0, "destroys": 0},
 		"status": "draft"

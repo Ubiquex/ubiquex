@@ -582,24 +582,6 @@ func TestReconcile_NotKnown(t *testing.T) {
 	})
 }
 
-// TestReconcile_Unsettled: keep says what is there where the ledger does not.
-// undo has nothing to go back to.
-func TestReconcile_Unsettled(t *testing.T) {
-	h := oldStack(t)
-	addr := oldAddr("beside")
-	saysAll(t, "undo", h.reconcileError(t, addr, "undo"), []string{"does not say what to go back to ($unsettled)", "action keep"})
-	var p planJSON
-	callToolJSON(t, h.session, "plan", reconcileArgs(addr, "keep"), &p)
-	saysAll(t, "the page", p.Render, []string{"recorded (the ledger does not say), live "})
-	h.approve(t, p.ApprovalURL)
-	if api, ledger := keyedOf(t, h, "beside"); api != ledger {
-		t.Errorf("the provider has %s, the ledger %s", api, ledger)
-	}
-	if got := scannedOld(t, h, "beside"); got.Status != scanClean {
-		t.Errorf("%+v", got)
-	}
-}
-
 // TestReconcile_GoneIsKept: keep of a resource that is gone is a destroy that
 // finds nothing. It says that it needs apply, unlike every other keep.
 func TestReconcile_GoneIsKept(t *testing.T) {
@@ -765,8 +747,8 @@ func TestReconcile_ReadsWithTheRecordedLookup(t *testing.T) {
 	if reads := l.take(); !strings.HasPrefix(reads, "two fake_widget ") || !strings.Contains(reads, `"id":"made-id"`) || strings.Contains(reads, "one ") {
 		t.Errorf("read by %q", reads)
 	}
-	if got := p.ReadThrough(paymentsAddr("fake_widget", "made")); !strings.Contains(got, "two") {
-		t.Errorf("it records that it was read through %q", got)
+	if got := p.ReadWith(paymentsAddr("fake_widget", "made")); got == nil || !strings.Contains(got.Source, "two") {
+		t.Errorf("it records that it was read through %+v", got)
 	}
 
 	// The check at the approval reads it in the same way.

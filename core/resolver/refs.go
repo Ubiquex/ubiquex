@@ -203,7 +203,7 @@ func splitRefTarget(s string) (addr string, path string, err error) {
 // nothing there. A key with a dot in it that was not quoted is a likely
 // mistake.
 func noAttribute(addr, path string, state map[string]interface{}) error {
-	for _, keys := range attrpath.OldReadings(path) {
+	for _, keys := range attrpath.Unquoted(path) {
 		if as := attrpath.Of(keys...); as != path {
 			if _, ok := core.AttributeAt(state, as); ok {
 				return fmt.Errorf("%w: %s.%s. A key with a dot in it has to be quoted: %s.%s", ErrRefNotFound, addr, path, addr, as)
@@ -222,13 +222,7 @@ func recordedAttribute(state json.RawMessage, addr core.Address, path string) (i
 	if !ok {
 		var decoded map[string]interface{}
 		_ = json.Unmarshal(state, &decoded) // DotGet has
-		if core.UnsettledOnTheWayTo(decoded, path) {
-			return nil, fmt.Errorf("%s.%s: %w", addr, path, core.ErrUnsettled)
-		}
 		return nil, noAttribute(addr.String(), path, decoded)
-	}
-	if core.HoldsUnsettled(raw) {
-		return nil, fmt.Errorf("%s.%s: %w", addr, path, core.ErrUnsettled)
 	}
 	var v interface{}
 	return v, json.Unmarshal(raw, &v)

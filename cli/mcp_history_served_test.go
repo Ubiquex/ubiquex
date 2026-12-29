@@ -51,7 +51,7 @@ func writeStacksLedger(t *testing.T, stacks ...string) (root string, payments, b
 		name := fmt.Sprintf("%s-%d", stack, i)
 		at := fmt.Sprintf("2026-08-%02dT09:00:00Z", i+1)
 		entry := fmt.Sprintf(`{
-  "schema_version": 2, "id": "ID", "stack": %q, "parent": %q, "kind": "change",
+  "schema_version": 1, "id": "ID", "stack": %q, "parent": %q, "kind": "change",
   "intent": {"summary": "add %s"},
   "delta": {"creates": [{"stack": %q, "type": "fake_widget", "name": %q, "config": {"name": %q}}]},
   "resolution": {"resolved_at": %q},
@@ -218,45 +218,6 @@ func TestMCPHistory_BeforeHasToBeAnID(t *testing.T) {
 		if msg := callToolError(t, h.session, "history", map[string]any{"stack": "payments", "before": bad}); !strings.Contains(msg, "full 64-character proposal id") {
 			t.Errorf("before %q: %s", bad, msg)
 		}
-	}
-}
-
-// TestMCPHistory_RemovedMethodsFixture is UBI-300's fixture as a history
-// test: pr_merge and pr_review records are listed as recorded, approvers
-// kept, and marked as from a removed method. A method that still exists
-// is not marked.
-func TestMCPHistory_RemovedMethodsFixture(t *testing.T) {
-	dir, mergeID, reviewID := writeRemovedMethodLedger(t)
-	h := serveLedger(t, dir, "demo")
-	out := h.history(t, map[string]any{"stack": "demo"})
-	if !reflect.DeepEqual(historyIDs(out), []string{reviewID, mergeID}) || out.Total != 2 {
-		t.Fatalf("history: %+v", out)
-	}
-	for i, want := range []struct{ via, by, at, summary string }{
-		{"pr_review", "bob", "2026-08-21T09:10:00Z", "dead-letter queue beside it"},
-		{"pr_merge", "roozbeh,alice", "2026-08-20T09:30:00Z", "queue for the payments pipeline"},
-	} {
-		e := out.Entries[i]
-		if !e.Accepted || e.AcceptedVia != want.via || !e.RemovedMethod || strings.Join(e.AcceptedBy, ",") != want.by ||
-			e.AcceptedAt != want.at || e.Summary != want.summary {
-			t.Errorf("entry %d = %+v, want %+v marked removed_method", i, e, want)
-		}
-	}
-}
-
-// TestMCPHistory_HCLBlueprintFixture is UBI-301's fixture as a history
-// test: a .ubx.hcl blueprint call is listed like any other change.
-func TestMCPHistory_HCLBlueprintFixture(t *testing.T) {
-	dir, id := writeHCLCallLedger(t)
-	h := serveLedger(t, dir, "demo")
-	out := h.history(t, map[string]any{"stack": "demo"})
-	if len(out.Entries) != 1 || out.Total != 1 {
-		t.Fatalf("history: %+v", out)
-	}
-	e := out.Entries[0]
-	if e.ID != id || e.Kind != string(core.KindChange) || e.Summary != "platform from demo.ubx.hcl" || e.Creates != 2 ||
-		e.AcceptedVia != "local" || e.RemovedMethod {
-		t.Fatalf("entry: %+v", e)
 	}
 }
 

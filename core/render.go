@@ -24,69 +24,11 @@ import (
 // line: two renders carrying the same version line must have come from the
 // same rules.
 //
-// The rules a version line names stay here for as long as the ledger can
-// hold bytes they made: VerifyLoopbackAcceptance re-renders a recorded
-// approval by the rules its own bytes name, so an approval does not stop
-// checking out because the page was improved after it.
-const RendererVersion = rendererV15
-
-const (
-	rendererV1 = "ubx-render proposal/v1"
-	// rendererV2 says under a destroy that no other stack was checked for
-	// anything that depends on it, and says that no cost was worked out
-	// where v1 showed the placeholder 0 (UBI-349).
-	rendererV2 = "ubx-render proposal/v2"
-	// rendererV3 says under a create that an earlier create of the address
-	// may have gone through, and which proposal it was (UBI-353).
-	rendererV3 = "ubx-render proposal/v3"
-	// rendererV4 names the declared secrets a change sets something from,
-	// and says what approving a name means. Under a modify it says which
-	// one an attribute was set from before (UBI-351).
-	rendererV4 = "ubx-render proposal/v4"
-	// rendererV5 says under a modify which secrets may be sent again although
-	// it does not change what they are for, and why (UBI-355).
-	rendererV5 = "ubx-render proposal/v5"
-	// rendererV6 writes the paths of a modify as those of a create: a key
-	// that is not plain is quoted on its own, and not the whole path (UBI-357).
-	rendererV6 = "ubx-render proposal/v6"
-	// rendererV7 says of a restore which proposal it takes the stack back to,
-	// when that one took effect, and what is not put back (UBI-317).
-	rendererV7 = "ubx-render proposal/v7"
-	// rendererV8 shows a plan that keeps or undoes somebody's change with a
-	// line for each attribute and which side wins, and one that records a
-	// resource as gone as that. What ubx found out about who made the change
-	// is not in the author's account any more (UBI-352).
-	rendererV8 = "ubx-render proposal/v8"
-	// rendererV9 says of a plan that records a resource as gone what its
-	// blast radius counts, and what it tells an older ubx (UBI-359).
-	rendererV9 = "ubx-render proposal/v9"
-	// rendererV10 says of a restore which old values of other resources it
-	// sends or leaves, and why a create waits for a destroy (UBI-358).
-	rendererV10 = "ubx-render proposal/v10"
-	// rendererV11 says next to a value which other resource it was taken from
-	// (UBI-361).
-	rendererV11 = "ubx-render proposal/v11"
-	// rendererV12 says of a resource that it depends on one that is there
-	// already (UBI-362).
-	rendererV12 = "ubx-render proposal/v12"
-	// rendererV13 shows a change of the stack's settings, and says of a restore
-	// that it doesn't put them back (UBI-382).
-	rendererV13 = "ubx-render proposal/v13"
-	// rendererV14 says that the stack's settings name its secrets, and don't
-	// say where an audit log is, and not that a config does (UBI-390).
-	rendererV14 = "ubx-render proposal/v14"
-	// rendererV15 says of a provider that ubx does not know its publisher, and
-	// which known one the name looks like (UBI-383).
-	rendererV15 = "ubx-render proposal/v15"
-)
-
-func knownRenderer(version string) bool {
-	switch version {
-	case rendererV1, rendererV2, rendererV3, rendererV4, rendererV5, rendererV6, rendererV7, rendererV8, rendererV9, rendererV10, rendererV11, rendererV12, rendererV13, rendererV14, rendererV15:
-		return true
-	}
-	return false
-}
+// From v0.1.0 on, the rules a version line names stay here for as long as the
+// ledger can hold bytes they made: VerifyLoopbackAcceptance re-renders a
+// recorded approval by the rules its own bytes name, so an approval does not
+// stop checking out because the page was improved after it.
+const RendererVersion = "ubx-render proposal/v1"
 
 // RenderProposal renders a proposal for a human deciding whether to accept
 // it (UBI-296). Once an acceptance records the hash of these bytes
@@ -122,9 +64,7 @@ func knownRenderer(version string) bool {
 //
 // The result runs through DoubleRun: two runs that disagree byte for byte
 // are a hard failure, never a render.
-func RenderProposal(p *Proposal) ([]byte, error) { return renderProposalAs(p, RendererVersion) }
-
-func renderProposalAs(p *Proposal, version string) ([]byte, error) {
+func RenderProposal(p *Proposal) ([]byte, error) {
 	if p == nil {
 		return nil, errors.New("render: nil proposal")
 	}
@@ -133,7 +73,7 @@ func renderProposalAs(p *Proposal, version string) ([]byte, error) {
 		return nil, fmt.Errorf("render: %w", err)
 	}
 	out, err := DoubleRun(func() ([]byte, error) {
-		return renderProposalOnce(p, hash, version)
+		return renderProposalOnce(p, hash)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("render: %w", err)
@@ -141,7 +81,7 @@ func renderProposalAs(p *Proposal, version string) ([]byte, error) {
 	return out, nil
 }
 
-func renderProposalOnce(p *Proposal, hash, version string) ([]byte, error) {
+func renderProposalOnce(p *Proposal, hash string) ([]byte, error) {
 	canon, err := canonicalProposalBytes(p)
 	if err != nil {
 		return nil, err
@@ -154,15 +94,15 @@ func renderProposalOnce(p *Proposal, hash, version string) ([]byte, error) {
 	}
 
 	var r renderBuf
-	r.line(version)
+	r.line(RendererVersion)
 	r.blank()
 
 	r.line("proposal        " + hash)
 	r.line("stack           " + renderHeaderValue(takeKey(doc, "stack")))
 	kind := takeKey(doc, "kind")
 	r.line("kind            " + renderHeaderValue(kind))
-	keeps := saysReconciles(version) && kind == string(KindDriftAdopt)
-	undoes := saysReconciles(version) && kind == string(KindDriftRevert)
+	keeps := kind == string(KindDriftAdopt)
+	undoes := kind == string(KindDriftRevert)
 	parent, hasParent := doc["parent"]
 	delete(doc, "parent")
 	if s, ok := parent.(string); hasParent && ok && s == "" {
@@ -170,12 +110,7 @@ func renderProposalOnce(p *Proposal, hash, version string) ([]byte, error) {
 	} else {
 		r.line("parent          " + renderHeaderValue(parent))
 	}
-	schema := takeKey(doc, "schema_version")
-	r.line("schema_version  " + renderHeaderValue(schema))
-	attrPath := renderAttrPath
-	if hasOneReading(version, schema) {
-		attrPath = renderKeys
-	}
+	r.line("schema_version  " + renderHeaderValue(takeKey(doc, "schema_version")))
 	r.blank()
 
 	var creates, modifies, destroys []interface{}
@@ -187,11 +122,8 @@ func renderProposalOnce(p *Proposal, hash, version string) ([]byte, error) {
 			delete(doc, "delta")
 		}
 	}
-	var gone map[string]bool
-	if saysReconciles(version) {
-		gone = goneTargets(doc)
-	}
-	settings, err := takeSettings(p, doc, version)
+	gone := goneTargets(doc, destroys)
+	settings, err := takeSettings(p, doc)
 	if err != nil {
 		return nil, err
 	}
@@ -206,35 +138,20 @@ func renderProposalOnce(p *Proposal, hash, version string) ([]byte, error) {
 		r.line(fmt.Sprintf("This change creates %d, modifies %d and destroys %d resource(s).",
 			len(creates), len(modifies), len(destroys)))
 	}
-	restores := saysRestores(version) && renderRestore(&r, doc, version, creates, destroys)
-	if namesSecrets(version) {
-		if names := secretsSet(creates, modifies); len(names) > 0 {
-			r.blank()
-			which := "which the stack's settings name as secrets"
-			if !saysSettingsAlone(version) {
-				which = "which the stack's config declares as secrets"
-			}
-			r.line("It sets something from " + strings.Join(names, ", ") + ", " + which + ".")
-			r.line(namesNotValues)
-			if restores || undoes {
-				r.line(valueOfNow)
-			}
+	restores := renderRestore(&r, doc, creates, destroys)
+	if names := secretsSet(creates, modifies); len(names) > 0 {
+		r.blank()
+		r.line("It sets something from " + strings.Join(names, ", ") + ", which the stack's settings name as secrets.")
+		r.line(namesNotValues)
+		if restores || undoes {
+			r.line(valueOfNow)
 		}
 	}
 
-	var from map[string]map[string]string
-	if saysOldValues(version) && version != rendererV10 {
-		from = sourcesOfValues(doc)
-	}
-	var on map[string][]string
-	if from != nil && version != rendererV11 {
-		on = inputsFrom(doc, inputKindDependsOn)
-	}
+	from := sourcesOfValues(doc)
+	on := inputsFrom(doc, inputKindDependsOn)
 	if len(creates) > 0 {
-		var earlier map[string][]string
-		if version != rendererV1 && version != rendererV2 {
-			earlier = earlierCreates(doc)
-		}
+		earlier := earlierCreates(doc)
 		r.blank()
 		r.line(fmt.Sprintf("== CREATE (%d) ==", len(creates)))
 		for _, el := range creates {
@@ -254,9 +171,9 @@ func renderProposalOnce(p *Proposal, hash, version string) ([]byte, error) {
 		for _, el := range modifies {
 			r.blank()
 			if keeps || undoes {
-				renderSettled(&r, doc, el, undoes, attrPath)
+				renderSettled(&r, doc, el, undoes)
 			} else {
-				renderModify(&r, el, version, attrPath, on, from)
+				renderModify(&r, el, on, from)
 			}
 		}
 	}
@@ -272,9 +189,9 @@ func renderProposalOnce(p *Proposal, hash, version string) ([]byte, error) {
 			r.blank()
 			at := destroyAddress(el)
 			if gone[at] {
-				renderGone(&r, el, !checked[at], version)
+				renderGone(&r, el, !checked[at])
 			} else {
-				renderDestroy(&r, el, version != rendererV1 && !checked[at])
+				renderDestroy(&r, el, !checked[at])
 			}
 		}
 	}
@@ -282,7 +199,7 @@ func renderProposalOnce(p *Proposal, hash, version string) ([]byte, error) {
 		settings.render(&r)
 	}
 	if keeps {
-		renderWhoChangedIt(&r, doc, version)
+		renderWhoChangedIt(&r, doc)
 	}
 
 	if intent, ok := doc["intent"]; ok {
@@ -299,10 +216,10 @@ func renderProposalOnce(p *Proposal, hash, version string) ([]byte, error) {
 	}
 
 	var explained []string
-	if explainsGone(version) && len(gone) > 0 && len(gone) == len(destroys) {
+	if len(gone) > 0 && len(gone) == len(destroys) {
 		explained = takeGoneCounts(doc)
 	}
-	noCost := version != rendererV1 && takeUnpricedCost(doc)
+	noCost := takeUnpricedCost(doc)
 	if len(doc) > 0 || noCost || len(explained) > 0 {
 		r.blank()
 		r.line("== EVERYTHING ELSE IN THE PROPOSAL ==")
@@ -321,16 +238,6 @@ func renderProposalOnce(p *Proposal, hash, version string) ([]byte, error) {
 	}
 	return r.buf.Bytes(), nil
 }
-
-func saysRestores(version string) bool {
-	switch version {
-	case rendererV1, rendererV2, rendererV3, rendererV4, rendererV5, rendererV6:
-		return false
-	}
-	return true
-}
-
-func saysOldValues(version string) bool { return explainsGone(version) && version != rendererV9 }
 
 func createWaitsForDestroy(creates, destroys []interface{}) bool {
 	gone := map[interface{}]bool{}
@@ -357,7 +264,7 @@ const valueOfNow = "The value sent is the one that the name has now, which may n
 // not put back. The proposal records that as resolution.inputs, which is also
 // what makes it ubx's own statement and not the author's. It reports whether
 // the proposal is a restore.
-func renderRestore(r *renderBuf, doc map[string]interface{}, version string, creates, destroys []interface{}) bool {
+func renderRestore(r *renderBuf, doc map[string]interface{}, creates, destroys []interface{}) bool {
 	resolution, _ := doc["resolution"].(map[string]interface{})
 	inputs, _ := resolution["inputs"].([]interface{})
 	restores, kept := false, ""
@@ -382,18 +289,18 @@ func renderRestore(r *renderBuf, doc map[string]interface{}, version string, cre
 			old = append(old, "    "+renderHeaderValue(in["resource"])+": "+renderKeys(path)+": "+renderText(oldValueSays(status)))
 		}
 	}
-	if kept != "" && saysSettings(version) {
+	if kept != "" {
 		r.blank()
 		r.line(kept)
 	}
-	if len(old) > 0 && saysOldValues(version) {
+	if len(old) > 0 {
 		r.blank()
 		r.line(WhyOldValue + ":")
 		for _, l := range old {
 			r.line(l)
 		}
 	}
-	if restores && saysOldValues(version) && createWaitsForDestroy(creates, destroys) {
+	if restores && createWaitsForDestroy(creates, destroys) {
 		r.blank()
 		r.line("A create that depends on something this destroys waits until that is gone, because the two can have the same name.")
 	}
@@ -598,7 +505,7 @@ func renderDependsOn(r *renderBuf, on []string) {
 	}
 }
 
-func renderModify(r *renderBuf, el interface{}, version string, attrPath func(string) string, on map[string][]string, from map[string]map[string]string) {
+func renderModify(r *renderBuf, el interface{}, on map[string][]string, from map[string]map[string]string) {
 	obj, ok := el.(map[string]interface{})
 	if !ok {
 		r.line("~ modify (an element that is not an object)")
@@ -615,11 +522,6 @@ func renderModify(r *renderBuf, el interface{}, version string, attrPath func(st
 	after, afterOK := obj["after"].(map[string]interface{})
 	_, beforePresent := obj["before"]
 	_, afterPresent := obj["after"]
-	var quotes []string
-	for _, k := range []string{"before_secrets", "unchanged_secrets"} {
-		refs, _ := obj[k].(map[string]interface{})
-		quotes = append(quotes, sortedKeys(refs)...)
-	}
 	// before/after are rendered as a diff only when each is either an
 	// object or absent. Anything else is malformed, and falls through to
 	// the plain flattening below so it still renders.
@@ -638,13 +540,10 @@ func renderModify(r *renderBuf, el interface{}, version string, attrPath func(st
 			names = append(names, k)
 		}
 		sort.Strings(names)
-		quotes = append(quotes, names...)
 		for _, k := range names {
-			r.line("    " + attrPath(k))
+			r.line("    " + renderKeys(k))
 			r.line("      before  " + renderSide(before, k))
-			if namesSecrets(version) {
-				renderBeforeSecrets(r, obj, k, "set from ", attrPath)
-			}
+			renderBeforeSecrets(r, obj, k, "set from ")
 			var it string
 			var in []string
 			if _, set := after[k]; set {
@@ -662,17 +561,8 @@ func renderModify(r *renderBuf, el interface{}, version string, attrPath func(st
 			}
 		}
 	}
-	if namesSecrets(version) && version != rendererV4 {
-		renderUnchangedSecrets(r, obj, attrPath)
-	}
-	if obj["quoted_keys"] == true && slices.ContainsFunc(quotes, attrpath.Quoted) && version != rendererV5 {
-		delete(obj, "quoted_keys") // it is for an older ubx, and says what the paths above show
-	}
+	renderUnchangedSecrets(r, obj)
 	r.indented(flattenObject(obj))
-}
-
-func namesSecrets(version string) bool {
-	return version != rendererV1 && version != rendererV2 && version != rendererV3
 }
 
 // MaySendAgain is what an approver reads above the secrets that a modify may
@@ -680,21 +570,21 @@ func namesSecrets(version string) bool {
 const MaySendAgain = "These stay as they are. If the provider does not return one when this is applied, ubx sends its secret again, unchanged, " +
 	"because a provider that writes the whole resource would clear it otherwise. ubx does that only while the secret has the value that was sent before."
 
-func renderUnchangedSecrets(r *renderBuf, obj map[string]interface{}, attrPath func(string) string) {
+func renderUnchangedSecrets(r *renderBuf, obj map[string]interface{}) {
 	secrets, ok := obj["unchanged_secrets"].(map[string]interface{})
 	if !ok || len(secrets) == 0 {
 		return
 	}
 	r.line("    " + MaySendAgain)
 	for _, path := range sortedKeys(secrets) {
-		r.line("      " + attrPath(path) + "  " + renderValue(secrets[path]))
+		r.line("      " + renderKeys(path) + "  " + renderValue(secrets[path]))
 	}
 	delete(obj, "unchanged_secrets")
 }
 
 // renderBeforeSecrets says which declared secrets the attribute at k, or
 // what is in it, was set from before, and takes them out of obj.
-func renderBeforeSecrets(r *renderBuf, obj map[string]interface{}, k, from string, attrPath func(string) string) {
+func renderBeforeSecrets(r *renderBuf, obj map[string]interface{}, k, from string) {
 	secrets, ok := obj["before_secrets"].(map[string]interface{})
 	if !ok {
 		return
@@ -704,7 +594,7 @@ func renderBeforeSecrets(r *renderBuf, obj map[string]interface{}, k, from strin
 		case path == k:
 			r.line("              " + from + renderValue(secrets[path]))
 		case attrpath.Within(path, k), attrpath.Within(k, path):
-			r.line("              " + attrPath(path) + " " + from + renderValue(secrets[path]))
+			r.line("              " + renderKeys(path) + " " + from + renderValue(secrets[path]))
 		default:
 			continue
 		}
@@ -878,7 +768,6 @@ func isValueMarker(m map[string]interface{}) bool {
 
 var (
 	plainKey       = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
-	plainAttrPath  = regexp.MustCompile(`^[A-Za-z0-9_.\[\]-]+$`)
 	plainAddrPart  = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 	plainHeaderTok = regexp.MustCompile(`^[A-Za-z0-9_.:/@+-]+$`)
 )
@@ -895,29 +784,6 @@ func pathSegment(prefix, k string) string {
 		return prefix + "." + k
 	}
 	return prefix + "[" + quoteForDisplay(k) + "]"
-}
-
-func renderAttrPath(k string) string {
-	if plainAttrPath.MatchString(k) {
-		return k
-	}
-	return quoteForDisplay(k)
-}
-
-// hasOneReading reports whether the page can take the paths of a proposal with
-// this schema_version apart. One of an older ubx is shown as it is recorded:
-// it can have two readings, and VerifyPlan refuses to have that approved.
-func hasOneReading(version string, schema interface{}) bool {
-	switch version {
-	case rendererV1, rendererV2, rendererV3, rendererV4, rendererV5:
-		return false
-	}
-	n, ok := schema.(json.Number)
-	if !ok {
-		return false
-	}
-	v, err := n.Int64()
-	return err == nil && v >= onePathReading
 }
 
 // renderKeys renders an attribute's path key by key, as pathSegment does.

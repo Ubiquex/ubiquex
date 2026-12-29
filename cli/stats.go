@@ -95,8 +95,7 @@ func renderStatsHuman(out io.Writer, r *core.StatsResult) {
 
 	fmt.Fprintln(out, "Acceptance method:")
 	// Every method the ledger actually holds, sorted, rather than a fixed
-	// list: the fixed list named local and pr_merge only, so loopback
-	// (UBI-294) and pr_review acceptances never appeared here at all.
+	// list, which would leave out one that it does not know.
 	methods := make([]string, 0, len(r.AcceptanceMethod))
 	for method := range r.AcceptanceMethod {
 		methods = append(methods, method)
@@ -104,7 +103,7 @@ func renderStatsHuman(out io.Writer, r *core.StatsResult) {
 	sort.Strings(methods)
 	for _, method := range methods {
 		if n := r.AcceptanceMethod[method]; n > 0 {
-			fmt.Fprintf(out, "  %s: %d (%.0f%%)\n", methodLabel(method), n, pctOf(n, r.TotalProposals))
+			fmt.Fprintf(out, "  %s: %d (%.0f%%)\n", method, n, pctOf(n, r.TotalProposals))
 		}
 	}
 	fmt.Fprintln(out)

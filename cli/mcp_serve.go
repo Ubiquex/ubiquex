@@ -158,6 +158,8 @@ func loadServedStacks(serve []string, parts serverParts, warnOut io.Writer) (*se
 		switch {
 		case given != "" && name != "" && given != name:
 			return nil, fmt.Errorf("--serve %s: the stack there is called %q, and not %q. A stack keeps its name, so leave the name out, or name the ledger that you mean", at, name, given)
+		case given == "" && errors.Is(err, core.ErrLedgerFromBefore):
+			return nil, fmt.Errorf("--serve %s: %w", at, err)
 		case name == "" && err != nil && given == "":
 			return nil, fmt.Errorf("--serve %s: the ledger could not be asked for the name of its stack: %w. To start without asking, give the name: --serve <name>=%s", at, err, at)
 		case name == "" && err != nil, name == "" && given != "" && parts.Ledger != nil:
@@ -511,12 +513,11 @@ func registerStateTool(server *mcp.Server, served *servedStacks) {
 			"Without an address it also shows settings, which is what the stack is: its providers with their versions and configs, the names of its secrets and never a value, its known dependents and its Kubernetes audit log, as plan takes them. proposal_id there is the proposal that made them. " +
 			"Pass address to also get that one resource's full recorded state (every attribute's current value), which is what a modify " +
 			"in plan has to be written against, and provider, the source and version of the provider that the ledger recorded with the last change approved for that resource. " +
-			"One of ubx's own has the name that the stack gives it as its source, and schema says where its schema is from. An empty version means that an older ubx did not record it. " +
-			"It can be another version than the one in the stack's settings now, which is what schema answers from. An adopted resource has none until a change to it is approved, and one that an older ubx made with a program on the computer has none at all. summary.proposals_total counts every proposal the stack has recorded, so a stack with no live " +
+			"One of ubx's own has the name that the stack gives it as its source, and schema says where its schema is from. " +
+			"It can be another version than the one in the stack's settings now, which is what schema answers from. An adopted resource has none until a change to it is approved. summary.proposals_total counts every proposal the stack has recorded, so a stack with no live " +
 			"resources can still have a history: if it has proposals and no resources, call history to see what happened. Reads the ledger only; it never contacts a provider, so it cannot say whether live " +
 			"infrastructure still matches. For that, call scan. The state is what ubx last recorded. An attribute that the provider does not return is there as ubx sent it, and nothing has checked it since. " +
-			"A sensitive value is returned as a fingerprint. That includes one an older ubx recorded in the clear, once a scan or plan of this stack has found it; until then it is returned as stored. " +
-			"{\"$unsettled\": ...} in the place of a value means that the ledger does not say what is there, because an older ubx took a key with a dot in it for two. The path and the proposal are in it. scan shows what is there.",
+			"A sensitive value is returned as a fingerprint. That includes one an older ubx recorded in the clear, once a scan or plan of this stack has found it; until then it is returned as stored.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in stateToolInput) (*mcp.CallToolResult, any, error) {
 		st, err := served.get(ctx, in.Stack)
 		if err != nil {
@@ -556,9 +557,7 @@ func registerStateTool(server *mcp.Server, served *servedStacks) {
 		}
 		for _, e := range fleet {
 			if e.Address == addr {
-				if p := e.Provider; p != nil && *p != (core.ProviderRef{}) {
-					out.Provider = p
-				}
+				out.Provider = e.Provider
 			}
 		}
 		out.Address = addr.String()

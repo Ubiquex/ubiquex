@@ -46,11 +46,7 @@ that one yourself.`,
 			}
 			defer closeLedger()
 
-			ref, refErr := resolveProposalPrefix(ledger, args[0])
-			if refErr != nil {
-				ref = args[0]
-			}
-			p, err := ledger.Read(ref)
+			p, err := readProposal(ledger, args[0])
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: err}
 			}

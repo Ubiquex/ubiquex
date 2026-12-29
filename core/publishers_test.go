@@ -10,9 +10,9 @@ import (
 // version of the page, because an approval's page is worked out again by the
 // rules of its version.
 func TestPublishers_AreThoseOfThisVersionOfThePage(t *testing.T) {
-	const v15 = "aliyun auth0 azure cloudflare confluentinc databricks datadog digitalocean elastic fastly gitlabhq grafana " +
+	const v1 = "aliyun auth0 azure cloudflare confluentinc databricks datadog digitalocean elastic fastly gitlabhq grafana " +
 		"hashicorp hetznercloud integrations linode mongodb newrelic okta oracle pagerduty snowflakedb"
-	if got := strings.Join(terraformPublishers, " "); got != v15 || RendererVersion != rendererV15 {
+	if got := strings.Join(terraformPublishers, " "); got != v1 || RendererVersion != "ubx-render proposal/v1" {
 		t.Errorf("version %s of the page has the publishers %s", RendererVersion, got)
 	}
 }
@@ -37,7 +37,7 @@ func TestPublishers_WhatLooksLikeAKnownOne(t *testing.T) {
 }
 
 // TestSettingsPage_SaysWhoIsNotKnown: a person reads it at the provider that
-// they would let in, and an older page doesn't say it.
+// they would let in.
 func TestSettingsPage_SaysWhoIsNotKnown(t *testing.T) {
 	ubx := func(source string) SettingsProvider {
 		return SettingsProvider{Kind: ProviderUbx, Name: "aws", Source: source, Version: "1.0.0"}
@@ -81,10 +81,6 @@ func TestSettingsPage_SaysWhoIsNotKnown(t *testing.T) {
 				if strings.Contains(page, says) != wanted {
 					t.Errorf("%q: %v\n%s", says, !wanted, page)
 				}
-			}
-			before, err := renderProposalAs(p, rendererV14)
-			if err != nil || strings.Contains(string(before), careful) || strings.Contains(string(before), unknown) {
-				t.Errorf("version 14 says what it did not: %v\n%s", err, before)
 			}
 		})
 	}

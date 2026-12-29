@@ -103,7 +103,6 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"plan", "A sensitive one is only said to have changed", "TestReconcile_SensitiveEveryKind"},
 		{"plan", "If nothing differs, it says so, with nothing_to_plan, and makes no plan", "TestReconcile_NothingDiffers"},
 		{"plan", "undo sets a sensitive attribute again from the declared secret that the ledger recorded for it, with the value the name has now. If the ledger has none, undo is refused and names the attribute", "TestReconcile_Sensitive"},
-		{"plan", "It is also refused where the ledger does not say what to go back to ($unsettled), and keep settles that", "TestReconcile_Unsettled"},
 		{"plan", "a sensitive attribute that somebody changed has a fingerprint in the ledger and no declared secret", "TestReconcile_Sensitive"},
 		{"plan", "A sensitive attribute that the provider returned no value for is left as the ledger has it, and render and next name it", "TestReconcile_NotKnown"},
 		{"plan", "For a resource that is gone, keep records it as gone. That one does need apply, which looks again, destroys nothing", "TestReconcile_GoneIsKept"},
@@ -117,7 +116,6 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"apply", "That one is refused if the resource has changed again since it was planned, and the refusal says to plan again", "TestReconcile_ChangedAgain"},
 		{"apply", "A drift_adopt, which reconcile makes for keep, took effect when it was approved: apply does nothing for it and says so", "TestReconcile_Keep"},
 		{"apply", "One that records a resource as gone is refused if the resource is there", "TestReconcile_GoneAndBack"},
-		{"scan", "Such a resource is always drifted, until what is there is kept: call plan with reconcile and action keep", "TestReconcile_Unsettled"},
 		{"scan", "Action keep has the ledger record what is there now, and undo puts back what the ledger recorded", "TestReconcile_Keep"},
 		{"scan", "For one that is not_found, keep records it as gone", "TestReconcile_GoneIsKept"},
 		{"scan", "No tool here adopts an unmanaged resource", "TestMCP_ListTools"},
@@ -130,7 +128,6 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"plan", "A restore needs a declared secret for every sensitive attribute it has to set", "TestPlanRestore_SecretsAreSetByTheirNames"},
 		{"plan", "the restore is refused and lists every such attribute", "TestPlanRestore_RefusesWhatItCannotSend"},
 		{"plan", "The value sent is the one the name has now, which may not be the one it had then", "TestPlanRestore_SecretsAreSetByTheirNames"},
-		{"plan", "A restore is also refused if the ledger does not say what an attribute of a resource it touches was then, or is now ($unsettled)", "TestPlanRestore_UnsettledIsRefused"},
 		{"plan", "A value that the provider chose itself, which no change set, is not put back. render and next list the attributes for which that makes a difference", "TestPlanRestore_WhatTheProviderMade"},
 		{"plan", "A value that the ledger records as taken from another resource, such as its id, is taken from that resource again if this restore creates it again, and what needs it waits for it", "TestPlanRestore_ReferencesInOneChange"},
 		{"plan", "A resource that is still there and had such a value is modified to have the new one", "TestPlanRestore_StillThere"},
@@ -162,7 +159,6 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"history", "restored on an entry is the proposal that a restore takes the stack back to", "TestPlanRestore_WhyAndHistorySayWhatItWas"},
 		{"why", "A source of kind restore says that the proposal is a restore, and its ref is the proposal that it takes the stack back to", "TestPlanRestore_WhyAndHistorySayWhatItWas"},
 		{"why", "The plan tool lets nobody but restore write one", "TestPlan_ChangeCannotSayItIsARestore"},
-		{"why", "An acceptance by a removed method, pr_merge or pr_review, also says which pull request it was (platform, pr_number, merge_sha) and what the reviewer wrote (review_comment)", "TestMCPWhy_RemovedMethodsFixture"},
 		{"why", "It never contacts a provider", "TestMCPWhy_NeverContactsAProvider"},
 		{"why", "writes nothing", "TestMCPWhy_WritesNothing"},
 		{"why", "changes is what the proposal sets out to change, as the ledger recorded it", "TestMCPWhy_ChangesCreateModifyDestroy"},
@@ -182,7 +178,6 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"why", "until then it is returned as stored", "TestMCPWhy_ChangesAreAsRecorded"},
 		{"state", "provider, the source and version of the provider that the ledger recorded with the last change approved for that resource", "TestMCPState_RecordedProvider"},
 		{"state", "One of ubx's own has the name that the stack gives it as its source, and schema says where its schema is from", "TestPlan_RecordsThePinnedVersion"},
-		{"state", "An empty version means that an older ubx did not record it", "TestLedgerWithoutVersions"},
 		{"scan", "no longer have that provider, or have one of ubx's own under that name with another source, the resource is unreadable", "TestScan_AfterAnotherPin"},
 		{"apply", "They still have to have each provider in the version that the change was planned with, and one of ubx's own with the same source", "TestApply_RefusesAnotherVersion"},
 		{"apply", "The stack's settings are read again once no other apply of the stack can run", "TestMCPSettings_ApplyReadsThemWithTheLock"},
@@ -193,7 +188,7 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"schema", "for the providers and versions in the stack's settings now: settings that a human approves count from the next call on", "TestMCPSettings_ApprovedWhileTheServerRuns"},
 		{"scan", "come from the stack's own settings as they are when you call", "TestMCPSettings_ApprovedWhileTheServerRuns"},
 		{"apply", "If not, the refusal names both versions, and says to plan again or to go back to the old one", "TestApply_RefusesAnotherVersion"},
-		{"apply", "A change that an older ubx planned without a version is not refused for that", "TestLedgerWithoutVersions"},
+		{"apply", "A change that names no provider or no version is refused too", "TestPlan_ProviderSourceIsTheLedgers"},
 		{"apply", "provider_programs in the apply record says which one ran, with a note if it came from a local checkout or a mirror", "TestPlan_RecordsThePinnedVersion"},
 		{"apply", "with a note if it came from a local checkout or a mirror", "TestCheckoutNote"},
 		{"state", "It can be another version than the one in the stack's settings now", "TestMCPState_RecordedProvider"},
@@ -209,7 +204,6 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"why", "On a broken chain the verdict is failed and there are no records", "TestMCPWhy_BrokenChainIsFailed"},
 		{"history", "what the proposal changed, with the values before and after", "TestMCPWhy_ChangesCreateModifyDestroy"},
 		{"history", "Returns only the named stack's proposals, and total counts only those", "TestServedHistory_OnlyTheNamedStacksProposals"},
-		{"history", "removed_method marks one that no longer exists", "TestMCPHistory_RemovedMethodsFixture"},
 		{"history", "Reads the stack's ledger only; it never contacts a provider", "TestMCPHistory_NeverContactsAProvider"},
 		{"history", "writes nothing", "TestMCPHistory_WritesNothing"},
 		{"apply", "A proposal_hash that is another stack's is refused before any provider is started", "TestMCPApply_AnotherStacksProposalIsRefused"},
@@ -280,11 +274,6 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"apply", "A resource whose destroy an earlier call began without learning the result is only looked up", "TestShipDestroy_ResumedChange"},
 		{"apply", "the resource is destroyed, and its record says present_differs_excused", "TestMCPApply_ExcusedDifferenceIsRecorded"},
 		{"apply", "Someone else's change to it in that time cannot be told apart", "TestShipDestroy_ResumedChange"},
-		{"why", "wrong_place on a record is a change that an older ubx recorded as applied and made to another attribute", "TestOldLedger_WrongPlace"},
-		{"why", "went_to is what it changed and meant_for what it was meant for, or each attribute it can have been meant for if the ledger does not say", "TestOldLedger_WrongPlace"},
-		{"why", "in the place of a current value means that the ledger does not say what is there", "TestOldLedger_WhatItSays"},
-		{"state", "in the place of a value means that the ledger does not say what is there", "TestOldLedger_WhatItSays"},
-		{"scan", "in the place of a value means that the ledger does not say what is there", "TestOldLedger_WhatItSays"},
 		{"why", "An id or prefix is matched only against this stack's own proposals and the pending and declined plans", "TestMCPWhy_AnotherStacksPrefixIsNotAmbiguous"},
 		{"why", "in the same words as one that does not exist", "TestMCPWhy_AnotherStacksProposalIsNotFound"},
 		{"why", "A pending plan is one this running server's plan tool made", "TestMCPApproval_HandWrittenPlanFilesAreNotOffered"},
@@ -657,9 +646,10 @@ func TestMCPState_RecordedProvider(t *testing.T) {
 }
 
 func TestMCPWhy_NeverContactsAProvider(t *testing.T) {
-	dir, mergeID, _ := writeRemovedMethodLedger(t)
-	h := brokenProviderStack(t, dir, "demo")
-	w := h.why(t, map[string]any{"stack": "demo", "subject": mergeID})
+	dir := t.TempDir()
+	id := writeHandWrittenEntry(t, dir, restoreProvEntry, "2026-09-14T10:06:00Z", "a")
+	h := brokenProviderStack(t, dir, "payments")
+	w := h.why(t, map[string]any{"stack": "payments", "subject": id})
 	if w.Verdict != verdictNotReverifiable || len(w.Records) != 1 || len(w.Records[0].Changes) == 0 {
 		t.Fatalf("why without a reachable provider: %+v", w)
 	}
@@ -731,7 +721,7 @@ func TestMCP_ServedToolsAgreeWhetherAnythingIsServed(t *testing.T) {
 }
 
 const billingEntry = `{
-  "schema_version": 2, "id": "ID", "stack": "billing", "parent": "PARENT", "kind": "change",
+  "schema_version": 1, "id": "ID", "stack": "billing", "parent": "PARENT", "kind": "change",
   "intent": {"summary": "a billing widget in the same ledger"},
   "delta": {"creates": [{"stack": "billing", "type": "fake_widget", "name": "invoice", "config": {"name": "invoice"}}]},
   "resolution": {"resolved_at": "2026-08-01T09:00:00Z"},

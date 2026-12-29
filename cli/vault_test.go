@@ -19,37 +19,19 @@ const vaultAddr = "payments.fake_vault.b"
 
 // vaultStack is a served stack whose ledger has only its settings, with the
 // secrets of secretStack.
-func vaultStack(t *testing.T) *changeHarness { return vaultStackFrom(t, "") }
-
-// vaultStackFrom is that over a copy of the ledger in the directory from, whose api/
-// is what the provider has.
-func vaultStackFrom(t *testing.T, from string) *changeHarness {
+func vaultStack(t *testing.T) *changeHarness {
 	t.Helper()
 	root := t.TempDir()
 	t.Setenv("FAKEPROVIDER_MODE", "vault-v6")
 	t.Setenv("FAKEPROVIDER_STATE_DIR", t.TempDir())
 	t.Setenv(pwVar, pwValue)
 	t.Setenv(otherVar, otherValue)
-	if from != "" {
-		for path, content := range snapshot(t, from) {
-			to := filepath.Join(root, path)
-			if in, ok := strings.CutPrefix(filepath.ToSlash(path), "api/"); ok {
-				to = filepath.Join(os.Getenv("FAKEPROVIDER_STATE_DIR"), in)
-			}
-			if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			writeFile(t, to, content)
-		}
-	}
 	withSettings(t, root, "payments", secrets("db_password", "other"))
 	// What no schema can say: every setting, and one field of a list of objects.
 	was := provider.SensitiveOverrides
 	provider.SensitiveOverrides = slices.Clone(was)
-	for _, source := range []string{fakeSource, ""} { // "" is in ledgers of an older ubx
-		provider.SensitiveOverrides = append(provider.SensitiveOverrides,
-			provider.SensitiveOverride{Source: source, Type: "fake_vault", Path: "settings"}, provider.SensitiveOverride{Source: source, Type: "fake_vault", Path: "report.body"})
-	}
+	provider.SensitiveOverrides = append(provider.SensitiveOverrides,
+		provider.SensitiveOverride{Source: fakeSource, Type: "fake_vault", Path: "settings"}, provider.SensitiveOverride{Source: fakeSource, Type: "fake_vault", Path: "report.body"})
 	t.Cleanup(func() { provider.SensitiveOverrides = was })
 	return newChangeHarnessFor(t, root, vaultAddr)
 }

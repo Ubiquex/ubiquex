@@ -6,13 +6,9 @@ import (
 	"strings"
 )
 
-// How version 8 of the page shows a plan that settles a difference between
+// How the page shows a plan that settles a difference between
 // the ledger and live infrastructure (UBI-352, ADR 0014): one line for each
 // attribute, and which side wins.
-
-func saysReconciles(version string) bool { return saysRestores(version) && version != rendererV7 }
-
-func explainsGone(version string) bool { return saysReconciles(version) && version != rendererV8 }
 
 const (
 	keepWins = "What is there now wins: the ledger records it. The resource is not touched, and nothing has to be applied."
@@ -28,9 +24,9 @@ const (
 	uncheckedGone = "No other stack was checked for anything that depends on this resource."
 )
 
-// takeGoneCounts takes the destroys that doc's blast radius counts, and the
-// note to an older ubx, out of doc, and returns a line for each that says what
-// it is. All that doc destroys is recorded as gone.
+// takeGoneCounts takes the destroys that doc's blast radius counts out of doc,
+// and returns a line that says what they are. All that doc destroys is recorded
+// as gone.
 func takeGoneCounts(doc map[string]any) (lines []string) {
 	if blast, ok := doc["blast_radius"].(map[string]any); ok {
 		if n, ok := blast["destroys"]; ok {
@@ -38,28 +34,22 @@ func takeGoneCounts(doc map[string]any) (lines []string) {
 			lines = append(lines, "blast_radius.destroys = "+renderValue(n)+". This counts what is recorded as gone above. Nothing is destroyed.")
 		}
 	}
-	resolution, _ := doc["resolution"].(map[string]any)
-	inputs, _ := resolution["inputs"].([]any)
-	if len(inputs) == 0 {
-		return lines
-	}
-	// Only as the last one, so the others keep their numbers.
-	last := len(inputs) - 1
-	in, _ := inputs[last].(map[string]any)
-	if in["kind"] == inputKindDataSource && in["resource"] == olderUbxNote && in["observed_hash"] == "" && len(in) == 3 {
-		resolution["inputs"] = inputs[:last]
-		lines = append(lines, "An older ubx would destroy the resource if it is back. This makes it refuse, and say: "+renderValue(olderUbxNote))
-	}
 	return lines
 }
 
-// goneTargets is the resources that a proposal only records as gone, by
-// canonical address.
-func goneTargets(doc map[string]any) map[string]bool {
+// goneTargets is the resources in destroys that a proposal only records as
+// gone, by canonical address.
+func goneTargets(doc map[string]any, destroys []any) map[string]bool {
 	gone := map[string]bool{}
 	for _, in := range inputsOf(doc, inputKindReconcile) {
-		if resource, ok := in["resource"].(string); ok && in["status"] == ReconcileGone {
-			gone[resource] = true
+		if in["status"] != ReconcileGone {
+			continue
+		}
+		for _, el := range destroys {
+			entry, _ := el.(map[string]any)
+			if at, _ := entry["address"].(map[string]any); addressOf(at) == in["resource"] {
+				gone[addressOf(at)] = true
+			}
 		}
 	}
 	return gone
@@ -88,7 +78,7 @@ func inputPaths(doc map[string]any, kind, resource string) []string {
 }
 
 // renderSettled renders one modify of a drift_adopt or a drift_revert.
-func renderSettled(r *renderBuf, doc map[string]any, el any, undo bool, attrPath func(string) string) {
+func renderSettled(r *renderBuf, doc map[string]any, el any, undo bool) {
 	word, wins, recordedSide, liveSide := "= keep ", keepWins, "before", "after"
 	if undo {
 		word, wins, recordedSide, liveSide = "~ undo ", undoWins, "after", "before"
@@ -111,8 +101,8 @@ func renderSettled(r *renderBuf, doc map[string]any, el any, undo bool, attrPath
 		delete(obj, recordedSide)
 		delete(obj, liveSide)
 		for _, k := range sortedKeys(union(recorded, live)) {
-			r.line("    " + attrPath(k) + ": " + differs(recorded, live, k))
-			renderBeforeSecrets(r, obj, k, "was set from ", attrPath)
+			r.line("    " + renderKeys(k) + ": " + differs(recorded, live, k))
+			renderBeforeSecrets(r, obj, k, "was set from ")
 			noSecret = noSecret || holdsMarkerOf(live[k], RedactedMarkerKey)
 		}
 	}
@@ -131,10 +121,7 @@ func renderSettled(r *renderBuf, doc map[string]any, el any, undo bool, attrPath
 	}
 	list(leftAsIs, inputKindReconcileLeft)
 	list(unknownStays, inputKindReconcileNotKnown)
-	renderUnchangedSecrets(r, obj, attrPath)
-	if obj["quoted_keys"] == true {
-		delete(obj, "quoted_keys") // the paths above show it
-	}
+	renderUnchangedSecrets(r, obj)
 	r.indented(flattenObject(obj))
 }
 
@@ -187,11 +174,8 @@ func differs(recorded, live map[string]any, k string) string {
 }
 
 func sideWithoutSensitive(v any, there bool) string {
-	switch {
-	case !there:
+	if !there {
 		return "(not set)"
-	case isMarkerOf(v, UnsettledMarkerKey):
-		return "(the ledger does not say)"
 	}
 	return renderValue(withoutSensitive(v))
 }
@@ -287,7 +271,7 @@ func holdsMarkerOf(v any, key string) bool {
 	return false
 }
 
-func renderGone(r *renderBuf, el any, unchecked bool, version string) {
+func renderGone(r *renderBuf, el any, unchecked bool) {
 	obj, ok := el.(map[string]any)
 	if !ok {
 		r.line("- gone (an element that is not an object)")
@@ -299,15 +283,12 @@ func renderGone(r *renderBuf, el any, unchecked bool, version string) {
 	if unchecked {
 		r.line("    " + uncheckedGone)
 	}
-	if explainsGone(version) && obj["only_if_gone"] == true {
-		delete(obj, "only_if_gone") // the line above says it
-	}
 	r.indented(flattenObject(obj))
 }
 
 // renderWhoChangedIt takes what ubx itself found out about who made the
 // change out of the author's account, where it is recorded.
-func renderWhoChangedIt(r *renderBuf, doc map[string]any, version string) {
+func renderWhoChangedIt(r *renderBuf, doc map[string]any) {
 	intent, _ := doc["intent"].(map[string]any)
 	sources, _ := intent["sources"].([]any)
 	var events, unknown []string
@@ -324,7 +305,7 @@ func renderWhoChangedIt(r *renderBuf, doc map[string]any, version string) {
 			events = append(events, line+", event "+renderHeaderValue(s["event_id"]))
 		case IsAttribution(kind):
 			reason, _ := s["reason"].(string)
-			line := whyNotKnown(reason, version)
+			line := whyNotKnown(reason)
 			if backend, ok := s["backend"].(string); ok && backend != "" {
 				line += " (" + renderHeaderValue(backend) + ")"
 			}
@@ -350,7 +331,7 @@ func renderWhoChangedIt(r *renderBuf, doc map[string]any, version string) {
 	}
 }
 
-func whyNotKnown(reason, version string) string {
+func whyNotKnown(reason string) string {
 	switch reason {
 	case ReasonNoMatchingEvent:
 		return "Not known: the audit log was read, and has no event about this resource"
@@ -361,9 +342,6 @@ func whyNotKnown(reason, version string) string {
 	case ReasonNoAuditLog:
 		return "Not known: ubx has no audit log to read for this provider"
 	case ReasonNotConfigured:
-		if !saysSettingsAlone(version) {
-			return "Not known: no audit log was read, because the config does not say where it is"
-		}
 		return "Not known: no audit log was read, because the stack's settings do not say where it is"
 	case ReasonNotLogged:
 		return "Not known: no audit log was read, or reading it failed"

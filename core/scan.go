@@ -347,9 +347,6 @@ func FilterNormalizationNoise(before, after map[string]json.RawMessage, resource
 func isNormalizationExplained(key string, before, after map[string]json.RawMessage, owned AttrOwnership) bool {
 	bRaw, bHas := before[key]
 	aRaw, aHas := after[key]
-	if HoldsUnsettled(bRaw) || HoldsUnsettled(aRaw) {
-		return false // what is there has to be recorded
-	}
 	topAttr := key
 	if keys, err := attrpath.Split(key); err == nil {
 		topAttr = keys[0]
@@ -651,7 +648,6 @@ func GenerateProposal(l *Ledger, stack string, res *ScanResult) (*Proposal, erro
 		p.Delta = Delta{Modifies: []Modification{{Target: res.Address, Before: before, After: after, BeforeSecrets: SecretsUnder(secrets, before, after)}}}
 	}
 
-	p.QuotesKeys()
 	return p, nil
 }
 
@@ -707,11 +703,6 @@ func GenerateRevertProposal(l *Ledger, stack string, res *ScanResult) (*Proposal
 	if len(before) == 0 && len(after) == 0 {
 		return nil, ErrNormalizationNoiseOnly
 	}
-	for _, path := range sortedPaths(after) {
-		if HoldsUnsettled(after[path]) {
-			return nil, fmt.Errorf("generate revert proposal: %s: %s: %w", res.Address, path, ErrUnsettled)
-		}
-	}
 	left := providerSets(before, after, res.ResourceSchema)
 	if len(before) == 0 && len(after) == 0 {
 		return nil, fmt.Errorf("generate revert proposal: %s: %s: %w", res.Address, strings.Join(left, ", "), ErrOnlyProviderSets)
@@ -755,7 +746,6 @@ func GenerateRevertProposal(l *Ledger, stack string, res *ScanResult) (*Proposal
 	for _, path := range left {
 		p.Resolution.Inputs = append(p.Resolution.Inputs, ResolutionInput{Kind: inputKindReconcileLeft, Resource: res.Address.String(), From: path})
 	}
-	p.QuotesKeys()
 	return p, nil
 }
 
@@ -831,8 +821,8 @@ func VerifyFreshness(ctx context.Context, prov StateReader, l *Ledger, addr Addr
 	return fmt.Errorf("%w: %s recorded %s, now %s. Look at what changed with a scan, and plan the change again", ErrStaleObservation, addr, recorded, fresh)
 }
 
-// VerifyDataSourceFreshness re-checks every "data_source"-kind
-// resolution.inputs entry in p, unconditionally -- UBI-178's own "no new
+// VerifyDataSourceFreshness re-checks in, a "data_source"-kind
+// resolution.inputs entry. Ship calls it for every one there is -- UBI-178's own "no new
 // ledger machinery" claim is real for STORAGE (Kind: "data_source"
 // reuses the exact same ResolutionInput shape "live_state" already
 // established -- ObservedHash/Lookup, nothing new) but was incomplete
@@ -840,10 +830,7 @@ func VerifyFreshness(ctx context.Context, prov StateReader, l *Ledger, addr Addr
 // Delta.Modifies target (core/executor/ship.go, both call sites,
 // confirmed by reading them directly) -- a data source result never
 // appears in a delta at all, it changes nothing, so nothing would ever
-// re-check it without this. This is that missing pass, not a variant of
-// the existing one: it iterates the WHOLE resolution.inputs slice
-// itself rather than looking up one target's own single entry, since
-// there is no delta entry to loop over in the first place.
+// re-check it without this.
 //
 // Deliberately stricter than VerifyFreshness's own FoldState/
 // DiffAttributes/FilterNormalizationNoise fallback: that fallback exists
@@ -865,25 +852,20 @@ func VerifyFreshness(ctx context.Context, prov StateReader, l *Ledger, addr Addr
 // amendment rather than left disagreeing with it) -- the same
 // three-component (stack, type, name) shape every other address in
 // this codebase already uses, deliberately not a new struct.
-func VerifyDataSourceFreshness(ctx context.Context, prov StateReader, providerSource string, providerConfig json.RawMessage, p *Proposal) error {
-	for _, in := range p.Resolution.Inputs {
-		if !in.IsDataSource() {
-			continue
-		}
-		addr, ok := ParseAddress(in.Resource)
-		if !ok {
-			return fmt.Errorf("verify data source freshness: %q is not a valid address", in.Resource)
-		}
-		if len(in.Lookup) == 0 {
-			return fmt.Errorf("verify data source freshness: resolution.inputs entry for %s has no recorded lookup key", addr)
-		}
-		read, err := ReadAndFingerprint(ctx, prov, nil, addr, providerSource, providerConfig, in.Lookup)
-		if err != nil {
-			return fmt.Errorf("verify data source freshness: %w", err)
-		}
-		if read.Hash != in.ObservedHash {
-			return fmt.Errorf("%w: %s recorded %s, now %s", ErrStaleObservation, addr, in.ObservedHash, read.Hash)
-		}
+func VerifyDataSourceFreshness(ctx context.Context, prov StateReader, providerSource string, providerConfig json.RawMessage, in ResolutionInput) error {
+	addr, ok := ParseAddress(in.Resource)
+	if !ok {
+		return fmt.Errorf("verify data source freshness: %q is not a valid address", in.Resource)
+	}
+	if len(in.Lookup) == 0 {
+		return fmt.Errorf("verify data source freshness: resolution.inputs entry for %s has no recorded lookup key", addr)
+	}
+	read, err := ReadAndFingerprint(ctx, prov, nil, addr, providerSource, providerConfig, in.Lookup)
+	if err != nil {
+		return fmt.Errorf("verify data source freshness: %w", err)
+	}
+	if read.Hash != in.ObservedHash {
+		return fmt.Errorf("%w: %s recorded %s, now %s", ErrStaleObservation, addr, in.ObservedHash, read.Hash)
 	}
 	return nil
 }

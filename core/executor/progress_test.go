@@ -36,7 +36,7 @@ func TestWithProgress_ReconcileDestroyLoop_EmitsReadBackAttempts(t *testing.T) {
 		events = append(events, ev)
 	})
 
-	sealed, err := Ship(ctx, l, SingleApplierPool(fake, nil), "", p)
+	sealed, err := Ship(ctx, l, SingleApplierPool(fake, nil), p)
 	if err != nil {
 		t.Fatalf("ship: %v", err)
 	}

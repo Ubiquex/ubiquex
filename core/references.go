@@ -437,7 +437,7 @@ func (p *Proposal) destroys(addr string) bool {
 
 // sentValues is mod, which p applied, with what was sent in place of each
 // marker in its after. A marker that nothing in the ledger answers stays.
-func (l *Ledger) sentValues(p *Proposal, mod settledModify) (settledModify, map[string]any, error) {
+func (l *Ledger) sentValues(p *Proposal, mod Modification) (Modification, map[string]any, error) {
 	markers := map[string]any{}
 	for path, raw := range mod.After {
 		if !strings.Contains(string(raw), ComputedMarkerKey) {
@@ -469,4 +469,10 @@ func (l *Ledger) sentValues(p *Proposal, mod settledModify) (settledModify, map[
 	}
 	mod.After = after
 	return mod, markers, nil
+}
+
+// holdsMarker reports whether v has something in it that stands for a value.
+func holdsMarker(v any) bool {
+	_, refers := clearParts(v)
+	return refers
 }

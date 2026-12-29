@@ -11,8 +11,7 @@ import (
 // What a restore (UBI-227, UBI-317) records of itself in the proposal, beside
 // the intent source that names its target. The intent is the author's account,
 // and these are what ubx worked out, so the page can say them as such. Both
-// are resolution inputs of a new kind with fields that an older ubx knows, so
-// it can still read the ledger.
+// are resolution inputs.
 const (
 	// IntentSourceRestore is the kind of the intent source of a restore. Its
 	// ref is the proposal that the stack is taken back to.
@@ -314,11 +313,7 @@ func (l *Ledger) SetByChangeAt(headID string, addr Address) (func(path string) (
 	if err != nil {
 		return nil, err
 	}
-	fold, err := l.foldStateOverChain(chain, addr)
-	if err != nil {
-		return nil, err
-	}
-	return func(path string) (bool, error) { return l.setByChange(chain, fold.Modifies, addr, path) }, nil
+	return func(path string) (bool, error) { return l.setByChange(chain, addr, path) }, nil
 }
 
 // ChangedSince reports whether a change after headID was applied to addr and
@@ -328,17 +323,13 @@ func (l *Ledger) ChangedSince(headID string, addr Address, path string) (bool, e
 	if err != nil {
 		return false, err
 	}
-	fold, err := l.foldStateOverChain(chain, addr)
-	if err != nil {
-		return false, err
-	}
 	after := false
 	for _, p := range chain {
-		mod, ok := fold.Modifies[p.ID]
+		mod := p.modifyOf(addr)
 		if after && p.SetsOutToCreate(addr) {
 			return true, nil // it is another resource by now
 		}
-		if after && ok && (touches(mod.Before, path) || touches(mod.After, path)) {
+		if after && mod != nil && (touches(mod.Before, path) || touches(mod.After, path)) {
 			_, applied, err := l.shippedModifyFold(p.ID, addr)
 			if err != nil || applied {
 				return applied, err
@@ -376,23 +367,4 @@ func RemoveValueAt(v any, path string) {
 			t[i] = nil
 		}
 	}
-}
-
-// UnsettledPaths is where raw, a state, has something that the ledger does not
-// say (UnsettledMarkerKey), sorted.
-func UnsettledPaths(raw json.RawMessage) []string {
-	if !HoldsUnsettled(raw) {
-		return nil
-	}
-	v, _ := decodeAny(raw)
-	found := map[string]json.RawMessage{}
-	eachValue(v, "", func(path string, el any) bool {
-		m, _ := el.(map[string]any)
-		if _, has := m[UnsettledMarkerKey]; has {
-			found[path] = nil
-			return false
-		}
-		return true
-	})
-	return sortedPaths(found)
 }

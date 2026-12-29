@@ -326,7 +326,7 @@ func (s *plannedStates) of(addr Address) (map[string]any, error) {
 	}
 	for _, m := range s.p.Delta.Modifies {
 		if m.Target == addr && state != nil {
-			if err := (settledModify{Modification: m}).foldInto(state, s.p); err != nil {
+			if err := m.foldInto(state); err != nil {
 				return nil, err
 			}
 		}
@@ -428,7 +428,7 @@ func (l *Ledger) dependentsOver(chain []*Proposal, targets []Address, modifies [
 				had[path], _ = valueAt(state, path)
 			}
 			state = cloneValue(state).(map[string]any)
-			if err := (settledModify{Modification: modifies[i]}).foldInto(state, nil); err != nil {
+			if err := modifies[i].foldInto(state); err != nil {
 				return nil, fmt.Errorf("dependents: %w", err)
 			}
 			kept = refersTo(stillReferred(fold.refs.computed, &modifies[i], had, state))

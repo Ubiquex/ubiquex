@@ -22,24 +22,19 @@ func TestValidateSourceFields_RefusesAWrongKindField(t *testing.T) {
 		want   []string
 	}{
 		{
-			name:   "a cloudtrail field on a blueprint source",
-			source: IntentSource{Kind: "blueprint", Ref: "bp:sha256:a", ActorARN: "arn:aws:iam::1:user/x"},
-			want:   []string{"actor_arn", "blueprint", "declaration"},
+			name:   "a cloudtrail field on an issue, which carries no kind-specific fields",
+			source: IntentSource{Kind: "issue", Ref: "PAY-1", ActorARN: "arn:aws:iam::1:user/x"},
+			want:   []string{"actor_arn", "issue", "no kind-specific fields at all"},
 		},
 		{
-			name:   "a blueprint field on a promotion source",
-			source: IntentSource{Kind: "promotion", Ref: "p1", Declaration: "oci://x/y:v1"},
-			want:   []string{"declaration", "promotion", "base"},
+			name:   "a cloudtrail field on a promotion source",
+			source: IntentSource{Kind: "promotion", Ref: "p1", EventName: "TagResource"},
+			want:   []string{"event_name", "promotion", "base"},
 		},
 		{
-			name:   "args on a restore source, which carries no kind-specific fields",
-			source: IntentSource{Kind: "restore", Ref: "head-abc", DeclaredArgs: map[string]string{"a": "b"}},
-			want:   []string{"declared_args", "restore", "no kind-specific fields at all"},
-		},
-		{
-			name:   "withheld args without a blueprint kind",
-			source: IntentSource{Kind: "dialogue", Ref: "d-1", WithheldArgs: []string{"api_token"}},
-			want:   []string{"withheld_args", "dialogue"},
+			name:   "a base on a restore source",
+			source: IntentSource{Kind: "restore", Ref: "head-abc", Base: "staging"},
+			want:   []string{"base", "restore", "no kind-specific fields at all"},
 		},
 	}
 	for _, c := range cases {
@@ -62,12 +57,10 @@ func TestValidateSourceFields_RefusesAWrongKindField(t *testing.T) {
 // codebase rather than against mistakes.
 func TestValidateSourceFields_AcceptsEveryRealShape(t *testing.T) {
 	for _, s := range []IntentSource{
-		{Kind: "dialogue", Ref: "d-1"},
+		{Kind: "issue", Ref: "PAY-1"},
 		{Kind: "document", Ref: "doc.md", ContentHash: "sha256:a"},
 		{Kind: "promotion", Ref: "p1", Base: "staging"},
 		{Kind: "restore", Ref: "head-abc"},
-		{Kind: "blueprint", Ref: "bp:sha256:a", Declaration: "oci://x/y:v1", DeclaredSource: "oci://x/y:v1",
-			DeclaredArgs: map[string]string{"queue_name": "orders"}, WithheldArgs: []string{"api_token"}},
 		{Kind: "cloudtrail", Ref: "e1", EventID: "e1", EventName: "TagResource", ActorARN: "arn:x", SourceIP: "1.2.3.4",
 			SessionContext: json.RawMessage(`{}`)},
 		{Kind: "gcp_audit", Ref: "e2", EventName: "x", ActorARN: "me@example.com"},
@@ -87,16 +80,13 @@ func TestValidateSourceFields_IncompleteIsNotMalformed(t *testing.T) {
 	if err := validateWithSources(t, IntentSource{Kind: "cloudtrail", Ref: "e1"}); err != nil {
 		t.Errorf("a cloudtrail source with no event fields is incomplete, not malformed: %v", err)
 	}
-	if err := validateWithSources(t, IntentSource{Kind: "blueprint", Ref: "bp:sha256:a"}); err != nil {
-		t.Errorf("a pre-UBI-282 blueprint source carries only a ref and must stay valid: %v", err)
-	}
 }
 
 // TestValidateSourceFields_CoversModifiesAndDestroys: sources live on
 // three holders, and a rule covering one of them would be a rule with
 // two holes in it.
 func TestValidateSourceFields_CoversModifiesAndDestroys(t *testing.T) {
-	bad := IntentSource{Kind: "blueprint", Ref: "bp:sha256:a", Base: "staging"}
+	bad := IntentSource{Kind: "issue", Ref: "PAY-1", Base: "staging"}
 
 	if err := validateSourceFields(&Proposal{Delta: Delta{Modifies: []Modification{{Sources: []IntentSource{bad}}}}}); err == nil {
 		t.Error("a modify's sources are not checked")
@@ -125,9 +115,9 @@ func TestSourceFieldsByKind_CoversEveryKindThatHasFields(t *testing.T) {
 	// comment. Listed here rather than derived, because deriving it from
 	// the map under test would compare the map with itself.
 	known := []string{
-		"dialogue", "manual_edit", "issue", "cloudtrail", "cloudtrail_unattributed",
-		"gcp_audit", "azure_activity_log", "k8s_audit", "audit_unattributed", "document", "intent_provider",
-		"promotion", "restore", "blueprint",
+		"issue", "cloudtrail", "cloudtrail_unattributed",
+		"gcp_audit", "azure_activity_log", "k8s_audit", "audit_unattributed", "document",
+		"promotion", "restore",
 	}
 	for _, k := range known {
 		fields, listed := sourceFieldsByKind[k]
@@ -164,12 +154,12 @@ func TestValidate_RejectsAWrongKindField(t *testing.T) {
 		Stack:         "payments",
 		Intent: Intent{
 			Summary: "x",
-			Sources: []IntentSource{{Kind: "blueprint", Ref: "bp:sha256:a", ActorARN: "arn:aws:iam::1:user/x"}},
+			Sources: []IntentSource{{Kind: "issue", Ref: "PAY-1", ActorARN: "arn:aws:iam::1:user/x"}},
 		},
 	}
 	err := Validate(p)
 	if err == nil {
-		t.Fatal("Validate accepted a blueprint source carrying a cloudtrail field")
+		t.Fatal("Validate accepted an issue carrying a cloudtrail field")
 	}
 	if !errors.Is(err, ErrInvalidProposal) {
 		t.Errorf("error is not an ErrInvalidProposal: %v", err)

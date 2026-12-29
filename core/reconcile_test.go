@@ -25,7 +25,6 @@ func settledFixture(kind ProposalKind, delta Delta) *Proposal {
 		CostDelta: CostDelta{MonthlyUSD: json.RawMessage(`0`)},
 		Status:    StatusDraft,
 	}
-	p.QuotesKeys()
 	return p
 }
 
@@ -36,7 +35,7 @@ func fingerprint(of string) string { return `{"$redacted":{"sha256":"` + of + `"
 func keepFixture() *Proposal {
 	p := settledFixture(KindDriftAdopt, Delta{Modifies: []Modification{{
 		Target:        settledAddr,
-		Before:        jsonMap("tags.env", `"prod"`, "size", `1`, "password", fingerprint("aa"), "users", `[{"name":"a","password":`+fingerprint("bb")+`}]`, `labels["a.b"]`, `{"$unsettled":{"path":"a.b","proposal":"x"}}`),
+		Before:        jsonMap("tags.env", `"prod"`, "size", `1`, "password", fingerprint("aa"), "users", `[{"name":"a","password":`+fingerprint("bb")+`}]`, `labels["a.b"]`, `"was"`),
 		After:         jsonMap("tags.env", `"test"`, "tags.owner", `"me"`, "password", fingerprint("cc"), "users", `[{"name":"b","password":`+fingerprint("dd")+`}]`, `labels["a.b"]`, `"c"`),
 		BeforeSecrets: jsonMap("password", `{"$secret":{"name":"db_password"}}`),
 	}}})
@@ -65,16 +64,6 @@ func goneFixture() *Proposal {
 	p := settledFixture(KindChange, Delta{Destroys: []DestroyEntry{{Address: settledAddr, State: json.RawMessage(`{"id":"db-1","size":1}`)}}})
 	p.BlastRadius.Destroys = 1
 	p.AsReconcile(settledAddr, ReconcileGone, "hashicorp/aws", nil)
-	return p
-}
-
-// asFirstWritten makes p, a plan to record a resource as gone, what an ubx
-// from before UBI-359 made.
-func asFirstWritten(p *Proposal) *Proposal {
-	p.Resolution.Inputs = slices.DeleteFunc(p.Resolution.Inputs, ResolutionInput.isOlderUbxNote)
-	for i := range p.Delta.Destroys {
-		p.Delta.Destroys[i].OnlyIfGone = false
-	}
 	return p
 }
 
@@ -107,24 +96,6 @@ func TestRenderReconcile_NoSensitiveValue(t *testing.T) {
 		p := settledFixture(KindDriftAdopt, Delta{Modifies: []Modification{{Target: settledAddr, Before: list("a", "aa"), After: list("b", sha)}}})
 		if page := string(mustRender(t, p)); strings.Contains(page, "Something sensitive in it changed too") != says || !strings.Contains(page, `users: recorded [{"name":"a","password":"(sensitive)"}], live [{"name":"b"`) {
 			t.Errorf("%s:\n%s", sha, page)
-		}
-	}
-}
-
-// TestRenderReconcile_NotBeforeVersion8: the older versions, which approvals hold
-// the bytes of, show a drift proposal as they did.
-func TestRenderReconcile_NotBeforeVersion8(t *testing.T) {
-	for _, version := range []string{rendererV1, rendererV2, rendererV3, rendererV4, rendererV5, rendererV6, rendererV7} {
-		for name, p := range map[string]*Proposal{"keep": keepFixture(), "undo": undoFixture(), "gone": goneFixture()} {
-			page, err := renderProposalAs(p, version)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, words := range []string{" wins", "WHO CHANGED IT", "RECORD AS GONE"} {
-				if strings.Contains(string(page), words) {
-					t.Errorf("%s of version %s says %q", name, version, words)
-				}
-			}
 		}
 	}
 }
@@ -306,39 +277,23 @@ func TestAccept_ReconcileWaitsForAnApply(t *testing.T) {
 	acceptForTest(t, l, keep)
 }
 
-// TestOnlyIfGone_SaidTheThreeWaysOrNone: the resolution input tells this ubx,
-// the field one that doesn't know that input, and the note one that drops a
-// field it doesn't know (UBI-359). A draft that has only some of them is
-// refused. An accepted entry can be from before the last two, and is as good;
-// one that has the field and not the input is not, and still destroys nothing.
-func TestOnlyIfGone_SaidTheThreeWaysOrNone(t *testing.T) {
+// TestRecordsGone_ByTheReconcileAlone: what says that a destroy only records a
+// resource as gone is the reconcile of that resource. Without it, or with
+// another word, the entry is a destroy, and the page says so.
+func TestRecordsGone_ByTheReconcileAlone(t *testing.T) {
 	addr := Address{Stack: "payments", Type: "fake_widget", Name: "a"}
-	field := func(p *Proposal, v bool) { p.Delta.Destroys[0].OnlyIfGone = v }
-	without := func(p *Proposal, is func(ResolutionInput) bool) {
-		p.Resolution.Inputs = slices.DeleteFunc(p.Resolution.Inputs, is)
+	reconcile := func(p *Proposal) *ResolutionInput {
+		return &p.Resolution.Inputs[slices.IndexFunc(p.Resolution.Inputs, func(in ResolutionInput) bool { return in.Kind == inputKindReconcile })]
 	}
-	marker := func(in ResolutionInput) bool { return in.Kind == inputKindReconcile }
 	for name, c := range map[string]struct {
-		edit           func(*Proposal)
-		good, accepted bool // whether it is let through as a draft, and as an accepted entry
+		edit       func(*Proposal)
+		good, gone bool
 	}{
-		"all three":   {func(*Proposal) {}, true, true},
-		"none":        {func(p *Proposal) { asFirstWritten(p); without(p, marker) }, true, true},
-		"first form":  {func(p *Proposal) { asFirstWritten(p) }, false, true},
-		"no field":    {func(p *Proposal) { field(p, false) }, false, true},
-		"no note":     {func(p *Proposal) { without(p, ResolutionInput.isOlderUbxNote) }, false, true},
-		"no marker":   {func(p *Proposal) { without(p, marker) }, false, false},
-		"field alone": {func(p *Proposal) { asFirstWritten(p); without(p, marker); field(p, true) }, false, false},
-		"note alone":  {func(p *Proposal) { field(p, false); without(p, marker) }, false, false},
-		"note twice": {func(p *Proposal) {
-			p.Resolution.Inputs = append(p.Resolution.Inputs, p.Resolution.Inputs[len(p.Resolution.Inputs)-1])
-		}, false, true},
-		"another word": {func(p *Proposal) {
-			asFirstWritten(p)
-			p.AsReconcile(addr, ReconcileGone, "", nil)
-			p.Resolution.Inputs = slices.DeleteFunc(p.Resolution.Inputs, marker)
-			p.AsReconcile(addr, ReconcileKeep, "", nil)
-		}, false, false},
+		"as planned":       {func(*Proposal) {}, true, true},
+		"no reconcile":     {func(p *Proposal) { p.Resolution.Inputs = p.Resolution.Inputs[:len(p.Resolution.Inputs)-1] }, true, false},
+		"another word":     {func(p *Proposal) { reconcile(p).Status = ReconcileKeep }, false, false},
+		"another resource": {func(p *Proposal) { reconcile(p).Resource = "payments.fake_widget.b" }, false, false},
+		"two of them":      {func(p *Proposal) { p.Resolution.Inputs = append(p.Resolution.Inputs, *reconcile(p)) }, false, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			l := Open(t.TempDir())
@@ -347,37 +302,32 @@ func TestOnlyIfGone_SaidTheThreeWaysOrNone(t *testing.T) {
 				p.AsReconcile(addr, ReconcileGone, "", nil)
 				c.edit(p)
 			})
-			if err := l.VerifyPlan(p, nil); (err == nil) != c.good || err != nil && !errors.Is(err, ErrDisagreesWithLedger) {
-				t.Errorf("a draft, by VerifyPlan: %v", err)
+			for _, a := range []*Acceptance{nil, {Method: "local"}} {
+				p.Acceptance = a
+				if err := l.VerifyPlan(p, nil); (err == nil) != c.good || err != nil && !errors.Is(err, ErrDisagreesWithLedger) {
+					t.Errorf("accepted %v: %v", a != nil, err)
+				}
 			}
-			if err := Validate(p); (err == nil) != c.good || err != nil && !errors.Is(err, ErrInvalidProposal) {
-				t.Errorf("by Validate: %v", err)
+			if p.RecordsGone(addr) != c.gone {
+				t.Errorf("records it as gone: %v", !c.gone)
 			}
-			p.Acceptance = &Acceptance{Method: "local"}
-			if err := l.VerifyPlan(p, nil); (err == nil) != c.accepted {
-				t.Errorf("accepted: %v", err)
-			}
-			if name != "none" && name != "note alone" && name != "another word" && !p.RecordsGone(addr) {
-				t.Error("it would destroy")
+			if page := string(mustRender(t, p)); strings.Contains(page, "Nothing is destroyed") != c.gone {
+				t.Errorf("%s", page)
 			}
 		})
 	}
 }
 
-// TestOlderUbxNote_IsRefusedByThem: what makes an ubx refuse that drops a field
-// it doesn't know is that this is a data_source whose resource is not an
-// address. This ubx does not take it for one.
-func TestOlderUbxNote_IsRefusedByThem(t *testing.T) {
+// TestRenderGone_WithARealDestroy: such a proposal is refused, and a page of it
+// must not say that it records something as gone and nothing else.
+func TestRenderGone_WithARealDestroy(t *testing.T) {
 	p := goneFixture()
-	in := p.Resolution.Inputs[len(p.Resolution.Inputs)-1]
-	if _, address := ParseAddress(in.Resource); address || in.Kind != "data_source" || !strings.Contains(in.Resource, "upgrade ubx") {
-		t.Errorf("%+v", in)
-	}
-	if in.IsDataSource() {
-		t.Error("it counts as a data source here")
-	}
-	if err := VerifyDataSourceFreshness(t.Context(), nil, "", nil, p); err != nil {
-		t.Error(err)
+	other := settledAddr
+	other.Name = "other"
+	p.Delta.Destroys = append(p.Delta.Destroys, DestroyEntry{Address: other, State: json.RawMessage(`{"id":"db-2"}`)})
+	page := string(mustRender(t, p))
+	if !strings.Contains(page, "destroys 2 resource(s)") || !strings.Contains(page, "== DESTROY (2) ==") {
+		t.Errorf("the page does not say that it destroys:\n%s", page)
 	}
 }
 
@@ -390,13 +340,7 @@ func TestRenderGone_OneReading(t *testing.T) {
 			t.Errorf("%q", line)
 		}
 	}
-	if !strings.Contains(page, "blast_radius.destroys = 1") || !strings.Contains(page, olderUbxNote) || strings.Contains(page, "only_if_gone") {
-		t.Error(page)
-	}
-	// Whatever it doesn't explain is shown as it is.
-	p := goneFixture()
-	p.Resolution.Inputs[len(p.Resolution.Inputs)-1].Status = "x"
-	if page := string(mustRender(t, p)); !strings.Contains(page, `.resource = "`+olderUbxNote+`"`) {
+	if !strings.Contains(page, "blast_radius.destroys = 1") {
 		t.Error(page)
 	}
 }

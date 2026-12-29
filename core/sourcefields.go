@@ -9,25 +9,9 @@ import (
 // sourcefields.go refuses an IntentSource carrying a field its kind does
 // not use.
 //
-// # Why this exists instead of a shape
-//
-// IntentSource is sixteen fields: three general and thirteen belonging to
-// one kind or another. Nothing said which was which except a doc comment,
-// and nothing at all checked it, so a cloudtrail field on a blueprint
-// source was accepted in silence.
-//
-// The obvious fix is nesting each group under its kind, and it was
-// considered and rejected for two reasons. The existing thirteen cannot
-// move: this is hashed content, so renaming or nesting one changes the
-// canonical bytes of every proposal already written. And nesting buys
-// nothing on the cost it appears to address, since an older binary drops
-// an unknown key and mis-hashes whether that key is one field or an
-// object containing four.
-//
-// So the case for nesting was legibility, and a rule is a more direct
-// answer to legibility than a shape is. It also covers the thirteen
-// fields that no nesting could reach, which is the half that matters,
-// since those are the ones already written down.
+// IntentSource has general fields and fields that belong to one kind or
+// another, and only a comment says which. So a cloudtrail field on a promotion
+// source would be accepted in silence.
 //
 // # What it deliberately does not do
 //
@@ -43,11 +27,7 @@ import (
 // Kind, Ref and ContentHash are general and belong to every kind, so they
 // are not listed.
 var sourceFieldsByKind = map[string][]string{
-	"promotion": {"base"},
-	// No producer since ADR 0008 removed blueprints. Kept so that entries
-	// already written with a blueprint source still pass this check when
-	// read; resolver.RefuseBlueprintContent stops new ones earlier.
-	"blueprint":  {"declaration", "declared_source", "declared_rev", "declared_path", "declared_args", "withheld_args"},
+	"promotion":  {"base"},
 	"cloudtrail": {"event_id", "event_name", "event_time", "actor_arn", "source_ip", "session_context"},
 	// GCP reuses the same fields rather than declaring parallel ones, a
 	// decision core.IntentSource's own doc comment records: both backends
@@ -71,12 +51,6 @@ func setSourceFields(s IntentSource) []string {
 		}
 	}
 	add("base", s.Base != "")
-	add("declaration", s.Declaration != "")
-	add("declared_source", s.DeclaredSource != "")
-	add("declared_rev", s.DeclaredRev != "")
-	add("declared_path", s.DeclaredPath != "")
-	add("declared_args", len(s.DeclaredArgs) > 0)
-	add("withheld_args", len(s.WithheldArgs) > 0)
 	add("event_id", s.EventID != "")
 	add("event_name", s.EventName != "")
 	add("event_time", s.EventTime != "")

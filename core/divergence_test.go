@@ -79,7 +79,7 @@ func TestDivergenceOf_ClassifiesBothKinds(t *testing.T) {
 		ID:   "r1",
 		Kind: KindChange,
 		Intent: Intent{Sources: []IntentSource{
-			{Kind: "dialogue", Ref: "d-1"},
+			{Kind: "document", Ref: "d-1"},
 			{Kind: "restore", Ref: "head-abc"},
 		}},
 		Resolution: Resolution{ResolvedAt: "2026-09-15T22:43:40Z"},
@@ -109,7 +109,7 @@ func TestDivergenceOf_ClassifiesBothKinds(t *testing.T) {
 
 	// An ordinary change must not be one, or the note fires on every plan
 	// and stops meaning anything.
-	ordinary := &Proposal{ID: "r3", Kind: KindChange, Intent: Intent{Sources: []IntentSource{{Kind: "dialogue", Ref: "d-2"}}}}
+	ordinary := &Proposal{ID: "r3", Kind: KindChange, Intent: Intent{Sources: []IntentSource{{Kind: "document", Ref: "d-2"}}}}
 	if _, ok := DivergenceOf(ordinary); ok {
 		t.Error("an ordinary change was classified as a deliberate divergence")
 	}

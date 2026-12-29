@@ -1,44 +1,85 @@
 ubx-render proposal/v1
 
-proposal        d9d33b5fd06d05b508077961b2b20d1a327df836003513b33859bbdbf5acbd5c
+proposal        9d2ee604f170ddddbefb5a1bbce9f89660d36b15278c80e1d0bbccb479a1af12
 stack           payments
 kind            change
 parent          7f3c1a9e0b2d4c6e8f1a3b5c7d9e0f2a4b6c8d0e1f3a5b7c9d1e3f5a7b9c1d3e
-schema_version  2
+schema_version  1
 
 This change creates 1, modifies 1 and destroys 1 resource(s).
+
+It is a restore: it takes the stack back to what the ledger had at proposal abababababababababababababababababababababababababababababababab.
+That proposal took effect at 2026-11-01T09:30:00Z.
+It goes from what the ledger has now to what it had then. Nothing was read from the provider to make it.
+
+The settings of the stack have changed since, last with proposal cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd, and a restore does not put them back. It works with the providers, and the versions of them, that the stack has now.
+
+The ledger does not say where these values came from. Each is one that the provider had made for another resource, which this restore creates again, or which has been since. It has a new one then. If the old one was meant to refer to that resource, it refers to nothing any more, and the provider can refuse it:
+    payments.aws_db_instance.payments-db-replica: kms_key_id: the old value is sent, which payments.aws_s3_bucket.payments-logs had as its arn
+    payments.aws_s3_bucket.payments-logs: tags_all["a.b"]: it still has the old value, which payments.aws_s3_bucket.payments-logs had as its id
+
+A create that depends on something this destroys waits until that is gone, because the two can have the same name.
+
+It does not put these attributes back to what they were:
+    payments.aws_db_instance.payments-db-replica: master_user_secret.0.secret_arn: the resource is created again, and the provider gives this a new value
+    payments.aws_s3_bucket.payments-logs: tags_all["a.b"]: it was different then, but the provider can set it itself, so it stays as it is now
+    payments.aws_s3_bucket.payments-logs: password: it was not set then, but the provider does not return it, so it may still have the value it was given since
+
+It sets something from "db_password", which the stack's settings name as secrets.
+You approve the names, not the values. Each value is read when the change is applied, from the environment ubx runs in, so whoever controls that environment decides what is sent.
+The value sent is the one that the name has now, which may not be the one that the resource had then.
 
 == CREATE (1) ==
 
 + create payments.aws_db_instance.payments-db-replica
+    It depends on payments.aws_vpc.main, which is there already.
     config.allocated_storage = 100
     config.engine = "postgres"
+    config.groups[0] = "sg-1"
+    config.groups[1] = "sg-2"  (from payments.aws_security_group.db.id)
     config.instance_class = "db.r6g.large"
+    config.kms_key_id = "k-1"  (from payments.aws_kms_key.main.key_id)
     config.parameter_overrides = {}
-    config.password = {"$secret":{"backend":"aws_secrets_manager","path":"db-password"}}
+    config.password = {"$secret":{"name":"db_password"}}
+    config.policy = "{\"Resource\":\"b-1\"}"
+        Resource in it is from payments.aws_s3_bucket.payments-logs.tags["a.b"]
     config.replicate_source_db = {"$computed":{"from":"payments.aws_db_instance.payments-db.identifier"}}
     config.tags.Environment = "prod"
     config.tags.Owner = "payments-team"
-    depends_on[0] = "payments.aws_db_instance.payments-db"
+    config.zones[0] = "a"
+    config.zones[1] = "b"
+    config.zones, all of it  (from payments.aws_vpc.main.zones)
+    depends_on[0] = "payments.aws_elasticache_cluster.payments-cache"
+    depends_on[1] = "payments.aws_db_instance.payments-db"
 
 == MODIFY (1) ==
 
 ~ modify payments.aws_s3_bucket.payments-logs
+    It depends on payments.aws_vpc.main, which is there already.
     lifecycle_days
       before  (not set)
       after   30
     tags.Environment
       before  "staging"
-      after   "prod"
+      after   "prod"  (from payments.aws_vpc.main.tags.env)
+    tags["aws:owner"]
+      before  (not set)
+      after   "payments"
+    tags["app.kubernetes.io/name"]
+      before  (not set)
+      after   "api"
     versioning
       before  false
       after   (not set)
+    tags["a.b"]
+      stays as it is  (from payments.aws_kms_key.main.arn)
     provider.source = "registry.terraform.io/hashicorp/aws"
     provider.version = "6.2.0"
 
 == DESTROY (1) ==
 
 - destroy payments.aws_elasticache_cluster.payments-cache
+    No other stack was checked for anything that depends on this resource. If one does, this destroy breaks it.
     state.engine = "redis"
     state.node_type = "cache.t3.micro"
     state.num_cache_nodes = 1
@@ -67,4 +108,472 @@ invariants_checked[0].verdict = "pass"
 resolution.inputs[0].kind = "live_state"
 resolution.inputs[0].observed_hash = "sha256:def"
 resolution.inputs[0].resource = "payments.aws_s3_bucket.payments-logs"
+resolution.inputs[1].from = "abababababababababababababababababababababababababababababababab"
+resolution.inputs[1].kind = "restore_target"
+resolution.inputs[1].observed_hash = ""
+resolution.inputs[1].resource = ""
+resolution.inputs[1].status = "applied 2026-11-01T09:30:00Z"
+resolution.inputs[2].from = "master_user_secret.0.secret_arn"
+resolution.inputs[2].kind = "restore_left"
+resolution.inputs[2].observed_hash = ""
+resolution.inputs[2].resource = "payments.aws_db_instance.payments-db-replica"
+resolution.inputs[2].status = "provider_makes_new_value"
+resolution.inputs[3].from = "tags_all[\"a.b\"]"
+resolution.inputs[3].kind = "restore_left"
+resolution.inputs[3].observed_hash = ""
+resolution.inputs[3].resource = "payments.aws_s3_bucket.payments-logs"
+resolution.inputs[3].status = "provider_can_set_it"
+resolution.inputs[4].from = "password"
+resolution.inputs[4].kind = "restore_left"
+resolution.inputs[4].observed_hash = ""
+resolution.inputs[4].resource = "payments.aws_s3_bucket.payments-logs"
+resolution.inputs[4].status = "provider_does_not_return_it"
+resolution.inputs[5].from = "kms_key_id"
+resolution.inputs[5].kind = "restore_old_value"
+resolution.inputs[5].observed_hash = ""
+resolution.inputs[5].resource = "payments.aws_db_instance.payments-db-replica"
+resolution.inputs[5].status = "sent payments.aws_s3_bucket.payments-logs.arn"
+resolution.inputs[6].from = "tags_all[\"a.b\"]"
+resolution.inputs[6].kind = "restore_old_value"
+resolution.inputs[6].observed_hash = ""
+resolution.inputs[6].resource = "payments.aws_s3_bucket.payments-logs"
+resolution.inputs[6].status = "kept payments.aws_s3_bucket.payments-logs.id"
+resolution.inputs[7].from = "kms_key_id"
+resolution.inputs[7].kind = "recorded_reference"
+resolution.inputs[7].observed_hash = ""
+resolution.inputs[7].resource = "payments.aws_db_instance.payments-db-replica"
+resolution.inputs[7].status = "payments.aws_kms_key.main.key_id"
+resolution.inputs[8].from = "groups.1"
+resolution.inputs[8].kind = "recorded_reference"
+resolution.inputs[8].observed_hash = ""
+resolution.inputs[8].resource = "payments.aws_db_instance.payments-db-replica"
+resolution.inputs[8].status = "payments.aws_security_group.db.id"
+resolution.inputs[9].from = "zones"
+resolution.inputs[9].kind = "recorded_reference"
+resolution.inputs[9].observed_hash = ""
+resolution.inputs[9].resource = "payments.aws_db_instance.payments-db-replica"
+resolution.inputs[9].status = "payments.aws_vpc.main.zones"
+resolution.inputs[10].from = "policy.Resource"
+resolution.inputs[10].kind = "recorded_reference"
+resolution.inputs[10].observed_hash = ""
+resolution.inputs[10].resource = "payments.aws_db_instance.payments-db-replica"
+resolution.inputs[10].status = "payments.aws_s3_bucket.payments-logs.tags[\"a.b\"]"
+resolution.inputs[11].from = "tags.Environment"
+resolution.inputs[11].kind = "recorded_reference"
+resolution.inputs[11].observed_hash = ""
+resolution.inputs[11].resource = "payments.aws_s3_bucket.payments-logs"
+resolution.inputs[11].status = "payments.aws_vpc.main.tags.env"
+resolution.inputs[12].from = "tags[\"a.b\"]"
+resolution.inputs[12].kind = "recorded_reference"
+resolution.inputs[12].observed_hash = ""
+resolution.inputs[12].resource = "payments.aws_s3_bucket.payments-logs"
+resolution.inputs[12].status = "payments.aws_kms_key.main.arn"
+resolution.inputs[13].from = "payments.aws_vpc.main"
+resolution.inputs[13].kind = "recorded_depends_on"
+resolution.inputs[13].observed_hash = ""
+resolution.inputs[13].resource = "payments.aws_db_instance.payments-db-replica"
+resolution.inputs[14].from = "payments.aws_vpc.main"
+resolution.inputs[14].kind = "recorded_depends_on"
+resolution.inputs[14].observed_hash = ""
+resolution.inputs[14].resource = "payments.aws_s3_bucket.payments-logs"
+resolution.inputs[15].from = "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+resolution.inputs[15].kind = "restore_settings_kept"
+resolution.inputs[15].observed_hash = ""
+resolution.inputs[15].resource = ""
 resolution.resolved_at = "2026-11-15T12:00:00Z"
+
+--------
+
+ubx-render proposal/v1
+
+proposal        f199590791009118445e20a706b2e0e1ef2fa82835e8b0079b608d5b9f95fbcd
+stack           payments
+kind            drift_adopt
+parent          sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd
+schema_version  1
+
+This changes no infrastructure. It records what is there now for 1 resource(s) that somebody changed outside ubx.
+
+== KEEP WHAT IS THERE (1) ==
+
+= keep payments.aws_db_instance.db
+    What is there now wins: the ledger records it. The resource is not touched, and nothing has to be applied.
+    labels["a.b"]: recorded "was", live "c"
+    password: changed. It is sensitive, so no value is shown
+              was set from {"$secret":{"name":"db_password"}}
+    size: recorded 1, live (not set)
+    tags.env: recorded "prod", live "test"
+    tags.owner: recorded (not set), live "me"
+    users: recorded [{"name":"a","password":"(sensitive)"}], live [{"name":"b","password":"(sensitive)"}]. Something sensitive in it changed too
+    The ledger keeps only a fingerprint of a sensitive value that is there now, and knows no secret for it. A later change to this resource may have to set it from a declared secret.
+    The provider returned no value for these sensitive attributes, so nobody knows whether they were changed too. This leaves them as the ledger has them:
+      master_key
+
+== WHO CHANGED IT ==
+
+ubx found these events about the resource in the audit log. It does not know which of them made the difference.
+    gcp_audit: UpdateDB by sam@example.com at 2026-12-26T11:00:00Z from 10.0.0.1, event e1
+
+== THE AUTHOR'S ACCOUNT, NOT CHECKED ==
+
+The author of this proposal wrote everything in this section.
+Nothing here was checked against the change above.
+
+intent.sources[0].content_hash = "sha256:1"
+intent.sources[0].kind = "dialogue"
+intent.sources[0].ref = "chat.json"
+intent.summary = "settle what was changed in the console"
+
+== EVERYTHING ELSE IN THE PROPOSAL ==
+
+cost_delta: not worked out. Nothing priced this change.
+blast_radius.creates = 0
+blast_radius.destroys = 0
+blast_radius.modifies = 0
+resolution.inputs[0].kind = "live_state"
+resolution.inputs[0].lookup.id = "db-1"
+resolution.inputs[0].observed_hash = "sha256:def"
+resolution.inputs[0].resource = "payments.aws_db_instance.db"
+resolution.inputs[1].from = "hashicorp/aws"
+resolution.inputs[1].kind = "reconcile"
+resolution.inputs[1].observed_hash = ""
+resolution.inputs[1].resource = "payments.aws_db_instance.db"
+resolution.inputs[1].status = "keep"
+resolution.inputs[2].from = "master_key"
+resolution.inputs[2].kind = "reconcile_not_known"
+resolution.inputs[2].observed_hash = ""
+resolution.inputs[2].resource = "payments.aws_db_instance.db"
+resolution.resolved_at = "2026-12-26T12:00:00Z"
+
+--------
+
+ubx-render proposal/v1
+
+proposal        423fa460328ff9e5a37e5c90abe12ecff689e53e3cdd7159acd35dbe5a8edac8
+stack           payments
+kind            drift_revert
+parent          sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd
+schema_version  1
+
+This change creates 0, modifies 1 and destroys 0 resource(s).
+
+It sets something from "db_password", which the stack's settings name as secrets.
+You approve the names, not the values. Each value is read when the change is applied, from the environment ubx runs in, so whoever controls that environment decides what is sent.
+The value sent is the one that the name has now, which may not be the one that the resource had then.
+
+== UNDO (1) ==
+
+~ undo payments.aws_db_instance.db
+    What the ledger recorded wins: applying this puts it back, and overwrites what somebody changed outside ubx.
+    password: changed. It is sensitive, and is set again from {"$secret":{"name":"db_password"}}
+    size: recorded 1, live (not set)
+    tags.env: recorded "prod", live "test"
+    tags.owner: recorded (not set), live "me"
+    These differ too and are not put back, because only the provider can set them:
+      status
+    The provider returned no value for these sensitive attributes, so nobody knows whether they were changed too. This leaves them as the ledger has them:
+      master_key
+    These stay as they are. If the provider does not return one when this is applied, ubx sends its secret again, unchanged, because a provider that writes the whole resource would clear it otherwise. ubx does that only while the secret has the value that was sent before.
+      replica_password  {"$secret":{"name":"replica_password"}}
+
+== THE AUTHOR'S ACCOUNT, NOT CHECKED ==
+
+The author of this proposal wrote everything in this section.
+Nothing here was checked against the change above.
+
+intent.summary = "settle what was changed in the console"
+
+== EVERYTHING ELSE IN THE PROPOSAL ==
+
+cost_delta: not worked out. Nothing priced this change.
+blast_radius.creates = 0
+blast_radius.destroys = 0
+blast_radius.modifies = 1
+resolution.inputs[0].kind = "live_state"
+resolution.inputs[0].lookup.id = "db-1"
+resolution.inputs[0].observed_hash = "sha256:def"
+resolution.inputs[0].resource = "payments.aws_db_instance.db"
+resolution.inputs[1].from = "status"
+resolution.inputs[1].kind = "reconcile_left"
+resolution.inputs[1].observed_hash = ""
+resolution.inputs[1].resource = "payments.aws_db_instance.db"
+resolution.inputs[2].from = "hashicorp/aws"
+resolution.inputs[2].kind = "reconcile"
+resolution.inputs[2].observed_hash = ""
+resolution.inputs[2].resource = "payments.aws_db_instance.db"
+resolution.inputs[2].status = "undo"
+resolution.inputs[3].from = "master_key"
+resolution.inputs[3].kind = "reconcile_not_known"
+resolution.inputs[3].observed_hash = ""
+resolution.inputs[3].resource = "payments.aws_db_instance.db"
+resolution.resolved_at = "2026-12-26T12:00:00Z"
+
+--------
+
+ubx-render proposal/v1
+
+proposal        d2140980ecd9e4a9b1e44b3bb08550890310332b1fe72bf40ab3e00278754c23
+stack           payments
+kind            change
+parent          sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd
+schema_version  1
+
+This changes no infrastructure. It records that 1 resource(s) are gone.
+
+== RECORD AS GONE (1) ==
+
+- gone payments.aws_db_instance.db
+    The provider has nothing at the lookup that the ledger recorded, so applying this records that the resource is gone. Nothing is destroyed. If the resource is there again by then, it is left alone, and this is refused. If it still exists and only that lookup no longer finds it, ubx stops managing it.
+    No other stack was checked for anything that depends on this resource.
+    state.id = "db-1"
+    state.size = 1
+
+== THE AUTHOR'S ACCOUNT, NOT CHECKED ==
+
+The author of this proposal wrote everything in this section.
+Nothing here was checked against the change above.
+
+intent.summary = "settle what was changed in the console"
+
+== EVERYTHING ELSE IN THE PROPOSAL ==
+
+cost_delta: not worked out. Nothing priced this change.
+blast_radius.destroys = 1. This counts what is recorded as gone above. Nothing is destroyed.
+blast_radius.creates = 0
+blast_radius.modifies = 0
+resolution.inputs[0].kind = "live_state"
+resolution.inputs[0].lookup.id = "db-1"
+resolution.inputs[0].observed_hash = "sha256:def"
+resolution.inputs[0].resource = "payments.aws_db_instance.db"
+resolution.inputs[1].from = "hashicorp/aws"
+resolution.inputs[1].kind = "reconcile"
+resolution.inputs[1].observed_hash = ""
+resolution.inputs[1].resource = "payments.aws_db_instance.db"
+resolution.inputs[1].status = "gone"
+resolution.resolved_at = "2026-12-26T12:00:00Z"
+
+--------
+
+ubx-render proposal/v1
+
+proposal        5f8dd6d218dbe6db9a7eb9f7f43ae04faa5f888e4ad58668076d16c122f8f9dc
+stack           payments
+kind            settings
+parent          (none: the first proposal on this stack)
+schema_version  1
+
+This changes no infrastructure. It records the first settings of stack payments. The stack can't get another name after this.
+Approving it is all there is to it: nothing has to be applied. A plan that was made before that and is not approved yet can't be approved any more.
+
+== PROVIDERS THIS LETS IN (3) ==
+
+A provider is a program. ubx downloads it and runs it, on the machine that ubx runs on, and it gets the credentials of that machine.
+ubx has not downloaded or started any of these for this page, so no provider has checked the settings below.
+
++ hashicorp/aws 5.60.0
+    The program terraform-provider-aws 5.60.0 from hashicorp, downloaded from registry.opentofu.org.
+
++ hashicorp/random 3.6.2
+    The program terraform-provider-random 3.6.2 from hashicorp, downloaded from registry.opentofu.org.
+
++ kubernetes 1.4.0
+    The program github.com/Ubiquex/ubx-provider-dynamic, which is ubx's own. These settings do not fix its version.
+    It works from the schema github.com/ubiquex/ubx-schema-kubernetes 1.4.0 from ubiquex.
+
+== SETTINGS ==
+
+known_dependents = ["s3://acme-ledgers/web"]
+providers.kubernetes.kind = "ubx"
+providers.kubernetes.name = "kubernetes"
+providers.kubernetes.source = "ubiquex/kubernetes"
+providers.kubernetes.version = "1.4.0"
+providers["hashicorp/aws"].config.assume_role = [{"role_arn":"arn:aws:iam::123456789012:role/ubx"}]
+providers["hashicorp/aws"].config.region = "eu-west-1"
+providers["hashicorp/aws"].config.secret_key = {"$secret":{"name":"aws_secret_key"}}
+providers["hashicorp/aws"].kind = "terraform"
+providers["hashicorp/aws"].source = "hashicorp/aws"
+providers["hashicorp/aws"].version = "5.60.0"
+providers["hashicorp/random"].kind = "terraform"
+providers["hashicorp/random"].source = "hashicorp/random"
+providers["hashicorp/random"].version = "3.6.2"
+secrets = ["aws_secret_key","db_password"]
+
+A secret is only a name here. Its value is not on this page and not in the ledger.
+
+== THE AUTHOR'S ACCOUNT, NOT CHECKED ==
+
+The author of this proposal wrote everything in this section.
+Nothing here was checked against the change above.
+
+intent.summary = "say what the stack is"
+
+== EVERYTHING ELSE IN THE PROPOSAL ==
+
+cost_delta: not worked out. Nothing priced this change.
+blast_radius.creates = 0
+blast_radius.destroys = 0
+blast_radius.modifies = 0
+resolution.resolved_at = "2026-12-28T12:00:00Z"
+
+--------
+
+ubx-render proposal/v1
+
+proposal        9d6ab2089bee4acda8d1a274cdea72c964b809bb6de1c6aa34265d0a4c75d71d
+stack           payments
+kind            settings
+parent          (none: the first proposal on this stack)
+schema_version  1
+
+This changes no infrastructure. It records a change of the settings of stack payments.
+Approving it is all there is to it: nothing has to be applied. A plan that was made before that and is not approved yet can't be approved any more.
+
+== PROVIDERS THIS LETS IN (2) ==
+
+A provider is a program. ubx downloads it and runs it, on the machine that ubx runs on, and it gets the credentials of that machine.
+ubx has not downloaded or started any of these for this page, so no provider has checked the settings below.
+
++ acme/random 3.6.2
+    The program terraform-provider-random 3.6.2 from acme, downloaded from registry.opentofu.org.
+    It takes the place of hashicorp/random, for the resources that were made with that one too.
+    ubx does not know the publisher acme. That is so for most of them. Make sure that this is the one you want.
+
+~ kubernetes 1.5.0  (before: 1.4.0)
+    The program github.com/Ubiquex/ubx-provider-dynamic, which is ubx's own. These settings do not fix its version.
+    It works from the schema github.com/ubiquex/ubx-schema-kubernetes 1.5.0 from ubiquex.
+
+== SETTINGS ==
+
+k8s_audit.cluster
+  before  (not set)
+  after   "prod"
+
+k8s_audit.region
+  before  (not set)
+  after   "eu-central-1"
+
+providers.kubernetes.version
+  before  "1.4.0"
+  after   "1.5.0"
+
+providers["acme/random"].kind
+  before  (not set)
+  after   "terraform"
+
+providers["acme/random"].source
+  before  (not set)
+  after   "acme/random"
+
+providers["acme/random"].version
+  before  (not set)
+  after   "3.6.2"
+
+providers["hashicorp/aws"].config.assume_role
+  before  [{"role_arn":"arn:aws:iam::123456789012:role/ubx"}]
+  after   (not set)
+
+providers["hashicorp/aws"].config.region
+  before  "eu-west-1"
+  after   "eu-central-1"
+
+providers["hashicorp/random"].kind
+  before  "terraform"
+  after   (not set)
+
+providers["hashicorp/random"].source
+  before  "hashicorp/random"
+  after   (not set)
+
+providers["hashicorp/random"].version
+  before  "3.6.2"
+  after   (not set)
+
+secrets
+  before  ["aws_secret_key","db_password"]
+  after   ["aws_secret_key"]
+
+These stay as they are:
+    known_dependents = ["s3://acme-ledgers/web"]
+    providers.kubernetes.kind = "ubx"
+    providers.kubernetes.name = "kubernetes"
+    providers.kubernetes.source = "ubiquex/kubernetes"
+    providers["hashicorp/aws"].config.secret_key = {"$secret":{"name":"aws_secret_key"}}
+    providers["hashicorp/aws"].kind = "terraform"
+    providers["hashicorp/aws"].source = "hashicorp/aws"
+    providers["hashicorp/aws"].version = "5.60.0"
+
+A secret is only a name here. Its value is not on this page and not in the ledger.
+
+== THE AUTHOR'S ACCOUNT, NOT CHECKED ==
+
+The author of this proposal wrote everything in this section.
+Nothing here was checked against the change above.
+
+intent.summary = "say what the stack is"
+
+== EVERYTHING ELSE IN THE PROPOSAL ==
+
+cost_delta: not worked out. Nothing priced this change.
+blast_radius.creates = 0
+blast_radius.destroys = 0
+blast_radius.modifies = 0
+resolution.resolved_at = "2026-12-28T12:00:00Z"
+
+--------
+
+ubx-render proposal/v1
+
+proposal        9932b9f72a43455d90b6626e3b8164d052afd447207f61e65e8de414ab0c6b3e
+stack           payments
+kind            drift_adopt
+parent          sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd
+schema_version  1
+
+This changes no infrastructure. It records what is there now for 1 resource(s) that somebody changed outside ubx.
+
+== KEEP WHAT IS THERE (1) ==
+
+= keep payments.aws_db_instance.db
+    What is there now wins: the ledger records it. The resource is not touched, and nothing has to be applied.
+    labels["a.b"]: recorded "was", live "c"
+    password: changed. It is sensitive, so no value is shown
+              was set from {"$secret":{"name":"db_password"}}
+    size: recorded 1, live (not set)
+    tags.env: recorded "prod", live "test"
+    tags.owner: recorded (not set), live "me"
+    users: recorded [{"name":"a","password":"(sensitive)"}], live [{"name":"b","password":"(sensitive)"}]. Something sensitive in it changed too
+    The ledger keeps only a fingerprint of a sensitive value that is there now, and knows no secret for it. A later change to this resource may have to set it from a declared secret.
+    The provider returned no value for these sensitive attributes, so nobody knows whether they were changed too. This leaves them as the ledger has them:
+      master_key
+
+== WHO CHANGED IT ==
+
+    Not known: no audit log was read, because the stack's settings do not say where it is (kubernetes)
+
+== THE AUTHOR'S ACCOUNT, NOT CHECKED ==
+
+The author of this proposal wrote everything in this section.
+Nothing here was checked against the change above.
+
+intent.summary = "settle what was changed in the console"
+
+== EVERYTHING ELSE IN THE PROPOSAL ==
+
+cost_delta: not worked out. Nothing priced this change.
+blast_radius.creates = 0
+blast_radius.destroys = 0
+blast_radius.modifies = 0
+resolution.inputs[0].kind = "live_state"
+resolution.inputs[0].lookup.id = "db-1"
+resolution.inputs[0].observed_hash = "sha256:def"
+resolution.inputs[0].resource = "payments.aws_db_instance.db"
+resolution.inputs[1].from = "hashicorp/aws"
+resolution.inputs[1].kind = "reconcile"
+resolution.inputs[1].observed_hash = ""
+resolution.inputs[1].resource = "payments.aws_db_instance.db"
+resolution.inputs[1].status = "keep"
+resolution.inputs[2].from = "master_key"
+resolution.inputs[2].kind = "reconcile_not_known"
+resolution.inputs[2].observed_hash = ""
+resolution.inputs[2].resource = "payments.aws_db_instance.db"
+resolution.resolved_at = "2026-12-26T12:00:00Z"

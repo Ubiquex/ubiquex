@@ -105,7 +105,8 @@ var (
 	// was written (ADR 0009 part 1). Read refuses it.
 	ErrLedgerEntryAltered = errors.New("ledger entry altered after it was written")
 
-	// ErrLedgerEntryNewerFormat means a proposal entry does not hash to
+	// ErrLedgerEntryNewerFormat means that a proposal entry has a version that
+	// a newer ubx gave it, or that it does not hash to
 	// its id and also carries fields this binary does not declare, so the
 	// mismatch may be this binary's, not the entry's. Read refuses it all
 	// the same: an entry that cannot be checked is not used unchecked.
@@ -295,6 +296,9 @@ func (l *Ledger) readUnverified(id string) (*Proposal, []byte, error) {
 	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("read proposal %s: %w", id, err)
+	}
+	if err := checkVersion(b, SchemaVersion, lastProposalVersionBefore, ErrLedgerEntryNewerFormat); err != nil {
+		return nil, nil, fmt.Errorf("proposal %s: %w", id, err)
 	}
 	var p Proposal
 	if err := json.Unmarshal(b, &p); err != nil {

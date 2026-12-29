@@ -108,7 +108,7 @@ func ProbeDestroyHonesty(ctx context.Context, l *core.Ledger, cfg DestroyProbeCo
 	defer shipClient.Close()
 	app := stateReaderAdapter{p: shipClient.Provider, salt: salt, source: cfg.Source}
 
-	rec, err := executor.Ship(shipCtx, l, executor.SingleApplierPool(app, providerConfig), cfg.Source, accepted)
+	rec, err := executor.Ship(shipCtx, l, executor.SingleApplierPool(app, providerConfig), accepted)
 	if err != nil {
 		return nil, fmt.Errorf("destroy probe: ship: %w", err)
 	}

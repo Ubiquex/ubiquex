@@ -45,7 +45,7 @@ func TestShip_CreateWithRedactedValue_Declined_NothingSent(t *testing.T) {
 			config := `{"value":"would-be-created",` + `"` + c.attr + `":` + c.value + `}`
 			p := acceptChange(t, l, "payments", []json.RawMessage{changeCreateJSON(t, addr, config)})
 
-			sealed, err := Ship(context.Background(), l, SingleApplierPool(fake, nil), "", p)
+			sealed, err := Ship(context.Background(), l, SingleApplierPool(fake, nil), p)
 			if err != nil {
 				t.Fatalf("ship: %v", err)
 			}
@@ -111,7 +111,7 @@ func TestShip_ModifyWithRedactedValue_Declined_NothingSent(t *testing.T) {
 				t.Fatalf("accept: %v", err)
 			}
 
-			sealed, err := Ship(context.Background(), l, SingleApplierPool(fake, nil), "", p)
+			sealed, err := Ship(context.Background(), l, SingleApplierPool(fake, nil), p)
 			if err != nil {
 				t.Fatalf("ship: %v", err)
 			}

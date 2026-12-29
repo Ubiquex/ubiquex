@@ -26,7 +26,7 @@ const revertPlanProposal = `{
 	"resolution": {
 		"resolved_at": "2026-07-11T00:00:00Z",
 		"inputs": [
-			{"kind": "live_state", "resource": "s.aws_instance.web", "observed_hash": "sha256:abc"}
+			{"kind": "live_state", "resource": "s.aws_instance.web", "observed_hash": "sha256:abc", "provider": {"source": "hashicorp/aws", "version": "6.60.0"}}
 		]
 	},
 	"cost_delta": {"monthly_usd": 0},
@@ -155,7 +155,7 @@ const driftAdoptProposal = `{
 	"resolution": {
 		"resolved_at": "2026-07-11T00:00:00Z",
 		"inputs": [
-			{"kind": "live_state", "resource": "s.aws_instance.web", "observed_hash": "sha256:abc"}
+			{"kind": "live_state", "resource": "s.aws_instance.web", "observed_hash": "sha256:abc", "provider": {"source": "hashicorp/aws", "version": "6.60.0"}}
 		]
 	},
 	"cost_delta": {"monthly_usd": 0},

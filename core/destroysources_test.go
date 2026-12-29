@@ -20,7 +20,7 @@ func TestDestroyEntrySources_RoundTrip(t *testing.T) {
 		Delta: Delta{Destroys: []DestroyEntry{{
 			Address: Address{Stack: "s", Type: "t", Name: "d"},
 			State:   json.RawMessage(`{"id":"d-1"}`),
-			Sources: []IntentSource{{Kind: "blueprint", Ref: "queue:sha256:ccc"}},
+			Sources: []IntentSource{{Kind: "issue", Ref: "queue:sha256:ccc"}},
 		}}},
 	}
 
@@ -52,7 +52,7 @@ func TestDestroyEntrySources_RoundTrip(t *testing.T) {
 // ledger written before this field existed must verify unchanged, and the
 // canonical bytes the hash is taken over must not gain a key.
 func TestDestroyEntrySources_AbsentIsByteIdentical(t *testing.T) {
-	old := []byte(`{"schema_version":2,"kind":"change","stack":"s",` +
+	old := []byte(`{"schema_version":1,"kind":"change","stack":"s",` +
 		`"intent":{"summary":"x"},` +
 		`"delta":{"destroys":[{"address":{"stack":"s","type":"t","name":"d"},` +
 		`"state":{"id":"d-1"}}]}}`)
@@ -95,7 +95,7 @@ func TestDestroyEntrySources_SortKeyUnaffected(t *testing.T) {
 			}},
 		}
 	}
-	withProv, err := canonicalProposalBytes(mk([]IntentSource{{Kind: "blueprint", Ref: "q:sha256:1"}}))
+	withProv, err := canonicalProposalBytes(mk([]IntentSource{{Kind: "issue", Ref: "q:sha256:1"}}))
 	if err != nil {
 		t.Fatal(err)
 	}

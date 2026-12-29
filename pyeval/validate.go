@@ -1,7 +1,6 @@
 package pyeval
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 
@@ -14,16 +13,8 @@ import (
 // Duplicated rather than shared for the same reasoning provenance.go's
 // own doc comment gives.
 func validateIntentShape(canon []byte) error {
-	// Before the strict decode, so a program still calling the SDK's
-	// blueprint functions hears that blueprints were removed rather than
-	// that the output has an unknown field.
-	if err := resolver.RefuseBlueprintContent(canon); err != nil {
-		return fmt.Errorf("pyeval: %w", err)
-	}
-	dec := json.NewDecoder(bytes.NewReader(canon))
-	dec.DisallowUnknownFields()
-	var doc resolver.IntentFile
-	if err := dec.Decode(&doc); err != nil {
+	doc, err := resolver.ParseIntent(canon)
+	if err != nil {
 		return fmt.Errorf("pyeval: evaluated output does not match ubx:intent/v1's own shape: %w", err)
 	}
 

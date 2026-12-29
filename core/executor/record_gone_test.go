@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"slices"
 	"strings"
 	"testing"
 
@@ -20,36 +19,8 @@ func (w *roleStack) recordAsGone(addr core.Address) *core.Proposal {
 	return w.accept(p)
 }
 
-// recordAsGoneFirst is the same as the ubx before UBI-359 wrote it: only the
-// resolution input says that it destroys nothing. It could not be accepted now.
-func (w *roleStack) recordAsGoneFirst(addr core.Address) *core.Proposal {
-	w.Helper()
-	p := w.resolve(resolver.IntentFile{Destroys: []string{addr.String()}})
-	gone := *p
-	gone.Delta.Destroys = slices.Clone(p.Delta.Destroys)
-	gone.AsReconcile(addr, core.ReconcileGone, "acme/fake", nil)
-	for _, in := range gone.Resolution.Inputs {
-		if in.Kind == "reconcile" {
-			p.Resolution.Inputs = append(p.Resolution.Inputs, in)
-		}
-	}
-	if _, err := core.Accept(w.l, p); !errors.Is(err, core.ErrInvalidProposal) {
-		w.Fatalf("accepted now: %v", err)
-	}
-	id, err := core.Hash(p)
-	if err != nil {
-		w.Fatal(err)
-	}
-	p.ID, p.Status, p.Acceptance = id, core.StatusAccepted, &core.Acceptance{Method: "local", Approvers: []string{"a"}, AcceptedAt: "2026-12-26T12:00:00Z"}
-	if err := w.l.Append(p); err != nil {
-		w.Fatal(err)
-	}
-	return p
-}
-
 // TestShip_RecordGone_NeverDestroys: a resource that is there is left alone,
-// whenever it comes back and whether or not it is as the ledger has it, and
-// also by an entry from before UBI-359.
+// whenever it comes back and whether or not it is as the ledger has it.
 func TestShip_RecordGone_NeverDestroys(t *testing.T) {
 	queue := core.Address{Stack: "payments", Type: "fake_widget", Name: "queue"}
 	for name, setUp := range map[string]func(w *roleStack, id string){
@@ -65,29 +36,27 @@ func TestShip_RecordGone_NeverDestroys(t *testing.T) {
 			}
 		},
 	} {
-		for form, accepted := range map[string]func(*roleStack, core.Address) *core.Proposal{"now": (*roleStack).recordAsGone, "first": (*roleStack).recordAsGoneFirst} {
-			t.Run(name+", "+form, func(t *testing.T) {
-				w := newRoleStack(t)
-				id := w.id(queue)
-				p := accepted(w, queue)
-				setUp(w, id)
-				rec := w.ship(p)
-				ra := resourceIn(t, rec, queue)
-				if st, _ := ra.LastState(); st == core.ResourceApplied || w.h.applies != 0 || w.live(id) == "" {
-					t.Errorf("%s, %d calls: %s", st, w.h.applies, outcomes(ra))
-				}
-				if !strings.HasSuffix(outcomes(ra), OutcomeThere) || len(ra.Errors) == 0 {
-					t.Errorf("%s %+v", outcomes(ra), ra.Errors)
-				}
+		t.Run(name, func(t *testing.T) {
+			w := newRoleStack(t)
+			id := w.id(queue)
+			p := w.recordAsGone(queue)
+			setUp(w, id)
+			rec := w.ship(p)
+			ra := resourceIn(t, rec, queue)
+			if st, _ := ra.LastState(); st == core.ResourceApplied || w.h.applies != 0 || w.live(id) == "" {
+				t.Errorf("%s, %d calls: %s", st, w.h.applies, outcomes(ra))
+			}
+			if !strings.HasSuffix(outcomes(ra), OutcomeThere) || len(ra.Errors) == 0 {
+				t.Errorf("%s %+v", outcomes(ra), ra.Errors)
+			}
 
-				// It is recorded once it is gone, by the same plan.
-				w.h.onRead = nil
-				delete(w.fake.resources, id)
-				if rec := w.ship(p); rec.Summary.Outcome != "applied" || outcomes(resourceIn(t, rec, queue)) != OutcomeAlreadyAbsent {
-					t.Errorf("%+v", rec.Resources[0])
-				}
-			})
-		}
+			// It is recorded once it is gone, by the same plan.
+			w.h.onRead = nil
+			delete(w.fake.resources, id)
+			if rec := w.ship(p); rec.Summary.Outcome != "applied" || outcomes(resourceIn(t, rec, queue)) != OutcomeAlreadyAbsent {
+				t.Errorf("%+v", rec.Resources[0])
+			}
+		})
 	}
 }
 
@@ -104,7 +73,7 @@ func (p namedPool) Get(_ context.Context, source, _ string) (Applier, json.RawMe
 func (p namedPool) Providers() core.StackProviders {
 	stack := core.StackProviders{}
 	for source := range p {
-		stack[source] = core.ProviderRef{Source: source}
+		stack[source] = core.ProviderRef{Source: source, Version: "1.0.0"}
 	}
 	return stack
 }
@@ -121,10 +90,10 @@ func (p askedPool) Get(ctx context.Context, source, version string) (Applier, js
 }
 
 // TestShipRevert_ThroughTheRecordedProvider: a stack can declare several. A
-// drift_revert says which one it was read with, and its version. One from
-// before UBI-381 does not, and what the ledger recorded is used.
+// drift_revert says which one it was read with, and its version.
+// One that does not say it is refused, and nothing starts.
 func TestShipRevert_ThroughTheRecordedProvider(t *testing.T) {
-	for want, through := range map[string]*core.ProviderRef{"acme/fake@": nil, "acme/fake@1.4.0": {Source: "acme/fake", Version: "1.4.0"}} {
+	for want, through := range map[string]*core.ProviderRef{"": nil, "acme/fake@1.0.0": {Source: "acme/fake", Version: "1.0.0"}} {
 		w := newRoleStack(t) // made through acme/fake
 		queue := core.Address{Stack: "payments", Type: "fake_widget", Name: "queue"}
 		id := w.id(queue)
@@ -144,7 +113,13 @@ func TestShipRevert_ThroughTheRecordedProvider(t *testing.T) {
 		p = w.accept(p)
 		other := newFakeApplier()
 		pool := askedPool{namedPool{"acme/other": other, "acme/fake": w.fake}, map[string]bool{}}
-		rec, err := Ship(context.Background(), w.l, pool, "", p)
+		rec, err := Ship(context.Background(), w.l, pool, p)
+		if want == "" {
+			if !errors.Is(err, core.ErrNoProviderNamed) || len(pool.asked) != 0 {
+				t.Errorf("one that says none: %v, asked for %v", err, pool.asked)
+			}
+			continue
+		}
 		if err != nil {
 			t.Fatal(err)
 		}

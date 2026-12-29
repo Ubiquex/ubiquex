@@ -31,13 +31,8 @@ import (
 // promoted proposal (ubiquex-knowledge/docs/engine/schema.md's own "Amendment: promotion
 // evidence").
 //
-// UBI-224 removed the .md/.d2 re-drafting paths this command used to
-// dispatch to (draftFromDoc/draftFromDiagram) along with the
-// markdown/diagram authoring mediums themselves, and refuses to promote a
-// dialogue-sourced proposal outright (promoteDialogueSourceRefusal, below)
-// -- chat's own re-resolution machinery is gone with the medium that
-// produced dialogue sources in the first place. An SDK-sourced proposal
-// (.go/.ts/.py) is the one real re-derivable case left: reuses the exact
+// An SDK-sourced proposal
+// (.go/.ts/.py) is the one real re-derivable case: reuses the exact
 // same pipeline every other SDK entry point already uses, never a second
 // implementation -- loadResolveProviders (resolve.go) for the target's
 // own providers, resolver.Resolve for the re-resolution itself,
@@ -79,11 +74,6 @@ through the real evaluator against the target's own real context (UBI-81: a prog
 legitimately read the target stack's own name/config and draft differently, correctly, per
 target); a CHANGED file is refused outright, since that's new intent, not a promotion.
 
-A proposal whose only re-resolvable source is a captured "ubx chat" dialogue is refused
-outright (UBI-224 removed chat as an authoring medium, along with the re-resolution
-machinery a dialogue-sourced promotion depended on) -- the dialogue capture itself stays
-readable with the why tool of "ubx mcp", just not re-promotable.
-
 --from and --to are two ledgers, each a directory or the address of a remote store. The two
 stacks can have different names: the promoted change is one of the stack that --to is of.
 
@@ -118,15 +108,7 @@ directory for plans, so --out says where the plan goes.`,
 			}
 			defer closeSource()
 
-			// Resolve a prefix before reading. Reading args[0] directly
-			// reported "proposal not found in ledger" for a hash the
-			// ledger does hold, which is worse than a validation error
-			// because it denies the proposal exists.
-			ref, refErr := resolveProposalPrefix(sourceLedger, args[0])
-			if refErr != nil {
-				ref = args[0]
-			}
-			p, err := sourceLedger.Read(ref)
+			p, err := readProposal(sourceLedger, args[0])
 			if err != nil {
 				if errors.Is(err, core.ErrProposalNotFound) {
 					if _, planErr := readPlanFile(sourceAt, args[0]); planErr == nil {
@@ -151,32 +133,18 @@ directory for plans, so --out says where the plan goes.`,
 			defer closeTarget()
 			targetStack := targetCfg.Stack
 
-			var intent *resolver.IntentFile
-			switch authSource.Kind {
-			case core.SourceKindDocument:
-				switch ext := strings.ToLower(filepath.Ext(authSource.Ref)); ext {
-				case ".go", ".ts", ".py":
-					intent, err = promoteSDKSource(ctx, authSource)
-				default:
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("%s's own document source (%q) has an unrecognized extension %q -- expected .go, .ts, or .py", p.ID, authSource.Ref, ext)}
-				}
-			case core.SourceKindDialogue:
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("%s's own authoring source is a captured \"ubx chat\" dialogue (%s) -- chat was removed as an authoring medium, and promote no longer re-resolves a dialogue source. The why tool of \"ubx mcp\" still shows it", p.ID, authSource.Ref)}
+			switch ext := strings.ToLower(filepath.Ext(authSource.Ref)); ext {
+			case ".go", ".ts", ".py":
 			default:
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("%s's own authoring source has an unrecognized kind %q", p.ID, authSource.Kind)}
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("%s's own document source (%q) has an unrecognized extension %q -- expected .go, .ts, or .py", p.ID, authSource.Ref, ext)}
 			}
+			intent, err := promoteSDKSource(ctx, authSource)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: re-resolve %s: %w", authSource.Ref, err)}
 			}
 
-			// UBI-60: SDK/dialogue sources may carry the SOURCE stack's own
-			// baked-in name (an SDK program's own sdk.Stack("...") call is
-			// fixed at authoring time, and a dialogue's converged draft was
-			// captured against the source; unlike draftFromDoc/
-			// draftFromDiagram, neither has a way to name the target stack
-			// as it drafts) -- forced to targetStack here, uniformly,
-			// regardless of which path produced intent, exactly matching
-			// what every other path already produces by construction.
+			// UBI-60: the program can have the SOURCE stack's name baked in
+			// (its own sdk.Stack("...") call), so the target's goes here.
 			intent.Stack = targetStack
 
 			// UBI-60: the same call resolve.go and plan.go make before
@@ -264,27 +232,14 @@ directory for plans, so --out says where the plan goes.`,
 }
 
 // findPromotableSource picks the one intent.sources entry ubx promote
-// might be able to re-derive from: a "document" kind (a .go/.ts/.py file
-// still reachable from disk -- UBI-60 closed the SDK-authored gap, see
-// promoteSDKSource's own doc comment) or a "dialogue" kind (a captured
-// ubx chat session, from before UBI-224 removed chat as an authoring
-// medium -- the caller refuses this kind outright rather than
-// re-resolving it, see newPromoteCmd's own RunE). A "promotion" source
-// itself is never picked (it names a proposal id, not a file --
-// re-promoting an already-promoted proposal re-resolves its own
-// ORIGINAL source again, see ubiquex-knowledge/docs/engine/schema.md's own "Amendment: promotion
-// evidence" for why the chain is walked one hop at a time rather than
-// flattened). "document" is checked first, matching the search order
-// UBI-55 already established (a proposal carrying both would be
-// unusual, but document takes priority the same way it always has).
+// can re-derive from: a "document" kind, a .go/.ts/.py file still reachable from
+// disk (promoteSDKSource). A "promotion" source is never picked. It names a
+// proposal id, not a file: promoting an already promoted proposal resolves its
+// own ORIGINAL source again (ubiquex-knowledge/docs/engine/schema.md, "Amendment:
+// promotion evidence").
 func findPromotableSource(p *core.Proposal) (*core.IntentSource, error) {
 	for i := range p.Intent.Sources {
 		if p.Intent.Sources[i].Kind == core.SourceKindDocument {
-			return &p.Intent.Sources[i], nil
-		}
-	}
-	for i := range p.Intent.Sources {
-		if p.Intent.Sources[i].Kind == core.SourceKindDialogue {
 			return &p.Intent.Sources[i], nil
 		}
 	}
@@ -329,8 +284,6 @@ func promoteSDKSource(ctx context.Context, authSource *core.IntentSource) (*reso
 		return nil, fmt.Errorf("%s has changed since the source proposal was drafted (was %s, now %s) -- promote only re-runs an UNCHANGED program; a changed program is new intent, not a promotion. Draft it fresh instead, e.g. \"ubx plan %s\"", authSource.Ref, authSource.ContentHash, currentHash, authSource.Ref)
 	}
 
-	// The evaluator refuses blueprint content itself, before returning
-	// (resolver.RefuseBlueprintContent).
 	canon, err := evaluateSDKProgram(ctx, authSource.Ref)
 	if err != nil {
 		return nil, err

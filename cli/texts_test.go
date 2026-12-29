@@ -151,12 +151,8 @@ func TestTexts_NameOnlyWhatExists(t *testing.T) {
 // gone, by a text that says what it left behind, and what another program or a
 // stylesheet has.
 var alsoNamed = map[string][]string{
-	"ubx promote":                 {"chat"},
-	"../cli/promote.go":           {"chat"},
-	"../cli/mcp_why_served.go":    {"chat"},
-	"../core/resolver/retired.go": {"blueprint"},
-	"../conformance/registry.go":  {"replicas", "set"}, // kubectl, helm
-	"../approval/loopback.go":     {"fg", "bg", "muted", "line", "warn", "ok"},
+	"../conformance/registry.go": {"replicas", "set"}, // kubectl, helm
+	"../approval/loopback.go":    {"fg", "bg", "muted", "line", "warn", "ok"},
 }
 
 // reallySigned is the code whose texts are about a signature that there is: the
@@ -264,18 +260,15 @@ func TestScan_NoAuditLogForTheProvider(t *testing.T) {
 }
 
 // TestAuditLog_ByProvider: which log is opened, by the source as the settings
-// name it or by the resource type.
+// name it.
 func TestAuditLog_ByProvider(t *testing.T) {
 	cfg := &Config{Providers: map[string]map[string]any{"prod": {"source": "ubiquex/google"}, "watch": {"source": "ubiquex/datadog"}}}
 	for _, tt := range []struct{ source, typ, want string }{
 		{"hashicorp/aws", "aws_sqs_queue", "hashicorp/aws"},
-		{"", "aws_sqs_queue", "hashicorp/aws"},
-		{"", "google_storage_bucket", "hashicorp/google"},
 		{"prod", "google_storage_bucket", "hashicorp/google"},
 		{"hashicorp/helm", "helm_release", "hashicorp/helm"},
 		{"watch", "datadog_monitor", ""},
 		{"hashicorp/random", "random_pet", ""},
-		{"", "fake_widget", ""},
 	} {
 		opened := ""
 		orig := openAuditLog

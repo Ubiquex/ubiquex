@@ -107,35 +107,10 @@ func TestPromote_NoReResolvableSource_Refused(t *testing.T) {
 
 	_, err := runUbx(t, nil, "promote", id, "--from", sourceDir, "--to", targetDir)
 	if err == nil {
-		t.Fatal("expected promote to refuse a proposal with no document/dialogue source")
+		t.Fatal("expected promote to refuse a proposal with no document source")
 	}
 	if !strings.Contains(err.Error(), "no re-resolvable authoring source") {
 		t.Errorf("error = %v, want it to name the missing-source reason", err)
-	}
-}
-
-// TestPromote_DialogueSource_Refused is UBI-224's own required refusal
-// case, replacing the UBI-60 happy-path proof this exact scenario used
-// to be: chat is gone as an authoring medium, and with it the dialogue
-// re-resolution machinery a dialogue-sourced promotion depended on.
-// Nothing here needs a real captured .dlg.json on disk -- the refusal
-// fires on authSource.Kind alone, before promote ever tries to read the
-// referenced file, so a source naming a Ref that doesn't even exist is
-// sufficient to prove it.
-func TestPromote_DialogueSource_Refused(t *testing.T) {
-	sourceDir := t.TempDir()
-	targetDir := promoteTarget(t)
-
-	sourceID := appendAcceptedProposal(t, sourceDir, "payments", []core.IntentSource{
-		{Kind: "dialogue", Ref: "dialogues/does-not-exist.dlg.json", ContentHash: "sha256:deadbeef"},
-	}).ID
-
-	_, err := runUbx(t, nil, "promote", sourceID, "--from", sourceDir, "--to", targetDir)
-	if err == nil {
-		t.Fatal("expected promote to refuse a dialogue-sourced proposal")
-	}
-	if !strings.Contains(err.Error(), "chat was removed as an authoring medium") {
-		t.Errorf("error = %v, want it to name the chat-removed refusal reason", err)
 	}
 }
 

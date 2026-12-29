@@ -74,7 +74,7 @@ func TestShip_ConcurrentIndependentCreates_NoResourceEverLost(t *testing.T) {
 	}
 	p := acceptChange(t, l, "payments", creates)
 
-	sealed, err := Ship(context.Background(), l, SingleApplierPool(fake, nil), "", p)
+	sealed, err := Ship(context.Background(), l, SingleApplierPool(fake, nil), p)
 	if err != nil {
 		t.Fatalf("ship: %v", err)
 	}
@@ -135,7 +135,7 @@ func TestShip_ConcurrentDiamondDependency_NeverStartsAheadOfDependencies(t *test
 	}
 	p := acceptChange(t, l, "platform", creates)
 
-	sealed, err := Ship(context.Background(), l, SingleApplierPool(fake, nil), "", p)
+	sealed, err := Ship(context.Background(), l, SingleApplierPool(fake, nil), p)
 	if err != nil {
 		t.Fatalf("ship: %v", err)
 	}
@@ -214,7 +214,7 @@ func TestShip_ApplyBarrier_DetectsASerialScheduler(t *testing.T) {
 	}
 	p := acceptChange(t, l, "payments", creates)
 
-	sealed, err := Ship(context.Background(), l, SingleApplierPool(fake, nil), "", p)
+	sealed, err := Ship(context.Background(), l, SingleApplierPool(fake, nil), p)
 	if err == nil && sealed.Summary.Outcome == "applied" {
 		t.Fatal("a scheduler pinned to one node at a time satisfied a two-way barrier -- the barrier is not actually measuring overlap")
 	}

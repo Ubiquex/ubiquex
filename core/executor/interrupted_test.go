@@ -76,7 +76,7 @@ func newOneChange(t *testing.T, op string) *oneChange {
 
 func (c *oneChange) ship(opts ...ShipOption) *core.ResourceApply {
 	c.Helper()
-	rec, err := Ship(context.Background(), c.l, c.pool, "", c.p, opts...)
+	rec, err := Ship(context.Background(), c.l, c.pool, c.p, opts...)
 	if err != nil {
 		c.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func (c *oneChange) refused() {
 		c.Fatal(err)
 	}
 	calls := c.h.applies
-	if _, err := Ship(context.Background(), c.l, c.pool, "", c.p); !errors.Is(err, ErrCreateResultUnknown) || !strings.Contains(err.Error(), c.addr.String()) {
+	if _, err := Ship(context.Background(), c.l, c.pool, c.p); !errors.Is(err, ErrCreateResultUnknown) || !strings.Contains(err.Error(), c.addr.String()) {
 		c.Errorf("got %v, want ErrCreateResultUnknown", err)
 	}
 	if after, err := c.l.ApplyAttempts(c.p.ID); err != nil || len(after) != len(attempts) || c.h.applies != calls {
@@ -207,7 +207,7 @@ func TestShipDestroy_GoneAfterTheReadBacksRanOut(t *testing.T) {
 			c.h.readErr = nil
 			ra := c.ship()
 			c.wants(ra, core.ResourceApplied, tt.want)
-			if _, err := Ship(context.Background(), c.l, c.pool, "", c.p); !errors.Is(err, ErrAlreadyApplied) {
+			if _, err := Ship(context.Background(), c.l, c.pool, c.p); !errors.Is(err, ErrAlreadyApplied) {
 				t.Errorf("the change is not finished: %v", err)
 			}
 			if c.h.applies != 1 {
@@ -245,7 +245,7 @@ func TestShip_UnknownCreateNeedsAPerson(t *testing.T) {
 		c.refused()
 		other := c.addr
 		other.Name = "c"
-		if _, err := Ship(context.Background(), c.l, c.pool, "", c.p, CreateAgain(other)); !errors.Is(err, ErrCreateResultUnknown) {
+		if _, err := Ship(context.Background(), c.l, c.pool, c.p, CreateAgain(other)); !errors.Is(err, ErrCreateResultUnknown) {
 			t.Errorf("another resource was named: %v", err)
 		}
 		c.wants(c.ship(CreateAgain(c.addr)), core.ResourceApplied, "")
@@ -382,7 +382,7 @@ func TestShip_RetryThatWasNotSentProvesNothing(t *testing.T) {
 	})
 	fake.scriptCreateFailure("att", &TerminalError{errors.New("role cannot be found")})
 	fake.scriptCreateFailure("att", &NotSentError{context.Canceled})
-	rec, err := Ship(context.Background(), l, SingleApplierPool(fake, nil), "", p)
+	rec, err := Ship(context.Background(), l, SingleApplierPool(fake, nil), p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -532,7 +532,7 @@ func TestShip_AnyCrashCanBeResolved(t *testing.T) {
 				done, adopt := false, false
 				var notThere []core.Address
 				for attempt := 0; attempt < 4 && !done; attempt++ {
-					rec, err := Ship(context.Background(), l, SingleApplierPool(fake, nil), "", p, CreateAgain(notThere...))
+					rec, err := Ship(context.Background(), l, SingleApplierPool(fake, nil), p, CreateAgain(notThere...))
 					if done = errors.Is(err, ErrAlreadyApplied); done {
 						break
 					}

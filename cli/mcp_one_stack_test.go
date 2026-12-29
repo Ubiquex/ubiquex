@@ -344,26 +344,27 @@ func outsidePayments(t *testing.T, root, own, address string) map[string]*core.P
 		}
 		return state, name, lookup
 	}
+	made := &core.ProviderRef{Source: fakeSource, Version: fakeVersion}
 	input := func(kind string, addr core.Address) core.ResolutionInput {
 		state, _, lookup := recorded(addr)
 		hash, err := core.ObservedHash(state)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return core.ResolutionInput{Kind: kind, Resource: addr.String(), ObservedHash: hash, Lookup: lookup}
+		return core.ResolutionInput{Kind: kind, Resource: addr.String(), ObservedHash: hash, Lookup: lookup, Provider: made}
 	}
 	modify := func(addr core.Address) core.Modification {
 		_, name, _ := recorded(addr)
-		return core.Modification{Target: addr, Before: map[string]json.RawMessage{"name": name}, After: map[string]json.RawMessage{"name": json.RawMessage(`"y"`)}}
+		return core.Modification{Target: addr, Before: map[string]json.RawMessage{"name": name}, After: map[string]json.RawMessage{"name": json.RawMessage(`"y"`)}, Provider: made}
 	}
 	revert := func(addr core.Address) core.Modification {
 		m := modify(addr)
-		m.Before, m.After = m.After, m.Before
+		m.Before, m.After, m.Provider = m.After, m.Before, nil
 		return m
 	}
 	destroy := func(addr core.Address) core.DestroyEntry {
 		state, _, _ := recorded(addr)
-		return core.DestroyEntry{Address: addr, State: state}
+		return core.DestroyEntry{Address: addr, State: state, Provider: made}
 	}
 	base := func() *core.Proposal { return stackChange("payments", ledgerHead(t, root), "first") }
 

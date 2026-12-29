@@ -6,19 +6,15 @@ import (
 	"testing"
 )
 
-// restoreProvBlueprintEntry is a create of payments.fake_widget.a in the
-// shape a blueprint call left behind before UBI-320 removed blueprints: a
-// resource-level "blueprint" source carrying the content-addressed ref and,
-// since UBI-282, the declaration. Hand-written, because ubx no longer
-// resolves an intent carrying one. What this test is about is whether
-// restore CARRIES provenance that history recorded, not where it came from.
-const restoreProvBlueprintEntry = `{
-  "schema_version": 2,
+// restoreProvEntry is a create of payments.fake_widget.a whose author said where
+// the resource came from.
+const restoreProvEntry = `{
+  "schema_version": 1,
   "id": "ID",
   "stack": "payments",
   "parent": "",
   "kind": "change",
-  "intent": {"summary": "create a from a blueprint at v1"},
+  "intent": {"summary": "create a at v1"},
   "delta": {
     "creates": [
       {
@@ -26,10 +22,9 @@ const restoreProvBlueprintEntry = `{
         "config": {"name": "widget-a-v1"},
         "provider": {"source": "registry.terraform.io/ubiquex/fake", "version": "0.0.1"},
         "sources": [{
-          "kind": "blueprint",
-          "ref": "ci-platform:sha256:aaa111",
-          "declaration": "oci://ghcr.io/ubx-blueprints/ci-platform:v1",
-          "declared_source": "oci://ghcr.io/ubx-blueprints/ci-platform:v1"
+          "kind": "issue",
+          "ref": "PAY-1",
+          "content_hash": "sha256:aaa111"
         }]
       }
     ]
@@ -73,7 +68,7 @@ type planDocWithSources struct {
 			Sources []struct {
 				Kind        string `json:"kind"`
 				Ref         string `json:"ref"`
-				Declaration string `json:"declaration"`
+				ContentHash string `json:"content_hash"`
 			} `json:"sources"`
 		} `json:"modifies"`
 	} `json:"delta"`
@@ -85,7 +80,7 @@ type planDocWithSources struct {
 // restore rebuilds a target head's config through FoldStateAt and emitted
 // every resource with no sources at all. A restore's modifies go through
 // the resolver, which sets Provider unconditionally, so FoldSources read
-// them as a hand-written re-declaration and CLEARED the blueprint
+// them as a hand-written re-declaration and CLEARED the
 // provenance of every resource a restore touched. Creates lost it the same
 // way, by carrying no sources key.
 //
@@ -98,8 +93,8 @@ func TestRestore_CarriesProvenanceForward(t *testing.T) {
 	ledgerDir := t.TempDir()
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 
-	// The head to restore to: a exists, declared by the blueprint at v1.
-	targetHead := writeHandWrittenEntry(t, ledgerDir, restoreProvBlueprintEntry, "2026-09-14T10:06:00Z", "a")
+	// The head to restore to: a exists, and its source is recorded.
+	targetHead := writeHandWrittenEntry(t, ledgerDir, restoreProvEntry, "2026-09-14T10:06:00Z", "a")
 
 	// Then it moves to v2 by hand, via destroy-and-recreate.
 	resolveAcceptShip(t, dir, ledgerDir, env, restoreProvDestroyIntent, "destroy-a", "--confirm-destroys")
@@ -128,11 +123,8 @@ func TestRestore_CarriesProvenanceForward(t *testing.T) {
 	// The target head's own record, not the recreate's empty one:
 	// provenance is folded from the SAME head the config is, so the two
 	// describe one moment rather than two.
-	if mod.Sources[0].Ref != "ci-platform:sha256:aaa111" {
-		t.Errorf("provenance ref = %q, want the target head's own", mod.Sources[0].Ref)
-	}
-	if mod.Sources[0].Declaration != "oci://ghcr.io/ubx-blueprints/ci-platform:v1" {
-		t.Errorf("declaration = %q, want the target head's, carried forward", mod.Sources[0].Declaration)
+	if got := mod.Sources[0]; got.Kind != "issue" || got.Ref != "PAY-1" || got.ContentHash != "sha256:aaa111" {
+		t.Errorf("provenance = %+v, want the target head's own", got)
 	}
 }
 
@@ -153,7 +145,7 @@ func TestRestore_HandWrittenStaysHandWritten(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read restore plan: %v", err)
 	}
-	if strings.Contains(string(raw), `"sources"`) && strings.Contains(string(raw), `"blueprint"`) {
-		t.Fatalf("a restore of hand-written resources invented blueprint provenance:\n%s", raw)
+	if strings.Count(string(raw), `"sources"`) != 1 {
+		t.Fatalf("a restore of hand-written resources invented provenance:\n%s", raw)
 	}
 }

@@ -55,7 +55,7 @@ func (w *oneAddress) apply(p *core.Proposal) (applied bool, refusal error) {
 		w.fake.createCounter = 0
 	}
 	before := w.both()
-	rec, err := Ship(context.Background(), w.l, SingleApplierPool(w.fake, nil), "", p)
+	rec, err := Ship(context.Background(), w.l, SingleApplierPool(w.fake, nil), p)
 	if errors.Is(err, core.ErrDisagreesWithLedger) {
 		if after := w.both(); after != before {
 			w.Errorf("a refused change moved something: %s, was %s", after, before)

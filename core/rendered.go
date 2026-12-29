@@ -86,11 +86,7 @@ func (l *Ledger) ShownRender(p *Proposal) (render []byte, hidden bool, err error
 	if err != nil || !p.Masked() {
 		return stored, false, err
 	}
-	version, _, _ := strings.Cut(string(stored), "\n")
-	if !knownRenderer(version) {
-		version = RendererVersion
-	}
-	render, err = renderProposalAs(p, version)
+	render, err = RenderProposal(p)
 	return render, true, err
 }
 
@@ -174,12 +170,11 @@ func VerifyLoopbackAcceptance(l *Ledger, p *Proposal) (LoopbackCheck, error) {
 		return LoopbackCheck{LoopbackRenderedHashMismatch,
 			"the stored render hashes to " + got + ", not to its rendered_hash " + want + "; it was altered after storing"}, nil
 	}
-	version, _, _ := strings.Cut(string(stored), "\n")
-	if !knownRenderer(version) {
+	if version, _, _ := strings.Cut(string(stored), "\n"); version != RendererVersion {
 		return LoopbackCheck{LoopbackRendererChanged,
 			fmt.Sprintf("the stored render is intact, but %q produced it, which this binary does not have, so it cannot be reproduced here", version)}, nil
 	}
-	again, err := renderProposalAs(p.InFiles(), version)
+	again, err := RenderProposal(p.InFiles())
 	if err != nil {
 		return LoopbackCheck{LoopbackRerenderDiffers, "the proposal cannot be re-rendered: " + err.Error()}, nil
 	}

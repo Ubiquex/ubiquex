@@ -24,11 +24,11 @@ func TestShip_CreateMadeLiveSinceIsRefused(t *testing.T) {
 			ships, refused = two, one
 		}
 		pool := SingleApplierPool(fake, nil)
-		if rec, err := Ship(context.Background(), l, pool, "", ships); err != nil || rec.Summary.Outcome != "applied" {
+		if rec, err := Ship(context.Background(), l, pool, ships); err != nil || rec.Summary.Outcome != "applied" {
 			t.Fatalf("fixture: %v, %+v", err, rec)
 		}
 		created := fake.createCounter
-		_, err := Ship(context.Background(), l, pool, "", refused)
+		_, err := Ship(context.Background(), l, pool, refused)
 		if !errors.Is(err, core.ErrDisagreesWithLedger) || !strings.Contains(err.Error(), ships.ID) || !strings.Contains(err.Error(), addr.String()) {
 			t.Errorf("got %v, want a refusal naming %s", err, ships.ID)
 		}

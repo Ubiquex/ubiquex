@@ -222,28 +222,6 @@ func TestMCPApply_RefusesEmptyAcceptance(t *testing.T) {
 	g.refused(t, p.ProposalHash, "acceptance method is empty")
 }
 
-// A fabricated acceptance of a removed method. The refusal names the
-// removal in RemovedAcceptanceMethod's own words, and ubx verify still
-// reads the record as history.
-func TestMCPApply_RefusesFabricatedPRMerge(t *testing.T) {
-	g := newApplyGate(t)
-	p, _ := g.approve(t)
-	g.setAcceptance(t, p.ProposalHash, map[string]any{
-		"method":      "pr_merge",
-		"platform":    "github",
-		"merge_sha":   strings.Repeat("1", 40),
-		"pr_number":   7,
-		"approvers":   []any{"someone"},
-		"accepted_at": "2026-12-20T00:00:00Z",
-	})
-	g.refused(t, p.ProposalHash, core.RemovedAcceptanceMethod("pr_merge"), "never executed")
-
-	out, err := runUbx(t, nil, "verify", "--ledger", g.root)
-	if !strings.Contains(out+errText(err), "removed acceptance method") {
-		t.Errorf("ubx verify no longer reports a removed-method record:\n%s\n%v", out, err)
-	}
-}
-
 // Untampered approvals still apply, on both executable methods, and the
 // apply record names the tier.
 func TestMCPApply_LoopbackStillApplies(t *testing.T) {
@@ -303,8 +281,7 @@ func TestMCPApply_DescriptionClaimsAreTested(t *testing.T) {
 		{"every resource it creates, modifies or destroys is in the named stack", "TestMCPApply_ChangeOutsideTheStackIsRefused"},
 		{"nothing it creates is at an address the ledger held as live when the change was planned", "TestMCPApply_RefusesAPlanThatDisagreesWithTheLedger"},
 		{"no create states what the resource is, which only an adoption does", "TestMCPApply_RefusesAPlanThatDisagreesWithTheLedger"},
-		{"never a removed or unknown method", "TestMCPApply_RefusesFabricatedPRMerge"},
-		{"never a removed or unknown method", "TestMCPApply_RefusesUnknownMethod"},
+		{"never another one", "TestMCPApply_RefusesUnknownMethod"},
 		{"the stored page the human was shown still hashes to the acceptance's rendered_hash", "TestMCPApply_RefusesOverwrittenStoredRender"},
 		{"the stored page the human was shown still hashes to the acceptance's rendered_hash", "TestMCPApply_RefusesRewrittenRenderedHash"},
 		{"what the change says is there now agrees with the ledger as it was when the change was planned", "TestMCPApply_RefusesAPlanThatDisagreesWithTheLedger"},

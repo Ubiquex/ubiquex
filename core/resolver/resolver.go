@@ -203,7 +203,7 @@ type ProviderHint struct {
 //
 // Exported (2026-07-18, UBI-43 session 5) for `ubx scan`'s and
 // `ubx scan --all`'s own multi-provider fleet-grouping (cli/scanfleet.go,
-// cli/scanall.go): a legacy/adopted Fleet entry with no recorded provider
+// cli/scanall.go): an adopted Fleet entry with no recorded provider
 // of its own needs its provider inferred fresh by type, the identical
 // mechanism a brand-new resource's own resolve already uses -- one
 // mechanism, reused, not a second one invented in cli/.
@@ -347,10 +347,6 @@ type Override struct {
 // the resolved create node's own "sources" key by resolveOnce, below;
 // Resolve otherwise treats it as data that rides along, the same way
 // DependsOn does.
-//
-// The "blueprint" kind is no longer accepted here: RefuseBlueprintContent
-// refuses a document carrying one before it is decoded. Ledger entries
-// that recorded one still read, because core keeps the kind.
 type ResourceIntent struct {
 	Type      string              `json:"type"`
 	Name      string              `json:"name"`
@@ -1025,7 +1021,7 @@ func keepsProvider(l *core.Ledger, providers []DeclaredProvider, addr core.Addre
 	if err != nil {
 		return fmt.Errorf("resolve %s: %w", addr, err)
 	}
-	if recorded == "" || chosen.Source == "" || recorded == chosen.Source {
+	if recorded == "" || recorded == chosen.Source {
 		return nil
 	}
 	for _, p := range providers {
@@ -1279,6 +1275,7 @@ func resolveOnce(l *core.Ledger, providers []DeclaredProvider, intent *IntentFil
 			Resource:     e.addr.String(),
 			ObservedHash: hash,
 			Lookup:       resolvedLookupBytes,
+			Provider:     e.provider.Ref(),
 		})
 	}
 
@@ -1418,7 +1415,6 @@ func resolveOnce(l *core.Ledger, providers []DeclaredProvider, intent *IntentFil
 		},
 		Status: core.StatusDraft,
 	}
-	p.QuotesKeys()
 	var refs []core.Reference
 	var deps []core.Dependency
 	for _, key := range topoOrder {
@@ -1469,9 +1465,6 @@ func refuseRedactedConfig(addr core.Address, config map[string]interface{}) erro
 	if err != nil {
 		return fmt.Errorf("resolve %s: %w", addr, err)
 	}
-	if core.HoldsUnsettled(raw) {
-		return fmt.Errorf("resolve %s: %w", addr, core.ErrUnsettled)
-	}
 	return redactedError(addr, core.RedactedPaths(raw))
 }
 
@@ -1479,11 +1472,6 @@ func refuseRedactedConfig(addr core.Address, config map[string]interface{}) erro
 // values, keyed by dot-path as core.DiffAttributes gives them. It uses
 // core.RedactedPathsIn, as ship's own decline does.
 func refuseRedactedAfter(addr core.Address, after map[string]json.RawMessage) error {
-	for path, raw := range after {
-		if core.HoldsUnsettled(raw) {
-			return fmt.Errorf("resolve %s: %s: %w", addr, path, core.ErrUnsettled)
-		}
-	}
 	return redactedError(addr, core.RedactedPathsIn(after))
 }
 

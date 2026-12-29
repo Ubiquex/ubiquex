@@ -232,7 +232,7 @@ func (l *Ledger) WithLogin(ref string) string {
 var ErrCredentialsInProposal = errors.New("the proposal has credentials in a ledger address, and accepting it would put them in the ledger for good. Plan the change again: a new plan leaves them out")
 
 // CheckNoCredentials refuses p if a ledger address it would record has
-// credentials in it. A plan made before UBI-340 can. A proposal that is
+// credentials in it. A proposal that a person wrote can. One that is
 // already in the ledger is never checked: it stays as it is.
 func (p *Proposal) CheckNoCredentials() error {
 	check := func(where, ref string) error {

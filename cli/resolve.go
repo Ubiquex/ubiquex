@@ -112,8 +112,6 @@ hash, run "ubx plan --full-hashes" instead: it resolves the same input and print
 			var generated bool
 			switch {
 			case fromCode != "":
-				// The evaluator refuses blueprint content itself, before
-				// returning (resolver.RefuseBlueprintContent).
 				canon, err := evaluateSDKProgram(ctx, fromCode)
 				if err != nil {
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("resolve: %w", err)}
@@ -127,12 +125,11 @@ hash, run "ubx plan --full-hashes" instead: it resolves the same input and print
 				if err != nil {
 					return &ExitCodeError{Code: 2, Err: err}
 				}
-				if err := resolver.RefuseBlueprintContent(data); err != nil {
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("resolve: %s: %w", args[0], err)}
+				written, err := resolver.ParseIntent(data)
+				if err != nil {
+					return &ExitCodeError{Code: 2, Err: fmt.Errorf("resolve: parse intent file %s: %w", args[0], err)}
 				}
-				if err := json.Unmarshal(data, &intent); err != nil {
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("resolve: parse intent file: %w", err)}
-				}
+				intent = *written
 			}
 
 			// UBI-86 Part 2: before Resolve runs, so an override's own
@@ -265,7 +262,7 @@ var fetchDynamicSchema = loadDynamicProviderSchema
 //
 // Real, deliberate choice, not declaredProvidersForInference (the
 // mechanism status/scanall/scanfleet/drift already share for their own
-// legacy/adopted-Fleet-entry inference), flagged here rather than
+// adopted-Fleet-entry inference), flagged here rather than
 // silently reused: that function's own resourceTypeSchemaInspector
 // wraps StateReader.Schema's opaque map[string]any, a real, deliberate
 // stub whose own doc comment says IsComputed/IsSensitive are "always-

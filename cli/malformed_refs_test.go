@@ -149,68 +149,24 @@ func TestPlan_ExamplesOfReferences(t *testing.T) {
 	h.approve(t, h.plan(t, change("both", resources...)).ApprovalURL)
 }
 
-// testdata/ledger_malformed_refs was written by the last ubx that planned a
-// malformed reference as a value, with the fake provider. a and b are created,
-// and b has several: a $ref and a $cross with the address as a string, a
-// $computed like that, and a $ref in a JSON string. Then b is changed and has
-// none. api is what the provider had after that.
-const (
-	malformedCreate = "3e061d4d942c669521d4a136a9fe8d707425f2d2ae95c142a2eba1c51975d6b8"
-	malformedModify = "6292dfd33624c271298a540875db92d314c97ab308f764a6037827987036b11b"
-)
-
-func malformedRefsStack(t *testing.T) *changeHarness {
-	t.Helper()
-	return vaultStackFrom(t, filepath.Join("testdata", "ledger_malformed_refs"))
-}
-
-// TestMalformedRefs_LedgersStillRead: over MCP and in the CLI, and the ledger
-// verifies.
-func TestMalformedRefs_LedgersStillRead(t *testing.T) {
-	h := malformedRefsStack(t)
-	before := snapshot(t, h.root)
-
-	var ids []string
-	for _, e := range h.history(t, obj{}).Entries {
-		if e.Kind == string(core.KindSettings) {
-			continue
-		}
-		if e.Outcome != outcomeApplied {
-			t.Errorf("%s: %+v", e.ID, e)
-		}
-		ids = append(ids, e.ID)
-	}
-	if !slices.Equal(ids, []string{malformedModify, malformedCreate}) {
-		t.Errorf("history: %v", ids)
-	}
-	why, text := whyOf(t, h.root, malformedCreate[:12])
-	if rec := why.Records[0]; len(rec.Changes) != 2 {
-		t.Errorf("why: %+v", rec)
-	}
-	saysAll(t, "why", text, []string{`"payments.fake_vault.a.id"`, `"network.fake_vault.a.id"`})
-	var held stateJSON
-	callToolJSON(t, h.session, "state", obj{"stack": "payments", "address": vaultAddr}, &held)
-	saysAll(t, "ubx verify", ubx(t, "verify", "--ledger", h.root), []string{"3 proposal(s) checked", "chain: intact"})
-
-	if diff := changed(before, snapshot(t, h.root)); len(diff) > 0 {
-		t.Errorf("reading it changed %q", diff)
-	}
-}
-
-// TestMalformedRefs_Restore: a restore to when b had them puts back what b had.
-// It takes them from the ledger, so there is nobody who meant anything else.
+// TestMalformedRefs_Restore: a provider can hold a value that looks like one, and
+// adopting the resource records it. A restore puts it back. It takes it from the
+// ledger, so there is nobody who meant anything else.
 func TestMalformedRefs_Restore(t *testing.T) {
-	h := malformedRefsStack(t)
-	h.restored(t, malformedCreate)
+	h := vaultStack(t)
+	groups, note := obj{"ref": obj{"$ref": "payments.fake_vault.a.id"}, "cross": obj{"$cross": "network.fake_vault.a.id"}}, `{"Resource":{"$ref":"payments.fake_vault.a.id"}}`
+	vaultApplied(t, h, change("add b", vault("create", obj{"note": "one"})))
+	setInAPI(t, "groups", groups)
+	setInAPI(t, "note", note)
+	then := accepted(t, h, scanProposal(t, h))
+	vaultApplied(t, h, change("none of them", vault("modify", obj{"note": "two", "groups": obj{}})))
+	h.restored(t, then)
 	b := inAPI(t)
-	if want := (obj{"ref": obj{"$ref": "payments.fake_vault.a.id"}, "cross": obj{"$cross": "network.fake_vault.a.id"}, "computed": nil}); !reflect.DeepEqual(b["groups"], want) {
-		t.Errorf("groups is %v, want %v", b["groups"], want)
-	}
-	if want := `{"Resource":{"$ref":"payments.fake_vault.a.id"}}`; b["note"] != want {
-		t.Errorf("note is %v, want %s", b["note"], want)
+	if !reflect.DeepEqual(b["groups"], groups) || b["note"] != note {
+		t.Errorf("groups is %v, and note %v", b["groups"], b["note"])
 	}
 	// The same as a change that somebody writes is refused.
-	msg := planError(t, h, change("by hand", vault("modify", obj{"note": b["note"], "groups": b["groups"]})))
+	msg := planError(t, h, change("by hand", vault("modify", obj{"note": note, "groups": groups})))
 	if strings.Count(msg, "malformed reference") != 3 {
 		t.Errorf("the refusal: %s", msg)
 	}

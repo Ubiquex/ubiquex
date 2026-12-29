@@ -80,11 +80,6 @@ func Restore(l *core.Ledger, providers []DeclaredProvider, target *core.Proposal
 		if r.then[e.Address] {
 			continue
 		}
-		state, _, err := l.FoldState(e.Address)
-		if err != nil {
-			return nil, nil, fmt.Errorf("%s: %w", e.Address, err)
-		}
-		r.unsettledIn(e.Address, nil, state)
 		intent.Destroys = append(intent.Destroys, e.Address.String())
 	}
 	sort.Strings(intent.Destroys)
@@ -144,36 +139,17 @@ type restorer struct {
 	needed  []core.Dependency     // the same, for a reason that no attribute shows
 
 	left       []core.ResolutionInput
-	unsettled  []string
 	unsendable []string
 }
 
 func (r *restorer) refused() error {
-	var errs []error
-	if len(r.unsettled) > 0 {
-		sort.Strings(r.unsettled)
-		errs = append(errs, fmt.Errorf("%s: %w. A state from before that has no value to go back to there", strings.Join(r.unsettled, "; "), core.ErrUnsettled))
+	if len(r.unsendable) == 0 {
+		return nil
 	}
-	if len(r.unsendable) > 0 {
-		sort.Strings(r.unsendable)
-		errs = append(errs, fmt.Errorf("%w: %s. The ledger keeps the name of a secret and never a value. "+
-			"Set the attribute from a secret that the stack's settings name, in a change of your own: %s. %s",
-			ErrNotRestorable, strings.Join(r.unsendable, "; "), secretForm(r.options.secrets), DeclaredSecrets(r.options.secrets)))
-	}
-	return errors.Join(errs...)
-}
-
-// unsettledIn notes what the ledger doesn't say of a resource that the
-// restore touches, then or now.
-func (r *restorer) unsettledIn(addr core.Address, then, now json.RawMessage) {
-	for _, side := range []struct {
-		state json.RawMessage
-		when  string
-	}{{then, "was then"}, {now, "is now"}} {
-		for _, path := range core.UnsettledPaths(side.state) {
-			r.unsettled = append(r.unsettled, fmt.Sprintf("%s: %s, as it %s", addr, path, side.when))
-		}
-	}
+	sort.Strings(r.unsendable)
+	return fmt.Errorf("%w: %s. The ledger keeps the name of a secret and never a value. "+
+		"Set the attribute from a secret that the stack's settings name, in a change of your own: %s. %s",
+		ErrNotRestorable, strings.Join(r.unsendable, "; "), secretForm(r.options.secrets), DeclaredSecrets(r.options.secrets))
 }
 
 // restored is one resource that was there then.
@@ -234,7 +210,6 @@ func (r *restorer) workOut(addr core.Address) (*old, *ResourceIntent, error) {
 	} else if err := o.create(); err != nil {
 		return nil, nil, err
 	}
-	r.unsettledIn(addr, then, now)
 	ri.Config, err = json.Marshal(asReferences(o.config))
 	return o, ri, err
 }

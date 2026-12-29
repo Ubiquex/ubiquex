@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/ubiquex/ubiquex/core"
@@ -149,8 +150,7 @@ func renderQuestions(w io.Writer, st *styler, questions []core.Question) {
 //
 // Promotion keeps working because cli/promote.go APPENDS its own
 // {Kind: "promotion"} source to the ones already there rather than
-// replacing them, so a promoted proposal still carries the document or
-// dialogue it was authored from and still shows its summary.
+// replacing them, so a promoted proposal still carries the document it was authored from and still shows its summary.
 func authoredSummary(in core.Intent) string {
 	if !hasAuthoredSource(in) {
 		return ""
@@ -158,26 +158,10 @@ func authoredSummary(in core.Intent) string {
 	return firstParagraph(in.Summary)
 }
 
-// hasAuthoredSource reports whether any of the intent's sources is one a
-// person or the model actually wrote.
-//
-// The machine-derived kinds are the rest of what the codebase writes:
-// live_state (scan), restore, promotion, cloudtrail, gcp_audit,
-// cloudtrail_unattributed, audit_unattributed. Scan, adopt and revert
-// populate no sources at all, so they fall out here too.
-//
-// IntentSource.Kind's own doc comment also lists "manual_edit" and
-// "issue". Neither is written anywhere in the tree today, so neither is
-// listed here: an allow-list should name what exists, and a kind that
-// starts being written can be added alongside the code that writes it.
+// hasAuthoredSource reports whether the intent comes from a program that a
+// person or the model wrote.
 func hasAuthoredSource(in core.Intent) bool {
-	for _, s := range in.Sources {
-		switch s.Kind {
-		case core.SourceKindDocument, core.SourceKindDialogue, core.SourceKindIntentProvider:
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(in.Sources, func(s core.IntentSource) bool { return s.Kind == core.SourceKindDocument })
 }
 
 // firstParagraph returns everything up to the first blank line.

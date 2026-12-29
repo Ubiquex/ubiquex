@@ -9,8 +9,7 @@ import (
 )
 
 // seedLedgerWithSources is seedLedgerWithLookup (destroys_test.go) with
-// provenance on the create node, the shape blueprint.ExpandCalls has
-// produced since 2026-08-05.
+// provenance on the create node.
 func seedLedgerWithSources(t *testing.T, l *core.Ledger, addr core.Address, state, lookup string, sources []core.IntentSource) {
 	t.Helper()
 	node := map[string]interface{}{
@@ -65,7 +64,7 @@ func TestResolve_Destroy_RecoversProvenanceFromTheChain(t *testing.T) {
 	addr := core.Address{Stack: "payments", Type: "aws_vpc", Name: "old"}
 	seedLedgerWithSources(t, l, addr,
 		`{"id":"vpc-999","cidr_block":"10.0.0.0/16"}`, `{"id":"vpc-999"}`,
-		[]core.IntentSource{{Kind: "blueprint", Ref: "network:sha256:abc123"}})
+		[]core.IntentSource{{Kind: "issue", Ref: "network:sha256:abc123"}})
 
 	intent := intentFile("payments")
 	intent.Destroys = []string{"payments.aws_vpc.old"}
@@ -78,8 +77,8 @@ func TestResolve_Destroy_RecoversProvenanceFromTheChain(t *testing.T) {
 		t.Fatalf("destroys = %d, want 1", len(p.Delta.Destroys))
 	}
 	got := p.Delta.Destroys[0].Sources
-	if len(got) != 1 || got[0].Kind != "blueprint" || got[0].Ref != "network:sha256:abc123" {
-		t.Fatalf("destroy provenance = %+v, want the blueprint reference recovered from the chain", got)
+	if len(got) != 1 || got[0].Kind != "issue" || got[0].Ref != "network:sha256:abc123" {
+		t.Fatalf("destroy provenance = %+v, want the source recovered from the chain", got)
 	}
 	if err := core.Validate(p); err != nil {
 		t.Fatalf("a destroy carrying provenance must still validate: %v", err)

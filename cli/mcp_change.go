@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -210,7 +209,6 @@ var planToolDescription = "Propose a change to a served stack. This is the one p
 	"The settings of the stack are not restored: it works with the providers that the stack has now, and if the settings have changed since restore.to, render says so. " +
 	"A restore needs a declared secret for every sensitive attribute it has to set, because the ledger keeps the name it was set from and never the value. " +
 	"If the ledger has no name for all of one, or the stack no longer declares it, the restore is refused and lists every such attribute. The value sent is the one the name has now, which may not be the one it had then. " +
-	"A restore is also refused if the ledger does not say what an attribute of a resource it touches was then, or is now ($unsettled). " +
 	"A value that the provider chose itself, which no change set, is not put back. render and next list the attributes for which that makes a difference. " +
 	"A value that the ledger records as taken from another resource, such as its id, is taken from that resource again if this restore creates it again, and what needs it waits for it. A resource that is still there and had such a value is modified to have the new one. " +
 	"If a value equals one that the provider had made for a resource that is created again, and nothing says where it came from, the old value is sent, or left where it is, and render and next name both resources. " +
@@ -222,7 +220,7 @@ var planToolDescription = "Propose a change to a served stack. This is the one p
 	"action undo has an apply put back what the ledger recorded, which overwrites what somebody changed. Nothing has happened until that apply succeeds. " +
 	"render has a line for each attribute that differs, with the recorded and the live value, and says which of the two wins. A sensitive one is only said to have changed. " +
 	"If nothing differs, it says so, with nothing_to_plan, and makes no plan. " +
-	"undo sets a sensitive attribute again from the declared secret that the ledger recorded for it, with the value the name has now. If the ledger has none, undo is refused and names the attribute. It is also refused where the ledger does not say what to go back to ($unsettled), and keep settles that. " +
+	"undo sets a sensitive attribute again from the declared secret that the ledger recorded for it, with the value the name has now. If the ledger has none, undo is refused and names the attribute. " +
 	"After keep, a sensitive attribute that somebody changed has a fingerprint in the ledger and no declared secret, so a later change to the resource may have to set it. " +
 	"A sensitive attribute that the provider returned no value for is left as the ledger has it, and render and next name it, because nobody knows whether it changed. " +
 	"For a resource that is gone, keep records it as gone. That one does need apply, which looks again, destroys nothing, and is refused if the resource is there. undo is refused for it, and the refusal says how to create it again in two plans. " +
@@ -435,10 +433,7 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 // intentFromTool turns the plan tool's change object into an
 // ubx:intent/v1 document for stack. Unknown fields are refused rather
 // than dropped, so a misspelled key is an error the agent sees and not a
-// silently different change. Blueprint content is refused by name
-// before the strict decode (resolver.RefuseBlueprintContent), so an agent
-// that still sends blueprint_calls hears that blueprints were removed,
-// not that a field is unknown.
+// silently different change.
 //
 // why and history say that a proposal with a restore source was a restore, and
 // that one with a source from an audit log was made by the person in it. So a
@@ -448,13 +443,8 @@ func intentFromTool(raw map[string]any, stack string) (*resolver.IntentFile, err
 	if err != nil {
 		return nil, fmt.Errorf("change: %w", err)
 	}
-	if err := resolver.RefuseBlueprintContent(b); err != nil {
-		return nil, fmt.Errorf("change: %w", err)
-	}
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.DisallowUnknownFields()
-	var intent resolver.IntentFile
-	if err := dec.Decode(&intent); err != nil {
+	intent, err := resolver.ParseIntent(b)
+	if err != nil {
 		return nil, fmt.Errorf("change is not a valid ubx:intent/v1 document: %w", err)
 	}
 	if intent.Intent.Summary != "" {
@@ -484,7 +474,7 @@ func intentFromTool(raw map[string]any, stack string) (*resolver.IntentFile, err
 	if intent.SchemaVersion == 0 {
 		intent.SchemaVersion = 1
 	}
-	return &intent, nil
+	return intent, nil
 }
 
 // --- apply ---
@@ -548,7 +538,7 @@ const applyToolDescription = "Apply a planned change once a human has approved i
 	"every resource it creates, modifies or destroys is in the named stack, and has one entry in the change; " +
 	"nothing it creates is at an address the ledger held as live when the change was planned, or that another proposal has made live since, and nothing it modifies or destroys is something another proposal has changed since, by an apply, an adoption or a drift record; either way the refusal names that proposal; no create states what the resource is, which only an adoption does; " +
 	"every proposal the change builds on, this one included, still hashes to its own id, so none was edited after it was written; " +
-	"the acceptance method is loopback (the approval page) or local (`ubx accept` or `ubx ship`), never a removed or unknown method; " +
+	"the acceptance method is loopback (the approval page) or local (`ubx accept` or `ubx ship`), never another one; " +
 	"for a loopback acceptance, the stored page the human was shown still hashes to the acceptance's rendered_hash; " +
 	"and what the change says is there now agrees with the ledger as it was when the change was planned. " +
 	"For each resource it modifies or destroys, that is the lookup that finds it, its observed_hash, the before values of a modify or the state of a destroy, and its provider source, " +
@@ -558,7 +548,7 @@ const applyToolDescription = "Apply a planned change once a human has approved i
 	"That goes only for what this change has not applied yet, and a change to another attribute does not matter. " +
 	"The stack's settings are read again once no other apply of the stack can run, and stay as they are until this one ends. They still have to have each provider in the version that the change was planned with, and one of ubx's own with the same source. If not, the refusal names both versions, and says to plan again or to go back to the old one. " +
 	"A settings proposal took effect when it was approved: apply does nothing for it, and note says whether its settings are in effect. " +
-	"A change that an older ubx planned without a version is not refused for that. " +
+	"A change that names no provider or no version is refused too. " +
 	"For a drift_revert, a change that puts back what the ledger recorded, it is the lookup and the values it puts back; its before values are what a scan read, and are not checked against the ledger. " +
 	"That one is refused if the resource has changed again since it was planned, and the refusal says to plan again. " +
 	"A drift_adopt, which reconcile makes for keep, took effect when it was approved: apply does nothing for it and says so. One that records a resource as gone is refused if the resource is there. " +
@@ -732,7 +722,7 @@ func applyProposal(ctx context.Context, served *servedStack, ledger *core.Ledger
 	}
 	defer pool.Close()
 
-	sealed, err := executor.Ship(ctx, ledger, pool, "", p, secrets.option(ctx))
+	sealed, err := executor.Ship(ctx, ledger, pool, p, secrets.option(ctx))
 	if errors.Is(err, executor.ErrAlreadyApplied) {
 		attempts, aerr := ledger.ApplyAttempts(p.ID)
 		if aerr != nil {

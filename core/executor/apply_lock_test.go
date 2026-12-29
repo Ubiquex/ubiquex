@@ -29,7 +29,7 @@ func TestShip_OneApplyAtATime(t *testing.T) {
 	c.h.onApply = func(string) { close(creating); <-finish }
 	first := make(chan error, 1)
 	go func() {
-		_, err := Ship(context.Background(), c.l, c.pool, "", c.p)
+		_, err := Ship(context.Background(), c.l, c.pool, c.p)
 		first <- err
 	}()
 	<-creating
@@ -37,7 +37,7 @@ func TestShip_OneApplyAtATime(t *testing.T) {
 	// A second process has a ledger and a provider of its own.
 	second := newFakeApplier()
 	for name, p := range map[string]*core.Proposal{"the same change": c.p, "another": other} {
-		if _, err := Ship(context.Background(), core.Open(c.l.Dir()), SingleApplierPool(second, nil), "", p); !errors.Is(err, core.ErrApplyRunning) {
+		if _, err := Ship(context.Background(), core.Open(c.l.Dir()), SingleApplierPool(second, nil), p); !errors.Is(err, core.ErrApplyRunning) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -55,10 +55,10 @@ func TestShip_OneApplyAtATime(t *testing.T) {
 	if err := <-first; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Ship(context.Background(), c.l, SingleApplierPool(second, nil), "", c.p); !errors.Is(err, ErrAlreadyApplied) {
+	if _, err := Ship(context.Background(), c.l, SingleApplierPool(second, nil), c.p); !errors.Is(err, ErrAlreadyApplied) {
 		t.Errorf("the same change, afterwards: %v", err)
 	}
-	if _, err := Ship(context.Background(), c.l, SingleApplierPool(second, nil), "", other); !errors.Is(err, core.ErrDisagreesWithLedger) {
+	if _, err := Ship(context.Background(), c.l, SingleApplierPool(second, nil), other); !errors.Is(err, core.ErrDisagreesWithLedger) {
 		t.Errorf("another, afterwards: %v", err)
 	}
 }
@@ -73,7 +73,7 @@ func TestShip_ChecksWithTheLockHeld(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.ship()
-	if _, err := Ship(context.Background(), view, c.pool, "", other); !errors.Is(err, core.ErrDisagreesWithLedger) {
+	if _, err := Ship(context.Background(), view, c.pool, other); !errors.Is(err, core.ErrDisagreesWithLedger) {
 		t.Errorf("got %v", err)
 	}
 }

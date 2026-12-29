@@ -29,7 +29,7 @@ import (
 // because it was never about the projection. It sat behind --md only
 // because it grew out of the markdown medium, and it now stands on its
 // own flags. An override targets the stack's own resources
-// (resolver.ApplyOverrides), so it outlived blueprints (ADR 0008).
+// (resolver.ApplyOverrides).
 func newRenderCmd() *cobra.Command {
 	var (
 		ledgerFlag    string

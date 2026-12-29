@@ -56,7 +56,7 @@ func (l *Ledger) UnchangedNotKnown(read *Observation, mod Modification) ([]Uncha
 			u.Approved = sameJSON(use.Reference, mod.UnchangedSecrets[at])
 		} else {
 			var err error
-			if u.SetByChange, err = l.setByChange(chain, fold.Modifies, mod.Target, at); err != nil {
+			if u.SetByChange, err = l.setByChange(chain, mod.Target, at); err != nil {
 				return nil, err
 			}
 		}
@@ -90,8 +90,8 @@ func completeReference(ref json.RawMessage) bool {
 
 // setByChange reports whether what addr has at path came from an applied
 // change, as of chain. Which element of a list path is in is not looked at:
-// what one element was set to, another could be. modifies is the fold's.
-func (l *Ledger) setByChange(chain []*Proposal, modifies map[string]settledModify, addr Address, path string) (set bool, err error) {
+// what one element was set to, another could be.
+func (l *Ledger) setByChange(chain []*Proposal, addr Address, path string) (set bool, err error) {
 	shape := pathShape(path)
 	holds := func(at string, raw json.RawMessage) (bool, error) {
 		v, err := decodeAny(raw)
@@ -142,7 +142,7 @@ func (l *Ledger) setByChange(chain []*Proposal, modifies map[string]settledModif
 		if p.Kind != KindChange {
 			continue // records what somebody else did
 		}
-		if mod, ok := modifies[p.ID]; ok && (touches(mod.Before, path) || touches(mod.After, path)) {
+		if mod := p.modifyOf(addr); mod != nil && (touches(mod.Before, path) || touches(mod.After, path)) {
 			_, applied, err := l.shippedModifyFold(p.ID, addr)
 			if err != nil {
 				return false, err

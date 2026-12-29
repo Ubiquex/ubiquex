@@ -366,7 +366,7 @@ func TestSecrets_ValueIsReadAtApply(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	if _, err := executor.Ship(t.Context(), ledger, pool, "", p, executor.ReadSecrets(func(names []string) error {
+	if _, err := executor.Ship(t.Context(), ledger, pool, p, executor.ReadSecrets(func(names []string) error {
 		reads++
 		if !slices.Equal(names, []string{"db_password", "other"}) {
 			t.Errorf("reads %v", names)
@@ -375,7 +375,7 @@ func TestSecrets_ValueIsReadAtApply(t *testing.T) {
 	})); err != nil || reads != 1 {
 		t.Errorf("read %d times, %v", reads, err)
 	}
-	if _, err := executor.Ship(t.Context(), ledger, pool, "", p); err == nil {
+	if _, err := executor.Ship(t.Context(), ledger, pool, p); err == nil {
 		t.Error("applied again")
 	}
 }
@@ -566,7 +566,7 @@ func TestCLI_SecretsBeforeApproval(t *testing.T) {
 	} {
 		bad := p
 		bad.ID = ""
-		bad.Delta.Creates = []json.RawMessage{json.RawMessage(`{"stack":"payments","type":"fake_widget","name":"b","config":{"name":"widget-b","password":` + c.ref + `}}`)}
+		bad.Delta.Creates = []json.RawMessage{json.RawMessage(`{"stack":"payments","type":"fake_widget","name":"b","config":{"name":"widget-b","password":` + c.ref + `},"provider":{"source":"` + fakeSource + `","version":"` + fakeVersion + `"}}`)}
 		data, _ := json.Marshal(bad)
 		badFile := filepath.Join(t.TempDir(), "bad.json")
 		writeFile(t, badFile, string(data))

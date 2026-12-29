@@ -179,22 +179,3 @@ func localApprover() string {
 	}
 	return "unknown"
 }
-
-// RemovedAcceptanceMethod says what an acceptance method that no longer
-// exists was, or "" for one that does.
-//
-// pr_merge and pr_review were removed in UBI-300, with the pull-request
-// workflow that produced them. Records already written with them are
-// history and stay readable: their fields are still on Acceptance, the
-// chain they sit in still verifies, and the why tool and ubx verify still show
-// them. Nothing can re-derive them any more, so they are reported as from
-// a removed method rather than as verified or failed.
-func RemovedAcceptanceMethod(method string) string {
-	switch method {
-	case "pr_merge":
-		return "pr_merge, approval derived from a merged pull request: a removed acceptance method (UBI-300), recorded as history and no longer re-verifiable"
-	case "pr_review":
-		return "pr_review, approval derived from a pull request review: a removed acceptance method (UBI-300), recorded as history and no longer re-verifiable"
-	}
-	return ""
-}

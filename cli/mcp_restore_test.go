@@ -646,53 +646,6 @@ func TestPlanRestore_NotReturned(t *testing.T) {
 	})
 }
 
-// TestPlanRestore_UnsettledIsRefused: what the ledger does not say, then or
-// now, of a resource that the restore touches.
-func TestPlanRestore_UnsettledIsRefused(t *testing.T) {
-	h := oldStack(t)
-	chain, err := core.Open(h.root).Chain()
-	if err != nil {
-		t.Fatal(err)
-	}
-	refused := 0
-	for _, p := range chain {
-		res := callTool(t, h.session, "plan", restoreArgs(p.ID))
-		msg := toolTextContent(t, res)
-		if strings.Contains(msg, "$unsettled") {
-			t.Errorf("back to %s: the marker is taken for a value:\n%s", p.Intent.Summary, msg)
-		}
-		if res.IsError {
-			refused++
-			saysAll(t, p.Intent.Summary, msg, []string{oldAddr("beside") + `: keyed["x.y"], as it is now`, "the ledger does not say what is there", "`plan` with `reconcile`", "`ubx scan --propose adopt`"})
-		}
-	}
-	if refused == 0 || refused == len(chain) {
-		t.Errorf("%d of %d were refused", refused, len(chain))
-	}
-	// Adopting what is there settles it from now on. What was there then
-	// stays unknown.
-	unknown := chain[len(chain)-1].ID
-	adopts, out, err := scanOld(t, h, "beside", "adopt")
-	if err != nil && adopts == nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	adopted := accepted(t, h, adopts)
-	saysAll(t, "back to before the adoption", h.restoreError(t, unknown), []string{oldAddr("beside") + `: keyed["x.y"], as it was then`})
-	vaultApplied(t, h, change("the note", obj{"type": "fake_vault", "name": "beside", "op": "modify", "config": withNote(t, h, "beside", "changed")}))
-	if p := h.planRestore(t, adopted); radius(p) != [3]int64{0, 1, 0} {
-		t.Errorf("back to the adoption: %s", p.Render)
-	}
-}
-
-// withNote is the config of what the provider has, with another note.
-func withNote(t *testing.T, h *changeHarness, name, note string) obj {
-	t.Helper()
-	held := inAPIAs(t, name)
-	maps.DeleteFunc(held, func(k string, v any) bool { return v == nil || k == "id" || k == "password" })
-	held["note"] = note
-	return held
-}
-
 // TestPlanRestore_ReadsNoLiveState: the provider is asked for its schema only.
 func TestPlanRestore_ReadsNoLiveState(t *testing.T) {
 	h := vaultStack(t)

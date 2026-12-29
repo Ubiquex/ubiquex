@@ -36,13 +36,15 @@ var ErrInvalidProposal = errors.New("invalid proposal")
 //     (CheckOwnStack), and has one entry that says one thing
 //     (CheckEntries);
 //   - every path of an attribute has one reading (validatePaths);
-//   - a destroy that only records a resource as gone says so to an older ubx
-//     too (checkOnlyIfGone).
+//   - its version is the one that this ubx reads (SchemaVersion).
 //
 // Accept calls Validate before hashing: a proposal that fails validation
 // must never make it into the ledger, and shouldn't spend a hash on
 // content already known to violate these rules.
 func Validate(p *Proposal) error {
+	if p.SchemaVersion != SchemaVersion {
+		return fmt.Errorf("%w: its schema_version is %d, and this ubx writes %d. Plan the change again", ErrInvalidProposal, p.SchemaVersion, SchemaVersion)
+	}
 	if err := validateModifiesHaveResolutionInputs(p); err != nil {
 		return fmt.Errorf("%w: %v", ErrInvalidProposal, err)
 	}
@@ -67,30 +69,19 @@ func Validate(p *Proposal) error {
 	if err := validatePaths(p); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidProposal, err)
 	}
-	if err := p.checkOnlyIfGone(); err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalidProposal, err)
-	}
 	return nil
 }
 
-// validatePaths refuses a path that is not written the one way it can be, and
-// a modify that has a quoted key and does not say so to an older ubx.
+// validatePaths refuses a path that is not written the one way it can be.
 func validatePaths(p *Proposal) error {
 	for i := range p.Delta.Modifies {
 		mod := &p.Delta.Modifies[i]
-		quotes := false
-		if p.SchemaVersion >= onePathReading {
-			for _, path := range mod.paths() {
-				if as, err := attrpath.Canonical(path); err != nil {
-					return fmt.Errorf("delta.modifies entry for %q: %w", mod.Target, err)
-				} else if as != path {
-					return fmt.Errorf("delta.modifies entry for %q: %s has to be written %s", mod.Target, path, as)
-				}
+		for _, path := range mod.paths() {
+			if as, err := attrpath.Canonical(path); err != nil {
+				return fmt.Errorf("delta.modifies entry for %q: %w", mod.Target, err)
+			} else if as != path {
+				return fmt.Errorf("delta.modifies entry for %q: %s has to be written %s", mod.Target, path, as)
 			}
-			quotes = mod.quotesKeys()
-		}
-		if mod.QuotedKeys != quotes {
-			return fmt.Errorf("delta.modifies entry for %q: quoted_keys is %v, and has to be %v", mod.Target, mod.QuotedKeys, quotes)
 		}
 	}
 	return nil
@@ -182,6 +173,9 @@ func validateKind(p *Proposal) error {
 		if err := validateChange(p); err != nil {
 			return err
 		}
+	case KindSettings: // validateSettings
+	default:
+		return fmt.Errorf("there is no kind %q of proposal", p.Kind)
 	}
 	return nil
 }

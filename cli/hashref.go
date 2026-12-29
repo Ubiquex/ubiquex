@@ -87,6 +87,18 @@ func resolveProposalPrefix(ledger *core.Ledger, ref string) (string, error) {
 	}
 }
 
+// readProposal is the proposal of ledger that ref names, in full or by a prefix.
+func readProposal(ledger *core.Ledger, ref string) (*core.Proposal, error) {
+	full, err := resolveProposalPrefix(ledger, ref)
+	switch {
+	case err == nil:
+		ref = full
+	case len(ref) != 64 && !errors.Is(err, ErrRefNotFound):
+		return nil, err
+	}
+	return ledger.Read(ref)
+}
+
 // isHexRef reports whether ref could be a hash or a prefix of one.
 // Anything with another character in it is something else: a resource
 // address, or a mistake.

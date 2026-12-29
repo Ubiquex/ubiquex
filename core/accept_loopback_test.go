@@ -229,8 +229,8 @@ func TestStageRender_IdempotentAndCreateOnly(t *testing.T) {
 // exact shape written before UBI-294 (no rendered_hash key at all) reads,
 // verifies, and keeps its meaning.
 func TestLedger_ReadsEntryWrittenBeforeRenderedHash(t *testing.T) {
-	const preChange = `{"schema_version":2,"id":"ID","stack":"payments","parent":"","kind":"change",` +
-		`"intent":{"summary":"postgres for payments","sources":[{"kind":"dialogue","ref":"d-99f2","content_hash":"sha256:abc"}]},` +
+	const preChange = `{"schema_version":1,"id":"ID","stack":"payments","parent":"","kind":"change",` +
+		`"intent":{"summary":"postgres for payments","sources":[{"kind":"document","ref":"d-99f2","content_hash":"sha256:abc"}]},` +
 		`"delta":{"creates":[{"stack":"payments","type":"aws_db_instance","name":"payments-db","config":{"engine":"postgres"}}]},` +
 		`"resolution":{"resolved_at":"2026-07-10T00:00:00Z"},"cost_delta":{"monthly_usd":59},` +
 		`"blast_radius":{"creates":1,"modifies":0,"destroys":0},` +
@@ -311,57 +311,33 @@ func assertHeadEmpty(t *testing.T, l *Ledger) {
 	}
 }
 
-// TestVerifyLoopbackAcceptance_AnOlderRenderStillVerifies: an approval
-// recorded before the render changed is checked by the rules its own bytes
-// name, so it still verifies, and a proposal that is not what those bytes
-// show still fails (UBI-349).
-func TestVerifyLoopbackAcceptance_AnOlderRenderStillVerifies(t *testing.T) {
+// TestVerifyLoopbackAcceptance_ByTheVersionOfThePage: the first line of the
+// stored bytes says which rules made them. Bytes that are not what those rules
+// make of the proposal fail, and bytes of rules that this ubx does not have are
+// not checked and don't fail (UBI-349).
+func TestVerifyLoopbackAcceptance_ByTheVersionOfThePage(t *testing.T) {
 	l := Open(t.TempDir())
-	approvedAs := func(rendered []byte) *Proposal {
-		t.Helper()
-		h := HashRendered(rendered)
-		if err := l.store.WriteRenderedIfAbsent(context.Background(), h, rendered); err != nil {
-			t.Fatal(err)
-		}
-		p := renderFixture()
-		p.Acceptance = &Acceptance{Method: MethodLoopback, Approvers: []string{LoopbackApprover}, RenderedHash: h}
-		return p
+	page := mustRender(t, renderFixture())
+	newer := bytes.Replace(page, []byte(RendererVersion), []byte("ubx-render proposal/v2"), 1)
+	altered := bytes.Replace(page, []byte(`"redis"`), []byte(`"memcached"`), 1)
+	if bytes.Equal(page, altered) || bytes.Equal(page, newer) {
+		t.Fatal("fixture: nothing was changed")
 	}
-	v1, err := renderProposalAs(renderFixture(), rendererV1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if bytes.Equal(v1, mustRender(t, renderFixture())) {
-		t.Fatal("fixture: v1 and the current render are the same")
-	}
-	v2, err := renderProposalAs(renderFixture(), rendererV2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	v3, err := renderProposalAs(renderFixture(), rendererV3)
-	if err != nil {
-		t.Fatal(err)
-	}
-	v4, err := renderProposalAs(renderFixture(), rendererV4)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// What someone would have to do to pass a v1 page off as this version's.
-	relabelled := bytes.Replace(v1, []byte(rendererV1), []byte(RendererVersion), 1)
-	altered := bytes.Replace(v1, []byte(`"redis"`), []byte(`"memcached"`), 1)
 	for what, c := range map[string]struct {
 		rendered []byte
 		want     string
 	}{
-		"v1":                 {v1, LoopbackVerified},
-		"v2":                 {v2, LoopbackVerified},
-		"v3":                 {v3, LoopbackVerified},
-		"v4":                 {v4, LoopbackVerified},
-		"v1, called current": {relabelled, LoopbackRerenderDiffers},
-		"v1, altered":        {altered, LoopbackRerenderDiffers},
-		"a version unknown":  {[]byte("ubx-render proposal/v0\n"), LoopbackRendererChanged},
+		"as it is":           {page, LoopbackVerified},
+		"altered":            {altered, LoopbackRerenderDiffers},
+		"of another version": {newer, LoopbackRendererChanged},
 	} {
-		check, err := VerifyLoopbackAcceptance(l, approvedAs(c.rendered))
+		h := HashRendered(c.rendered)
+		if err := l.store.WriteRenderedIfAbsent(context.Background(), h, c.rendered); err != nil {
+			t.Fatal(err)
+		}
+		p := renderFixture()
+		p.Acceptance = &Acceptance{Method: MethodLoopback, Approvers: []string{LoopbackApprover}, RenderedHash: h}
+		check, err := VerifyLoopbackAcceptance(l, p)
 		if err != nil || check.Outcome != c.want {
 			t.Errorf("%s: %+v, %v; want %s", what, check, err, c.want)
 		}

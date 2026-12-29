@@ -30,8 +30,6 @@ func TestCheckExecutable_MethodTable(t *testing.T) {
 		{"loopback, no rendered_hash", &Acceptance{Method: MethodLoopback}, "", "carries no rendered_hash"},
 		{"loopback, malformed rendered_hash", &Acceptance{Method: MethodLoopback, RenderedHash: "abc"}, "", "is not a 64-character hash"},
 		{"loopback, render missing", &Acceptance{Method: MethodLoopback, RenderedHash: strings.Repeat("0", 64)}, "", "no such render is stored"},
-		{"pr_merge", &Acceptance{Method: "pr_merge"}, "", RemovedAcceptanceMethod("pr_merge")},
-		{"pr_review", &Acceptance{Method: "pr_review"}, "", RemovedAcceptanceMethod("pr_review")},
 		{"unknown", &Acceptance{Method: "crypto"}, "", `acceptance method is "crypto"`},
 		{"empty", &Acceptance{}, "", "acceptance method is empty"},
 		{"nil", nil, "", "has no acceptance"},

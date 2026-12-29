@@ -174,23 +174,6 @@ func TestRestoreTarget_WhatBecameOfIt(t *testing.T) {
 	}
 }
 
-// TestRender_OnlyV7SaysRestore: an approval that was given with an earlier
-// renderer is checked with that one, so its text can't change.
-func TestRender_OnlyV7SaysRestore(t *testing.T) {
-	p := sampleProposal()
-	p.Intent.Sources = []IntentSource{{Kind: IntentSourceRestore, Ref: strings.Repeat("ab", 32)}}
-	p.Resolution.Inputs = append(p.Resolution.Inputs, ResolutionInput{Kind: inputKindRestoreTarget, From: strings.Repeat("ab", 32), Status: effectNone})
-	for version, says := range map[string]bool{rendererV1: false, rendererV2: false, rendererV3: false, rendererV4: false, rendererV5: false, rendererV6: false, rendererV7: true} {
-		out, err := renderProposalAs(p, version)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if strings.Contains(string(out), "It is a restore") != says {
-			t.Errorf("%s:\n%s", version, out)
-		}
-	}
-}
-
 // TestSetByChangeAt: a value from an adoption or from the provider is not one
 // that a change set, and ChangedSince counts applied changes only.
 func TestSetByChangeAt(t *testing.T) {

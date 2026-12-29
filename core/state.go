@@ -82,9 +82,9 @@ func createNodeAddress(raw json.RawMessage) (addr Address, ok bool) {
 
 // createNodeProvider decodes a change-proposal create node's own
 // "provider" key (ubiquex-knowledge/docs/engine/schema.md's "Amendment: the provider field
-// returns", UBI-43) -- nil, not an error, for a create node predating
-// that amendment (the field is additive) or a raw value that doesn't
-// decode into the expected {source, version} shape at all. Mirrors
+// returns", UBI-43) -- nil, not an error, for an adoption's node, which
+// has none, or a raw value that doesn't decode into the expected
+// {source, version} shape at all. Mirrors
 // createNodeAddress's own permissive, never-erroring decode style: a
 // node this can't make sense of contributes no provider information,
 // same as one that was never resolver-produced at all.
@@ -354,11 +354,7 @@ type foldResult struct {
 	// CreatedBy is the applied create or the adoption that put the live
 	// resource there.
 	CreatedBy *Proposal
-	// SourcesFrom is the proposal whose entry Sources was read from. It
-	// differs from LastContributor when a later entry moved state without
-	// restating the declaration (a drift record; see restatesDeclaration).
-	SourcesFrom *Proposal
-	Found       bool
+	Found     bool
 	// ProviderSource is the provider source of the last applied create or
 	// modify that names one, "" if there is none: a resource that was only
 	// adopted, or last changed before proposals recorded it.
@@ -366,17 +362,10 @@ type foldResult struct {
 	// Secrets is what SecretReferences returns, each with the fingerprint of
 	// what was last sent from it.
 	Secrets map[string]SecretUse
-	// Modifies is each modify of the address, by the id of its proposal, with
-	// its paths as attrpath writes them, whether it counts or not.
-	Modifies map[string]settledModify
 
 	// takenAway is what applied changes took away that had a fingerprint in
 	// it, each in the objects it was in.
 	takenAway []map[string]any
-
-	// then is the state as every ubx up to UBI-357 folded it, or nil if that
-	// is State. It is what their proposals were planned on.
-	then map[string]any
 
 	// refs is what References is made of.
 	refs trackedRefs
@@ -424,8 +413,8 @@ func (l *Ledger) LastContributor(addr Address) (*Proposal, bool, error) {
 // found follows FoldState's own: false means the ledger does not currently
 // carry this address at all. A found resource with nil sources is a
 // different and ordinary answer, meaning nothing in a declaration claims
-// it: hand-written, never blueprint-produced, or produced by one and since
-// re-declared by hand.
+// it: its author said nothing of where it came from, or a later change re-stated it
+// without saying so.
 func (l *Ledger) FoldSources(addr Address) (sources []IntentSource, found bool, err error) {
 	chain, err := l.Chain()
 	if err != nil {
@@ -444,7 +433,7 @@ func (l *Ledger) FoldSources(addr Address) (sources []IntentSource, found bool, 
 // Losing it is not hypothetical. Until this existed, restore emitted every
 // reconstructed resource with no sources at all. A restore's modifies go
 // through the resolver, which sets Provider unconditionally, so the fold
-// read them as a hand-written re-declaration and CLEARED the blueprint
+// read them as a hand-written re-declaration and CLEARED the
 // provenance of every resource a restore touched. Its creates dropped it
 // the same way, by carrying no sources key.
 //
@@ -458,20 +447,6 @@ func (l *Ledger) FoldSourcesAt(headID string, addr Address) (sources []IntentSou
 	}
 	r, ferr := l.foldStateOverChain(chain, addr)
 	return r.Sources, r.Found, ferr
-}
-
-// SourcesOriginAt is FoldSourcesAt that also names the proposal whose
-// entry the sources were read from, for a reader that has to say where a
-// carried-forward source came from (UBI-307: why, on a restore entry).
-// The same walk as FoldSourcesAt, so the two cannot disagree. from is nil
-// when found is false.
-func (l *Ledger) SourcesOriginAt(headID string, addr Address) (sources []IntentSource, from *Proposal, found bool, err error) {
-	chain, err := l.ChainFrom(headID)
-	if err != nil {
-		return nil, nil, false, fmt.Errorf("fold sources: %w", err)
-	}
-	r, ferr := l.foldStateOverChain(chain, addr)
-	return r.Sources, r.SourcesFrom, r.Found, ferr
 }
 
 // FoldStateAt is FoldState's own real implementation, generalized to fold
@@ -499,9 +474,9 @@ func (l *Ledger) FoldStateAt(headID string, addr Address) (state json.RawMessage
 //
 // The distinction is real and the fold depends on it. core/scan.go's own
 // drift_adopt says "the cloud changed, record it"; it does not say "this
-// resource is no longer blueprint-managed". A fold that took provenance
+// resource is no longer from there". A fold that took provenance
 // from the last state-contributing operation regardless would erase a
-// blueprint reference every time a resource drifted and was adopted. A
+// source every time a resource drifted and was adopted. A
 // hand-written modify is the opposite case and must clear it: re-stating a
 // declaration to nothing is a decision, re-stating nothing at all is not.
 //
@@ -519,26 +494,6 @@ func (l *Ledger) FoldStateAt(headID string, addr Address) (state json.RawMessage
 // TestProviderDiscriminatesRestatement enumerates every producer so a new
 // one that breaks the correspondence fails a test rather than silently
 // mis-folding.
-//
-// # Why the pre-Provider gap is empty rather than merely unlikely
-//
-// Provider is itself additive (UBI-43), so a modify resolved before it
-// existed has nil Provider and reads here as record-only. That would be a
-// real hole if such a modify could ever appear where provenance exists to
-// clear, and it cannot: Provider was added 2026-07-18 and resource-level
-// Sources 2026-08-05, eighteen days later. A create can only carry sources
-// if it was written on or after the later date; the fold ignores every
-// modify preceding the create that seeds it (the current == nil guard
-// below); and the ledger is append-only, so chain order is write order.
-// Any modify this function's answer can actually change therefore sits
-// after a create written after 2026-08-05, hence after 2026-07-18, hence
-// carries Provider. Where the inference could be wrong there is no
-// provenance to get wrong.
-//
-// That reasoning is load-bearing and rests on the amendment ordering, so it
-// is stated here rather than left to be re-derived. If Sources is ever
-// back-filled onto older creates the argument lapses and this needs a real
-// field.
 func restatesDeclaration(mod *Modification) bool { return mod.Provider != nil }
 
 // createNodeSources pulls the provenance off a resolved create node.
@@ -556,13 +511,15 @@ func createNodeSources(raw json.RawMessage) []IntentSource {
 	return carrier.Sources
 }
 
-// createdConfig is the config of a create.
-func createdConfig(raw json.RawMessage) json.RawMessage {
-	var node struct {
-		Config json.RawMessage `json:"config"`
+// modifyOf is p's modify of addr, as the ledger's files have it, or nil.
+func (p *Proposal) modifyOf(addr Address) *Modification {
+	delta := &p.InFiles().Delta
+	for i := range delta.Modifies {
+		if delta.Modifies[i].Target == addr {
+			return &delta.Modifies[i]
+		}
 	}
-	_ = json.Unmarshal(raw, &node)
-	return node.Config
+	return nil
 }
 
 // foldStateOverChain is the one real fold both FoldState and FoldStateAt
@@ -580,18 +537,15 @@ func createdConfig(raw json.RawMessage) json.RawMessage {
 // makes each one checkable against the others.
 func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult, error) {
 	var (
-		current     map[string]interface{}
-		sources     []IntentSource
-		sourcesFrom *Proposal
-		last        *Proposal
-		createdBy   *Proposal
-		provider    string
-		found       bool
-		secrets     map[string]SecretUse
-		modifies    map[string]settledModify
-		then        map[string]interface{} // nil if it is current
-		takenAway   []map[string]interface{}
-		refs        trackedRefs
+		current   map[string]interface{}
+		sources   []IntentSource
+		last      *Proposal
+		createdBy *Proposal
+		provider  string
+		found     bool
+		secrets   map[string]SecretUse
+		takenAway []map[string]interface{}
+		refs      trackedRefs
 	)
 	for _, p := range chain {
 		// The changes are folded as the files have them, and the result is
@@ -609,11 +563,10 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 				continue
 			}
 			if st, ok := node["state"].(map[string]interface{}); ok {
-				current, then, takenAway = st, nil, nil
+				current, takenAway = st, nil
 				secrets, refs = nil, trackedRefs{}
 				provider = ""
 				sources = createNodeSources(raw)
-				sourcesFrom = p
 				last = p
 				createdBy = p
 				found = true
@@ -629,8 +582,8 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 					if err := json.Unmarshal(result, &seed); err != nil {
 						return foldResult{}, fmt.Errorf("fold state: %s: bad provider_result: %w", addr, err)
 					}
-					current, then, takenAway = seed, nil, nil
-					uses, _, uerr := l.secretUsesOf(p.ID, addr, map[string]json.RawMessage{"": createdConfig(raw)})
+					current, takenAway = seed, nil
+					uses, _, uerr := l.secretUsesOf(p.ID, addr)
 					if uerr != nil {
 						return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, uerr)
 					}
@@ -646,7 +599,6 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 						provider = ref.Source
 					}
 					sources = createNodeSources(raw)
-					sourcesFrom = p
 					last = p
 					createdBy = p
 					found = true
@@ -659,18 +611,6 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 			if mod.Target != addr || current == nil {
 				continue
 			}
-			asOf := then
-			if asOf == nil {
-				asOf = current
-			}
-			settled, serr := settle(p, &mod, asOf)
-			if serr != nil {
-				return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, serr)
-			}
-			if modifies == nil {
-				modifies = map[string]settledModify{}
-			}
-			modifies[p.ID] = settled
 			// UBI-89 P1: a modify counts once it was applied
 			// (shippedModifyFold has the incident this fixes). Until then,
 			// or if its apply failed, current stays as it was. A
@@ -701,32 +641,23 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 			// The resource has what a $computed marker was sent as, and not the
 			// marker (UBI-358).
 			var markers map[string]interface{}
+			var err error
 			if p.Kind.NeedsApply() {
-				if settled, markers, serr = l.sentValues(p, settled); serr != nil {
-					return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, serr)
-				}
-			}
-			if then == nil && !settled.foldsAsThen() {
-				then = cloneValue(current).(map[string]interface{})
-			}
-			if then != nil {
-				if err := foldAsThen(then, p, &mod); err != nil {
+				if mod, markers, err = l.sentValues(p, mod); err != nil {
 					return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, err)
 				}
+				takenAway = append(takenAway, mod.takesFingerprints(current)...)
 			}
-			if p.Kind.NeedsApply() {
-				takenAway = append(takenAway, settled.takesFingerprints(current)...)
-			}
-			if err := settled.foldInto(current, p); err != nil {
+			if err := mod.foldInto(current); err != nil {
 				return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, err)
 			}
-			if err := l.foldSecrets(p, &settled.Modification, current, was, &secrets); err != nil {
+			if err := l.foldSecrets(p, &mod, current, was, &secrets); err != nil {
 				return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, err)
 			}
-			if refs, serr = l.modifiedRefs(refs, p, &settled.Modification, referred, markers, current); serr != nil {
-				return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, serr)
+			if refs, err = l.modifiedRefs(refs, p, &mod, referred, markers, current); err != nil {
+				return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, err)
 			}
-			if p.Kind == KindChange && mod.Provider != nil && mod.Provider.Source != "" {
+			if p.Kind == KindChange && mod.Provider != nil {
 				provider = mod.Provider.Source
 			}
 			// Provenance follows the declaration, not the state change: a
@@ -735,7 +666,6 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 			// restatesDeclaration.
 			if restatesDeclaration(&mod) {
 				sources = mod.Sources
-				sourcesFrom = p
 			}
 			last = p
 			found = true
@@ -750,11 +680,10 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 				return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, ferr)
 			}
 			if shipped {
-				current, then, takenAway = nil, nil, nil
+				current, takenAway = nil, nil
 				secrets, refs = nil, trackedRefs{}
 				provider = ""
 				sources = nil
-				sourcesFrom = nil
 				last = nil
 				createdBy = nil
 				found = false
@@ -766,7 +695,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 		}
 	}
 	if !found {
-		return foldResult{Modifies: modifies}, nil
+		return foldResult{}, nil
 	}
 	b, err := json.Marshal(current)
 	if err == nil {
@@ -775,7 +704,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 	if err != nil {
 		return foldResult{}, fmt.Errorf("fold state: %w", err)
 	}
-	return foldResult{State: b, Sources: sources, LastContributor: last, CreatedBy: createdBy, SourcesFrom: sourcesFrom, Found: true, ProviderSource: provider, Secrets: secrets, Modifies: modifies, takenAway: takenAway, then: then, refs: refs}, nil
+	return foldResult{State: b, Sources: sources, LastContributor: last, CreatedBy: createdBy, Found: true, ProviderSource: provider, Secrets: secrets, takenAway: takenAway, refs: refs}, nil
 }
 
 func withSecret(secrets map[string]SecretUse, path string, use SecretUse) map[string]SecretUse {
@@ -801,7 +730,7 @@ func (l *Ledger) foldSecrets(p *Proposal, mod *Modification, current, was map[st
 	if !p.Kind.NeedsApply() {
 		return nil
 	}
-	uses, raw, err := l.secretUsesOf(p.ID, mod.Target, mod.After)
+	uses, raw, err := l.secretUsesOf(p.ID, mod.Target)
 	if err != nil || len(uses) == 0 {
 		return err
 	}
@@ -903,8 +832,7 @@ func DiffAttributes(beforeState, afterState json.RawMessage) (before, after map[
 
 func isAtomic(v map[string]interface{}) bool {
 	_, isSecret := v[SecretMarkerKey]
-	_, isUnsettled := v[UnsettledMarkerKey]
-	return isSecret || isUnsettled || isRedactedMarker(v)
+	return isSecret || isRedactedMarker(v)
 }
 
 func diffObjects(prefix string, b, a map[string]interface{}, beforeOut, afterOut map[string]json.RawMessage) error {
