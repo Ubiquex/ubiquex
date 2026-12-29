@@ -7,8 +7,7 @@ import (
 
 // withOverrides swaps SensitiveOverrides for the duration of the calling
 // test -- the same "swap in a test double for a package var" convention
-// this project already uses elsewhere (core/lock.go's lockWaitTimeout,
-// cli/config.go's configSearchStartDir).
+// this project already uses elsewhere (core/lock.go's lockWaitTimeout).
 func withOverrides(t *testing.T, overrides []SensitiveOverride) {
 	t.Helper()
 	orig := SensitiveOverrides

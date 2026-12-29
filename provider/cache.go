@@ -6,10 +6,8 @@ import (
 )
 
 // providerMirrorEnv, if set, points at a local directory to check for a
-// provider binary before ever touching the network — preserves the manual
-// "download it yourself, point --provider at it" workflow used in earlier
-// sessions, just organized under one directory instead of ad hoc paths
-// scattered across a scratch dir. A miss here is not an error: Acquire
+// provider binary before ever touching the network. It is the
+// only way to have ubx run a Terraform provider that somebody put on the disk. A miss here is not an error: Acquire
 // falls through to the normal cache-then-network path.
 const providerMirrorEnv = "UBX_PROVIDER_MIRROR"
 

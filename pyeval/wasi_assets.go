@@ -22,7 +22,7 @@ import (
 // (github.com/brettcannon/cpython-wasi-build, a real CPython core
 // developer's own channel), version-matched to this session's own
 // installed CPython. Bumping this is a real, deliberate future decision
-// (mirroring a provider version bump in .ubx/config), not something this
+// (mirroring a provider version in a stack's settings), not something this
 // package guesses at dynamically -- an evaluator must never silently run
 // against a different interpreter build than the one its own hermeticity
 // claims were verified against.

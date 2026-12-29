@@ -50,7 +50,7 @@ const DefaultModel = "claude-sonnet-5"
 const maxTokens = 1024
 
 // Config configures New. APIKey is resolved by the caller -- this
-// package never reads an environment variable or a ubx config file
+// package never reads an environment variable or a file
 // itself, the identical real division of responsibility
 // intentprovider/claude's own Config already establishes. A zero-value
 // APIKey falls through to the Anthropic SDK's own default credential

@@ -21,7 +21,7 @@ import (
 // AcquireSchemaResult (a real schema snapshot directory). UBI-194: before
 // this existed, the ONLY way to run ubx-provider-dynamic at all was a
 // local checkout (UBX_PROVIDER_DYNAMIC_REPO) -- every real
-// [providers.<name>] pin already published (kubernetes/datadog/github/
+// pin already published (kubernetes/datadog/github/
 // google/aws/azure) resolved a real schema snapshot but had nothing real
 // to serve it with outside this project.
 type AcquireDynamicProviderBinaryResult struct {

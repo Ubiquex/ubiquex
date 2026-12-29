@@ -35,7 +35,7 @@ import (
 // prefix at all; the portable mechanism is a `?prefix=` query parameter,
 // applied uniformly by blob.OpenBucket itself regardless of scheme. Open
 // is the translation layer: storeURI's path becomes `?prefix=<path>`
-// before the bucket is ever opened, so `ubx`'s own config keeps the
+// before the bucket is ever opened, so the address of a ledger keeps the
 // nicer, doc-matching syntax without every cloud's own driver needing to
 // understand it.
 //

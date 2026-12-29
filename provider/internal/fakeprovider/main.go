@@ -369,8 +369,8 @@ var strictSchema bool
 //
 //   - An EMPTY provider block. ubx-provider-dynamic declares one and its
 //     ConfigureProvider is a no-op. The permissive fixture declares an
-//     optional "region", which let `ubx init --region` write a
-//     provider_configs entry no dynamic provider can accept: it planned
+//     optional "region", which let `ubx init --region` write
+//     a setting that no dynamic provider can accept: it planned
 //     clean and failed at ship.
 //
 //   - No "id" attribute. Measured against the real AWS snapshot ubx

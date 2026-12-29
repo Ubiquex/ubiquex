@@ -146,7 +146,7 @@ var (
 // pass to ubx-provider-dynamic's own internal/snapshot.LoadSplit.
 // version must be an explicit, fully-resolved semver string (e.g.
 // "1.2.0") -- like Acquire, AcquireSchema never does "latest" resolution:
-// a config's pinned version is part of what was reviewed when a proposal
+// the version in a stack's settings is part of what was reviewed when a proposal
 // was accepted, and reproducing a past build means resolving the exact
 // same bytes, not whatever a provider happens to publish next.
 //

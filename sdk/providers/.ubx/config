@@ -8,10 +8,8 @@
 # change and the code that reads it are reviewed together, never able to
 # drift apart the way a cross-repo split would risk. It lives under
 # sdk/providers/ (a sibling of sdk/codegen, sdk/conformance) rather than
-# the repo root's own .ubx/config, because THIS file is never meant to be
-# a real, ambient config for `ubx resolve`/`ubx ship` run from this
-# repo's own root -- it is scoped, deliberately, to exactly the directory
-# a real "ubx sdk gen" invocation for this pipeline is run from:
+# the repo root, because it is for exactly the directory that a real
+# "ubx sdk gen" invocation for this pipeline is run from:
 #
 #   cd sdk/providers && ubx sdk gen --lang go --out ../generated
 #
@@ -19,7 +17,7 @@
 # not a new, invented format. This is the IDENTICAL real table shape
 # ubx-provider-dynamic's own internal/config package already defines and
 # validates, the same shape checkpoint 2's own cli/dynamicprovider.go
-# already reads generically (Config.DynamicProviders
+# already reads generically (sdkGenConfig.DynamicProviders
 # map[string]map[string]any). Two distinct entry shapes share this one
 # table, picked by field presence alone (cli/dynamicprovider.go's own
 # pinnedSchemaFields, no separate flag): "source"+"version" (pinned --
@@ -45,13 +43,9 @@
 # for any of the 13,458 real types (resources + data sources) across all
 # six providers.
 #
-# WHY this is distinct from any user's own .ubx/config: a real user's own
-# .ubx/config lives in THEIR OWN stack's directory and declares only the
-# providers THEIR stack actually uses, for real infra changes (ubx
-# resolve/ubx ship read it). This file is never used for real infra --
-# only `ubx sdk gen`, run from sdk/providers/, ever reads it, and it
-# exists purely to drive SDK codegen/doc generation for the six providers
-# this project maintains published bindings for.
+# ONLY `ubx sdk gen` reads this file (cli/sdkgenconfig.go). The providers
+# of a stack are in the settings in its ledger, and no other command reads
+# a config file.
 #
 # NAMING: each [dynamic_providers.<name>] table's own key IS the target
 # SDK repo's own short name (github.com/ubiquex/ubx-sdk-<name>) --

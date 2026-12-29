@@ -59,9 +59,9 @@ type Pending struct {
 	Accepted *core.Proposal
 	Declined *Declined
 
-	// Effect and InTheWay are what the page says of an Accepted that has
-	// settings: whether they are in effect, and what keeps ubx from using them.
-	Effect, InTheWay string
+	// Effect is what the page says of an Accepted that has settings: whether
+	// they are in effect.
+	Effect string
 
 	// Awaited says that the agent is waiting for the human's answer or, if
 	// there is one, that it was when the answer came. It then has the answer,

@@ -66,6 +66,18 @@ the one on your `PATH`, not a stale prior build (UBI-63's own real
 incident: a stale binary gave a founder an identical, pre-fix-looking
 result during a real AWS re-test).
 
+A new stack begins with an AI agent. Make a directory for it, have your
+agent start `ubx mcp --serve <directory>`, and tell it what the stack is
+for. It proposes the stack's settings, which are its providers and the
+names of its secrets, and you approve them in your browser. They are in
+the stack's ledger from then on, and there is no config file. Without an
+agent, `ubx init --name <stack> --provider <source>` does the same in a
+terminal.
+
+The commands that work on a stack take `--ledger`, or the variable
+`UBX_LEDGER`: the directory of the stack's ledger, or its address in a
+remote store. Without either they take the ledger in the working directory.
+
 ## How it's maintained
 
 `CLAUDE.md` holds the conventions every working session on this
