@@ -127,9 +127,6 @@ directory for plans, so --out says where the plan goes.`,
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}
 			}
 
-			if target != sourceAt {
-				target.noteConfigFile(cmd.ErrOrStderr())
-			}
 			targetLedger, closeTarget, targetCfg, err := openStackAt(ctx, target, "")
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: target: %w", err)}

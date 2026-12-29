@@ -130,6 +130,10 @@ func TestCommands_WhereTheLedgerIs(t *testing.T) {
 			{Kind: core.ProviderTerraform, Source: "acme/widgets", Version: "1.4.0"}, {Kind: core.ProviderUbx, Name: "vault", Source: "ubiquex/vault", Version: "1.4.0"}}})
 		s.applied(t, vaultAs("b", "create", obj{"note": "one"}))
 		setInAPI(t, "note", "by hand")
+		if !remote {
+			// Nothing reads it. `ubx sdk gen` has a file of that name.
+			writeFile(t, filepath.Join(s.root, ".ubx", "config"), "[[[ no document in any language")
+		}
 		return s
 	}
 	for name, c := range triedCommands {
@@ -156,6 +160,9 @@ func TestCommands_WhereTheLedgerIs(t *testing.T) {
 						t.Errorf("ended with %d, want %d and %q:\n%s", exitCode(err), c.exit, c.says, said)
 					}
 					hasNoLogin(t, "the output", said)
+					if strings.Contains(said, filepath.Join(".ubx", "config")) {
+						t.Errorf("it speaks of a config file:\n%s", said)
+					}
 					chain, err := s.ledger().Chain()
 					if err != nil {
 						t.Fatal(err)

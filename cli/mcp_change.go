@@ -289,7 +289,6 @@ func renamedNext(renamed []string) string {
 }
 
 func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval.Channel) {
-	server.AddReceivingMiddleware(refuseOldPlanInput)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "plan",
 		Description: planToolDescription,

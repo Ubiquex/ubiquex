@@ -2,13 +2,10 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
-
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/core/resolver"
@@ -80,25 +77,6 @@ func (in *planToolInput) kind() (planKind, error) {
 	}
 	last := len(given) - 1
 	return nil, fmt.Errorf("%s and %s were given, and a plan is only one of them. The call is %s", strings.Join(given[:last], ", "), given[last], planInputShape)
-}
-
-// refuseOldPlanInput answers a call that still has plan's input from before
-// UBI-317 with the new one. Without it, the tool's schema would refuse the
-// call first, and only say what is missing.
-func refuseOldPlanInput(next mcp.MethodHandler) mcp.MethodHandler {
-	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
-		params, ok := req.GetParams().(*mcp.CallToolParamsRaw)
-		if method != "tools/call" || !ok || params.Name != "plan" {
-			return next(ctx, method, req)
-		}
-		var args map[string]json.RawMessage
-		if err := json.Unmarshal(params.Arguments, &args); err != nil || args["intent"] == nil {
-			return next(ctx, method, req)
-		}
-		var res mcp.CallToolResult
-		res.SetError(errors.New("plan does not take intent any more. What was in intent goes into change, and its summary goes beside stack. The call is " + planInputShape))
-		return &res, nil
-	}
 }
 
 // planChange is the kind that has the change written out.

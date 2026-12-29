@@ -153,7 +153,6 @@ func loadServedStacks(serve []string, parts serverParts, warnOut io.Writer) (*se
 		if err != nil {
 			return nil, fmt.Errorf("--serve: %w", err)
 		}
-		at.noteConfigFile(warnOut)
 		name, err := nameFromLedger(context.Background(), at, parts)
 		switch {
 		case given != "" && name != "" && given != name:

@@ -123,7 +123,6 @@ func TestPlan_ExactlyOneKind(t *testing.T) {
 		"another action":      {obj{"summary": "s", "reconcile": obj{"address": h.addr, "action": "adopt"}}, []string{`keep or undo, got "adopt"`, `"reconcile": {"address"`}},
 		"with a reconcile":    {obj{"summary": "s", "restore": obj{"to": "abcd"}, "reconcile": obj{"address": h.addr, "action": "keep"}}, []string{"restore and reconcile were given", "only one"}},
 		"all three":           {obj{"summary": "s", "change": obj{"resources": resources}, "restore": obj{"to": "abcd"}, "reconcile": obj{"address": h.addr, "action": "keep"}}, []string{"change, restore and reconcile were given"}},
-		"the old input":       {obj{"intent": createWidgetB}, []string{"does not take intent any more", `"summary": `, `"change": {"resources": [...], "destroys": [...]}`, `"restore": {"to": `}},
 		"the old one inside":  {obj{"summary": "s", "change": createWidgetB}, []string{"summary in intent", `"summary": `, `"change": {`}},
 		"another stack's":     {obj{"summary": "s", "change": obj{"stack": "billing", "resources": resources}}, []string{`names stack "billing"`}},
 		"a misspelled member": {obj{"summary": "s", "change": obj{"resource": resources}}, []string{"resource"}},

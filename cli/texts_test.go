@@ -37,7 +37,7 @@ var (
 	removedNamed  = regexp.MustCompile(`\bubx (` + strings.Join(removedCommands, "|") + `)\b|[a-z]/(` + strings.Join(removedCommands, "|") + `)/[a-z]`)
 	saysSigned    = regexp.MustCompile(`(?i)\b(?:un|co|counter|re)?-?sign(?:s|ed|ing|er|ers|ature|atures|-?off)?\b`)
 	configFile    = regexp.MustCompile(`(?i)\.ubx/config|\bconfig files?\b|\bconfig\.(?:hcl|toml|yaml)\b|\bcascad|\[{1,2}(?:thirdparty_providers|dynamic_provider(?:s|_groups)|provider_configs|providers|secrets|k8s_audit|known_dependents)\b|\bthirdparty_providers\b|\bshow_defaults\b|\binit_format\b`)
-	noConfigFile  = regexp.MustCompile(`there is no config file|\*\*ubx doesn't read a config file any more\.\*\* Neither ` + "`\\.ubx/config`" + ` nor`)
+	noConfigFile  = regexp.MustCompile(`there is no config file`)
 	namedFlag     = regexp.MustCompile(`(?:^|[\s"` + "`" + `(/])--([a-z][a-z0-9-]*)`)
 )
 
@@ -50,8 +50,7 @@ var (
 // signs it.
 //
 // And none speaks of a config file, of a table in one, or of where one comes from,
-// but for the texts of `ubx sdk gen`, which has one of its own, and the notice that
-// ubx does not read it (UBI-384).
+// but for the texts of `ubx sdk gen`, which has one of its own (UBI-384).
 func TestTexts_NameOnlyWhatExists(t *testing.T) {
 	commands, flags := map[string]bool{}, map[string]bool{"help": true}
 	under, takesWords := map[string][]string{}, map[string]bool{}
@@ -159,7 +158,7 @@ var alsoNamed = map[string][]string{
 // one of a provider that ubx downloads. The last has the name of a key.
 var reallySigned = []string{"../provider/acquire.go", "../provider/verify.go", "../core/secretnames.go"}
 
-// readsAFile is `ubx sdk gen` and what belongs to it, and the notice.
+// readsAFile is `ubx sdk gen` and what belongs to it.
 var readsAFile = []string{"ubx sdk gen", "ubx sdk init-repo", "../cli/sdk.go", "../cli/sdkinitrepo.go", "../cli/sdkgenconfig.go"}
 
 type textInCode struct{ where, text string }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -94,25 +93,6 @@ func (at ledgerPlace) open(ctx context.Context) (*core.Ledger, func() error, err
 	return core.OpenStoreAt(store, at.address), closeStore, nil
 }
 
-// noteConfigFile says so if there is a config file beside the ledger at at. An
-// older ubx took the stack's settings from there.
-func (at ledgerPlace) noteConfigFile(out io.Writer) {
-	if at.remote() {
-		return
-	}
-	for _, ext := range []string{"", ".toml", ".hcl", ".yaml"} {
-		if file := filepath.Join(at.dir, ".ubx", "config"+ext); isFile(file) {
-			fmt.Fprintf(out, "note: ubx does not read %s. The settings of a stack are in its ledger\n", file)
-			return
-		}
-	}
-}
-
-func isFile(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && !info.IsDir()
-}
-
 const ledgerFlagUsage = "the stack's ledger: a directory, or the address of a remote store, as the stacks tool of ubx mcp returns it. " +
 	"Without it, what " + ledgerVariable + " says, or else the working directory, if that has a ledger"
 
@@ -131,14 +111,6 @@ const howStacksBegin = "A ledger is where ubx keeps the settings of one stack, a
 // called name, or else what ledgerVariable says, or else the working directory if
 // that has one.
 func ledgerFor(cmd *cobra.Command, name, v string) (ledgerPlace, error) {
-	at, err := ledgerNamed(cmd, name, v)
-	if err == nil {
-		at.noteConfigFile(cmd.ErrOrStderr())
-	}
-	return at, err
-}
-
-func ledgerNamed(cmd *cobra.Command, name, v string) (ledgerPlace, error) {
 	from := "--" + name
 	if !cmd.Flags().Changed(name) {
 		if v = os.Getenv(ledgerVariable); v == "" {

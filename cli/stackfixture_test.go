@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
@@ -245,4 +246,18 @@ func errText(err error) string {
 		return ""
 	}
 	return err.Error()
+}
+
+// saidOn runs ubx, and gives what it wrote on each of the two.
+func saidOn(t *testing.T, args ...string) (stdout, stderr string, err error) {
+	t.Helper()
+	ensureFakeProviderStateDir(t)
+	var out, errs bytes.Buffer
+	root := NewRootCmd()
+	root.SetOut(&out)
+	root.SetErr(&errs)
+	root.SetIn(strings.NewReader(""))
+	root.SetArgs(args)
+	err = root.Execute()
+	return out.String(), errs.String(), err
 }
