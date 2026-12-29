@@ -197,10 +197,8 @@ var wordMeanings = map[string]string{
 	string(core.ErrorRetryable): "nothing told ubx that applying again would be pointless; it does not mean that it will work",
 	string(core.ErrorTerminal):  "applying again would fail the same way until something else changes",
 
-	"cloudtrail_unattributed": "who made this is not on record. ubx writes this word for providers that have nothing to do with AWS too",
+	"cloudtrail_unattributed": "who made this is not on record",
 	"audit_unattributed":      "who made this is not on record",
-
-	"blueprint": "an older ubx expanded a blueprint into this. What was approved is the change; nobody approved the blueprint itself, and ubx can no longer fetch it to check its hash",
 
 	core.ReasonNoMatchingEvent: "the audit log was read, and holds no matching event",
 	core.ReasonDeliveryWindow:  "the audit log was read and held no matching event, but the change may have been too recent to be in it yet",

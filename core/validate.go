@@ -169,6 +169,9 @@ func validateKind(p *Proposal) error {
 		if err := validateChange(p); err != nil {
 			return err
 		}
+	case KindSettings: // validateSettings
+	default:
+		return fmt.Errorf("there is no kind %q of proposal", p.Kind)
 	}
 	return nil
 }

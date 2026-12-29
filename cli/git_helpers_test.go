@@ -5,8 +5,7 @@ import (
 	"testing"
 )
 
-// runGit runs git in dir, failing the test on error. It lived with the
-// pr_merge verify tests until UBI-300 removed them.
+// runGit runs git in dir, failing the test on error.
 func runGit(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()

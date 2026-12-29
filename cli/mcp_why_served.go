@@ -2,13 +2,9 @@ package cli
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -16,7 +12,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/ubiquex/ubiquex/approval"
 	"github.com/ubiquex/ubiquex/core"
-	"github.com/ubiquex/ubiquex/core/resolver"
 	"github.com/ubiquex/ubiquex/internal/attrpath"
 	"github.com/ubiquex/ubiquex/provider"
 )
@@ -43,30 +38,11 @@ const (
 
 // whyCheck values: the per-record reading of verify's acceptanceCheckJSON.
 const (
-	checkVerified      = "verified"
-	checkConvenience   = "convenience"
-	checkInconclusive  = "inconclusive"
-	checkFailed        = "failed"
-	checkRemovedMethod = "removed_method"
+	checkVerified     = "verified"
+	checkConvenience  = "convenience"
+	checkInconclusive = "inconclusive"
+	checkFailed       = "failed"
 )
-
-// dialogue read statuses. The tool returns the
-// conversation only when the file is inside the stack root and still
-// hashes to the content_hash the approved proposal recorded, because what
-// it returns is offered as the conversation behind an approved change.
-const (
-	dialogueRead          = "read"
-	dialogueMissing       = "missing"
-	dialogueHashMismatch  = "content_hash_mismatch"
-	dialogueOutsideRoot   = "outside_stack_root"
-	dialogueUnreadable    = "unreadable"
-	dialogueNoContentHash = "no_content_hash"
-)
-
-// maxCarriedForwardDepth bounds carriedForward's walk back through
-// restores of restores. Each step moves to an older head, so the walk
-// ends anyway; the bound is against a ledger that loops.
-const maxCarriedForwardDepth = 64
 
 type whyServedInput struct {
 	Stack     string `json:"stack" jsonschema:"a stack name, as the stacks tool lists it"`
@@ -131,20 +107,12 @@ type whyServedRecord struct {
 	Settings   []core.SettingDiff `json:"settings,omitempty"`
 	Pins       []whyServedPin     `json:"cross_stack_pins,omitempty"`
 	PinsUnread string             `json:"cross_stack_pins_unread,omitempty"` // why Pins is missing
-	Dialogue   *whyServedDialogue `json:"dialogue,omitempty"`
 }
 
 type whyServedAcceptance struct {
 	Method       string   `json:"method"`
 	Approvers    []string `json:"approvers"`
 	RenderedHash string   `json:"rendered_hash,omitempty"`
-
-	// Of the removed methods pr_merge and pr_review: where people approved
-	// it, and what the reviewer wrote.
-	Platform      string `json:"platform,omitempty"`
-	PRNumber      int64  `json:"pr_number,omitempty"`
-	MergeSHA      string `json:"merge_sha,omitempty"`
-	ReviewComment string `json:"review_comment,omitempty"`
 }
 
 // whyServedSource is one recorded source, as recorded, plus where on the
@@ -153,19 +121,6 @@ type whyServedAcceptance struct {
 type whyServedSource struct {
 	Address string `json:"address,omitempty"`
 	core.IntentSource
-	CarriedForward *whyCarriedForward `json:"carried_forward,omitempty"`
-}
-
-// whyCarriedForward marks a resource source that a restore copied from
-// the head it restored, rather than one this entry's own resolution
-// produced. Presentation only (UBI-307): core.IntentSource records no
-// "inherited from", so it is worked out from the restore's own document
-// source and the same fold restore itself used.
-type whyCarriedForward struct {
-	ByRestore    string `json:"by_restore"`
-	RestoredHead string `json:"restored_head"`
-	From         string `json:"from,omitempty"`
-	Note         string `json:"note"`
 }
 
 type whyServedAttrib struct {
@@ -205,13 +160,6 @@ type whyServedSteps struct {
 	NotKnown           []string                  `json:"not_known,omitempty"`
 }
 
-type whyServedDialogue struct {
-	Ref          string             `json:"ref"`
-	Status       string             `json:"status"`
-	Detail       string             `json:"detail,omitempty"`
-	Conversation *resolver.Dialogue `json:"conversation,omitempty"`
-}
-
 type whyServedAttribute struct {
 	Path     string          `json:"path"`
 	Value    json.RawMessage `json:"value,omitempty"`
@@ -230,7 +178,7 @@ const whyServedToolDescription = "Answer \"is this what someone approved, and wh
 	"A pending plan is one this running server's plan tool made. It is lost when the server stops, and a plan file made any other way is not found here. " +
 	"The verdict comes first: approved (the acceptance re-checks: the page the human approved still hashes to what they were shown), " +
 	"not_reverifiable (someone approved it, but the approval cannot be checked again from the ledger: a local `ubx accept`/`ubx ship`, " +
-	"a removed acceptance method, or a check that could not reach a conclusion), failed (the check found the record does not hold, " +
+	"or a check that could not reach a conclusion), failed (the check found the record does not hold, " +
 	"or the ledger chain is broken), unapproved (the record carries no acceptance, or a plan at the gate can no longer be approved), " +
 	"pending (a plan waiting at the gate: approval_url is where the human approves or declines it, and there are no records yet), " +
 	"or declined (the human declined the plan on the approval page: verdict_detail gives the reason as they wrote it, if they gave one, and nothing about it is in the ledger). " +
@@ -238,8 +186,7 @@ const whyServedToolDescription = "Answer \"is this what someone approved, and wh
 	"with attribute, for the record that set that attribute (the weakest of them, for an object whose leaves were set by several). " +
 	"chain_intact is on every answer. On a broken chain the verdict is failed and there are no records: the ledger will not read past an entry altered after it was written. " +
 	"records, newest first, are this stack's own proposals that touched the subject, each with its acceptance, its own check (the same check `ubx verify` runs), " +
-	"its sources, drift attribution, apply outcome, changes, and a captured `ubx chat` conversation where one is named and still matches its recorded hash. " +
-	"An acceptance by a removed method, pr_merge or pr_review, also says which pull request it was (platform, pr_number, merge_sha) and what the reviewer wrote (review_comment). " +
+	"its sources, drift attribution, apply outcome and changes. " +
 	"A source of kind restore says that the proposal is a restore, and its ref is the proposal that it takes the stack back to. The plan tool lets nobody but restore write one. " +
 	"changes is what the proposal sets out to change, as the ledger recorded it: for each resource an op (create, modify or destroy) and each attribute's value before and after, " +
 	"where one that is missing was not recorded. For an address, a record holds that resource's changes only, and other_resources counts the other resources the proposal changes; " +
@@ -259,7 +206,7 @@ const whyServedToolDescription = "Answer \"is this what someone approved, and wh
 	"steps_omitted on applied is the same for its steps; to get either, pass that record's proposal id as subject with the resource as address. records_omitted lists the ids of an address's older records that were left out; pass one the same way. " +
 	"For an address, attributes lists every current attribute with set_by, the index of the record that the value comes from. " +
 	"changed_outside_ubx on one means that ubx did not set it: somebody changed it there, that record found it, and what was approved is keeping it. " +
-	"It reads the stack's ledger, the pending and declined plans in this server's memory, and any dialogue file a record names; for a pending plan with a cross-stack pin, " +
+	"It reads the stack's ledger, and the pending and declined plans in this server's memory; for a pending plan with a cross-stack pin, " +
 	"it also opens the ledger that pin names if the pinned stack is served and that is its own ledger, and otherwise reports the plan unapproved without opening it. " +
 	"For a proposal id, cross_stack_pins lists the ledgers the change read through a $cross, and those they read in turn, and whether each has moved since; under the same rule, or cross_stack_pins_unread says why not. " +
 	"It never contacts a provider and writes nothing."
@@ -698,8 +645,7 @@ func buildServedRecord(ledger *core.Ledger, st *servedStack, p *core.Proposal, a
 	}
 	if a := p.Acceptance; a != nil {
 		rec.AcceptedAt = a.AcceptedAt
-		rec.Acceptance = &whyServedAcceptance{Method: a.Method, Approvers: a.Approvers, RenderedHash: a.RenderedHash,
-			Platform: a.Platform, PRNumber: a.PRNumber, MergeSHA: a.MergeSHA, ReviewComment: a.ReviewComment}
+		rec.Acceptance = &whyServedAcceptance{Method: a.Method, Approvers: a.Approvers, RenderedHash: a.RenderedHash}
 		if rec.Acceptance.Approvers == nil {
 			rec.Acceptance.Approvers = []string{}
 		}
@@ -710,11 +656,7 @@ func buildServedRecord(ledger *core.Ledger, st *servedStack, p *core.Proposal, a
 		rec.Check, rec.CheckDetail, rec.Outcome = checkOf(c), c.Note, c.Outcome
 	}
 
-	sources, err := servedSources(ledger, p, addr)
-	if err != nil {
-		return rec, err
-	}
-	rec.Sources = sources
+	rec.Sources = servedSources(p, addr)
 
 	if p.Kind == core.KindDriftAdopt || p.Kind == core.KindDriftRevert {
 		if actors := core.AttributedActors(p); len(actors) > 0 {
@@ -726,6 +668,7 @@ func buildServedRecord(ledger *core.Ledger, st *servedStack, p *core.Proposal, a
 
 	var attempts []*core.ApplyRecord
 	if p.Kind == core.KindChange || p.Kind == core.KindDriftRevert {
+		var err error
 		attempts, err = ledger.ApplyAttempts(p.ID)
 		if err != nil {
 			return rec, fmt.Errorf("why: %w", err)
@@ -754,7 +697,6 @@ func buildServedRecord(ledger *core.Ledger, st *servedStack, p *core.Proposal, a
 		rec.OtherResources = &others
 	}
 
-	rec.Dialogue = servedDialogue(st.at, p)
 	return rec, nil
 }
 
@@ -766,8 +708,6 @@ func checkOf(c acceptanceCheckJSON) string {
 		return checkConvenience
 	case c.OK:
 		return checkVerified
-	case c.RemovedMethod:
-		return checkRemovedMethod
 	case c.Inconclusive:
 		return checkInconclusive
 	default:
@@ -797,7 +737,7 @@ func verdictOfAcceptance(r whyServedRecord, who string) (string, string) {
 	case checkFailed:
 		return verdictFailed, fmt.Sprintf("the acceptance of %s does not re-check: %s", r.Proposal, r.CheckDetail)
 	default:
-		return verdictNotReverifiable, fmt.Sprintf("approved by %s via %s, which cannot be checked again from the ledger: %s", who, methodLabel(r.Acceptance.Method), r.CheckDetail)
+		return verdictNotReverifiable, fmt.Sprintf("approved by %s via %s, which cannot be checked again from the ledger: %s", who, r.Acceptance.Method, r.CheckDetail)
 	}
 }
 
@@ -830,8 +770,8 @@ func weakestVerdict(records []whyServedRecord, decided map[int]bool) (string, st
 	return verdict, detail
 }
 
-// withoutCredentials is s as why returns it. A promotion recorded before
-// UBI-340 can have credentials in base, the source stack's store address.
+// withoutCredentials is s as why returns it. The author of a
+// change can write a source of a resource with a login in base.
 func withoutCredentials(s core.IntentSource) core.IntentSource {
 	s.Base = core.LedgerName(s.Base)
 	return s
@@ -839,33 +779,19 @@ func withoutCredentials(s core.IntentSource) core.IntentSource {
 
 // servedSources lists p's sources: its document-level intent.sources,
 // then the resource-level sources on its creates, modifies and destroys
-// (for addr only, when addr is given). A blueprint source on a restore
-// entry is marked as carried forward from the head the restore restored.
-func servedSources(ledger *core.Ledger, p *core.Proposal, addr *core.Address) ([]whyServedSource, error) {
+// (for addr only, when addr is given).
+func servedSources(p *core.Proposal, addr *core.Address) []whyServedSource {
 	var out []whyServedSource
-	restoredHead := ""
 	for _, s := range p.Intent.Sources {
-		if s.Kind == core.IntentSourceRestore && restoredHead == "" {
-			restoredHead = s.Ref
-		}
 		out = append(out, whyServedSource{IntentSource: withoutCredentials(s)})
 	}
-	add := func(a core.Address, sources []core.IntentSource) error {
+	add := func(a core.Address, sources []core.IntentSource) {
 		if addr != nil && a != *addr {
-			return nil
+			return
 		}
 		for _, s := range sources {
-			src := whyServedSource{Address: a.String(), IntentSource: withoutCredentials(s)}
-			if s.Kind == "blueprint" && restoredHead != "" {
-				cf, err := carriedForward(ledger, p.ID, restoredHead, a, s)
-				if err != nil {
-					return err
-				}
-				src.CarriedForward = cf
-			}
-			out = append(out, src)
+			out = append(out, whyServedSource{Address: a.String(), IntentSource: withoutCredentials(s)})
 		}
-		return nil
 	}
 	for _, raw := range p.Delta.Creates {
 		var node struct {
@@ -877,122 +803,13 @@ func servedSources(ledger *core.Ledger, p *core.Proposal, addr *core.Address) ([
 		if err := json.Unmarshal(raw, &node); err != nil {
 			continue
 		}
-		if err := add(core.Address{Stack: node.Stack, Type: node.Type, Name: node.Name}, node.Sources); err != nil {
-			return nil, err
-		}
+		add(core.Address{Stack: node.Stack, Type: node.Type, Name: node.Name}, node.Sources)
 	}
 	for _, m := range p.Delta.Modifies {
-		if err := add(m.Target, m.Sources); err != nil {
-			return nil, err
-		}
+		add(m.Target, m.Sources)
 	}
 	for _, d := range p.Delta.Destroys {
-		if err := add(d.Address, d.Sources); err != nil {
-			return nil, err
-		}
+		add(d.Address, d.Sources)
 	}
-	return out, nil
-}
-
-// carriedForward works out where a restore got a blueprint source from.
-// Restore folds provenance from the head it restores (FoldSourcesAt), so
-// the same fold, asked which entry it read the sources from, names the
-// origin. When that origin is itself a restore, the walk follows it back,
-// so From names the entry that recorded the blueprint call. A source the
-// fold does not reproduce is still marked as carried, without a From.
-func carriedForward(ledger *core.Ledger, restoreID, head string, addr core.Address, s core.IntentSource) (*whyCarriedForward, error) {
-	cf := &whyCarriedForward{ByRestore: restoreID, RestoredHead: head}
-	for depth := 0; depth < maxCarriedForwardDepth; depth++ {
-		sources, from, found, err := ledger.SourcesOriginAt(head, addr)
-		if err != nil {
-			if errors.Is(err, core.ErrProposalNotFound) {
-				break
-			}
-			return nil, fmt.Errorf("why: %w", err)
-		}
-		if !found || from == nil || !containsSource(sources, s) {
-			break
-		}
-		cf.From = from.ID
-		next := ""
-		for _, is := range from.Intent.Sources {
-			if is.Kind == core.IntentSourceRestore {
-				next = is.Ref
-				break
-			}
-		}
-		if next == "" || next == head {
-			break
-		}
-		head = next
-	}
-	if cf.From != "" {
-		cf.Note = fmt.Sprintf("carried forward by restore %s from ledger head %s; the blueprint call that produced it was recorded by %s, before blueprints were removed in ADR 0008. This restore did not run a blueprint", restoreID, cf.RestoredHead, cf.From)
-	} else {
-		cf.Note = fmt.Sprintf("carried forward by restore %s from ledger head %s; this restore did not run a blueprint", restoreID, cf.RestoredHead)
-	}
-	return cf, nil
-}
-
-func containsSource(sources []core.IntentSource, s core.IntentSource) bool {
-	for _, c := range sources {
-		if c.Kind == s.Kind && c.Ref == s.Ref && c.Declaration == s.Declaration {
-			return true
-		}
-	}
-	return false
-}
-
-// servedDialogue reports p's captured `ubx chat` conversation, if its
-// intent.sources names one, and returns it only when it is inside root
-// and still matches the content_hash the proposal recorded.
-func servedDialogue(at ledgerPlace, p *core.Proposal) *whyServedDialogue {
-	for _, s := range p.Intent.Sources {
-		if s.Kind != core.SourceKindDialogue {
-			continue
-		}
-		d := &whyServedDialogue{Ref: s.Ref}
-		if !filepath.IsLocal(s.Ref) {
-			d.Status = dialogueOutsideRoot
-			d.Detail = "the recorded ref is not a path inside the stack root, so it is not read"
-			return d
-		}
-		if at.remote() { // no directory, and the one that ubx runs in is not the stack's
-			d.Status = dialogueMissing
-			d.Detail = "the proposal names this file, and a stack whose ledger is in a remote store has no root that it could be in"
-			return d
-		}
-		data, err := os.ReadFile(filepath.Join(at.dir, s.Ref))
-		switch {
-		case os.IsNotExist(err):
-			d.Status = dialogueMissing
-			d.Detail = "the proposal names this file and it is not in the stack root"
-			return d
-		case err != nil:
-			d.Status = dialogueUnreadable
-			d.Detail = err.Error()
-			return d
-		}
-		if s.ContentHash == "" {
-			d.Status = dialogueNoContentHash
-			d.Detail = "the source records no content_hash, so the file cannot be shown to be the conversation the proposal was made from"
-			return d
-		}
-		sum := sha256.Sum256(data)
-		if got := "sha256:" + hex.EncodeToString(sum[:]); got != s.ContentHash {
-			d.Status = dialogueHashMismatch
-			d.Detail = fmt.Sprintf("the file hashes to %s, not the %s the proposal recorded: it changed after the proposal was made", got, s.ContentHash)
-			return d
-		}
-		var dlg resolver.Dialogue
-		if err := json.Unmarshal(data, &dlg); err != nil {
-			d.Status = dialogueUnreadable
-			d.Detail = "not a captured dialogue: " + err.Error()
-			return d
-		}
-		d.Status = dialogueRead
-		d.Conversation = &dlg
-		return d
-	}
-	return nil
+	return out
 }

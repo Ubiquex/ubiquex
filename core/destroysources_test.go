@@ -20,7 +20,7 @@ func TestDestroyEntrySources_RoundTrip(t *testing.T) {
 		Delta: Delta{Destroys: []DestroyEntry{{
 			Address: Address{Stack: "s", Type: "t", Name: "d"},
 			State:   json.RawMessage(`{"id":"d-1"}`),
-			Sources: []IntentSource{{Kind: "blueprint", Ref: "queue:sha256:ccc"}},
+			Sources: []IntentSource{{Kind: "issue", Ref: "queue:sha256:ccc"}},
 		}}},
 	}
 
@@ -95,7 +95,7 @@ func TestDestroyEntrySources_SortKeyUnaffected(t *testing.T) {
 			}},
 		}
 	}
-	withProv, err := canonicalProposalBytes(mk([]IntentSource{{Kind: "blueprint", Ref: "q:sha256:1"}}))
+	withProv, err := canonicalProposalBytes(mk([]IntentSource{{Kind: "issue", Ref: "q:sha256:1"}}))
 	if err != nil {
 		t.Fatal(err)
 	}

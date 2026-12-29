@@ -105,7 +105,7 @@ func TestLedgerName(t *testing.T) {
 	}
 }
 
-// TestAccept_RefusesCredentials: a plan made before UBI-340 can have
+// TestAccept_RefusesCredentials: a proposal that a person wrote can have
 // credentials in it, and accepting it would record them. One already
 // recorded is read back as it is.
 func TestAccept_RefusesCredentials(t *testing.T) {

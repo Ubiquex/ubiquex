@@ -347,10 +347,6 @@ type Override struct {
 // the resolved create node's own "sources" key by resolveOnce, below;
 // Resolve otherwise treats it as data that rides along, the same way
 // DependsOn does.
-//
-// The "blueprint" kind is no longer accepted here: RefuseBlueprintContent
-// refuses a document carrying one before it is decoded. Ledger entries
-// that recorded one still read, because core keeps the kind.
 type ResourceIntent struct {
 	Type      string              `json:"type"`
 	Name      string              `json:"name"`

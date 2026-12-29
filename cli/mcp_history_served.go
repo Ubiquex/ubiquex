@@ -45,7 +45,7 @@ const historyServedToolDescription = "List what has happened in a served stack: 
 	"Returns only the named stack's proposals, and total counts only those. " +
 	"Returns at most limit entries. truncated is true when the stack has older proposals than the last one returned; to get them, call again with before set to that entry's id. " +
 	"total is always the stack's whole history, whatever before and limit are. " +
-	"accepted_via is the acceptance method as recorded; removed_method marks one that no longer exists, kept as history. " +
+	"accepted_via is the acceptance method. " +
 	"This answers what has happened by itself. Only for more about one entry, pass an id to why: whether its approval still holds, which this does not check, what the proposal changed, with the values before and after, and every step and error of its applies. " +
 	"Reads the stack's ledger only; it never contacts a provider and writes nothing."
 
@@ -109,9 +109,6 @@ func servedHistory(ledger *core.Ledger, chain []*core.Proposal, stack, before st
 	}
 	out := historyToJSON(page, limit)
 	out.Total = stackProposalCount(chain, stack)
-	for i := range out.Entries {
-		out.Entries[i].RemovedMethod = core.RemovedAcceptanceMethod(out.Entries[i].AcceptedVia) != ""
-	}
 	if err := historyOutcomes(ledger, page, &out); err != nil {
 		return nil, fmt.Errorf("history: %w", err)
 	}
@@ -207,10 +204,6 @@ type historyEntryJSON struct {
 	AcceptedAt  string   `json:"accepted_at,omitempty"`
 	AcceptedBy  []string `json:"accepted_by,omitempty"`
 	AcceptedVia string   `json:"accepted_via,omitempty"`
-	// RemovedMethod marks an AcceptedVia that names a method that no
-	// longer exists (pr_merge, pr_review; UBI-300), under the name
-	// `ubx verify --json` uses for it.
-	RemovedMethod bool `json:"removed_method,omitempty"`
 }
 
 // historyResourceJSON is one resource a proposal sets out to change, and

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/ubiquex/ubiquex/audit/azure"
@@ -61,7 +60,7 @@ func driftSince(ledger *core.Ledger, addr core.Address, until time.Time) time.Ti
 func driftSources(ctx context.Context, ledger *core.Ledger, addr core.Address, observed json.RawMessage, until time.Time, providerConfig json.RawMessage, providerSource string, k8sAudit core.K8sAudit) []core.IntentSource {
 	since := driftSince(ledger, addr, time.Now().UTC())
 
-	source, ok := auditLogSource(providerSource, addr)
+	source, ok := auditLogSource(providerSource)
 	if !ok {
 		return noAuditLog()
 	}
@@ -79,15 +78,9 @@ func driftSources(ctx context.Context, ledger *core.Ledger, addr core.Address, o
 }
 
 // auditLogSource is the source that newAttributionBackend knows the audit log
-// for addr by, and false if ubx has none to read for its provider. A provider
-// that is given by its path has no source, and there the resource type says
-// whose it is.
-func auditLogSource(providerSource string, addr core.Address) (string, bool) {
-	name := providerShortName(providerSource)
-	if name == "" {
-		name, _, _ = strings.Cut(addr.Type, "_")
-	}
-	log, ok := auditLogs[name]
+// for providerSource by, and false if ubx has none to read for it.
+func auditLogSource(providerSource string) (string, bool) {
+	log, ok := auditLogs[providerShortName(providerSource)]
 	return log.source, ok
 }
 
@@ -116,7 +109,7 @@ func attributeGenesis(ctx context.Context, addr core.Address, observed json.RawM
 	}
 	since := until.Add(-90 * 24 * time.Hour) // CloudTrail's own default management-event retention
 
-	source, ok := auditLogSource(providerSource, addr)
+	source, ok := auditLogSource(providerSource)
 	if !ok {
 		proposal.Intent.Sources = append(proposal.Intent.Sources, noAuditLog()...)
 		return

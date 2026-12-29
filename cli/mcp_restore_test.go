@@ -646,15 +646,6 @@ func TestPlanRestore_NotReturned(t *testing.T) {
 	})
 }
 
-// withNote is the config of what the provider has, with another note.
-func withNote(t *testing.T, h *changeHarness, name, note string) obj {
-	t.Helper()
-	held := inAPIAs(t, name)
-	maps.DeleteFunc(held, func(k string, v any) bool { return v == nil || k == "id" || k == "password" })
-	held["note"] = note
-	return held
-}
-
 // TestPlanRestore_ReadsNoLiveState: the provider is asked for its schema only.
 func TestPlanRestore_ReadsNoLiveState(t *testing.T) {
 	h := vaultStack(t)

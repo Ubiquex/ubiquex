@@ -25,7 +25,7 @@ func TestModificationSources_RoundTrip(t *testing.T) {
 		Intent:        Intent{Summary: "x"},
 		Delta: Delta{Modifies: []Modification{{
 			Target:  Address{Stack: "s", Type: "t", Name: "m"},
-			Sources: []IntentSource{{Kind: "blueprint", Ref: "bp:sha256:bbb"}},
+			Sources: []IntentSource{{Kind: "issue", Ref: "bp:sha256:bbb"}},
 		}}},
 	}
 
@@ -102,7 +102,7 @@ func TestModificationSources_AbsentIsByteIdentical(t *testing.T) {
 func TestModificationSources_StrictDecodeSeesIt(t *testing.T) {
 	withField := []byte(`{"schema_version":2,"kind":"change","stack":"s",` +
 		`"delta":{"modifies":[{"target":{"stack":"s","type":"t","name":"m"},` +
-		`"sources":[{"kind":"blueprint","ref":"bp:sha256:bbb"}]}]}}`)
+		`"sources":[{"kind":"issue","ref":"bp:sha256:bbb"}]}]}}`)
 
 	// Lenient, as the ledger reads today: accepted, version looks fine.
 	var lenient Proposal

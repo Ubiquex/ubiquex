@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -434,10 +433,7 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 // intentFromTool turns the plan tool's change object into an
 // ubx:intent/v1 document for stack. Unknown fields are refused rather
 // than dropped, so a misspelled key is an error the agent sees and not a
-// silently different change. Blueprint content is refused by name
-// before the strict decode (resolver.RefuseBlueprintContent), so an agent
-// that still sends blueprint_calls hears that blueprints were removed,
-// not that a field is unknown.
+// silently different change.
 //
 // why and history say that a proposal with a restore source was a restore, and
 // that one with a source from an audit log was made by the person in it. So a
@@ -447,13 +443,8 @@ func intentFromTool(raw map[string]any, stack string) (*resolver.IntentFile, err
 	if err != nil {
 		return nil, fmt.Errorf("change: %w", err)
 	}
-	if err := resolver.RefuseBlueprintContent(b); err != nil {
-		return nil, fmt.Errorf("change: %w", err)
-	}
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.DisallowUnknownFields()
-	var intent resolver.IntentFile
-	if err := dec.Decode(&intent); err != nil {
+	intent, err := resolver.ParseIntent(b)
+	if err != nil {
 		return nil, fmt.Errorf("change is not a valid ubx:intent/v1 document: %w", err)
 	}
 	if intent.Intent.Summary != "" {
@@ -483,7 +474,7 @@ func intentFromTool(raw map[string]any, stack string) (*resolver.IntentFile, err
 	if intent.SchemaVersion == 0 {
 		intent.SchemaVersion = 1
 	}
-	return &intent, nil
+	return intent, nil
 }
 
 // --- apply ---
@@ -547,7 +538,7 @@ const applyToolDescription = "Apply a planned change once a human has approved i
 	"every resource it creates, modifies or destroys is in the named stack, and has one entry in the change; " +
 	"nothing it creates is at an address the ledger held as live when the change was planned, or that another proposal has made live since, and nothing it modifies or destroys is something another proposal has changed since, by an apply, an adoption or a drift record; either way the refusal names that proposal; no create states what the resource is, which only an adoption does; " +
 	"every proposal the change builds on, this one included, still hashes to its own id, so none was edited after it was written; " +
-	"the acceptance method is loopback (the approval page) or local (`ubx accept` or `ubx ship`), never a removed or unknown method; " +
+	"the acceptance method is loopback (the approval page) or local (`ubx accept` or `ubx ship`), never another one; " +
 	"for a loopback acceptance, the stored page the human was shown still hashes to the acceptance's rendered_hash; " +
 	"and what the change says is there now agrees with the ledger as it was when the change was planned. " +
 	"For each resource it modifies or destroys, that is the lookup that finds it, its observed_hash, the before values of a modify or the state of a destroy, and its provider source, " +

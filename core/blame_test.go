@@ -407,53 +407,6 @@ func TestBlame_DestroyedAddress_BlamesFinalPreDestroyState(t *testing.T) {
 	}
 }
 
-// TestBlame_HistoricalPrMergeApprovers: pr_merge was removed in UBI-300,
-// but a ledger that recorded one is history, and blame still attributes it
-// to the approvers it names. The record is appended as such a ledger
-// already holds it, since nothing can produce one any more.
-func TestBlame_HistoricalPrMergeApprovers(t *testing.T) {
-	l, _, res := driftToStaging(t)
-	addr := testAddr()
-
-	drift, err := GenerateProposal(l, "payments", res)
-	if err != nil {
-		t.Fatalf("GenerateProposal: %v", err)
-	}
-	hash, err := Hash(drift)
-	if err != nil {
-		t.Fatalf("Hash: %v", err)
-	}
-	drift.ID = hash
-	drift.Status = StatusAccepted
-	drift.Acceptance = &Acceptance{
-		Method:     "pr_merge",
-		Platform:   "github",
-		MergeSHA:   "8c1d2e3f",
-		PRNumber:   7,
-		Approvers:  []string{"roozbeh", "alice"},
-		AcceptedAt: "2026-09-01T10:00:00Z",
-	}
-	if err := l.Append(drift); err != nil {
-		t.Fatalf("Append: %v", err)
-	}
-	accepted := drift
-
-	result, err := Blame(l, addr)
-	if err != nil {
-		t.Fatalf("Blame: %v", err)
-	}
-	env := entriesByPath(result.Entries)["tags.env"]
-	if env.ProposalID != accepted.ID {
-		t.Fatalf("tags.env.ProposalID = %q, want %q", env.ProposalID, accepted.ID)
-	}
-	if env.AcceptanceMethod != "pr_merge" {
-		t.Fatalf("AcceptanceMethod = %q, want pr_merge", env.AcceptanceMethod)
-	}
-	if len(env.Approvers) != 2 || env.Approvers[0] != "roozbeh" || env.Approvers[1] != "alice" {
-		t.Fatalf("Approvers = %v, want [roozbeh alice]", env.Approvers)
-	}
-}
-
 func entriesByPath(entries []BlameEntry) map[string]BlameEntry {
 	m := make(map[string]BlameEntry, len(entries))
 	for _, e := range entries {

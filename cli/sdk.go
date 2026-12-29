@@ -43,8 +43,7 @@ func newSDKCmd() *cobra.Command {
 // Two CLI details ubiquex-knowledge/records/retired/sdk.md's own "Out of scope" list named as
 // "deliberately left to the session that builds it" are decided here,
 // for real, not still open: --out defaults to sdk/generated (a sibling
-// of ledger/ and dialogues/, matching those authoring-medium
-// directories' own top-level placement -- ubiquex-knowledge/records/retired/architecture.md's Ledger
+// of ledger/ -- ubiquex-knowledge/records/retired/architecture.md's Ledger
 // stores section), and one file per declared provider SOURCE for --lang
 // ts/py -- a real provider can own dozens to hundreds of types; one
 // cohesive, git-reviewable file per source keeps that from becoming a

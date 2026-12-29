@@ -20,7 +20,7 @@ const draftProposalJSON = `{
 	"stack": "payments",
 	"parent": "",
 	"kind": "change",
-	"intent": {"summary": "postgres for payments", "sources": [{"kind": "dialogue", "ref": "d-1"}]},
+	"intent": {"summary": "postgres for payments", "sources": [{"kind": "document", "ref": "d-1"}]},
 	"delta": {"creates": [{"stack": "payments", "type": "aws_db_instance", "name": "payments-db", "provider": {"source": "hashicorp/aws", "version": "6.60.0"}}]},
 	"resolution": {"resolved_at": "2026-07-11T00:00:00Z"},
 	"cost_delta": {"monthly_usd": 59},

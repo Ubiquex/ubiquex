@@ -26,7 +26,7 @@ func TestAcceptThenWhy(t *testing.T) {
 		"intent": {
 			"summary": "postgres for payments, modeled on staging",
 			"sources": [
-				{"kind": "dialogue", "ref": "d-99f2", "content_hash": "sha256:abc123"}
+				{"kind": "document", "ref": "d-99f2", "content_hash": "sha256:abc123"}
 			]
 		},
 		"delta": {

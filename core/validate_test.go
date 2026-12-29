@@ -3,6 +3,7 @@ package core
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -121,26 +122,14 @@ func TestValidate_AdoptionRecordOnlyPasses(t *testing.T) {
 	}
 }
 
-func TestValidate_NonAdoptionKindUnaffectedByAdoptionRule(t *testing.T) {
-	p := sampleProposal()
-	// KindRevert (not drift_revert) has no kind-specific rules at all as of
-	// UBI-27 -- KindChange no longer qualifies as "an arbitrary kind with no
-	// rules" now that validateChange exists, so this test uses the one kind
-	// that still is.
-	p.Kind = KindRevert
-	p.Delta.Creates = nil
-	addr := Address{Stack: "payments", Type: "aws_db_instance", Name: "payments-db"}
-	destroyAddr := Address{Stack: "payments", Type: "aws_db_instance", Name: "old-db"}
-	p.Delta.Modifies = []Modification{modificationFor(addr)}
-	p.Delta.Destroys = []DestroyEntry{{Address: destroyAddr}}
-	p.Resolution.Inputs = []ResolutionInput{
-		{Kind: "live_state", Resource: addr.String(), ObservedHash: "sha256:abc123"},
-		{Kind: "destroy_target", Resource: destroyAddr.String(), ObservedHash: "sha256:def456", Lookup: json.RawMessage(`{"id":"old-db"}`)},
-	}
-	p.BlastRadius = BlastRadius{Creates: 1, Modifies: 1, Destroys: 1}
-
-	if err := Validate(p); err != nil {
-		t.Fatalf("unexpected error for non-adoption kind: %v", err)
+// TestValidate_UnknownKind: accepted, one would be in the ledger and do nothing.
+func TestValidate_UnknownKind(t *testing.T) {
+	for _, kind := range []ProposalKind{"", "revert", "Change"} {
+		p := sampleProposal()
+		p.Kind = kind
+		if err := Validate(p); !errors.Is(err, ErrInvalidProposal) || !strings.Contains(err.Error(), "there is no kind") {
+			t.Errorf("kind %q: %v", kind, err)
+		}
 	}
 }
 

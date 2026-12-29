@@ -64,7 +64,7 @@ func TestWarnIfNewerLedgerFormat_SilentOnAKnownLedger(t *testing.T) {
 		Delta: Delta{Modifies: []Modification{{
 			Target:   Address{Stack: "s", Type: "t", Name: "m"},
 			Provider: &ProviderRef{Source: "hashicorp/aws", Version: "5.0.0"},
-			Sources:  []IntentSource{{Kind: "blueprint", Ref: "bp:sha256:aaa"}},
+			Sources:  []IntentSource{{Kind: "issue", Ref: "bp:sha256:aaa"}},
 		}}},
 	}
 	raw, err := json.Marshal(p)

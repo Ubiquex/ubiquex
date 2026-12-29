@@ -30,12 +30,6 @@ import (
 // it as "verified" would be exactly the kind of rounding-up this command
 // exists to refuse.
 //
-// An acceptance from a method that has since been removed (pr_merge and
-// pr_review, UBI-300) is history: the record still reads and the chain
-// still verifies, but nothing exists any more to re-derive it against, so
-// it is reported as exactly that and never as verified, failed or
-// crashed.
-//
 // Exit codes (UBI-20): 0 everything checks out; 1 a real finding (a
 // broken hash, a chain break, a failed acceptance re-check); 2 a genuine
 // error (corrupt head, an unreadable store). An inconclusive acceptance
@@ -75,7 +69,7 @@ func newVerifyCmd() *cobra.Command {
 			}
 
 			var checks []acceptanceCheckJSON
-			derived, convenience, inconclusive, removed := 0, 0, 0, 0
+			derived, convenience, inconclusive := 0, 0, 0
 			for _, p := range result.Proposals {
 				if p.Acceptance == nil {
 					continue
@@ -87,8 +81,6 @@ func newVerifyCmd() *cobra.Command {
 				switch {
 				case entry.Method == "local":
 					convenience++
-				case entry.RemovedMethod:
-					removed++
 				case entry.Method == core.MethodLoopback:
 					// UBI-298: counted with the other re-derived methods,
 					// unless the re-check could not reach a conclusion.
@@ -114,7 +106,6 @@ func newVerifyCmd() *cobra.Command {
 						Derived:      derived,
 						Convenience:  convenience,
 						Inconclusive: inconclusive,
-						Removed:      removed,
 						Checks:       checks,
 					},
 				}
@@ -122,7 +113,7 @@ func newVerifyCmd() *cobra.Command {
 					return &ExitCodeError{Code: 2, Err: err}
 				}
 			} else {
-				renderVerifyHuman(out, result, checks, derived, convenience, inconclusive, removed)
+				renderVerifyHuman(out, result, checks, derived, convenience, inconclusive)
 			}
 
 			if worst == 0 {
@@ -137,7 +128,7 @@ func newVerifyCmd() *cobra.Command {
 	return cmd
 }
 
-func renderVerifyHuman(out io.Writer, result *core.VerifyResult, checks []acceptanceCheckJSON, derived, convenience, inconclusive, removed int) {
+func renderVerifyHuman(out io.Writer, result *core.VerifyResult, checks []acceptanceCheckJSON, derived, convenience, inconclusive int) {
 	fmt.Fprintf(out, "verify: %d proposal(s) checked\n", result.ProposalsChecked)
 	for _, f := range result.Findings {
 		fmt.Fprintf(out, "  %s: %s -- %s\n", f.ProposalID, f.Kind, f.Detail)
@@ -149,9 +140,6 @@ func renderVerifyHuman(out io.Writer, result *core.VerifyResult, checks []accept
 	}
 
 	fmt.Fprintf(out, "acceptance: %d re-derived, %d convenience-tier (local), %d inconclusive", derived, convenience, inconclusive)
-	if removed > 0 {
-		fmt.Fprintf(out, ", %d from a removed method (not re-verified)", removed)
-	}
 	fmt.Fprintln(out)
 	for _, c := range checks {
 		if c.OK && c.Method == core.MethodLoopback {
@@ -161,10 +149,6 @@ func renderVerifyHuman(out io.Writer, result *core.VerifyResult, checks []accept
 			continue
 		}
 		if c.OK || c.Method == "local" {
-			continue
-		}
-		if c.RemovedMethod {
-			fmt.Fprintf(out, "  %s (%s): NOT RE-VERIFIED -- %s\n", c.ProposalID, c.Method, c.Note)
 			continue
 		}
 		status := "INCONCLUSIVE"
@@ -178,7 +162,7 @@ func renderVerifyHuman(out io.Writer, result *core.VerifyResult, checks []accept
 func countFailedAcceptance(checks []acceptanceCheckJSON) int {
 	n := 0
 	for _, c := range checks {
-		if !c.OK && !c.Inconclusive && !c.RemovedMethod && c.Method != "local" {
+		if !c.OK && !c.Inconclusive && c.Method != "local" {
 			n++
 		}
 	}
@@ -197,11 +181,6 @@ func checkAcceptance(ledger *core.Ledger, p *core.Proposal) (acceptanceCheckJSON
 		return acceptanceCheckJSON{
 			ProposalID: p.ID, Method: "local", OK: true,
 			Note: "convenience-tier acceptance -- nothing to independently re-derive it against",
-		}, nil
-	case "pr_merge", "pr_review":
-		return acceptanceCheckJSON{
-			ProposalID: p.ID, Method: p.Acceptance.Method, RemovedMethod: true,
-			Note: core.RemovedAcceptanceMethod(p.Acceptance.Method),
 		}, nil
 	case core.MethodLoopback:
 		// UBI-298: re-checked from the ledger alone -- the stored
@@ -270,14 +249,10 @@ func chainFindingsToJSON(findings []core.ChainFinding) []chainFindingJSON {
 }
 
 type verifyAcceptanceSummaryJSON struct {
-	Derived      int `json:"derived"`
-	Convenience  int `json:"convenience_tier"`
-	Inconclusive int `json:"inconclusive"`
-	// Removed counts acceptances from a method that no longer exists
-	// (pr_merge, pr_review; UBI-300). History: read and chain-verified,
-	// never re-derived. Additive under format 1.
-	Removed int                   `json:"removed_method"`
-	Checks  []acceptanceCheckJSON `json:"checks,omitempty"`
+	Derived      int                   `json:"derived"`
+	Convenience  int                   `json:"convenience_tier"`
+	Inconclusive int                   `json:"inconclusive"`
+	Checks       []acceptanceCheckJSON `json:"checks,omitempty"`
 }
 
 type acceptanceCheckJSON struct {
@@ -285,10 +260,6 @@ type acceptanceCheckJSON struct {
 	Method       string `json:"method"`
 	OK           bool   `json:"ok"`
 	Inconclusive bool   `json:"inconclusive,omitempty"`
-	// RemovedMethod marks an acceptance from a method that no longer
-	// exists (UBI-300). The pr_merge-only git_ok/reviewers_checked/
-	// reviewers_match fields went with the re-derivation they reported.
-	RemovedMethod bool `json:"removed_method,omitempty"`
 	// Outcome is set for method "loopback" only (UBI-298): one of
 	// verified, no_rendered_hash, rendered_missing,
 	// rendered_hash_mismatch, rerender_differs, renderer_version_changed
@@ -296,16 +267,4 @@ type acceptanceCheckJSON struct {
 	// apart without parsing Note. Additive under format 1.
 	Outcome string `json:"outcome,omitempty"`
 	Note    string `json:"note,omitempty"`
-}
-
-// methodLabel is how an acceptance method reads to a person: the recorded
-// value, marked when it names a method that no longer exists (pr_merge,
-// pr_review; UBI-300). The record is history and shown as recorded; the
-// mark keeps a reader from taking it for a method they can still use.
-// JSON output keeps the raw recorded value.
-func methodLabel(method string) string {
-	if core.RemovedAcceptanceMethod(method) != "" {
-		return method + " (removed method)"
-	}
-	return method
 }

@@ -417,8 +417,8 @@ func (l *Ledger) LastContributor(addr Address) (*Proposal, bool, error) {
 // found follows FoldState's own: false means the ledger does not currently
 // carry this address at all. A found resource with nil sources is a
 // different and ordinary answer, meaning nothing in a declaration claims
-// it: hand-written, never blueprint-produced, or produced by one and since
-// re-declared by hand.
+// it: its author said nothing of where it came from, or a later change re-stated it
+// without saying so.
 func (l *Ledger) FoldSources(addr Address) (sources []IntentSource, found bool, err error) {
 	chain, err := l.Chain()
 	if err != nil {
@@ -437,7 +437,7 @@ func (l *Ledger) FoldSources(addr Address) (sources []IntentSource, found bool, 
 // Losing it is not hypothetical. Until this existed, restore emitted every
 // reconstructed resource with no sources at all. A restore's modifies go
 // through the resolver, which sets Provider unconditionally, so the fold
-// read them as a hand-written re-declaration and CLEARED the blueprint
+// read them as a hand-written re-declaration and CLEARED the
 // provenance of every resource a restore touched. Its creates dropped it
 // the same way, by carrying no sources key.
 //
@@ -451,20 +451,6 @@ func (l *Ledger) FoldSourcesAt(headID string, addr Address) (sources []IntentSou
 	}
 	r, ferr := l.foldStateOverChain(chain, addr)
 	return r.Sources, r.Found, ferr
-}
-
-// SourcesOriginAt is FoldSourcesAt that also names the proposal whose
-// entry the sources were read from, for a reader that has to say where a
-// carried-forward source came from (UBI-307: why, on a restore entry).
-// The same walk as FoldSourcesAt, so the two cannot disagree. from is nil
-// when found is false.
-func (l *Ledger) SourcesOriginAt(headID string, addr Address) (sources []IntentSource, from *Proposal, found bool, err error) {
-	chain, err := l.ChainFrom(headID)
-	if err != nil {
-		return nil, nil, false, fmt.Errorf("fold sources: %w", err)
-	}
-	r, ferr := l.foldStateOverChain(chain, addr)
-	return r.Sources, r.SourcesFrom, r.Found, ferr
 }
 
 // FoldStateAt is FoldState's own real implementation, generalized to fold
@@ -492,9 +478,9 @@ func (l *Ledger) FoldStateAt(headID string, addr Address) (state json.RawMessage
 //
 // The distinction is real and the fold depends on it. core/scan.go's own
 // drift_adopt says "the cloud changed, record it"; it does not say "this
-// resource is no longer blueprint-managed". A fold that took provenance
+// resource is no longer from there". A fold that took provenance
 // from the last state-contributing operation regardless would erase a
-// blueprint reference every time a resource drifted and was adopted. A
+// source every time a resource drifted and was adopted. A
 // hand-written modify is the opposite case and must clear it: re-stating a
 // declaration to nothing is a decision, re-stating nothing at all is not.
 //

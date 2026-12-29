@@ -15,7 +15,7 @@ func sampleProposal() *Proposal {
 		Intent: Intent{
 			Summary: "postgres for payments",
 			Sources: []IntentSource{
-				{Kind: "dialogue", Ref: "d-99f2", ContentHash: "sha256:abc"},
+				{Kind: "document", Ref: "d-99f2", ContentHash: "sha256:abc"},
 			},
 		},
 		Delta: Delta{

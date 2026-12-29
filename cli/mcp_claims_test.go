@@ -159,7 +159,6 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"history", "restored on an entry is the proposal that a restore takes the stack back to", "TestPlanRestore_WhyAndHistorySayWhatItWas"},
 		{"why", "A source of kind restore says that the proposal is a restore, and its ref is the proposal that it takes the stack back to", "TestPlanRestore_WhyAndHistorySayWhatItWas"},
 		{"why", "The plan tool lets nobody but restore write one", "TestPlan_ChangeCannotSayItIsARestore"},
-		{"why", "An acceptance by a removed method, pr_merge or pr_review, also says which pull request it was (platform, pr_number, merge_sha) and what the reviewer wrote (review_comment)", "TestMCPWhy_RemovedMethodsFixture"},
 		{"why", "It never contacts a provider", "TestMCPWhy_NeverContactsAProvider"},
 		{"why", "writes nothing", "TestMCPWhy_WritesNothing"},
 		{"why", "changes is what the proposal sets out to change, as the ledger recorded it", "TestMCPWhy_ChangesCreateModifyDestroy"},
@@ -205,7 +204,6 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"why", "On a broken chain the verdict is failed and there are no records", "TestMCPWhy_BrokenChainIsFailed"},
 		{"history", "what the proposal changed, with the values before and after", "TestMCPWhy_ChangesCreateModifyDestroy"},
 		{"history", "Returns only the named stack's proposals, and total counts only those", "TestServedHistory_OnlyTheNamedStacksProposals"},
-		{"history", "removed_method marks one that no longer exists", "TestMCPHistory_RemovedMethodsFixture"},
 		{"history", "Reads the stack's ledger only; it never contacts a provider", "TestMCPHistory_NeverContactsAProvider"},
 		{"history", "writes nothing", "TestMCPHistory_WritesNothing"},
 		{"apply", "A proposal_hash that is another stack's is refused before any provider is started", "TestMCPApply_AnotherStacksProposalIsRefused"},
@@ -648,9 +646,10 @@ func TestMCPState_RecordedProvider(t *testing.T) {
 }
 
 func TestMCPWhy_NeverContactsAProvider(t *testing.T) {
-	dir, mergeID, _ := writeRemovedMethodLedger(t)
-	h := brokenProviderStack(t, dir, "demo")
-	w := h.why(t, map[string]any{"stack": "demo", "subject": mergeID})
+	dir := t.TempDir()
+	id := writeHandWrittenEntry(t, dir, restoreProvEntry, "2026-09-14T10:06:00Z", "a")
+	h := brokenProviderStack(t, dir, "payments")
+	w := h.why(t, map[string]any{"stack": "payments", "subject": id})
 	if w.Verdict != verdictNotReverifiable || len(w.Records) != 1 || len(w.Records[0].Changes) == 0 {
 		t.Fatalf("why without a reachable provider: %+v", w)
 	}

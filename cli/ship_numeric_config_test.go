@@ -32,8 +32,8 @@ import (
 // InvalidAttributeValue error the founder hit three times is SQS's own
 // real, documented MessageRetentionPeriod bound (60-1,209,600 seconds,
 // i.e. 60 seconds to 14 days -- confirmed against AWS's own SetQueueAttributes
-// API reference) rejecting a value the blueprint's own retention_days=30
-// input converts to (2,592,000 seconds = 30 days) -- not a wire-encoding
+// API reference) rejecting a value a retention of 30 days
+// converts to (2,592,000 seconds = 30 days) -- not a wire-encoding
 // bug at all.
 func TestResolveAcceptShip_NumericConfig_SurvivesEncodeUnchanged(t *testing.T) {
 	ledgerDir := t.TempDir()

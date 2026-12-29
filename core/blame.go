@@ -27,9 +27,7 @@ type BlameEntry struct {
 
 	// AcceptanceMethod/Approvers describe how the proposal that set this
 	// attribute was approved -- "local" carries the operating system's name
-	// for the user; "loopback" carries presence only;
-	// a historical "pr_merge" (a removed method, UBI-300) carries real
-	// approvers.
+	// for the user; "loopback" carries presence only.
 	AcceptanceMethod string
 	Approvers        []string
 
