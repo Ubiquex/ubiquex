@@ -440,10 +440,10 @@ func TestSettingsWithoutSettings_VerifyAndWhy(t *testing.T) {
 			parent := before(t, core.Open(root))
 			var empty string
 			for _, settings := range []*core.SettingsChange{nil, {Before: &core.StackSettings{}, After: core.StackSettings{Secrets: []string{"db"}}}} {
-				p := acceptedOf(t, &core.Proposal{
+				p := acceptedOf(t, named(t, core.Open(root), &core.Proposal{
 					SchemaVersion: core.SchemaVersion, Stack: "payments", Parent: parent, Kind: core.KindSettings, Settings: settings,
 					Resolution: core.Resolution{ResolvedAt: "2026-12-20T00:00:00Z"}, CostDelta: core.CostDelta{MonthlyUSD: json.RawMessage("0")},
-				})
+				}))
 				writeFile(t, filepath.Join(root, "ledger", "proposals", p.ID+".prop.json"), asJSON(t, p))
 				writeFile(t, filepath.Join(root, ".ubx", "ledger.lock"), p.ID+"\n")
 				if parent = p.ID; settings == nil {

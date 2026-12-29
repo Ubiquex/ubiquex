@@ -205,13 +205,20 @@ func (l *Ledger) Append(p *Proposal) error {
 		return fmt.Errorf("append: %w", err)
 	}
 
+	if existing != nil && head != p.Parent {
+		// Either already fully accepted (head is this ID, or has
+		// moved past it via some other proposal) -- a genuine
+		// duplicate either way.
+		return fmt.Errorf("append: %w: %s", ErrDuplicateProposal, p.ID)
+	}
+	if p.Parent != head {
+		return fmt.Errorf("append: %w: proposal parent %q, ledger head %q", ErrParentMismatch, p.Parent, head)
+	}
+	if err := l.checkNext(p); err != nil {
+		return fmt.Errorf("append: %w", err)
+	}
+
 	if existing != nil {
-		if head != p.Parent {
-			// Either already fully accepted (head is this ID, or has
-			// moved past it via some other proposal) -- a genuine
-			// duplicate either way.
-			return fmt.Errorf("append: %w: %s", ErrDuplicateProposal, p.ID)
-		}
 		// Interrupted append: the object landed, the head never advanced.
 		// Confirm the existing bytes really do parse before completing
 		// the resume -- a corrupt object here is a real corruption
@@ -225,13 +232,6 @@ func (l *Ledger) Append(p *Proposal) error {
 		}
 		l.verified.reset(p.ID)
 		return nil
-	}
-
-	if p.Parent != head {
-		return fmt.Errorf("append: %w: proposal parent %q, ledger head %q", ErrParentMismatch, p.Parent, head)
-	}
-	if err := l.checkNext(p); err != nil {
-		return fmt.Errorf("append: %w", err)
 	}
 
 	b, err := json.MarshalIndent(p, "", "  ")
@@ -268,18 +268,32 @@ func (l *Ledger) Append(p *Proposal) error {
 //
 // What it returns has a fingerprint for each sensitive value that the file is
 // known to hold in clear (clear.go).
+//
+// The approval of an entry is not in its id, and what covers it is the entry after
+// it. So only a walk of the chain can say whether it was changed (Chain, and
+// ReadForExecution before anything is executed).
 func (l *Ledger) Read(id string) (*Proposal, error) {
-	p, raw, err := l.readUnverified(id)
+	e, err := l.read(id)
 	if err != nil {
 		return nil, err
 	}
-	if !l.verified.holds(id, raw) {
-		if err := l.checkFiledUnder(p, raw, id); err != nil {
+	return e.Proposal, nil
+}
+
+// read is Read, with what else the entry has.
+func (l *Ledger) read(id string) (*entry, error) {
+	e, err := l.readUnverified(id)
+	if err != nil {
+		return nil, err
+	}
+	if !l.verified.holds(id, e.raw) {
+		if err := l.checkFiledUnder(e.Proposal, e.raw, id); err != nil {
 			return nil, err
 		}
-		l.verified.add(id, raw)
+		l.verified.add(id, e.raw)
 	}
-	return l.mask(p)
+	e.Proposal, err = l.mask(e.Proposal)
+	return e, err
 }
 
 // readUnverified is Read without the content-hash check. It has exactly
@@ -289,23 +303,23 @@ func (l *Ledger) Read(id string) (*Proposal, error) {
 // into a FindingCorruptEntry that stops the walk, which is the report
 // verify exists to make. Do not add callers: anything that uses a
 // proposal's content rather than auditing it goes through Read.
-func (l *Ledger) readUnverified(id string) (*Proposal, []byte, error) {
+func (l *Ledger) readUnverified(id string) (*entry, error) {
 	b, err := l.store.ReadProposal(context.Background(), id)
 	if errors.Is(err, ErrStoreObjectNotFound) {
-		return nil, nil, fmt.Errorf("proposal %s: %w", id, ErrProposalNotFound)
+		return nil, fmt.Errorf("proposal %s: %w", id, ErrProposalNotFound)
 	}
 	if err != nil {
-		return nil, nil, fmt.Errorf("read proposal %s: %w", id, err)
+		return nil, fmt.Errorf("read proposal %s: %w", id, err)
 	}
 	if err := checkVersion(b, SchemaVersion, lastProposalVersionBefore, ErrLedgerEntryNewerFormat); err != nil {
-		return nil, nil, fmt.Errorf("proposal %s: %w", id, err)
+		return nil, fmt.Errorf("proposal %s: %w", id, err)
 	}
-	var p Proposal
-	if err := json.Unmarshal(b, &p); err != nil {
-		return nil, nil, fmt.Errorf("proposal %s: %w: %v", id, ErrCorruptLedgerEntry, err)
+	e, err := decodeEntry(b)
+	if err != nil {
+		return nil, fmt.Errorf("proposal %s: %w: %v", id, ErrCorruptLedgerEntry, err)
 	}
 	warnIfNewerLedgerFormat(b, id)
-	return &p, b, nil
+	return e, nil
 }
 
 // checkFiledUnder is Read's ADR 0009 part 1 check: p, read from the entry

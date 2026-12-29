@@ -367,6 +367,11 @@ type ApplyRecord struct {
 	// other field but id.
 	AcceptanceTier string `json:"acceptance_tier,omitempty"`
 
+	// AcceptanceHash is the hash of the acceptance that this attempt executed on, as
+	// a proposal has it of its parent's (Proposal.ParentAcceptance). It covers the
+	// approval of the newest entry, which nothing comes after yet.
+	AcceptanceHash string `json:"acceptance_hash,omitempty"`
+
 	// ProviderPrograms is the program that ran as each of ubx's own providers
 	// in this attempt, by the name that the ledger has for the provider. No
 	// plan fixes its version and an apply is not refused over it, so this is

@@ -113,7 +113,7 @@ func TestVerifyPlan_ChangedSince(t *testing.T) {
 			}
 			by := tt.since(t, l)
 			for what, p := range older {
-				err := l.VerifyPlan(p, nil)
+				err := verifyIn(l, p, nil)
 				if by == nil {
 					if err != nil {
 						t.Errorf("%s: %v", what, err)
@@ -126,7 +126,7 @@ func TestVerifyPlan_ChangedSince(t *testing.T) {
 				}
 			}
 			if by != nil && by.Kind == KindChange {
-				if err := l.VerifyPlan(by, nil); err != nil && !strings.Contains(tt.says, "may have") {
+				if err := verifyIn(l, by, nil); err != nil && !strings.Contains(tt.says, "may have") {
 					t.Errorf("the change that did it: %v", err)
 				}
 			}
@@ -137,7 +137,7 @@ func TestVerifyPlan_ChangedSince(t *testing.T) {
 			adoptForTest(t, l, b, json.RawMessage(`{"id":"2"}`))
 			revert := acceptForTest(t, l, planOn(t, l, KindDriftRevert, a, false, nil))
 			by = tt.since(t, l)
-			if err := l.VerifyPlan(revert, nil); (by != nil) != errors.Is(err, ErrDisagreesWithLedger) || by != nil && !strings.Contains(err.Error(), by.ID) {
+			if err := verifyIn(l, revert, nil); (by != nil) != errors.Is(err, ErrDisagreesWithLedger) || by != nil && !strings.Contains(err.Error(), by.ID) {
 				t.Errorf("a revert: %v", err)
 			}
 		})

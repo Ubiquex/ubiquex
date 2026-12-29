@@ -62,7 +62,7 @@ func approveOnLoopback(t *testing.T, root, stack, name string) string {
 func onLoopback(t *testing.T, root string, p *core.Proposal) string {
 	t.Helper()
 	l := core.Open(root)
-	rh, _, err := l.StageRender(p)
+	rh, _, err := l.StageRender(named(t, l, p))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func onLoopback(t *testing.T, root string, p *core.Proposal) string {
 // with that stack would.
 func savePlan(t *testing.T, root string, p *core.Proposal) string {
 	t.Helper()
-	hash, err := core.Hash(p)
+	hash, err := core.Hash(named(t, core.Open(root), p))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,9 +210,14 @@ func TestMCPWhy_AnotherStacksPrefixIsNotAmbiguous(t *testing.T) {
 			root, _ := servedFixtureStack(t)
 			head := ledgerHead(t, root)
 			h := newChangeHarnessFor(t, root, "")
+			approval := named(t, core.Open(root), &core.Proposal{Parent: head}).ParentAcceptance
+			on := func(p *core.Proposal) *core.Proposal {
+				p.ParentAcceptance = approval
+				return p
+			}
 			entry, plan, prefix := collide(t,
-				func(name string) *core.Proposal { return stackChange("payments", head, name) },
-				func(name string) *core.Proposal { return stackChange(c.plan, head, name) })
+				func(name string) *core.Proposal { return on(stackChange("payments", head, name)) },
+				func(name string) *core.Proposal { return on(stackChange(c.plan, head, name)) })
 			accepted, err := acceptAfter(t, core.Open(root), entry)
 			if err != nil {
 				t.Fatal(err)

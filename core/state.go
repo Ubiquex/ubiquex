@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"time"
 
 	"github.com/ubiquex/ubiquex/internal/attrpath"
@@ -37,24 +38,41 @@ func (l *Ledger) Chain() ([]*Proposal, error) {
 //
 // Ledgers are expected to be small at this stage (foundational-slice
 // scale); this is a straightforward linear walk, not an indexed lookup.
+//
+// An altered entry is refused, and so is one with an altered approval or that is
+// misplaced. The approval of the newest entry is covered by its applies alone.
 func (l *Ledger) ChainFrom(headID string) ([]*Proposal, error) {
-	var reversed []*Proposal
+	entries, err := l.entriesFrom(headID)
+	return proposalsOf(entries), err
+}
+
+func proposalsOf(entries []*entry) []*Proposal {
+	var out []*Proposal
+	for _, e := range entries {
+		out = append(out, e.Proposal)
+	}
+	return out
+}
+
+// entriesFrom is ChainFrom, with what else the entries have.
+func (l *Ledger) entriesFrom(headID string) ([]*entry, error) {
+	var chain []*entry
 	for id := headID; id != ""; {
-		p, err := l.Read(id)
+		e, err := l.read(id)
 		if err != nil {
-			if len(reversed) == 0 && errors.Is(err, ErrProposalNotFound) {
+			if len(chain) == 0 && errors.Is(err, ErrProposalNotFound) {
 				return nil, fmt.Errorf("chain: %w: %s", ErrBrokenLedgerHead, l.brokenHeadDetail(id, true))
 			}
 			return nil, fmt.Errorf("chain: %w", err)
 		}
-		reversed = append(reversed, p)
-		id = p.Parent
+		chain = append(chain, e)
+		id = e.Parent
 	}
-	chain := make([]*Proposal, len(reversed))
-	for i, p := range reversed {
-		chain[len(reversed)-1-i] = p
+	slices.Reverse(chain)
+	if err := checkPlaces(proposalsOf(chain)); err != nil {
+		return nil, fmt.Errorf("chain: %w", err)
 	}
-	if err := checkPlaces(chain); err != nil {
+	if err := l.checkAcceptances(chain); err != nil {
 		return nil, fmt.Errorf("chain: %w", err)
 	}
 	return chain, nil

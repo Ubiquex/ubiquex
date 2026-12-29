@@ -10,15 +10,21 @@ import (
 	"testing"
 )
 
-// putIn puts p after the newest entry of l as it is. No command does that:
-// Append checks what it is given.
+// putIn puts p after the newest entry of l. Append checks what it is given, and this
+// does not.
 func putIn(t *testing.T, l *Ledger, p *Proposal) *Proposal {
+	t.Helper()
+	next(t, l, p)
+	return putAsIs(t, l, p)
+}
+
+// putAsIs is putIn, and p names what it names as its parent and the approval of that.
+func putAsIs(t *testing.T, l *Ledger, p *Proposal) *Proposal {
 	t.Helper()
 	head, err := l.Head()
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.Parent = head
 	if p.ID, err = Hash(p); err != nil {
 		t.Fatal(err)
 	}
@@ -99,14 +105,13 @@ func TestAppend_MisplacedEntry(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			l := Open(t.TempDir())
 			for i, p := range c.entries()[:c.at+1] {
-				head, err := l.Head()
-				if err != nil {
-					t.Fatal(err)
-				}
-				p.Parent = head
+				next(t, l, p)
+				head := p.Parent
+				var err error
 				if p.ID, err = Hash(p); err != nil {
 					t.Fatal(err)
 				}
+				p.Acceptance = &Acceptance{Method: MethodLocal, Approvers: []string{"someone"}}
 				err = l.Append(p)
 				if i < c.at {
 					if err != nil {
@@ -152,7 +157,7 @@ func TestChain_MisplacedEntry(t *testing.T) {
 				"VerifyPlan": func(l *Ledger) error {
 					next := recordOf("payments", "next")
 					next.Parent = entries[len(entries)-1].ID
-					return l.VerifyPlan(next, nil)
+					return verifyIn(l, next, nil)
 				},
 			} {
 				for _, l := range []*Ledger{l, l.Operation()} {

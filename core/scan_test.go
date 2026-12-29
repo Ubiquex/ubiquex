@@ -732,10 +732,10 @@ func TestJoinAdoptions_SourcesStayWithTheirResource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := l.VerifyPlan(p, nil); err != nil {
+	if err := verifyIn(l, p, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Accept(l, p); err != nil {
+	if _, err := acceptIn(l, p); err != nil {
 		t.Fatal(err)
 	}
 	for name, want := range map[string]struct {

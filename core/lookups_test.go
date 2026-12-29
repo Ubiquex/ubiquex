@@ -162,7 +162,7 @@ func TestLastLookup_IsTheResourcesOwn(t *testing.T) {
 	}
 	verify := func(what string, p *Proposal, refused bool) {
 		t.Helper()
-		if err := l.VerifyPlan(p, nil); errors.Is(err, ErrDisagreesWithLedger) != refused || (err != nil && !refused) {
+		if err := verifyIn(l, p, nil); errors.Is(err, ErrDisagreesWithLedger) != refused || (err != nil && !refused) {
 			t.Errorf("%s: VerifyPlan %v, want refused %v", what, err, refused)
 		}
 	}
@@ -215,7 +215,7 @@ func TestLastLookup_IsTheResourcesOwn(t *testing.T) {
 	early := change(KindChange, `{"id":"moved"}`)
 	acceptForTest(t, l, change(KindDriftAdopt, `{"id":"again"}`))
 	read(`{"id":"later"}`)
-	if err := l.VerifyPlan(early, nil); !errors.Is(err, ErrDisagreesWithLedger) || strings.Contains(err.Error(), "lookup") {
+	if err := verifyIn(l, early, nil); !errors.Is(err, ErrDisagreesWithLedger) || strings.Contains(err.Error(), "lookup") {
 		t.Errorf("a plan the ledger has moved on from: %v", err)
 	}
 

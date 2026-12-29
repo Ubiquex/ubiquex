@@ -432,13 +432,15 @@ func (l *Ledger) ProposeSettings(stack string, after StackSettings, summary stri
 	p := &Proposal{
 		SchemaVersion: SchemaVersion,
 		Stack:         stack,
-		Parent:        head,
 		Kind:          KindSettings,
 		Intent:        Intent{Summary: summary},
 		Settings:      &SettingsChange{Before: before, After: after},
 		Resolution:    Resolution{ResolvedAt: time.Now().UTC().Format(time.RFC3339)},
 		CostDelta:     CostDelta{MonthlyUSD: json.RawMessage("0")},
 		Status:        StatusDraft,
+	}
+	if err := l.SetParent(p, head); err != nil {
+		return nil, fmt.Errorf("settings: %w", err)
 	}
 	if err := Validate(p); err != nil {
 		return nil, err

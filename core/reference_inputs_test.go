@@ -38,7 +38,7 @@ func TestVerifyPlan_References(t *testing.T) {
 	const a = "payments.fake_widget.a"
 	const config = `{"note":"id-a","list":["x","id-a"],"policy":"{\"to\":\"id-a\"}","tag":"dotted","empty":null}`
 	good := map[string]string{"note": a + ".id", "list.1": a + ".id", "policy.to": a + ".id", "tag": a + `.tags["x.y"]`}
-	if err := l.VerifyPlan(referring(t, l, config, good), nil); err != nil {
+	if err := verifyIn(l, referring(t, l, config, good), nil); err != nil {
 		t.Fatalf("the plan itself: %v", err)
 	}
 
@@ -63,7 +63,7 @@ func TestVerifyPlan_References(t *testing.T) {
 	} {
 		p := referring(t, l, config, good)
 		edit(p)
-		if err := l.VerifyPlan(p, nil); !errors.Is(err, ErrDisagreesWithLedger) || !strings.Contains(err.Error(), "about what its resources refer to") {
+		if err := verifyIn(l, p, nil); !errors.Is(err, ErrDisagreesWithLedger) || !strings.Contains(err.Error(), "about what its resources refer to") {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -85,7 +85,7 @@ func TestAddReferences_OnlyWhatIsSet(t *testing.T) {
 	if in := p.Resolution.Inputs; len(in) != 1 || in[0].From != "note" {
 		t.Errorf("%+v", in)
 	}
-	if err := l.VerifyPlan(p, nil); err != nil {
+	if err := verifyIn(l, p, nil); err != nil {
 		t.Error(err)
 	}
 }
@@ -99,7 +99,7 @@ func TestDependentsOf_AsTheResourceChanges(t *testing.T) {
 	p := referring(t, l, `{"note":"id-a","list":["x","id-a"],"obj":{"k":{"l":"id-a"}},"policy":"{\"to\":[\"id-a\"],\"n\":1}","lost":"id-a"}`,
 		map[string]string{"note": a + ".id", "list.1": a + ".id", "obj.k.l": a + ".id", "policy.to.0": a + ".id", "lost": a + ".id"})
 	// The provider turns the list round and does not return lost.
-	if err := l.VerifyPlan(p, nil); err != nil {
+	if err := verifyIn(l, p, nil); err != nil {
 		t.Fatal(err)
 	}
 	applyForTest(t, l, acceptForTest(t, l, p), map[string]string{"b": `{"id":"id-b","note":"id-a","list":["id-a","x"],"obj":{"k":{"l":"id-a"}},"policy":"{\"to\":[\"id-a\"],\"n\":1}"}`})
@@ -165,7 +165,7 @@ func TestVerifyPlan_Dependencies(t *testing.T) {
 		}
 		return p
 	}
-	if err := l.VerifyPlan(plan(), nil); err != nil {
+	if err := verifyIn(l, plan(), nil); err != nil {
 		t.Fatalf("the plan itself: %v", err)
 	}
 	for says, edit := range map[string]func(p *Proposal, in *ResolutionInput){
@@ -196,7 +196,7 @@ func TestVerifyPlan_Dependencies(t *testing.T) {
 	} {
 		p := plan()
 		edit(p, &p.Resolution.Inputs[0])
-		if err := l.VerifyPlan(p, nil); !errors.Is(err, ErrDisagreesWithLedger) || !strings.Contains(err.Error(), says) {
+		if err := verifyIn(l, p, nil); !errors.Is(err, ErrDisagreesWithLedger) || !strings.Contains(err.Error(), says) {
 			t.Errorf("%s: %v", says, err)
 		}
 	}

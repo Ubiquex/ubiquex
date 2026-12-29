@@ -28,6 +28,8 @@ func writeHandWrittenEntry(t *testing.T, ledgerDir, entryJSON, at string, shippe
 		p.Parent = begun(t, core.Open(ledgerDir), p.Stack)
 		entryJSON = strings.Replace(entryJSON, `"parent": ""`, `"parent": "`+p.Parent+`"`, 1)
 	}
+	named(t, core.Open(ledgerDir), &p)
+	entryJSON = strings.Replace(entryJSON, `"parent": "`+p.Parent+`"`, parentIn(t, core.Open(ledgerDir), p.Parent), 1)
 	id, err := core.Hash(&p)
 	if err != nil {
 		t.Fatal(err)
@@ -103,7 +105,7 @@ func writeHandWrittenEntry(t *testing.T, ledgerDir, entryJSON, at string, shippe
 // apply looks for it.
 func acceptedUnchecked(t *testing.T, l *core.Ledger, p *core.Proposal) *core.Proposal {
 	t.Helper()
-	if err := l.Append(acceptedOf(t, p)); err != nil {
+	if err := l.Append(acceptedOf(t, named(t, l, p))); err != nil {
 		t.Fatal(err)
 	}
 	return p

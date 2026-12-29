@@ -16,7 +16,8 @@ import (
 func TestAcceptFromLoopback_RoundTrip(t *testing.T) {
 	l := Open(t.TempDir())
 	p := sampleProposal()
-	p.Parent = begun(t, l, p.Stack)
+	begun(t, l, p.Stack)
+	next(t, l, p)
 
 	renderedHash, shown, err := l.StageRender(p)
 	if err != nil {
@@ -81,7 +82,8 @@ func TestAcceptFromLoopback_RoundTrip(t *testing.T) {
 func TestAcceptFromLoopback_NoOSUsername(t *testing.T) {
 	l := Open(t.TempDir())
 	p := sampleProposal()
-	p.Parent = begun(t, l, p.Stack)
+	begun(t, l, p.Stack)
+	next(t, l, p)
 	h, _, err := l.StageRender(p)
 	if err != nil {
 		t.Fatal(err)
@@ -105,7 +107,8 @@ func TestAcceptFromLoopback_NoOSUsername(t *testing.T) {
 func TestAcceptance_RenderedHashExcludedFromContentHash(t *testing.T) {
 	l := Open(t.TempDir())
 	p := sampleProposal()
-	p.Parent = begun(t, l, p.Stack)
+	begun(t, l, p.Stack)
+	next(t, l, p)
 	before, err := Hash(p)
 	if err != nil {
 		t.Fatal(err)
@@ -120,7 +123,7 @@ func TestAcceptance_RenderedHashExcludedFromContentHash(t *testing.T) {
 	}
 
 	q := sampleProposal()
-	q.Parent = p.Parent
+	q.Parent, q.ParentAcceptance = p.Parent, p.ParentAcceptance
 	h, _, err := l.StageRender(q)
 	if err != nil {
 		t.Fatal(err)

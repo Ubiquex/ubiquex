@@ -161,7 +161,7 @@ func TestStats_AttributionCoverage_RealCLI(t *testing.T) {
 	adoptID := mustExtractID(t, acceptOut)
 
 	driftPath := filepath.Join(t.TempDir(), "drift.json")
-	writeFile(t, driftPath, strings.Replace(handWrittenDriftProposal, `"parent": "",`, `"parent": "`+adoptID+`",`, 1))
+	writeFile(t, driftPath, strings.Replace(handWrittenDriftProposal, `"parent": "",`, parentIn(t, openAt(t, ledgerDir), adoptID)+",", 1))
 	if _, err := runUbx(t, nil, "accept", driftPath, "--ledger", ledgerDir); err != nil {
 		t.Fatalf("ubx accept (drift): %v", err)
 	}

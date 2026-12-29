@@ -28,22 +28,36 @@ func misplaced(p, first *Proposal) string {
 		return fmt.Sprintf("it is the first entry and of kind %s, and a ledger begins with the settings of its stack", p.Kind)
 	case first == nil && p.Settings.Before != nil:
 		return "it is the first entry, and it says that there were settings before it"
+	case first == nil && p.ParentAcceptance != "":
+		return "it is the first entry, and it names the approval of one before it"
 	case first == nil:
 		return ""
 	case p.Stack != first.Stack:
 		return "it is of another stack than the first entry"
+	case p.ParentAcceptance == "":
+		return namesNoApproval
 	case p.Kind == KindSettings && p.Settings.Before == nil:
 		return "it says that these are the first settings of the stack, and it is not the first entry"
 	}
 	return ""
 }
 
-// checkPlaces refuses chain, a whole one, if an entry in it is misplaced. A first
-// entry of another kind is what a ledger from before v0.1.0 has.
+// namesNoApproval comes last in misplaced, so nothing else is wrong with an entry that
+// it is said of.
+const namesNoApproval = "it does not name the approval of the entry before it"
+
+// fromBefore reports whether p, the entry at index at of a chain, is what a ledger
+// from before v0.1.0 has there. Those don't begin with settings, and the last ones do
+// but name no approval.
+func fromBefore(p *Proposal, at int) bool {
+	return at == 0 && p.Kind != KindSettings || at == 1 && p.ParentAcceptance == ""
+}
+
+// checkPlaces refuses chain, a whole one, if an entry in it is misplaced.
 func checkPlaces(chain []*Proposal) error {
 	var first *Proposal
-	for _, p := range chain {
-		if first == nil && p.Kind != KindSettings {
+	for i, p := range chain {
+		if fromBefore(p, i) {
 			return fmt.Errorf("proposal %s: %w", p.ID, ErrLedgerFromBefore)
 		}
 		if says := misplaced(p, first); says != "" {
@@ -69,5 +83,8 @@ func (l *Ledger) checkNext(p *Proposal) error {
 	if says := misplaced(p, before); says != "" {
 		return fmt.Errorf("the proposal can't be the next entry of this ledger: %s", says)
 	}
-	return nil
+	if p.Acceptance == nil {
+		return errors.New("the proposal can't be the next entry of this ledger: nobody has approved it")
+	}
+	return l.checkParentAcceptance(p)
 }

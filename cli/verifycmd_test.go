@@ -18,7 +18,7 @@ func acceptLocalProposal(t *testing.T, ledgerDir, summary, parent string) string
 	}
 	proposalPath := filepath.Join(t.TempDir(), "proposal.json")
 	writeFile(t, proposalPath, `{
-		"schema_version": 1, "stack": "payments", "parent": "`+parent+`", "kind": "change",
+		"schema_version": 1, "stack": "payments", `+parentIn(t, openAt(t, ledgerDir), parent)+`, "kind": "change",
 		"intent": {"summary": "`+summary+`"}, "delta": {},
 		"resolution": {"resolved_at": "2026-07-11T00:00:00Z"},
 		"cost_delta": {}, "blast_radius": {"creates": 0, "modifies": 0, "destroys": 0},

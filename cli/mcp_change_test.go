@@ -37,7 +37,12 @@ type changeHarness struct {
 func (h *changeHarness) pending(t *testing.T, p *core.Proposal) string {
 	t.Helper()
 	st := h.served.byName[p.Stack]
-	hash, err := core.Hash(p)
+	l, done, err := st.open(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer done()
+	hash, err := core.Hash(named(t, l, p))
 	if err != nil {
 		t.Fatal(err)
 	}

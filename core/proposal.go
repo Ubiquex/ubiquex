@@ -20,6 +20,7 @@ type Proposal struct {
 	ID                string           `json:"id,omitempty"`
 	Stack             string           `json:"stack"`
 	Parent            string           `json:"parent"`
+	ParentAcceptance  string           `json:"parent_acceptance,omitempty"` // the hash of the parent's Acceptance; only the first entry has none
 	Kind              ProposalKind     `json:"kind"`
 	Intent            Intent           `json:"intent"`
 	Delta             Delta            `json:"delta"`

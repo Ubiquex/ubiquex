@@ -75,7 +75,7 @@ func TestVerifyPlan_ValuesAreTheRecordedOnes(t *testing.T) {
 					m.Before, m.After = c.after, c.before
 				}
 			})
-			err := l.VerifyPlan(p, nil)
+			err := verifyIn(l, p, nil)
 			if c.says == "" {
 				if err != nil {
 					t.Errorf("%s, %s: %v", kind, c.name, err)
@@ -95,7 +95,7 @@ func TestVerifyPlan_ValuesAreTheRecordedOnes(t *testing.T) {
 		`null`:       "its state differs at big, id, list, none, secret, size, tags",
 		`[1]`:        "its state differs at some attribute",
 	} {
-		err := l.VerifyPlan(planOn(t, l, KindChange, addr, true, func(p *Proposal) { p.Delta.Destroys[0].State = json.RawMessage(state) }), nil)
+		err := verifyIn(l, planOn(t, l, KindChange, addr, true, func(p *Proposal) { p.Delta.Destroys[0].State = json.RawMessage(state) }), nil)
 		if says == "" && err != nil || says != "" && (err == nil || !strings.Contains(err.Error(), says)) {
 			t.Errorf("destroy with %q: got %v, want %q", state, err, says)
 		}
@@ -117,10 +117,10 @@ func TestVerifyPlan_WhatADriftAdoptMayBring(t *testing.T) {
 			p.Resolution.Inputs[i].Lookup, p.Resolution.Inputs[i].ObservedHash = json.RawMessage(lookup), hash
 		}
 	}
-	if err := l.VerifyPlan(planOn(t, l, KindDriftAdopt, addr, false, set(0, `{"id":"moved"}`, "read just now")), nil); err != nil {
+	if err := verifyIn(l, planOn(t, l, KindDriftAdopt, addr, false, set(0, `{"id":"moved"}`, "read just now")), nil); err != nil {
 		t.Error(err)
 	}
-	if err := l.VerifyPlan(planOn(t, l, KindDriftAdopt, addr, false, set(1, `{"id":"moved"}`, "read just now")), nil); err == nil ||
+	if err := verifyIn(l, planOn(t, l, KindDriftAdopt, addr, false, set(1, `{"id":"moved"}`, "read just now")), nil); err == nil ||
 		!strings.Contains(err.Error(), "its lookup differs, its observed_hash differs") {
 		t.Errorf("two inputs that disagree: %v", err)
 	}
@@ -128,7 +128,7 @@ func TestVerifyPlan_WhatADriftAdoptMayBring(t *testing.T) {
 	p := planOn(t, l, KindDriftAdopt, addr, false, func(p *Proposal) {
 		p.Delta.Modifies[0].Target, p.Resolution.Inputs[0].Resource = gone, gone.String()
 	})
-	if err := l.VerifyPlan(p, nil); !errors.Is(err, ErrDisagreesWithLedger) {
+	if err := verifyIn(l, p, nil); !errors.Is(err, ErrDisagreesWithLedger) {
 		t.Errorf("a resource the ledger does not hold: %v", err)
 	}
 }
@@ -179,7 +179,7 @@ func TestVerifyPlan_ProviderSource(t *testing.T) {
 		{"nothing recorded", adopted, &ProviderRef{Source: "two"}, nil, ""},
 	} {
 		for _, destroy := range []bool{false, true} {
-			err := l.VerifyPlan(planOn(t, l, KindChange, c.addr, destroy, func(p *Proposal) {
+			err := verifyIn(l, planOn(t, l, KindChange, c.addr, destroy, func(p *Proposal) {
 				if destroy {
 					p.Delta.Destroys[0].Provider = c.provider
 				} else {
@@ -192,7 +192,7 @@ func TestVerifyPlan_ProviderSource(t *testing.T) {
 		}
 	}
 	// A revert records none, and that is not an omission.
-	if err := l.VerifyPlan(planOn(t, l, KindDriftRevert, created, false, nil), nil); err != nil {
+	if err := verifyIn(l, planOn(t, l, KindDriftRevert, created, false, nil), nil); err != nil {
 		t.Error(err)
 	}
 }
@@ -207,16 +207,16 @@ func TestVerifyPlan_PassesOverWhatWasApplied(t *testing.T) {
 	wrong := func(p *Proposal) { p.Resolution.Inputs[0].Lookup = json.RawMessage(`{"id":"theirs"}`) }
 
 	p := acceptForTest(t, l, planOn(t, l, KindChange, addr, false, wrong))
-	if err := l.VerifyPlan(p, nil); !errors.Is(err, ErrDisagreesWithLedger) {
+	if err := verifyIn(l, p, nil); !errors.Is(err, ErrDisagreesWithLedger) {
 		t.Fatalf("before it was applied: %v", err)
 	}
 	applyWithLookupForTest(t, l, p.ID, addr, `{"id":"theirs"}`)
-	if err := l.VerifyPlan(p, nil); err != nil {
+	if err := verifyIn(l, p, nil); err != nil {
 		t.Errorf("after: %v", err)
 	}
 	forged := planOn(t, l, KindChange, addr, false, func(p *Proposal) { p.Resolution.Inputs[0].Lookup = json.RawMessage(`{"id":"another"}`) })
 	forged.ID = p.ID
-	if err := l.VerifyPlan(forged, nil); !errors.Is(err, ErrDisagreesWithLedger) {
+	if err := verifyIn(l, forged, nil); !errors.Is(err, ErrDisagreesWithLedger) {
 		t.Errorf("another plan with its id: %v", err)
 	}
 }
@@ -256,7 +256,7 @@ func TestVerifyPlan_Creates(t *testing.T) {
 	}
 	const isLive, states = "the ledger already holds a live one there", "states what it is"
 	notYet := create(KindChange, `{"stack":"payments","type":"fake_widget","name":"gone","config":{}}`)
-	if err := l.VerifyPlan(notYet, nil); err == nil || !strings.Contains(err.Error(), isLive) {
+	if err := verifyIn(l, notYet, nil); err == nil || !strings.Contains(err.Error(), isLive) {
 		t.Errorf("a destroy that was only approved: %v", err)
 	}
 	applyWithLookupForTest(t, l, destroy.ID, gone, "")
@@ -274,7 +274,7 @@ func TestVerifyPlan_Creates(t *testing.T) {
 		{`{"stack":"payments","type":"fake_widget","name":"new","config":{},"state":null}`, []string{states}},
 		{`{"stack":"payments","type":"fake_widget","name":"live","config":{},"state":{"id":"9"}}`, []string{isLive, states}},
 	} {
-		err := l.VerifyPlan(create(KindChange, c.node), nil)
+		err := verifyIn(l, create(KindChange, c.node), nil)
 		if len(c.says) == 0 && err != nil || len(c.says) > 0 && !errors.Is(err, ErrDisagreesWithLedger) {
 			t.Errorf("%s: %v", c.node, err)
 		}
@@ -285,18 +285,18 @@ func TestVerifyPlan_Creates(t *testing.T) {
 		}
 	}
 	// An adoption is what states a resource.
-	if err := l.VerifyPlan(create(KindAdoption, `{"stack":"payments","type":"fake_widget","name":"new","state":{"id":"9"}}`), nil); err != nil {
+	if err := verifyIn(l, create(KindAdoption, `{"stack":"payments","type":"fake_widget","name":"new","state":{"id":"9"}}`), nil); err != nil {
 		t.Errorf("an adoption: %v", err)
 	}
 
 	// Its own create, once applied, is not held against a change.
 	p := acceptForTest(t, l, create(KindChange, `{"stack":"payments","type":"fake_widget","name":"new","config":{}}`))
 	applyWithLookupForTest(t, l, p.ID, Address{Stack: "payments", Type: "fake_widget", Name: "new"}, `{"id":"3"}`)
-	if err := l.VerifyPlan(p, nil); err != nil {
+	if err := verifyIn(l, p, nil); err != nil {
 		t.Errorf("a change applied already: %v", err)
 	}
 	over := acceptForTest(t, l, create(KindChange, `{"stack":"payments","type":"fake_widget","name":"live","config":{}}`))
-	if err := l.VerifyPlan(over, nil); err == nil {
+	if err := verifyIn(l, over, nil); err == nil {
 		t.Error("one over a live resource, approved and not applied: accepted")
 	}
 }
@@ -312,7 +312,7 @@ func TestVerifyPlan_SecretsAreTheRecordedOnes(t *testing.T) {
 		m := &p.Delta.Modifies[0]
 		m.Before, m.After = jsonMap("secret", `{"$redacted":{"sha256":"x"}}`), jsonMap("secret", `{"$secret":{"name":"new"}}`)
 	})
-	if err := l.VerifyPlan(p, nil); err != nil {
+	if err := verifyIn(l, p, nil); err != nil {
 		t.Errorf("%v", err)
 	}
 	p = planOn(t, l, KindChange, addr, false, func(p *Proposal) {
@@ -320,7 +320,7 @@ func TestVerifyPlan_SecretsAreTheRecordedOnes(t *testing.T) {
 		m.Before, m.After = jsonMap("secret", `{"$redacted":{"sha256":"x"}}`), jsonMap("secret", `{"$secret":{"name":"new"}}`)
 		m.BeforeSecrets = jsonMap("secret", `{"$secret":{"name":"new"}}`)
 	})
-	if err := l.VerifyPlan(p, nil); !errors.Is(err, ErrDisagreesWithLedger) || !strings.Contains(err.Error(), "it names other secrets than were recorded at secret") {
+	if err := verifyIn(l, p, nil); !errors.Is(err, ErrDisagreesWithLedger) || !strings.Contains(err.Error(), "it names other secrets than were recorded at secret") {
 		t.Errorf("%v", err)
 	}
 	// Nor which one may be sent again, in a revert either (UBI-355).
@@ -328,7 +328,7 @@ func TestVerifyPlan_SecretsAreTheRecordedOnes(t *testing.T) {
 		p = planOn(t, l, kind, addr, false, func(p *Proposal) {
 			p.Delta.Modifies[0].UnchangedSecrets = jsonMap("secret", `{"$secret":{"name":"new"}}`)
 		})
-		if err := l.VerifyPlan(p, nil); !errors.Is(err, ErrDisagreesWithLedger) || !strings.Contains(err.Error(), "it names other secrets than were recorded at secret") {
+		if err := verifyIn(l, p, nil); !errors.Is(err, ErrDisagreesWithLedger) || !strings.Contains(err.Error(), "it names other secrets than were recorded at secret") {
 			t.Errorf("%s: %v", kind, err)
 		}
 	}

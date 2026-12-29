@@ -254,6 +254,9 @@ func TestHash_WritePathDoubleRuns_VerificationPathRunsOnce(t *testing.T) {
 		t.Fatalf("Hash canonicalized %d times, want twice (DoubleRun)", calls)
 	}
 
+	after := opProposal(ids[0], 1)
+	next(t, l, after)
+
 	// Nondeterministic canonicalization: every run differs.
 	n := 0
 	canonicalize = func(p *Proposal) ([]byte, error) {
@@ -264,7 +267,7 @@ func TestHash_WritePathDoubleRuns_VerificationPathRunsOnce(t *testing.T) {
 	if _, err := Hash(p); !errors.Is(err, ErrDoubleRunMismatch) {
 		t.Fatalf("Hash under a nondeterministic canonicalization: %v, want ErrDoubleRunMismatch", err)
 	}
-	if _, err := acceptIn(l, opProposal(ids[0], 1)); !errors.Is(err, ErrDoubleRunMismatch) {
+	if _, err := acceptIn(l, after); !errors.Is(err, ErrDoubleRunMismatch) {
 		t.Fatalf("Accept under a nondeterministic canonicalization: %v, want ErrDoubleRunMismatch", err)
 	}
 	if _, err := l.Read(ids[0]); !errors.Is(err, ErrLedgerEntryAltered) {

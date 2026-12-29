@@ -111,12 +111,12 @@ func TestDecodeProposal_OneKeyPerField(t *testing.T) {
 func TestVerifyPlan_CheckedBeforeItRuns(t *testing.T) {
 	l := Open(t.TempDir())
 	p := inputForTest(t, l, KindChange, "2026-12-25T00:00:00Z", widgetDelta([]string{"a", "a"}, nil, nil))
-	if err := l.VerifyPlan(p, nil); !errors.Is(err, ErrTwoEntries) {
+	if err := verifyIn(l, p, nil); !errors.Is(err, ErrTwoEntries) {
 		t.Errorf("two entries: %v", err)
 	}
 	p = inputForTest(t, l, KindChange, "2026-12-25T00:00:00Z", widgetDelta([]string{"a"}, nil, nil))
 	p.Stack = "billing"
-	if err := l.VerifyPlan(p, nil); !errors.Is(err, ErrOutsideStack) {
+	if err := verifyIn(l, p, nil); !errors.Is(err, ErrOutsideStack) {
 		t.Errorf("another stack's address: %v", err)
 	}
 }
@@ -134,7 +134,7 @@ func TestVerifyPlan_CreateMadeLiveSince(t *testing.T) {
 	}
 	refused := func(t *testing.T, l *Ledger, p *Proposal, by string) {
 		t.Helper()
-		if err := l.VerifyPlan(p, nil); !errors.Is(err, ErrDisagreesWithLedger) || !strings.Contains(err.Error(), a.String()) || !strings.Contains(err.Error(), by) {
+		if err := verifyIn(l, p, nil); !errors.Is(err, ErrDisagreesWithLedger) || !strings.Contains(err.Error(), a.String()) || !strings.Contains(err.Error(), by) {
 			t.Errorf("got %v, want a refusal naming %s and %s", err, a, by)
 		}
 	}
@@ -143,7 +143,7 @@ func TestVerifyPlan_CreateMadeLiveSince(t *testing.T) {
 		one := approve(t, l, "2026-12-25T00:00:00Z", "a")
 		two := approve(t, l, "2026-12-25T00:00:01Z", "a", "b")
 		for _, p := range []*Proposal{one, two} {
-			if err := l.VerifyPlan(p, nil); err != nil {
+			if err := verifyIn(l, p, nil); err != nil {
 				t.Errorf("nothing applied yet: %v", err)
 			}
 		}
@@ -152,7 +152,7 @@ func TestVerifyPlan_CreateMadeLiveSince(t *testing.T) {
 			applied, other = two, one
 		}
 		applyWithLookupForTest(t, l, applied.ID, a, `{"id":"1"}`)
-		if err := l.VerifyPlan(applied, nil); err != nil {
+		if err := verifyIn(l, applied, nil); err != nil {
 			t.Errorf("what it created itself: %v", err)
 		}
 		refused(t, l, other, applied.ID)
@@ -185,7 +185,7 @@ func TestVerifyPlan_CreateMadeLiveSince(t *testing.T) {
 			refused(t, l, other, applied.ID)
 
 			again := inputForTest(t, l, KindChange, "2026-12-25T00:00:02Z", widgetDelta([]string{"a"}, nil, nil))
-			if err := l.VerifyPlan(again, nil); err != nil {
+			if err := verifyIn(l, again, nil); err != nil {
 				t.Errorf("a create planned after the destroy: %v", err)
 			}
 			if got, err := l.UnappliedChanges(again, nil); err != nil || len(got) != 0 {
@@ -215,7 +215,7 @@ func TestCreate_MisspelledKeyIsRefused(t *testing.T) {
 		wrong := strings.ToUpper(key[:1]) + key[1:]
 		p := propose(strings.Replace(good, `"`+key+`":`, `"`+wrong+`":`, 1))
 		want := fmt.Sprintf("has %q, which has to be %q", wrong, key)
-		for name, err := range map[string]error{"Validate": Validate(p), "VerifyPlan": l.VerifyPlan(p, nil)} {
+		for name, err := range map[string]error{"Validate": Validate(p), "VerifyPlan": verifyIn(l, p, nil)} {
 			if !errors.Is(err, ErrMisspelledKey) || !strings.Contains(err.Error(), want) {
 				t.Errorf("%s: %v, want %q", name, err, want)
 			}
@@ -224,7 +224,7 @@ func TestCreate_MisspelledKeyIsRefused(t *testing.T) {
 			t.Errorf("Accept, %s: %v", wrong, err)
 		}
 	}
-	if err := l.VerifyPlan(propose(strings.Replace(good, `"config"`, `"Config":1,"config"`, 1)), nil); !errors.Is(err, ErrAmbiguousKeys) {
+	if err := verifyIn(l, propose(strings.Replace(good, `"config"`, `"Config":1,"config"`, 1)), nil); !errors.Is(err, ErrAmbiguousKeys) {
 		t.Errorf("both spellings: %v", err)
 	}
 	if err := Validate(propose(good)); err != nil {
@@ -346,14 +346,14 @@ func TestVerifyPlan_AdoptedLookupIsNotAnothers(t *testing.T) {
 		"another's, for a third resource":    {adoption(c, input(c, `{"id":"3"}`), input(b, lookupA)), "payments.fake_widget.b has the lookup of payments.fake_widget.a"},
 		"one lookup for two in one adoption": {two, "payments.fake_widget.d has the lookup of payments.fake_widget.c"},
 	} {
-		err := l.VerifyPlan(c.p, nil)
+		err := verifyIn(l, c.p, nil)
 		if c.says == "" && err != nil || c.says != "" && (!errors.Is(err, ErrAlreadyManaged) || !strings.Contains(err.Error(), c.says)) {
 			t.Errorf("%s: got %v, want %q", name, err, c.says)
 		}
 	}
 
 	outside := adoption(c, input(c, `{"id":"3"}`), input(Address{Stack: "billing", Type: "fake_widget", Name: "z"}, `{"id":"4"}`))
-	if err := l.VerifyPlan(outside, nil); !errors.Is(err, ErrOutsideStack) {
+	if err := verifyIn(l, outside, nil); !errors.Is(err, ErrOutsideStack) {
 		t.Errorf("a lookup for another stack's address: %v", err)
 	}
 }

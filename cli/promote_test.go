@@ -43,7 +43,7 @@ func appendAcceptedProposalAfter(t *testing.T, ledgerDir, stack, parent string, 
 		Acceptance:    &core.Acceptance{Method: "local", Approvers: []string{"test"}, AcceptedAt: "2026-07-30T00:00:00Z"},
 		Status:        core.StatusAccepted,
 	}
-	setFixtureID(t, p)
+	setFixtureID(t, named(t, ledger, p))
 	if err := ledger.Append(p); err != nil {
 		t.Fatalf("append fixture proposal: %v", err)
 	}

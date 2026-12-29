@@ -517,7 +517,7 @@ func Ship(ctx context.Context, l *core.Ledger, pool ApplierPool, p *core.Proposa
 		return nil, fmt.Errorf("ship: nothing was applied: %w", err)
 	}
 	defer release()
-	tier, err := checkExecutable(l, p)
+	approval, err := checkExecutable(l, p)
 	if err != nil {
 		return nil, err
 	}
@@ -549,9 +549,9 @@ func Ship(ctx context.Context, l *core.Ledger, pool ApplierPool, p *core.Proposa
 	}
 	switch p.Kind {
 	case core.KindDriftRevert:
-		return shipDriftRevert(ctx, l, pool, p, tier, o.readSecrets)
+		return shipDriftRevert(ctx, l, pool, p, approval, o.readSecrets)
 	case core.KindChange:
-		return shipChange(ctx, l, pool, p, tier, o.readSecrets)
+		return shipChange(ctx, l, pool, p, approval, o.readSecrets)
 	default:
 		return nil, fmt.Errorf("%w: got %s", ErrUnsupportedKind, p.Kind)
 	}
@@ -678,22 +678,22 @@ func (o *shipOptions) checkUnknownCreates(l *core.Ledger, p *core.Proposal) erro
 // the proposal as the ledger holds it, not as the caller passed it, and
 // requires the caller's copy to hash to the same id, so what executes is
 // exactly what the ledger holds and was approved. It returns the
-// acceptance tier for the apply record.
-func checkExecutable(l *core.Ledger, p *core.Proposal) (string, error) {
+// approval for the apply record.
+func checkExecutable(l *core.Ledger, p *core.Proposal) (core.Approval, error) {
 	if p.Acceptance == nil {
-		return "", ErrNotAccepted
+		return core.Approval{}, ErrNotAccepted
 	}
-	stored, tier, err := l.ReadForExecution(p.ID)
+	stored, approval, err := l.ReadForExecution(p.ID)
 	if errors.Is(err, core.ErrProposalNotFound) {
-		return "", ErrNotAccepted
+		return core.Approval{}, ErrNotAccepted
 	}
 	if err != nil {
-		return "", fmt.Errorf("ship: nothing was applied: %w", err)
+		return core.Approval{}, fmt.Errorf("ship: nothing was applied: %w", err)
 	}
 	if h, herr := core.Hash(p); herr != nil || h != stored.ID {
-		return "", fmt.Errorf("ship: nothing was applied: %w: proposal %s as passed to ship does not match the ledger's copy, so it is not what was approved", core.ErrLedgerEntryAltered, p.ID)
+		return core.Approval{}, fmt.Errorf("ship: nothing was applied: %w: proposal %s as passed to ship does not match the ledger's copy, so it is not what was approved", core.ErrLedgerEntryAltered, p.ID)
 	}
-	return tier, nil
+	return approval, nil
 }
 
 // shipDriftRevert executes an accepted drift_revert proposal's
@@ -703,7 +703,7 @@ func checkExecutable(l *core.Ledger, p *core.Proposal) (string, error) {
 // own prior attempts (if any). Each is modified as any change does it
 // (shipModifyNode), its declared secrets included (UBI-352). What is its own
 // is the order, and that it stops at a resource that is not what was approved.
-func shipDriftRevert(ctx context.Context, l *core.Ledger, pool ApplierPool, p *core.Proposal, tier string, readSecrets func([]string) error) (_ *core.ApplyRecord, err error) {
+func shipDriftRevert(ctx context.Context, l *core.Ledger, pool ApplierPool, p *core.Proposal, approval core.Approval, readSecrets func([]string) error) (_ *core.ApplyRecord, err error) {
 	if p.Acceptance == nil {
 		return nil, ErrNotAccepted
 	}
@@ -723,7 +723,7 @@ func shipDriftRevert(ctx context.Context, l *core.Ledger, pool ApplierPool, p *c
 	if err != nil {
 		return nil, fmt.Errorf("ship: %w", err)
 	}
-	rec.AcceptanceTier = tier
+	rec.AcceptanceTier, rec.AcceptanceHash = approval.Tier, approval.Hash
 	if err := l.SaveApplyProgress(rec); err != nil {
 		return nil, fmt.Errorf("ship: %w", err)
 	}
@@ -1558,7 +1558,7 @@ func splitComputedFrom(s string) (addr, path string, err error) {
 // order matching this document's pre-UBI-67 topo order byte-for-byte,
 // even though the underlying provider work below is genuinely
 // concurrent.
-func shipChange(ctx context.Context, l *core.Ledger, pool ApplierPool, p *core.Proposal, tier string, readSecrets func([]string) error) (_ *core.ApplyRecord, err error) {
+func shipChange(ctx context.Context, l *core.Ledger, pool ApplierPool, p *core.Proposal, approval core.Approval, readSecrets func([]string) error) (_ *core.ApplyRecord, err error) {
 	if p.Acceptance == nil {
 		return nil, ErrNotAccepted
 	}
@@ -1619,7 +1619,7 @@ func shipChange(ctx context.Context, l *core.Ledger, pool ApplierPool, p *core.P
 	if err != nil {
 		return nil, fmt.Errorf("ship: %w", err)
 	}
-	rec.AcceptanceTier = tier
+	rec.AcceptanceTier, rec.AcceptanceHash = approval.Tier, approval.Hash
 	if err := l.SaveApplyProgress(rec); err != nil {
 		return nil, fmt.Errorf("ship: %w", err)
 	}

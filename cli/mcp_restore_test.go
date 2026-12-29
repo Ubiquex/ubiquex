@@ -348,10 +348,10 @@ func TestRestoreTarget_TwoWithOnePrefix(t *testing.T) {
 	dir := t.TempDir()
 	writeTwoProposalsSharingAPrefix(t, dir)
 	l := core.Open(dir)
-	if got, err := restoreTarget(l, "payments", "b2e39"); err != nil || !strings.HasPrefix(got.ID, "b2e39") {
+	if got, err := restoreTarget(l, "payments", "521cb"); err != nil || !strings.HasPrefix(got.ID, "521cb") {
 		t.Errorf("one: %v, %v", got, err)
 	}
-	if _, err := restoreTarget(l, "payments", "b2e3"); !errors.Is(err, ErrRefAmbiguous) || !strings.Contains(err.Error(), "b2e39") || !strings.Contains(err.Error(), "b2e3c") {
+	if _, err := restoreTarget(l, "payments", "521c"); !errors.Is(err, ErrRefAmbiguous) || !strings.Contains(err.Error(), "521cb") || !strings.Contains(err.Error(), "521c3") {
 		t.Errorf("two: %v", err)
 	}
 }

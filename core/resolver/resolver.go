@@ -1395,7 +1395,6 @@ func resolveOnce(l *core.Ledger, providers []DeclaredProvider, intent *IntentFil
 	p := &core.Proposal{
 		SchemaVersion: core.SchemaVersion,
 		Stack:         intent.Stack,
-		Parent:        head,
 		Kind:          core.KindChange,
 		Intent:        intent.Intent,
 		Delta: core.Delta{
@@ -1414,6 +1413,9 @@ func resolveOnce(l *core.Ledger, providers []DeclaredProvider, intent *IntentFil
 			Destroys: int64(len(destroys)),
 		},
 		Status: core.StatusDraft,
+	}
+	if err := l.SetParent(p, head); err != nil {
+		return nil, fmt.Errorf("resolve: %w", err)
 	}
 	var refs []core.Reference
 	var deps []core.Dependency

@@ -31,6 +31,10 @@ const (
 	FindingApplyChainBreak   = "apply_chain_break"
 	FindingSettingsMismatch  = "settings_mismatch"
 	FindingMisplacedEntry    = "misplaced_entry"
+
+	// FindingAcceptanceMismatch is an entry with another approval than what came
+	// after it names. It is said of the entry whose approval was changed.
+	FindingAcceptanceMismatch = "acceptance_mismatch"
 )
 
 // VerifyResult is VerifyChain's own report.
@@ -38,6 +42,11 @@ type VerifyResult struct {
 	ProposalsChecked int
 	ChainIntact      bool
 	Findings         []ChainFinding
+
+	// UncoveredApproval is the id of the newest entry if nothing covers its approval
+	// yet, neither an entry after it nor an apply, or "". That is no finding, and
+	// VerifyChain can't say whether that approval was changed.
+	UncoveredApproval string
 
 	// Proposals holds every proposal VerifyChain actually managed to read,
 	// oldest-first (the same order Ledger.Chain returns) -- a proposal
@@ -62,6 +71,10 @@ type VerifyResult struct {
 // an empty ledger (no head at all) is not an error, it's a trivially
 // intact zero-proposal result.
 //
+// An approval is in no hash of its own entry. What comes after the entry names it, and
+// so does an apply on it (FindingAcceptanceMismatch). Somebody who writes all of that
+// again leaves nothing to find here, only another head.
+//
 // A tampered proposal (its own stored bytes no longer hash to its own id)
 // doesn't just fail its own check: every later proposal in the chain --
 // built on top of it, whether or not any of THEIR own bytes were also
@@ -81,9 +94,8 @@ func VerifyChain(l *Ledger) (*VerifyResult, error) {
 	}
 
 	type step struct {
-		id  string
-		p   *Proposal
-		raw []byte
+		id string
+		p  *entry
 	}
 	var steps []step
 	seen := make(map[string]bool)
@@ -102,7 +114,7 @@ func VerifyChain(l *Ledger) (*VerifyResult, error) {
 
 		// Unverified on purpose: the hash is recomputed below and a
 		// mismatch is a finding, not a reason to stop the walk.
-		p, raw, rerr := l.readUnverified(id)
+		p, rerr := l.readUnverified(id)
 		if errors.Is(rerr, ErrLedgerFromBefore) || errors.Is(rerr, ErrLedgerEntryNewerFormat) {
 			// This says nothing about the ledger, so it is no finding.
 			return nil, fmt.Errorf("verify: %w", rerr)
@@ -127,12 +139,22 @@ func VerifyChain(l *Ledger) (*VerifyResult, error) {
 			result.ChainIntact = false
 			break
 		}
-		steps = append(steps, step{id: id, p: p, raw: raw})
+		steps = append(steps, step{id: id, p: p})
 		id = p.Parent
 	}
 
 	for i, j := 0, len(steps)-1; i < j; i, j = i+1, j-1 {
 		steps[i], steps[j] = steps[j], steps[i]
+	}
+
+	reported := map[string]bool{}
+	approval := func(e *entry, says string) {
+		if says == "" || reported[e.ID] {
+			return
+		}
+		reported[e.ID] = true
+		result.Findings = append(result.Findings, ChainFinding{ProposalID: e.ID, Kind: FindingAcceptanceMismatch, Detail: says})
+		result.ChainIntact = false
 	}
 
 	tainted := false
@@ -142,19 +164,20 @@ func VerifyChain(l *Ledger) (*VerifyResult, error) {
 	// another stack's or not there at all.
 	var placed []*Proposal
 	whole := len(steps) > 0 && steps[0].p.Parent == ""
+	before := false // whether this ledger is one from before v0.1.0
 	for i, s := range steps {
 		result.ProposalsChecked++
-		shown, err := l.mask(s.p)
+		shown, err := l.mask(s.p.Proposal)
 		if err != nil {
 			return nil, fmt.Errorf("verify: %w", err)
 		}
 		result.Proposals = append(result.Proposals, shown)
 
-		recomputed, herr := Hash(s.p)
+		recomputed, herr := Hash(s.p.Proposal)
 		hashOK := herr == nil && recomputed == s.id
 		switch {
 		case !hashOK:
-			if err := refuseNewerEntry(s.raw, s.id); err != nil {
+			if err := refuseNewerEntry(s.p.raw, s.id); err != nil {
 				// This says nothing about the ledger, so it is no finding.
 				return nil, fmt.Errorf("verify: %w", err)
 			}
@@ -177,31 +200,34 @@ func VerifyChain(l *Ledger) (*VerifyResult, error) {
 		if whole && hashOK && !tainted {
 			var first *Proposal
 			if i > 0 {
-				first = steps[0].p
+				first = steps[0].p.Proposal
 			}
-			kind, says := FindingMisplacedEntry, misplaced(s.p, first)
-			if first == nil && s.p.Kind != KindSettings {
+			kind, says := FindingMisplacedEntry, misplaced(s.p.Proposal, first)
+			if fromBefore(s.p.Proposal, i) {
 				says += ": " + ErrLedgerFromBefore.Error()
+				before = true
+			} else if before && says == namesNoApproval {
+				says = "" // no entry of that ledger does, and it is said once
 			}
 			// The approver was shown what the settings were before. The ledger
 			// has to say the same. If nothing before it is where it belongs, there
 			// is nothing to compare it with, and that is reported already.
 			if says == "" {
-				if s.p.Kind == KindSettings && settingsIn(placed) != nil {
+				if !before && s.p.Kind == KindSettings && settingsIn(placed) != nil {
 					var err error
-					if says, err = settingsMismatch(placed, s.p); err != nil {
+					if says, err = settingsMismatch(placed, s.p.Proposal); err != nil {
 						return nil, fmt.Errorf("verify: %w", err)
 					}
 					kind = FindingSettingsMismatch
 				}
-				placed = append(placed, s.p)
+				placed = append(placed, s.p.Proposal)
 			}
 			if says != "" {
 				result.Findings = append(result.Findings, ChainFinding{ProposalID: s.id, Kind: kind, Detail: says})
 				result.ChainIntact = false
 			}
 		}
-		for _, path := range malformedRedactedPaths(s.p) {
+		for _, path := range malformedRedactedPaths(s.p.Proposal) {
 			result.Findings = append(result.Findings, ChainFinding{
 				ProposalID: s.id,
 				Kind:       FindingRedactedMalformed,
@@ -210,7 +236,14 @@ func VerifyChain(l *Ledger) (*VerifyResult, error) {
 			result.ChainIntact = false
 		}
 
-		applyFindings, aerr := verifyApplyChain(l, s.id)
+		// What a sound entry names is the approval its parent had. If the parent has
+		// another one now, it is the parent that was edited.
+		if hashOK && i > 0 && s.p.ParentAcceptance != "" {
+			approval(steps[i-1].p, steps[i-1].p.acceptanceSays(s.p))
+		}
+		approval(s.p, s.p.acceptanceSays(nil))
+
+		applyFindings, appliedOn, aerr := verifyApplyChain(l, s.id)
 		if aerr != nil && !errors.Is(aerr, ErrCorruptApplyRecord) {
 			// This says nothing about the ledger, so it is no finding.
 			return nil, fmt.Errorf("verify: proposal %s: %w", s.id, aerr)
@@ -222,6 +255,11 @@ func VerifyChain(l *Ledger) (*VerifyResult, error) {
 		if len(applyFindings) > 0 {
 			result.Findings = append(result.Findings, applyFindings...)
 			result.ChainIntact = false
+		}
+		says, covered := s.p.appliedOnSays(appliedOn)
+		approval(s.p, says)
+		if i == len(steps)-1 && !covered && !reported[s.id] {
+			result.UncoveredApproval = s.id
 		}
 	}
 
@@ -235,16 +273,18 @@ func VerifyChain(l *Ledger) (*VerifyResult, error) {
 // walk: a crashed, never-sealed attempt bumps the attempt counter but is
 // never itself a valid parent, so a legitimate crash-and-retry sequence
 // must not be flagged as a broken chain.
-func verifyApplyChain(l *Ledger, proposalID string) ([]ChainFinding, error) {
+//
+// sound is the attempts without those whose own hash is wrong.
+func verifyApplyChain(l *Ledger, proposalID string) (findings []ChainFinding, sound []*ApplyRecord, err error) {
 	attempts, err := l.applyAttempts(proposalID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	var findings []ChainFinding
 	var lastSealedID string
 	for _, a := range attempts {
 		if !a.Sealed() {
+			sound = append(sound, a)
 			continue
 		}
 		recomputed, herr := ApplyHash(a)
@@ -254,6 +294,8 @@ func verifyApplyChain(l *Ledger, proposalID string) ([]ChainFinding, error) {
 				detail = fmt.Sprintf("attempt %d: recomputing apply-record hash failed: %v", a.Attempt, herr)
 			}
 			findings = append(findings, ChainFinding{ProposalID: proposalID, Kind: FindingApplyHashMismatch, Detail: detail})
+		} else {
+			sound = append(sound, a)
 		}
 		if a.Parent != lastSealedID {
 			findings = append(findings, ChainFinding{
@@ -264,7 +306,7 @@ func verifyApplyChain(l *Ledger, proposalID string) ([]ChainFinding, error) {
 		}
 		lastSealedID = a.ID
 	}
-	return findings, nil
+	return findings, sound, nil
 }
 
 // malformedRedactedPaths walks p's own full JSON tree (map keys visited in

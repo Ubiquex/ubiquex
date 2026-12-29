@@ -201,7 +201,7 @@ func forStackOf(t *testing.T, root string, p *core.Proposal) *core.Proposal {
 	}
 	other := *p
 	other.Parent = head
-	return &other
+	return named(t, core.Open(root), &other)
 }
 
 // TestSettings_APlanMadeBefore can't be approved after them.

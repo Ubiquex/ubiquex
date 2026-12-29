@@ -230,19 +230,19 @@ func TestVerifyPlan_Reconcile(t *testing.T) {
 		for _, action := range []string{ReconcileKeep, ReconcileUndo, ReconcileGone, "", "adopt"} {
 			p := plan(kind)
 			p.AsReconcile(addr, action, "", nil)
-			if err := l.VerifyPlan(p, nil); (err == nil) != (action == own) {
+			if err := verifyIn(l, p, nil); (err == nil) != (action == own) {
 				t.Errorf("a %s that says %q: %v", kind, action, err)
 			}
 		}
 		p := plan(kind)
 		p.AsReconcile(other, own, "", nil)
-		if err := l.VerifyPlan(p, nil); !errors.Is(err, ErrDisagreesWithLedger) {
+		if err := verifyIn(l, p, nil); !errors.Is(err, ErrDisagreesWithLedger) {
 			t.Errorf("a %s that names another resource: %v", kind, err)
 		}
 		p = plan(kind)
 		p.AsReconcile(addr, own, "", nil)
 		p.AsReconcile(addr, own, "", nil)
-		if err := l.VerifyPlan(p, nil); !errors.Is(err, ErrDisagreesWithLedger) {
+		if err := verifyIn(l, p, nil); !errors.Is(err, ErrDisagreesWithLedger) {
 			t.Errorf("a %s that says it twice: %v", kind, err)
 		}
 	}
@@ -303,7 +303,7 @@ func TestRecordsGone_ByTheReconcileAlone(t *testing.T) {
 			})
 			for _, a := range []*Acceptance{nil, {Method: "local"}} {
 				p.Acceptance = a
-				if err := l.VerifyPlan(p, nil); (err == nil) != c.good || err != nil && !errors.Is(err, ErrDisagreesWithLedger) {
+				if err := verifyIn(l, p, nil); (err == nil) != c.good || err != nil && !errors.Is(err, ErrDisagreesWithLedger) {
 					t.Errorf("accepted %v: %v", a != nil, err)
 				}
 			}

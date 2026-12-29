@@ -587,7 +587,6 @@ func GenerateProposal(l *Ledger, stack string, res *ScanResult) (*Proposal, erro
 	p := &Proposal{
 		SchemaVersion: SchemaVersion,
 		Stack:         stack,
-		Parent:        head,
 		Resolution: Resolution{
 			ResolvedAt: time.Now().UTC().Format(time.RFC3339),
 			Inputs: []ResolutionInput{
@@ -603,6 +602,9 @@ func GenerateProposal(l *Ledger, stack string, res *ScanResult) (*Proposal, erro
 		CostDelta:   CostDelta{MonthlyUSD: json.RawMessage(`0`)},
 		BlastRadius: BlastRadius{},
 		Status:      StatusDraft,
+	}
+	if err := l.SetParent(p, head); err != nil {
+		return nil, fmt.Errorf("generate proposal: %w", err)
 	}
 
 	switch res.Outcome {
@@ -758,7 +760,6 @@ func GenerateRevertProposal(l *Ledger, stack string, res *ScanResult) (*Proposal
 	p := &Proposal{
 		SchemaVersion: SchemaVersion,
 		Stack:         stack,
-		Parent:        head,
 		Kind:          KindDriftRevert,
 		Intent:        Intent{Summary: fmt.Sprintf("revert %s back to the ledger's recorded state", res.Address)},
 		Delta:         Delta{Modifies: modifies},
@@ -777,6 +778,9 @@ func GenerateRevertProposal(l *Ledger, stack string, res *ScanResult) (*Proposal
 		CostDelta:   CostDelta{MonthlyUSD: json.RawMessage(`0`)},
 		BlastRadius: BlastRadius{Modifies: int64(len(modifies))},
 		Status:      StatusDraft,
+	}
+	if err := l.SetParent(p, head); err != nil {
+		return nil, fmt.Errorf("generate revert proposal: %w", err)
 	}
 	for _, path := range left {
 		p.Resolution.Inputs = append(p.Resolution.Inputs, ResolutionInput{Kind: inputKindReconcileLeft, Resource: res.Address.String(), From: path})

@@ -36,7 +36,7 @@ func clearStack(t *testing.T) (h *changeHarness, created, modified string) {
 	record := func(d core.Delta, radius core.BlastRadius, inputs []core.ResolutionInput, result string) string {
 		p := stackChange("payments", ledgerHead(t, h.root), "b")
 		p.Delta, p.BlastRadius, p.Resolution.Inputs = d, radius, inputs
-		rh, _, err := l.StageRender(p)
+		rh, _, err := l.StageRender(named(t, l, p))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -328,7 +328,7 @@ func TestClear_PlansMadeBefore(t *testing.T) {
 			p := stackChange("payments", ledgerHead(t, h.root), "b")
 			p.Delta, p.BlastRadius = c.delta(state), c.radius
 			p.Resolution.Inputs = []core.ResolutionInput{{Kind: c.kind, Resource: vaultAddr, ObservedHash: hash, Lookup: lookup}}
-			rh, _, err := l.StageRender(p)
+			rh, _, err := l.StageRender(named(t, l, p))
 			if err != nil {
 				t.Fatal(err)
 			}

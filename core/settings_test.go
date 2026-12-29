@@ -47,7 +47,7 @@ func settingsFixtures(t *testing.T) []*Proposal {
 			t.Fatal(err)
 		}
 		p.Resolution.ResolvedAt = "2026-12-28T12:00:00Z"
-		p.Parent = ""
+		p.Parent, p.ParentAcceptance = "", "" // both are other ones on each run
 		out = append(out, p)
 	}
 	return out
@@ -319,7 +319,7 @@ func TestVerifyPlan_Settings(t *testing.T) {
 	for name, before := range map[string]*StackSettings{"none": nil, "others": {Secrets: []string{"z"}}} {
 		lie := *p
 		lie.Settings = &SettingsChange{Before: before, After: p.Settings.After}
-		if err := l.VerifyPlan(&lie, nil); !errors.Is(err, ErrDisagreesWithLedger) {
+		if err := verifyIn(l, &lie, nil); !errors.Is(err, ErrDisagreesWithLedger) {
 			t.Errorf("before is %s: %v", name, err)
 		}
 	}
@@ -330,7 +330,7 @@ func TestVerifyPlan_Settings(t *testing.T) {
 	}
 	other := sampleProposal()
 	other.Stack, other.Parent, other.Delta, other.BlastRadius = "web", p.Parent, Delta{}, BlastRadius{}
-	if err := l.VerifyPlan(other, nil); !errors.Is(err, ErrDisagreesWithLedger) {
+	if err := verifyIn(l, other, nil); !errors.Is(err, ErrDisagreesWithLedger) {
 		t.Errorf("a change of another stack: %v", err)
 	}
 

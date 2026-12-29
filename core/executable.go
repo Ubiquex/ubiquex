@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"fmt"
+	"slices"
 )
 
 // ErrAcceptanceNotExecutable means a proposal's acceptance is not one apply
@@ -47,6 +48,9 @@ func (l *Ledger) CheckExecutable(p *Proposal) (string, error) {
 	if a == nil {
 		return "", fmt.Errorf("proposal %s: %w: it has no acceptance", p.ID, ErrAcceptanceNotExecutable)
 	}
+	if says := a.NotAsWritten(); says != "" {
+		return "", fmt.Errorf("proposal %s: %w: %s. %s", p.ID, ErrAcceptanceNotExecutable, says, l.alteredEntryRemedy(p.ID))
+	}
 	switch a.Method {
 	case MethodLoopback:
 		if err := l.checkLoopbackRender(p.ID, a.RenderedHash); err != nil {
@@ -66,28 +70,60 @@ func (l *Ledger) CheckExecutable(p *Proposal) (string, error) {
 		p.ID, ErrAcceptanceNotExecutable, method, MethodLoopback, MethodLocal)
 }
 
+// NotAsWritten is what a has that no ubx writes with its method, or "". Nothing covers
+// the approval of the newest entry until something comes after it, and this finds one
+// that got another method in the meantime.
+func (a *Acceptance) NotAsWritten() string {
+	fromPage := slices.Equal(a.Approvers, []string{LoopbackApprover})
+	switch {
+	case a.Method == MethodLocal && (a.RenderedHash != "" || slices.Contains(a.Approvers, LoopbackApprover)):
+		return "its acceptance has the method " + MethodLocal + ", and what else is in it is of an approval on the approval page. ubx writes no such acceptance, so it was edited"
+	case a.Method == MethodLoopback && !fromPage:
+		return "its acceptance has the method " + MethodLoopback + ", and not the approver " + LoopbackApprover + " that goes with it. ubx writes no such acceptance, so it was edited"
+	}
+	return ""
+}
+
+// Approval is what an apply record says about the approval it ran on.
+type Approval struct {
+	Tier string // AcceptanceTierLoopback or AcceptanceTierConvenience
+	Hash string
+}
+
 // ReadForExecution is the whole of ADR 0009's gate, for a caller about to
-// execute proposal id: it reads the proposal through Read (part 1), then
-// walks the chain from the head, so every entry an execution will fold is
-// known to hash to its id before anything runs rather than when the fold
-// first touches it, and then checks the acceptance (parts 2 and 3). It
-// returns the proposal and the tier to record on the apply record.
+// execute proposal id: it walks the chain from the head, so every entry an
+// execution will fold is known to hash to its id, and to have the approval it was
+// given, before anything runs rather than when the fold first touches it (part 1).
+// Then it checks the acceptance of the proposal (parts 2 and 3). It returns the
+// proposal, and what to say of its approval in the apply record.
+//
+// The proposal has to be in that chain. A file that is only stored beside it is
+// nothing that the ledger records.
 //
 // The chain walk costs one fold, measured with the part 1 check at
 // UBI-324; an execution folds the chain anyway.
-func (l *Ledger) ReadForExecution(id string) (*Proposal, string, error) {
-	p, err := l.Read(id)
+func (l *Ledger) ReadForExecution(id string) (*Proposal, Approval, error) {
+	if _, err := l.Read(id); err != nil {
+		return nil, Approval{}, err
+	}
+	head, err := l.Head()
 	if err != nil {
-		return nil, "", err
+		return nil, Approval{}, err
 	}
-	if _, err := l.Chain(); err != nil {
-		return nil, "", fmt.Errorf("proposal %s builds on a ledger entry that fails the same check: %w", id, err)
-	}
-	tier, err := l.CheckExecutable(p)
+	chain, err := l.entriesFrom(head)
 	if err != nil {
-		return nil, "", err
+		return nil, Approval{}, fmt.Errorf("proposal %s builds on a ledger entry that fails the same check: %w", id, err)
 	}
-	return p, tier, nil
+	at := slices.IndexFunc(chain, func(e *entry) bool { return e.ID == id })
+	if at < 0 {
+		return nil, Approval{}, fmt.Errorf("proposal %s: %w: it is stored, and the ledger's head does not lead to it", id, ErrAcceptanceNotExecutable)
+	}
+	e := chain[at]
+	tier, err := l.CheckExecutable(e.Proposal)
+	if err != nil {
+		return nil, Approval{}, err
+	}
+	return e.Proposal, Approval{Tier: tier, Hash: e.acceptanceHash}, nil
 }
 
 // checkLoopbackRender is ADR 0009 part 2: a loopback acceptance's

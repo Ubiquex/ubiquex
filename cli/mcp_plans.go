@@ -116,11 +116,11 @@ func (st *servedStack) planHashes(ctx context.Context) ([]string, error) {
 }
 
 // changeKey is the same for two plans that differ only in when they were made
-// and on which ledger head. Both are part of a plan's hash, so somebody who
+// and on which ledger head, with its approval. All of it is part of a plan's hash, so somebody who
 // plans the same change a second later gets another hash.
 func changeKey(p *core.Proposal) string {
 	same := *p
-	same.Parent, same.Resolution.ResolvedAt = "", ""
+	same.Parent, same.ParentAcceptance, same.Resolution.ResolvedAt = "", "", ""
 	key, err := core.Hash(&same)
 	if err != nil {
 		return "" // p has a hash, so this one has too
