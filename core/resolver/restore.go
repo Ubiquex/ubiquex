@@ -68,7 +68,7 @@ func Restore(l *core.Ledger, providers []DeclaredProvider, target *core.Proposal
 	if err != nil {
 		return nil, nil, err
 	}
-	r := restorer{l: l, providers: providers, head: target.ID, declared: applyResolveOptions(opts).secrets, creates: map[core.Address]bool{}, then: map[core.Address]bool{}, done: map[core.Address]*restored{}}
+	r := restorer{l: l, providers: providers, head: target.ID, options: applyResolveOptions(opts), creates: map[core.Address]bool{}, then: map[core.Address]bool{}, done: map[core.Address]*restored{}}
 	for _, e := range was {
 		r.then[e.Address], r.creates[e.Address] = true, true
 	}
@@ -135,7 +135,7 @@ type restorer struct {
 	l         *core.Ledger
 	providers []DeclaredProvider
 	head      string
-	declared  []string
+	options   resolveOptions
 
 	creates map[core.Address]bool // what was there then and is not now
 	done    map[core.Address]*restored
@@ -157,8 +157,8 @@ func (r *restorer) refused() error {
 	if len(r.unsendable) > 0 {
 		sort.Strings(r.unsendable)
 		errs = append(errs, fmt.Errorf("%w: %s. The ledger keeps the name of a secret and never a value. "+
-			"Set the attribute from a secret that the stack's .ubx/config declares, in a change of your own: %s. %s",
-			ErrNotRestorable, strings.Join(r.unsendable, "; "), secretForm(r.declared), DeclaredSecrets(r.declared, false)))
+			"Set the attribute from a secret that %s, in a change of your own: %s. %s",
+			ErrNotRestorable, strings.Join(r.unsendable, "; "), r.options.declares(), secretForm(r.options.secrets), DeclaredSecrets(r.options.secrets, r.options.inSettings)))
 	}
 	return errors.Join(errs...)
 }
@@ -514,7 +514,7 @@ func (o *old) needsNames(refs map[string]json.RawMessage) {
 			continue
 		}
 		names, _ := core.SecretNames(ref)
-		names = slices.DeleteFunc(names, func(n string) bool { return slices.Contains(o.declared, n) })
+		names = slices.DeleteFunc(names, func(n string) bool { return slices.Contains(o.options.secrets, n) })
 		if len(names) > 0 {
 			o.unsendable = append(o.unsendable, fmt.Sprintf("%s: %s (it was set from %s, which the stack does not declare)", o.addr, path, strings.Join(names, ", ")))
 		}

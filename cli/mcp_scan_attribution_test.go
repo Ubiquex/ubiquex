@@ -46,7 +46,7 @@ func TestMCPScan_SaysWhoMadeTheDrift(t *testing.T) {
 		{"read, and it may be too early", "google", auditLog{}, nil, attributionNothing, 100000 * time.Hour, []string{"the Google Cloud audit log was read from", "a later scan may find one"}, "hashicorp/google", []string{"has no event about this resource yet"}, core.IntentSource{Kind: "audit_unattributed", Reason: core.ReasonDeliveryWindow, Backend: "gcp_audit_logs"}},
 		{"read fails", "aws", auditLog{err: errors.New("AccessDenied: no\n permission")}, nil, attributionNotRead, 0, []string{"could not be read, because", "AccessDenied: no permission", "not known whether it holds"}, "hashicorp/aws", []string{"Not known: the audit log could not be read"}, core.IntentSource{Kind: "cloudtrail_unattributed", Reason: core.ReasonNotRead}},
 		{"no credentials", "azure", auditLog{}, errors.New("no login"), attributionNotRead, 0, []string{"the Azure activity log could not be read, because", "no login"}, "hashicorp/azurerm", []string{"Not known: the audit log could not be read"}, core.IntentSource{Kind: "audit_unattributed", Reason: core.ReasonNotRead, Backend: "azure_activity_log"}},
-		{"not configured", "kubernetes", auditLog{}, errK8sAuditNotConfigured, attributionNotRead, 0, []string{"the Kubernetes audit log could not be read, because", "[k8s_audit] cluster"}, "hashicorp/kubernetes", []string{"Not known: "}, core.IntentSource{Kind: "audit_unattributed", Reason: core.ReasonNotConfigured, Backend: "k8s_audit_logs"}},
+		{"not configured", "kubernetes", auditLog{}, errK8sAuditNotConfigured, attributionNotRead, 0, []string{"the Kubernetes audit log could not be read, because", "k8s_audit.cluster"}, "hashicorp/kubernetes", []string{"Not known: "}, core.IntentSource{Kind: "audit_unattributed", Reason: core.ReasonNotConfigured, Backend: "k8s_audit_logs"}},
 		{"no log for it", "datadog", auditLog{}, nil, attributionNoAuditLog, 0, []string{"no audit log to read for provider ubiquex/datadog", "nothing was looked up"}, "", []string{"ubx has no audit log to read for this provider"}, core.IntentSource{Kind: "audit_unattributed", Reason: core.ReasonNoAuditLog}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -87,7 +87,7 @@ func TestMCPScan_SaysWhoMadeTheDrift(t *testing.T) {
 			}
 
 			// What keep records about it is told apart in the same way.
-			p, _, err := planReconcile(context.Background(), core.Open(root), h.served.byName["payments"], nil, &planReconcileInput{Address: "payments.fake_widget.made", Action: core.ReconcileKeep}, "keep it")
+			p, _, err := planReconcile(context.Background(), core.Open(root), &stackInCall{h.served.byName["payments"], h.served.byName["payments"].file.Config}, nil, &planReconcileInput{Address: "payments.fake_widget.made", Action: core.ReconcileKeep}, "keep it")
 			if err != nil {
 				t.Fatal(err)
 			}

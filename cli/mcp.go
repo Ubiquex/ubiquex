@@ -40,10 +40,10 @@ import (
 // are in TestMCP_DescriptionClaimsAreTested with the tools'.
 const (
 	serveFlagName  = "serve"
-	serveFlagUsage = "a stack root (a directory holding .ubx/, whose .ubx/config sets stack) for this server to serve; repeatable. " +
+	serveFlagUsage = "a stack root (a directory holding .ubx/, whose ledger has the stack's settings or whose .ubx/config sets stack) for this server to serve; repeatable. " +
 		"Without --serve, the working directory, if it is a stack root. " +
 		"Every tool sees only the served stacks: none takes a path, and a $cross or cross-stack pin outside them is refused. " +
-		"The one exception is a destroy's known_dependents check, which reads what a served stack's own .ubx/config lists. " +
+		"The one exception is a destroy's known_dependents check, which reads what a served stack's own settings list. " +
 		"A stack is served only from a ledger that holds that stack and no other: the server does not start on a ledger several stacks share, or with two roots that have one ledger, and refuses a call if a ledger becomes shared later. The ubx CLI still works on such a ledger"
 )
 
@@ -107,10 +107,12 @@ the hash of what was shown. ubx verify re-checks such an acceptance against the 
 A human can also decline a plan there and say why. The server remembers that in memory, tells the
 agent when it calls apply or why, and writes nothing about it to the ledger.
 
-The served stacks are the roots named with --serve <stack-root> (repeatable); each one's .ubx/config
-must set stack = "<name>". Without --serve the server serves one stack: the one whose root is its
-own working directory. Only that directory counts, with no walk upward to a parent. Started anywhere
-else, it exits non-zero before the MCP handshake and says why. The approval page always starts.
+The served stacks are the roots named with --serve <stack-root> (repeatable). A stack has its name from
+the settings in its ledger. If that has none, or is in a remote store, which can't be opened without the
+name, its .ubx/config must set stack = "<name>". Without --serve the server serves one stack: the one
+whose root is its own working directory. Only that directory counts, with no walk upward to a parent.
+Started anywhere else, it exits non-zero before the MCP handshake and says why. The approval page always
+starts.
 
 A stack is served only from a ledger that holds that stack and no other. A git-local ledger can hold
 several stacks' proposals in one chain; the server exits non-zero before the handshake if a served
@@ -124,7 +126,7 @@ other; and the approval page and why refuse a plan whose cross-stack pin names a
 ledger, without opening it. A plan destroys only the named stack's own resources. A proposal id
 resolves only among the named stack's proposals and its pending and declined plans; any other id is
 refused as one that does not exist.
-The one exception is known_dependents in a served stack's own .ubx/config: a destroy reads
+The one exception is known_dependents in a served stack's own settings: a destroy reads
 those ledgers, wherever they are, only to refuse a destroy that would orphan a dependant.
 
 The approval page offers only plans that the plan tool of the same running server made. The server
@@ -137,15 +139,24 @@ approves a proposal. Accepting a proposal is a recorded human decision -- never 
 assistant does on a human's behalf mid-conversation. apply ships only what the ledger already shows
 a human accepted; the approval page, not any tool, appends acceptances.
 
-No tool takes a path to a stack. Each served stack's .ubx/config, read once at startup (cascading
-upward from its root, exactly like every other ubx command does from cwd), is the configuration
-every call against that stack runs under, so a call against one stack never inherits another
-stack's provider identity or ledger store.
+No tool takes a path to a stack. A stack's settings are its providers, the names of its secrets, its
+known dependents and where its Kubernetes audit log is. They come from its ledger, and each call reads
+them there: settings that a human approves count from the next call on, without a restart, and a call
+goes by the same ones from its beginning to its end. apply reads them once no other apply can run.
+A stack whose ledger has no settings has them from its .ubx/config, read once at startup, cascading
+upward from its root as it does from cwd for every other ubx command. So a call against one stack never
+inherits another stack's providers or ledger store.
+
+Where the ledger is always comes from .ubx/config, as it was at startup. Beside that, a stack whose
+ledger has its settings needs no config file. If one says something else than the settings, the server
+starts and says so on stderr, and schema, plan, apply, scan and the approval page refuse to work until
+the file is corrected. That needs no restart.
+
+The value of a secret in the settings comes from this server's environment, from UBX_SECRET_<NAME>.
 
 No tool takes a provider either. Every tool that launches one (schema, scan, plan, apply) launches
-the provider the stack's .ubx/config names, with the configuration it gives: its
-[thirdparty_providers] and [providers] tables, or else [provider] and [provider_config]. That can fill
-the provider download cache. An agent never names a binary for this server to run.`,
+one that the stack's settings have, set up as they say. That can fill the provider download cache. An
+agent never names a binary for this server to run.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -273,7 +284,7 @@ func expandTilde(p string) (string, error) {
 // ledger/ but no config file of its own.
 //
 // The result is absolute, and that is load-bearing rather than tidiness:
-// the config cascade it feeds (loadConfigFromDir) walks UPWARD from its
+// the config cascade it feeds (loadConfigResolvedFromDir) walks UPWARD from its
 // start directory, and filepath.Dir(".") is "." -- so a relative start
 // would stop dead at the first directory and never see a parent's
 // config. It is also what a $cross target is compared against

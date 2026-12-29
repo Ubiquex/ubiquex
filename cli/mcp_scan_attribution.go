@@ -116,7 +116,7 @@ func whoDrifted(ctx context.Context, ledger *core.Ledger, addr core.Address, obs
 
 	lookup, backend, closeFn, err := openAuditLog(ctx, log.source, prov.Config, cfg.K8sAudit)
 	if errors.Is(err, errK8sAuditNotConfigured) {
-		return notRead(core.ReasonNotConfigured, "the stack does not say which cluster's log to read ([k8s_audit] cluster)")
+		return notRead(core.ReasonNotConfigured, "the stack's settings do not say which cluster's log to read (k8s_audit.cluster)")
 	}
 	if err != nil {
 		return failed(err)

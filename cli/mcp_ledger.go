@@ -88,7 +88,7 @@ func (st *servedStack) openLedgerToFold(ctx context.Context) (*core.Ledger, func
 func (st *servedStack) open(ctx context.Context, check stackCheck) (*core.Ledger, func() error, error) {
 	return openOneStackLedger(ctx, st.Name, check, func(ctx context.Context) (*core.Ledger, func() error, error) {
 		if st.set.parts.Ledger == nil {
-			return openLedgerForStack(ctx, st.Root, st.Name, st.Cfg)
+			return openLedgerForStack(ctx, st.Root, st.Name, st.file.Config)
 		}
 		return st.openGiven(ctx)
 	})
@@ -101,7 +101,7 @@ func (st *servedStack) openGiven(ctx context.Context) (*core.Ledger, func() erro
 	if err != nil {
 		return nil, nil, fmt.Errorf("ledger store: %w", err)
 	}
-	return core.OpenStoreForStack(store, st.Cfg.Ledger.Store, st.Cfg.Ledger.External), closeStore, nil
+	return core.OpenStoreForStack(store, st.file.Config.Ledger.Store, st.file.Config.Ledger.External), closeStore, nil
 }
 
 // servedScope is the served set as a resolver.LedgerScope.
@@ -125,7 +125,7 @@ func (s servedScope) OpenNeighbour(ctx context.Context, stack, ref string, folds
 			return st.openGiven(ctx)
 		}
 		if st.remoteStore() {
-			own, err := ledgerstore.WithStack(st.Cfg.Ledger.Store, st.Name)
+			own, err := ledgerstore.WithStack(st.file.Config.Ledger.Store, st.Name)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -135,6 +135,25 @@ func (s servedScope) OpenNeighbour(ctx context.Context, stack, ref string, folds
 	})
 }
 
+// nameFromLedger is the name that the settings in a ledger at root give its
+// stack, or "". A remote store can't be asked, because the name is what its
+// ledger is opened with, and so is the store of another program (serverParts).
+func nameFromLedger(ctx context.Context, root string, file *Config, parts serverParts) (string, error) {
+	if parts.Ledger != nil || file.Ledger.remote() {
+		return "", nil
+	}
+	ledger, closeLedger, err := openLedgerForStack(ctx, root, "", file)
+	if err != nil {
+		return "", err
+	}
+	defer closeLedger()
+	settings, err := ledger.SettingsOfLedger()
+	if err != nil || settings == nil {
+		return "", err
+	}
+	return settings.Stack, nil
+}
+
 // checkServedLedgers is the startup half of ADR 0011: no two served stacks
 // may be served from one ledger, and no served ledger may hold another
 // stack's proposal. The error names the root, for the person starting the
@@ -142,7 +161,8 @@ func (s servedScope) OpenNeighbour(ctx context.Context, stack, ref string, folds
 //
 // A ledger that cannot be read at all does not stop the server, as before:
 // it is reported on warnOut, and every call that opens it checks again and
-// gives the error.
+// gives the error. So is a config file that says something else than the
+// ledger's settings.
 func (s *servedStacks) checkServedLedgers(ctx context.Context, warnOut io.Writer) error {
 	names := s.names()
 	for i, name := range names {
@@ -155,14 +175,18 @@ func (s *servedStacks) checkServedLedgers(ctx context.Context, warnOut io.Writer
 	}
 	for _, name := range names {
 		st := s.byName[name]
-		_, closeLedger, err := st.openLedger(ctx)
+		ledger, closeLedger, err := st.openLedger(ctx)
 		if errors.Is(err, errSharedLedger) {
-			return fmt.Errorf("stack root %s: its ledger holds proposals of a stack other than %q, the one its .ubx/config names, and %w. "+
+			return fmt.Errorf("stack root %s: its ledger holds proposals of a stack other than %q, which it is served as, and %w. "+
 				"The ubx CLI still works on this one", st.Root, st.Name, errSharedLedger)
 		}
 		if err != nil {
 			fmt.Fprintf(warnOut, "ubx mcp: stack root %s: could not check that its ledger holds only stack %q, so every call that opens it will check: %v\n", st.Root, st.Name, err)
 			continue
+		}
+		// The tools that use the settings say it too, until it is corrected.
+		if _, err := st.inCall(ledger); err != nil {
+			fmt.Fprintf(warnOut, "ubx mcp: stack root %s: %v\n", st.Root, err)
 		}
 		closeLedger()
 	}
@@ -175,6 +199,6 @@ func (st *servedStack) sameLedgerAs(other *servedStack) bool {
 	if !other.remoteStore() {
 		return st.ownsLedger(other.Root)
 	}
-	addr, err := ledgerstore.WithStack(other.Cfg.Ledger.Store, other.Name)
+	addr, err := ledgerstore.WithStack(other.file.Config.Ledger.Store, other.Name)
 	return err == nil && st.ownsLedger(addr)
 }

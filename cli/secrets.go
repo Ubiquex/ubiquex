@@ -379,6 +379,23 @@ func (s *stackSecrets) readyFor(configs map[string]map[string]any) error {
 	return nil
 }
 
+// secretsOfProviders are the names of the secrets that the settings of cfg's
+// providers refer to. An apply needs all of them (readyFor).
+func secretsOfProviders(cfg *Config) ([]string, error) {
+	if !cfg.recorded {
+		return nil, nil
+	}
+	var all []string
+	for _, source := range slices.Sorted(maps.Keys(cfg.ProviderConfigs)) {
+		names, err := secretsInSettings(cfg.ProviderConfigs[source])
+		if err != nil {
+			return nil, fmt.Errorf("the settings of the provider %s: %w", source, err)
+		}
+		all = append(all, names...)
+	}
+	return all, nil
+}
+
 // secretsInSettings are the names of the secrets that settings, a provider's,
 // refer to.
 func secretsInSettings(settings any) ([]string, error) {

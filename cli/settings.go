@@ -23,10 +23,6 @@ import (
 // after it has to know which it was, except for what a text says
 // (Config.recorded).
 
-// serverIgnoresSettings is what the apply tool says once settings are recorded.
-// The commands go by them, and `ubx mcp` does not yet (UBI-390).
-const serverIgnoresSettings = "The commands of ubx use them from now on. This server does not yet: it still takes the stack's providers, its secrets and the rest from .ubx/config."
-
 // openStack opens the ledger of a command, and returns the Config that the
 // command has to go by (goBy). stack is the one that the command is about,
 // from a flag, a plan or a document, or empty for the config's.
@@ -53,7 +49,7 @@ func openStackAt(ctx context.Context, cmd *cobra.Command, ledgerDir, stack, at s
 // then it is the config. other is a name to try if nothing else says one.
 func goesByIfNamed(cmd *cobra.Command, ledgerDir, stack, other string, file *ResolvedConfig) (*Config, error) {
 	at := cmp.Or(stack, file.Config.Stack, other)
-	if store := file.Config.Ledger.Store; at == "" && store != "" && store != "git" {
+	if at == "" && file.Config.Ledger.remote() {
 		return file.Config, nil
 	}
 	_, closeLedger, cfg, err := openStackAt(cmd.Context(), cmd, ledgerDir, stack, at, file)
@@ -68,24 +64,34 @@ func goesByIfNamed(cmd *cobra.Command, ledgerDir, stack, other string, file *Res
 // Nothing in the file, no flag and no other name of the stack can say something
 // else beside them.
 func goBy(cmd *cobra.Command, ledger *core.Ledger, stack string, file *ResolvedConfig) (*Config, error) {
-	of, settings, err := ledger.SettingsOfLedger()
+	return goByWith(ledger, stack, file, func(of string) (*ResolvedConfig, error) { return file, refuseProviderFlags(cmd, of) })
+}
+
+// goByWith is goBy without a command, for `ubx mcp`. beside is asked only if
+// the ledger has settings, of the stack it is given. It returns the file that
+// has to agree with them, or refuses what else is given beside them.
+func goByWith(ledger *core.Ledger, stack string, file *ResolvedConfig, beside func(stack string) (*ResolvedConfig, error)) (*Config, error) {
+	from, err := ledger.SettingsOfLedger()
 	if err != nil {
 		return nil, err
 	}
-	if settings == nil {
+	if from == nil {
 		return file.Config, nil
 	}
+	of, settings := from.Stack, &from.Settings.After
 	if stack != "" && stack != of {
 		return nil, fmt.Errorf("this is the ledger of the stack %q, and no other stack can use it. The stack given is %q", of, stack)
 	}
-	if err := refuseProviderFlags(cmd, of); err != nil {
+	if file, err = beside(of); err != nil {
 		return nil, err
 	}
 	if says := differsFromSettings(of, settings, file); says != "" {
 		return nil, fmt.Errorf("the ledger has the settings of the stack %q, and a config file says something else. The ledger is right. %s. "+
 			"Remove from the file what is named here: ubx takes none of it from there any more. To change a setting, propose new settings and have them approved", of, says)
 	}
-	return settingsConfig(of, settings, file.Config), nil
+	cfg := settingsConfig(of, settings, file.Config)
+	cfg.settingsFrom = from.ID
+	return cfg, nil
 }
 
 // settingsConfig is s as the Config that the rest of ubx works with. Where the
@@ -331,7 +337,17 @@ func (d *settingsDiff) String() string {
 }
 
 // settingsUsed is what a person is told once settings are recorded.
-const settingsUsed = "The commands of ubx go by these settings from now on."
+const settingsUsed = "The settings are in effect: ubx goes by them from now on, and a server that runs (ubx mcp) does from its next call."
+
+// fileInTheWay is what a person is told if a config file says something else
+// than the settings of p, which are recorded, or "".
+func fileInTheWay(p *core.Proposal, file *ResolvedConfig) string {
+	says := differsFromSettings(p.Stack, &p.Settings.After, file)
+	if says == "" {
+		return ""
+	}
+	return "A config file says something else, and nothing that needs the settings runs until that is gone. " + says + ". Remove from the file what is named here."
+}
 
 // noteNewSettings says so if p has settings, and which config file is in the
 // way of the next command.
@@ -340,8 +356,8 @@ func noteNewSettings(out io.Writer, p *core.Proposal, file *ResolvedConfig) {
 		return
 	}
 	fmt.Fprintln(out, settingsUsed)
-	if says := differsFromSettings(p.Stack, &p.Settings.After, file); says != "" {
-		fmt.Fprintf(out, "A config file says something else, and they refuse to run until that is gone. %s. Remove from the file what is named here\n", says)
+	if says := fileInTheWay(p, file); says != "" {
+		fmt.Fprintln(out, says)
 	}
 }
 

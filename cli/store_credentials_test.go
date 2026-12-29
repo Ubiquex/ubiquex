@@ -191,11 +191,11 @@ func requirePin(t *testing.T, p *core.Proposal, want string) {
 // secretLedger opens stack's ledger the way the CLI does.
 func secretLedger(t *testing.T, root, stack string) *core.Ledger {
 	t.Helper()
-	cfg, err := loadConfigFromDir(root, &bytes.Buffer{})
+	cfg, err := loadConfigResolvedFromDir(root, &bytes.Buffer{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	l, closeLedger, err := openLedgerForStack(context.Background(), root, stack, cfg)
+	l, closeLedger, err := openLedgerForStack(context.Background(), root, stack, cfg.Config)
 	if err != nil {
 		t.Fatal(err)
 	}

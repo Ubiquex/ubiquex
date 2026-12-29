@@ -35,13 +35,17 @@ import (
 // ledger being opened (checkPendingPlan, used by the approval page and why). So
 // an agent cannot point the server at a stack nobody configured it to
 // serve. The one stated exception is known_dependents in a served
-// stack's own .ubx/config, opened only to refuse a destroy that would
+// stack's own settings, opened only to refuse a destroy that would
 // orphan a dependant (knownDependentsFor). Widening any of this later is
 // painless; narrowing it would break whatever had come to rely on it.
 type servedStack struct {
 	Name string
 	Root string
-	Cfg  *Config
+
+	// file is the config file as it was when the server started. It says where
+	// the ledger is for as long as that runs, and all the rest if the ledger has
+	// no settings. What a call goes by is inCall's to say.
+	file *ResolvedConfig
 
 	// set is the served set st belongs to: what a $cross from st, or a
 	// pin in one of st's pending plans, may read (servedStacks.ledgerScope).
@@ -55,8 +59,9 @@ type servedStack struct {
 
 	applies applies
 
-	schemaMu sync.Mutex
-	schemas  []stackSchema
+	schemaMu  sync.Mutex
+	schemas   []stackSchema
+	schemasOf *Config // whose providers they are
 }
 
 // servedStacks is the server's fixed set, by name.
@@ -103,7 +108,7 @@ func servedRoots(serve []string) ([]string, error) {
 		return []string{cwd}, nil
 	}
 	return nil, fmt.Errorf("ubx mcp was started in %s, which is not a ubx root. A ubx root is a stack's directory: "+
-		"it holds .ubx/, as `ubx init` writes it, and its .ubx/config sets stack = \"<name>\". "+
+		"it holds .ubx/, as `ubx init` writes it, and its ledger has the stack's settings or its .ubx/config sets stack = \"<name>\". "+
 		"Start the server in a stack's root, or name each stack it may serve with --serve <stack-root>, once per stack", cwd)
 }
 
@@ -118,10 +123,10 @@ func loadServedSet(serve []string, parts serverParts, warnOut io.Writer) (*serve
 }
 
 // loadServedStacks resolves each served root: it must be a ubx root (a
-// directory holding .ubx/), and its .ubx/config must name its stack,
-// since that name is the only handle an agent gets. The refusal for a
-// config with no stack is the same whether the root came from --serve or
-// from the working directory. Two roots naming the same stack are refused
+// directory holding .ubx/), and the settings in its ledger, or else its
+// .ubx/config, must name its stack, since that name is the only handle an
+// agent gets. The refusal for a root without a name is the same whether it came
+// from --serve or from the working directory. Two roots naming the same stack are refused
 // rather than one silently shadowing the other, and so is any ledger that
 // holds more than its one stack (checkServedLedgers).
 func loadServedStacks(roots []string, parts serverParts, warnOut io.Writer) (*servedStacks, error) {
@@ -131,17 +136,26 @@ func loadServedStacks(roots []string, parts serverParts, warnOut io.Writer) (*se
 		if err != nil {
 			return nil, fmt.Errorf("--serve %s: %w", r, err)
 		}
-		cfg, err := loadConfigFromDir(root, warnOut)
+		file, err := loadConfigResolvedFromDir(root, warnOut)
 		if err != nil {
 			return nil, fmt.Errorf("--serve %s: %w", r, err)
 		}
-		if cfg.Stack == "" {
-			return nil, fmt.Errorf("stack root %s: its .ubx/config names no stack. Set `stack = \"<name>\"` there: an agent addresses a served stack by that name and never by path", root)
+		name, err := nameFromLedger(context.Background(), root, file.Config, parts)
+		if name == "" {
+			name = file.Config.Stack // and checkServedLedgers reports err
 		}
-		if prev, ok := out.byName[cfg.Stack]; ok {
-			return nil, fmt.Errorf("--serve: stack %q is named by both %s and %s", cfg.Stack, prev.Root, root)
+		switch {
+		case name == "" && err != nil:
+			return nil, fmt.Errorf("stack root %s: its .ubx/config names no stack, and its ledger could not be asked for the name: %w", root, err)
+		case name == "" && file.Config.Ledger.remote():
+			return nil, fmt.Errorf("stack root %s: its .ubx/config names no stack. Set `stack = \"<name>\"` there: a ledger in a remote store can't be opened without the name", root)
+		case name == "":
+			return nil, fmt.Errorf("stack root %s: its .ubx/config names no stack, and its ledger has no settings, which would name it. Set `stack = \"<name>\"` there: an agent addresses a served stack by that name and never by path", root)
 		}
-		out.byName[cfg.Stack] = &servedStack{Name: cfg.Stack, Root: root, Cfg: cfg, set: out}
+		if prev, ok := out.byName[name]; ok {
+			return nil, fmt.Errorf("--serve: stack %q is named by both %s and %s", name, prev.Root, root)
+		}
+		out.byName[name] = &servedStack{Name: name, Root: root, file: file, set: out}
 	}
 	if err := out.checkServedLedgers(context.Background(), warnOut); err != nil {
 		return nil, fmt.Errorf("--serve: %w", err)
@@ -227,7 +241,7 @@ func (st *servedStack) ledgerAddress() (string, error) {
 	if !st.remoteStore() {
 		return st.Root, nil
 	}
-	addr, err := ledgerstore.WithoutCredentials(st.Cfg.Ledger.Store)
+	addr, err := ledgerstore.WithoutCredentials(st.file.Config.Ledger.Store)
 	if err != nil {
 		return "", err
 	}
@@ -247,7 +261,7 @@ func (st *servedStack) ownsLedger(ref string) bool {
 		if err != nil {
 			return false
 		}
-		addr, err := ledgerstore.WithStack(st.Cfg.Ledger.Store, st.Name)
+		addr, err := ledgerstore.WithStack(st.file.Config.Ledger.Store, st.Name)
 		if err != nil {
 			return false
 		}
@@ -282,9 +296,7 @@ func sameGitLedger(a, b string) bool {
 
 // remoteStore reports whether st's ledger lives in a remote store rather
 // than in its root, the same test openLedgerForStack makes.
-func (st *servedStack) remoteStore() bool {
-	return st.Cfg.Ledger.Store != "" && st.Cfg.Ledger.Store != "git"
-}
+func (st *servedStack) remoteStore() bool { return st.file.Config.Ledger.remote() }
 
 // realPath is p absolute, cleaned and with symlinks resolved where it
 // exists, so two spellings of one directory compare equal.
@@ -335,14 +347,14 @@ func readStackProposal(ledger *core.Ledger, stack, id string) (*core.Proposal, e
 }
 
 // secrets are the ones that the stack declares, for one use of its providers.
-func (st *servedStack) secrets() *stackSecrets {
+func (st *stackInCall) secrets() *stackSecrets {
 	return newStackSecrets(st.Cfg, st.set.parts.Secrets)
 }
 
 // providerSelection is the single-provider selection st's config makes,
 // exactly what applyProviderDefaults would fill in for a CLI verb given
 // no flags.
-func (st *servedStack) providerSelection() (path, source, version string) {
+func (st *stackInCall) providerSelection() (path, source, version string) {
 	switch {
 	case st.Cfg.Provider.Path != "":
 		return st.Cfg.Provider.Path, "", ""
@@ -353,19 +365,19 @@ func (st *servedStack) providerSelection() (path, source, version string) {
 }
 
 // providers is st's part of core.Ledger.VerifyPlan.
-func (st *servedStack) providers() core.StackProviders {
+func (st *stackInCall) providers() core.StackProviders {
 	path, source, version := st.providerSelection()
 	return stackProviders(st.Cfg, path, source, version)
 }
 
-// providerSchemas fetches every declared provider's schema once per
-// server process and keeps it: a provider's schema does not change while
-// the server runs, and launching a provider per call is the slowest
-// thing these tools do.
-func (st *servedStack) providerSchemas(ctx context.Context) ([]stackSchema, error) {
+// providerSchemas fetches every declared provider's schema and keeps it for as
+// long as the stack has these providers: launching a provider per call is the
+// slowest thing these tools do, and the schema of one version does not change.
+// No provider is kept. Each is stopped before the call that started it ends.
+func (st *stackInCall) providerSchemas(ctx context.Context) ([]stackSchema, error) {
 	st.schemaMu.Lock()
 	defer st.schemaMu.Unlock()
-	if st.schemas != nil {
+	if st.schemas != nil && sameProviders(st.schemasOf, st.Cfg) {
 		return st.schemas, nil
 	}
 	path, source, version := st.providerSelection()
@@ -373,7 +385,7 @@ func (st *servedStack) providerSchemas(ctx context.Context) ([]stackSchema, erro
 	if err != nil {
 		return nil, fmt.Errorf("stack %s: load provider schema: %w", st.Name, err)
 	}
-	st.schemas = loaded
+	st.schemas, st.schemasOf = loaded, st.Cfg
 	return loaded, nil
 }
 
@@ -417,7 +429,7 @@ const stacksToolDescription = "List the stacks this server serves, with each one
 	"<ledger> is that stack's ledger as given here, the rest of \"to\" is one of its live addresses, and state on that address shows its attributes. " +
 	"ledger is the stack's root, or its address in a remote store, and either is read the same way from any stack here. It never contains credentials: any in the configured address are left out. " +
 	"A $cross in a plan may read only these stacks, each from its own ledger, and a pending plan whose cross-stack pin names any other stack or ledger cannot be approved. " +
-	"The one exception: a destroy also reads the ledgers this stack's own .ubx/config lists as known_dependents, only to refuse a destroy that would orphan something there. " +
+	"The one exception: a destroy also reads the ledgers this stack's own settings list as known_dependents, only to refuse a destroy that would orphan something there. " +
 	"A stack is served only from a ledger that holds that stack and no other. If a stack's ledger comes to hold another stack's proposals, every call that opens it is refused, " +
 	"and so is a $cross or pin that reads it; no tool can change that, so tell the person who runs this server. " +
 	"Call this first: a modify or destroy in plan has to name an address that exists."
@@ -501,8 +513,8 @@ func registerStateTool(server *mcp.Server, served *servedStacks) {
 			"One that was approved and not applied, or whose apply failed or was refused, changed nothing, so it is not the one named here; history lists it. " +
 			"Pass address to also get that one resource's full recorded state (every attribute's current value), which is what a modify " +
 			"in plan has to be written against, and provider, the source and version of the provider that the ledger recorded with the last change approved for that resource. " +
-			"One under [providers] has the name that the stack gives it as its source, and schema says where its schema is from. An empty version means that an older ubx did not record it. " +
-			"It can be another version than the one in the stack's config, which is what schema answers from. An adopted resource has none until a change to it is approved, and one made with a provider that the config names by path has none at all. summary.proposals_total counts every proposal the stack has recorded, so a stack with no live " +
+			"One of ubx's own has the name that the stack gives it as its source, and schema says where its schema is from. An empty version means that an older ubx did not record it. " +
+			"It can be another version than the one in the stack's settings now, which is what schema answers from. An adopted resource has none until a change to it is approved, and one made with a provider that a config file names by path has none at all. summary.proposals_total counts every proposal the stack has recorded, so a stack with no live " +
 			"resources can still have a history: if it has proposals and no resources, call history to see what happened. Reads the ledger only; it never contacts a provider, so it cannot say whether live " +
 			"infrastructure still matches. For that, call scan. The state is what ubx last recorded. An attribute that the provider does not return is there as ubx sent it, and nothing has checked it since. " +
 			"A sensitive value is returned as a fingerprint. That includes one an older ubx recorded in the clear, once a scan or plan of this stack has found it; until then it is returned as stored. " +
@@ -618,20 +630,29 @@ type schemaNestedJSON struct {
 func registerSchemaTool(server *mcp.Server, served *servedStacks) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "schema",
-		Description: "Describe what a served stack's providers accept. With no type: every resource and data source type, per provider. " +
+		Description: "Describe what a served stack's providers accept, for the providers and versions in the stack's settings now: settings that a human approves count from the next call on. With no type: every resource and data source type, per provider. " +
 			"With type: that resource type's attributes, each marked required, optional, computed (the provider may set it) and sensitive, " +
 			"with nested blocks. sensitive_parts lists the parts of a value that are sensitive when all of it is not, by their paths in it. " +
 			"A sensitive attribute, or part, is never given its value in a plan. Write exactly {\"$secret\": {\"name\": \"<name>\"}} in its place, " +
-			"or as an element of it if it is a map or a list, with a name from secrets, which lists what this stack's .ubx/config declares. " +
+			"or as an element of it if it is a map or a list, with a name from secrets, which lists what this stack's settings declare. " +
 			"Where a value comes from is not shown here, and only a person can add a name. Read this before writing a plan, so " +
 			"the config you propose matches what the provider takes.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in schemaToolInput) (*mcp.CallToolResult, any, error) {
-		st, err := served.get(in.Stack)
+		served, err := served.get(in.Stack)
 		if err != nil {
 			return nil, nil, err
 		}
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		defer cancel()
+		ledger, closeLedger, err := served.openLedgerToFold(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		defer closeLedger()
+		st, err := served.inCall(ledger)
+		if err != nil {
+			return nil, nil, err
+		}
 		loaded, err := st.providerSchemas(ctx)
 		if err != nil {
 			return nil, nil, err

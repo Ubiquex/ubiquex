@@ -60,6 +60,9 @@ type Config struct {
 	// recorded is that this is the settings in the stack's ledger, and no file
 	// says any of it (settingsConfig).
 	recorded bool
+
+	// settingsFrom is the proposal that has those settings, or "".
+	settingsFrom string
 }
 
 // IntentConfig is .ubx/config's [intent] table -- UBI-224 removed every
@@ -109,6 +112,10 @@ type LedgerConfig struct {
 	Store    string            `toml:"store" json:"store"`
 	External map[string]string `toml:"external" json:"external"`
 }
+
+// remote reports whether the ledger is in a store, and not in the stack's
+// directory.
+func (l LedgerConfig) remote() bool { return l.Store != "" && l.Store != "git" }
 
 // Providers/ThirdpartyProviders/ProviderConfigs are .ubx/config's own
 // [providers]/[thirdparty_providers]/[provider_configs] tables, a
@@ -256,18 +263,6 @@ type K8sAuditConfig struct {
 // LoadConfigResolved instead.
 func LoadConfig(warnOut io.Writer) (*Config, error) {
 	rc, err := LoadConfigResolved(warnOut)
-	if err != nil {
-		return nil, err
-	}
-	return rc.Config, nil
-}
-
-// loadConfigFromDir is LoadConfig's own dir-parameterized counterpart --
-// see loadConfigResolvedFromDir's own doc comment (configcascade.go) for
-// why this seam exists (UBI-55, `ubx promote --to <target-dir>` needs a
-// second config scoped to a directory that isn't cwd).
-func loadConfigFromDir(dir string, warnOut io.Writer) (*Config, error) {
-	rc, err := loadConfigResolvedFromDir(dir, warnOut)
 	if err != nil {
 		return nil, err
 	}

@@ -339,11 +339,11 @@ func mirrored(t *testing.T, dir, version string) {
 
 func version(t *testing.T, dir string) string {
 	t.Helper()
-	cfg, err := loadConfigFromDir(dir, os.Stderr)
+	cfg, err := loadConfigResolvedFromDir(dir, os.Stderr)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return cfg.ThirdpartyProviders["fake/widget"]
+	return cfg.Config.ThirdpartyProviders["fake/widget"]
 }
 
 func ubx(t *testing.T, args ...string) string {

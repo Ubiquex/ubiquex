@@ -212,8 +212,7 @@ func TestMCP_EveryToolRefusesASharedLedger(t *testing.T) {
 			{"stack": "payments", "proposal_hash": billing}, {"stack": "payments", "proposal_hash": nobodysID}},
 		"scan": {{"stack": "payments"}, {"stack": "payments", "address": g.addr}, {"stack": "payments", "address": "payments.fake_widget.nobody"},
 			{"stack": "payments", "type": "fake_widget", "name": "found", "lookup": `{"name":"found"}`}},
-		// schema answers from the provider and opens no ledger.
-		"schema": nil,
+		"schema": {{"stack": "payments"}, {"stack": "payments", "type": "fake_widget"}},
 	}
 	res, err := g.session.ListTools(context.Background(), &mcp.ListToolsParams{})
 	if err != nil {

@@ -630,7 +630,7 @@ func TestParts_SecretsFail(t *testing.T) {
 
 	// A provider that can't be started may print its environment. What it says
 	// is not passed on if the values can't be taken out of it.
-	cleaned := newStackSecrets(s.served.byName["payments"].Cfg, s.secrets).Clean(t.Context(), fmt.Errorf("panic: %s", vaultValue))
+	cleaned := newStackSecrets(s.served.byName["payments"].file.Config, s.secrets).Clean(t.Context(), fmt.Errorf("panic: %s", vaultValue))
 	saysAll(t, "clean", cleaned.Error(), says)
 	noValue("clean", cleaned.Error())
 

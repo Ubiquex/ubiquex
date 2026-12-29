@@ -115,7 +115,7 @@ func TestMCP_ConfigWithoutServeIsTheCwdRoots(t *testing.T) {
 		t.Fatalf("loadServedSet: %v", err)
 	}
 	st := served.byName["payments"]
-	if st == nil || st.Root != cwdRoot || st.Cfg.Ledger.Store != remoteStoreName {
+	if st == nil || st.Root != cwdRoot || st.file.Config.Ledger.Store != remoteStoreName {
 		t.Fatalf("the cwd root's own config was not the served stack's: %+v", st)
 	}
 	session := connectServed(t, served)
@@ -141,7 +141,7 @@ func TestMCP_ConfigCascadesUpwardFromTheServedRoot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loadServedStacks: %v", err)
 	}
-	if st := served.byName["payments"]; st == nil || st.Cfg.Ledger.Store != remoteStoreName {
+	if st := served.byName["payments"]; st == nil || st.file.Config.Ledger.Store != remoteStoreName {
 		t.Fatalf("the cascade did not walk upward from the served root, so the parent's config was missed: %+v", st)
 	}
 }

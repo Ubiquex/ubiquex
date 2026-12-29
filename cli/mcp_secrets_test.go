@@ -361,14 +361,14 @@ func TestSecrets_ValueIsReadAtApply(t *testing.T) {
 	}
 
 	reads := 0
-	secrets := newStackSecrets(h.served.byName["payments"].Cfg, envSecrets{})
+	secrets := newStackSecrets(h.served.byName["payments"].file.Config, envSecrets{})
 	p, err := core.Open(h.root).Read(h.planApproved(t, change("add d and e", widget("create", "d", ref("db_password")), widget("create", "e", ref("other")))))
 	if err != nil {
 		t.Fatal(err)
 	}
 	ledger := core.Open(h.root)
 	salt, _ := ledger.Salt()
-	pool, closePool, err := newShipPool(t.Context(), h.served.byName["payments"].Cfg, secrets, salt, fakeProviderBinary, "", "", "{}")
+	pool, closePool, err := newShipPool(t.Context(), h.served.byName["payments"].file.Config, secrets, salt, fakeProviderBinary, "", "", "{}")
 	if err != nil {
 		t.Fatal(err)
 	}
