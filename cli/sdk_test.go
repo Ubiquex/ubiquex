@@ -11,6 +11,16 @@ import (
 	"testing"
 )
 
+// sdkDir is this repo's own sdk directory. It is found before a test runs,
+// because the tests of ubx sdk gen change to a directory of their own.
+var sdkDir = func() string {
+	dir, err := filepath.Abs(filepath.Join("..", "sdk"))
+	if err != nil {
+		panic(err)
+	}
+	return dir
+}()
+
 // writeMirrorProvider places fakeProviderBinary (built once by TestMain,
 // see scan_test.go) at the exact path provider.Acquire's
 // UBX_PROVIDER_MIRROR resolution order expects
@@ -352,10 +362,7 @@ func TestSDKGen_GeneratesGoBindingsFromRealSchema_ViaMirror(t *testing.T) {
 // real, compilable Go across every package it wrote, not just one file.
 func assertGoRepoCompiles(t *testing.T, repoDir string) {
 	t.Helper()
-	sdkGoRoot, err := filepath.Abs(filepath.Join("..", "sdk", "go"))
-	if err != nil {
-		t.Fatalf("resolve sdk/go path: %v", err)
-	}
+	sdkGoRoot := filepath.Join(sdkDir, "go")
 
 	goModPath := filepath.Join(repoDir, "go.mod")
 	goMod, err := os.ReadFile(goModPath)
@@ -699,10 +706,7 @@ func requirePython3(t *testing.T) {
 // needed no package machinery at all).
 func assertPyRepoImports(t *testing.T, repoDir, dottedModule, bindingName, configName string) {
 	t.Helper()
-	sdkPyDir, err := filepath.Abs(filepath.Join("..", "sdk", "py"))
-	if err != nil {
-		t.Fatalf("resolve sdk/py path: %v", err)
-	}
+	sdkPyDir := filepath.Join(sdkDir, "py")
 
 	script := fmt.Sprintf(`
 import importlib
@@ -740,10 +744,7 @@ func requireDenoCLI(t *testing.T) {
 // real, type-checkable TypeScript.
 func assertTSRepoChecks(t *testing.T, repoDir string) {
 	t.Helper()
-	sdkTSRuntime, err := filepath.Abs(filepath.Join("..", "sdk", "ts", "runtime", "src", "index.ts"))
-	if err != nil {
-		t.Fatalf("resolve sdk/ts/runtime/src/index.ts path: %v", err)
-	}
+	sdkTSRuntime := filepath.Join(sdkDir, "ts", "runtime", "src", "index.ts")
 
 	importMap := fmt.Sprintf(`{"imports":{"@ubx/sdk":%q}}`, sdkTSRuntime)
 	if err := os.WriteFile(filepath.Join(repoDir, "deno.json"), []byte(importMap), 0o644); err != nil {
@@ -751,7 +752,7 @@ func assertTSRepoChecks(t *testing.T, repoDir string) {
 	}
 
 	var tsFiles []string
-	err = filepath.WalkDir(repoDir, func(path string, d os.DirEntry, err error) error {
+	err := filepath.WalkDir(repoDir, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
