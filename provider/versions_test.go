@@ -223,7 +223,9 @@ func TestSchemaVersions_AreThoseThatCouldBeDownloaded(t *testing.T) {
 	const archive, sums = "snapshot.tar.gz", "SHA256SUMS"
 	list := []string{release("v1.2.0", archive, sums), release("v1.10.0", archive, sums), release("v1.11.0", archive), release("v1.12.0", sums), release("1.13.0", archive, sums), release("docs", archive, sums)}
 	answers := map[string]string{}
+	var asked []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.URL.Path)
 		if body, ok := answers[r.URL.Path]; ok {
 			_, _ = w.Write([]byte(body))
 			return
@@ -254,5 +256,13 @@ func TestSchemaVersions_AreThoseThatCouldBeDownloaded(t *testing.T) {
 	}
 	if got := ask("0.0.9"); slices.Contains(got, "0.0.9") {
 		t.Errorf("%q", got)
+	}
+	// A version is a part of the address, so nothing else is asked for.
+	asked = nil
+	for _, want := range []string{"", "latest", "0.1", "../../../user", "0.1.0/../v2.0.99"} {
+		ask(want)
+	}
+	if len(slices.Compact(asked)) != 1 {
+		t.Errorf("it asked for %q", asked)
 	}
 }

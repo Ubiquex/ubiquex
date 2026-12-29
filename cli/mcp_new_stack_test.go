@@ -13,7 +13,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/ubiquex/ubiquex/approval"
 	"github.com/ubiquex/ubiquex/core"
 )
 
@@ -306,6 +308,66 @@ func TestNewStack_TwoCallsAtOnce(t *testing.T) {
 	}
 }
 
+// slowPlans holds back the plans of one stack before they are kept.
+type slowPlans struct {
+	approval.Plans
+	stack         string
+	reached, held chan struct{}
+}
+
+func (p *slowPlans) Add(ctx context.Context, stack, hash string, data []byte) error {
+	if stack == p.stack {
+		close(p.reached)
+		<-p.held
+	}
+	return p.Plans.Add(ctx, stack, hash, data)
+}
+
+// TestNewStack_AnotherNameWhileOneIsKept: the second waits for the first, and
+// takes its place. A plan of the first that was kept later could not be
+// approved, and nobody would drop it.
+func TestNewStack_AnotherNameWhileOneIsKept(t *testing.T) {
+	s := newRecordedStack(t)
+	parts := ubxParts()
+	slow := &slowPlans{Plans: parts.Plans, stack: "payments", reached: make(chan struct{}), held: make(chan struct{})}
+	parts.Plans = slow
+	h := newChangeHarnessWith(t, parts, s.root)
+	var all sync.WaitGroup
+	plan := func(name string) {
+		if res := callTool(t, h.session, "plan", settingsArgs(name, vaultOnly)); res.IsError {
+			t.Errorf("%s: %s", name, toolTextContent(t, res))
+		}
+	}
+	all.Go(func() { plan("payments") })
+	<-slow.reached
+	all.Go(func() { plan("billing") })
+	time.Sleep(200 * time.Millisecond) // longer than a plan needs
+	close(slow.held)
+	all.Wait()
+	for stack, want := range map[string]int{"payments": 0, "billing": 1} {
+		if got, err := parts.Plans.Waiting(context.Background(), stack); err != nil || len(got) != want {
+			t.Errorf("%s: %q %v", stack, got, err)
+		}
+	}
+}
+
+// TestNewStack_ApprovedWithTheNameOfAnother that is served, in another process.
+// The other one goes on.
+func TestNewStack_ApprovedWithTheNameOfAnother(t *testing.T) {
+	s := newRecordedStack(t)
+	s.approve(t, s.settings("1.4.0", "1.4.0", nil))
+	empty := t.TempDir()
+	h := newChangeHarnessForRoots(t, s.root, empty)
+	s.root = empty
+	s.approve(t, s.settings("1.5.0", "1.5.0", nil))
+	if got := h.versions(t); got != "acme/widgets 1.4.0, vault 1.4.0" {
+		t.Errorf("schema answers from %s", got)
+	}
+	for tool, args := range map[string]obj{"stacks": {}, "state": {"stack": "web"}, "plan": settingsArgs("web", vaultOnly)} {
+		saysAll(t, tool, callToolError(t, h.session, tool, args), []string{empty, `is of a stack "payments", and this server serves another one by that name`})
+	}
+}
+
 // TestNewStack_BesideOthers: the others work as they do, and a name that is not
 // there says what the new one needs.
 func TestNewStack_BesideOthers(t *testing.T) {
@@ -344,6 +406,7 @@ func TestNewStack_WaysToStart(t *testing.T) {
 	if err := os.Mkdir(withEquals, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	t.Chdir(filepath.Dir(withEquals))
 	named := t.TempDir()
 	writeConfig(t, named, "stack = \"payments\"\n")
 	remote := t.TempDir()
@@ -362,6 +425,7 @@ func TestNewStack_WaysToStart(t *testing.T) {
 		"beside a stack that is there":             {serve: []string{one, s.root}, names: []string{"payments"}, unnamed: one},
 		"a stack with its own name":                {serve: []string{"payments=" + s.root}, names: []string{"payments"}},
 		"a directory with a = in its name":         {serve: []string{withEquals}, unnamed: withEquals},
+		"one from here with a = in its name":       {serve: []string{"a=b"}, unnamed: withEquals},
 		"a name for one with a = in its name":      {serve: []string{"web=" + withEquals}, names: []string{"web"}},
 		"a config file that has the name":          {serve: []string{"payments=" + named}, names: []string{"payments"}},
 		"one from before, by what the ledger says": {serve: []string{before}, names: []string{"payments"}},

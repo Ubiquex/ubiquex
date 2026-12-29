@@ -139,7 +139,7 @@ func checkPendingPlan(ledger *core.Ledger, draft *core.Proposal, st *stackInCall
 // --- plan ---
 
 type planToolInput struct {
-	Stack     string              `json:"stack" jsonschema:"a stack name, as the stacks tool lists it"`
+	Stack     string              `json:"stack" jsonschema:"a stack name, as the stacks tool lists it. For a new stack without one, the name that it gets"`
 	Summary   string              `json:"summary" jsonschema:"what the change does and why, in a sentence. The human reads it as your account of the change, which nothing checks"`
 	Change    map[string]any      `json:"change,omitempty" jsonschema:"a change that you write out: {\"resources\": [{\"type\": \"<type>\", \"name\": \"<name>\", \"op\": \"create\"|\"modify\", \"config\": {...}}], \"destroys\": [\"<stack>.<type>.<name>\"], \"overrides\": [{\"address\": \"<stack>.<type>.<name>\", \"config\": {...}}]}; an override replaces top-level config attributes of a resource this same change names, and is applied before anything resolves. It is an ubx:intent/v1 document without its summary; stack, kind and schema_version are filled in. Use the schema tool for what config a type takes, and state for a modify's current values. Give one of change, restore, reconcile and settings"`
 	Restore   *planRestoreInput   `json:"restore,omitempty" jsonschema:"takes the stack back to what its ledger had at an earlier proposal. Give one of change, restore, reconcile and settings"`
@@ -177,8 +177,8 @@ type planJSON struct {
 // TestMCP_DescriptionClaimsAreTested (UBI-322).
 var planToolDescription = "Propose a change to a served stack. This is the one place to propose anything. Give exactly one of change, which you write out, restore, which goes back to an earlier proposal, reconcile, which settles a difference that somebody made outside ubx, and settings, which says what the stack is: its providers, the names of its secrets, the ledgers of the stacks that depend on it, and where its Kubernetes audit log is. " +
 	"It is resolved against the stack's ledger and provider schema, with the stack's settings as they are when you call: if other ones are approved before the plan is, it can't be approved any more, and has to be planned again. " +
-	"and the tool keeps the result in this server's memory as a pending plan. It also writes a copy to the stack's .ubx/plans/ directory, named by its proposal_hash, " +
-	"for people and for `ubx ship`, and drops this stack's other pending plans and plan files that the ledger has moved past, because those can never be approved. " +
+	"The tool keeps the result in this server's memory as a pending plan. It also writes a copy to the stack's .ubx/plans/ directory, named by its proposal_hash, " +
+	"for people and for `ubx ship`, but not of the first settings of a new stack, whose directory stays empty until they are approved. It drops this stack's other pending plans and plan files that the ledger has moved past, because those can never be approved. " +
 	"It returns the proposal_hash and an approval_url. " +
 	"The approval page offers only plans this tool made in this running server, and never reads the plan files: changing or adding one there changes nothing on the page. " +
 	"A waiting plan is lost when this server stops, and then has to be planned again. A plan that was approved is in the ledger and is not lost. " +

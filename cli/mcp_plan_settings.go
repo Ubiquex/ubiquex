@@ -56,6 +56,7 @@ func decodeSettings(raw []byte, v any) error {
 }
 
 // planSettings works out the settings that raw makes of those the stack has now.
+// If others are approved meanwhile, checkMadeWith refuses what comes of it.
 func planSettings(ctx context.Context, l *core.Ledger, st *stackInCall, raw map[string]any, summary string) (*core.Proposal, string, error) {
 	in, err := settingsFromTool(raw)
 	if err != nil {
@@ -64,9 +65,6 @@ func planSettings(ctx context.Context, l *core.Ledger, st *stackInCall, raw map[
 	from, err := l.SettingsOfLedger()
 	if err != nil {
 		return nil, "", err
-	}
-	if settingsID(from) != st.Cfg.settingsFrom {
-		return nil, "", errSettingsChanged
 	}
 	before := core.StackSettings{}
 	if from != nil {
@@ -235,7 +233,6 @@ func changedProvider(name string, was core.SettingsProvider, there bool, raw jso
 		want = strings.TrimPrefix(strings.TrimSpace(*given.Version), "v")
 	}
 	if len(given.Config) > 0 {
-		p.Config = nil
 		if err := json.Unmarshal(given.Config, &p.Config); err != nil {
 			return p, "", fmt.Errorf("settings.providers, %q: config is not an object. %s", name, takes)
 		}
@@ -307,11 +304,7 @@ func chooseVersion(ctx context.Context, p core.SettingsProvider, want string) (v
 			return "", "", err
 		}
 		at = "github.com/" + src.Namespace + "/" + core.ProviderSchemaRepo + src.Type
-		asked := want
-		if !core.ExactVersion(want) {
-			asked = "" // it becomes part of an address
-		}
-		if versions, err = provider.SchemaVersions(ctx, src, asked, askForVersionsAt()...); errors.Is(err, provider.ErrNotPublished) && len(versions) == 0 {
+		if versions, err = provider.SchemaVersions(ctx, src, want, askForVersionsAt()...); errors.Is(err, provider.ErrNotPublished) && len(versions) == 0 {
 			hint := ""
 			if src.Namespace == ownPublisher {
 				hint = fmt.Sprintf(". A name without a / in it is a provider of ubx's own. For one of Terraform's, put the publisher in front, as in hashicorp/%s", name)

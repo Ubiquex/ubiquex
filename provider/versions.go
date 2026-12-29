@@ -112,14 +112,15 @@ func registryVersions(ctx context.Context, cfg versionsConfig, src Source) ([]st
 // SchemaVersions is Versions for one of ubx's own providers, whose version is
 // that of its schema: the releases that AcquireSchema could download, and those
 // in UBX_SCHEMA_MIRROR. want is a version that is asked for by itself if there
-// are more releases than one answer has. It can be empty.
+// are more releases than one answer has, unless it is no exact version. It can be
+// empty.
 func SchemaVersions(ctx context.Context, src SchemaSource, want string, opts ...VersionsOption) ([]string, error) {
 	cfg := versionsFrom(opts)
 	versions := mirrored(schemaMirrorEnv, src.Namespace, src.Type, func(version string) bool {
 		return lookupSchemaMirror(src, version) != ""
 	})
 	releases, err := listReleases(ctx, cfg.httpClient, cfg.releasesBase, src.Namespace, src.repo())
-	if err == nil && want != "" && len(releases) == releasesInAnAnswer && !slices.ContainsFunc(releases, func(r githubRelease) bool { return r.TagName == "v"+want }) {
+	if err == nil && exact(want) && len(releases) == releasesInAnAnswer && !slices.ContainsFunc(releases, func(r githubRelease) bool { return r.TagName == "v"+want }) {
 		var one *githubRelease
 		if one, err = fetchRelease(ctx, cfg.httpClient, cfg.releasesBase, src.Namespace, src.repo(), "v"+want); err == nil {
 			releases = append(releases, *one)
@@ -160,10 +161,12 @@ func mirrored(env, namespace, name string, usable func(version string) bool) []s
 // newestFirst sorts versions and leaves out what is no exact one, as the settings
 // of a stack need it, and what is there twice.
 func newestFirst(versions []string) []string {
-	out := slices.DeleteFunc(versions, func(v string) bool { return semver.Canonical("v"+v) != "v"+v })
+	out := slices.DeleteFunc(versions, func(v string) bool { return !exact(v) })
 	slices.SortFunc(out, func(a, b string) int { return semver.Compare("v"+b, "v"+a) })
 	return slices.Compact(out)
 }
+
+func exact(version string) bool { return semver.Canonical("v"+version) == "v"+version }
 
 // Newest is the one of versions, which has the newest first, to take if nobody
 // says which. A pre-release is newer than every release with a lower number, so

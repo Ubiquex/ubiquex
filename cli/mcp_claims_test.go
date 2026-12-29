@@ -368,6 +368,7 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"plan", "A sensitive attribute is set by naming a secret that the stack's settings declare", "TestResolve_SecretReferences"},
 		{"plan", "The schema tool lists the names. To have another one, propose it with settings", "TestPlanSettings_OneAfterTheOther"},
 		{"plan", "its value comes from the environment of this server, from UBX_SECRET_<NAME>", "TestMCPSettings_ASecretOfAProvider"},
+		{"plan", "but not of the first settings of a new stack, whose directory stays empty until they are approved", "TestNewStack_FromAnEmptyDirectory"},
 		{"stacks", "A stack with new set to true has nothing in its ledger yet, and next says how it begins: plan with settings comes first, and until a human has approved that every other tool refuses it in the same words", "TestNewStack_NothingElseWorksYet"},
 		{"stacks", "Its name is empty if nobody has said one: the stack in that plan names it, for good once it is approved", "TestNewStack_ItsName"},
 		{"stacks", "Nothing is written to its root before that", "TestNewStack_FromAnEmptyDirectory"},
