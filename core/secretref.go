@@ -17,8 +17,8 @@ import (
 	"github.com/ubiquex/ubiquex/internal/attrpath"
 )
 
-// SecretMarkerKey is the key of a reference to a secret the stack's config
-// declares: {"$secret": {"name": "db_password"}} (ADR 0013). A plan, the
+// SecretMarkerKey is the key of a reference to a secret that the stack's
+// settings name: {"$secret": {"name": "db_password"}} (ADR 0013). A plan, the
 // ledger and an apply record hold the reference and never the value, which
 // is read when the change is applied.
 const SecretMarkerKey = "$secret"

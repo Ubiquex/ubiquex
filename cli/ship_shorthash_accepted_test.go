@@ -24,8 +24,8 @@ func TestShip_ShortHash_AlreadyAcceptedProposal_ResolvesAgainstLedger(t *testing
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 	addr := "payments.fake_widget.old-widget"
 
+	withSettings(t, ledgerDir, "payments")
 	adoptOut, err := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_widget", "--name", "old-widget",
 		"--lookup", `{"id":"old-widget"}`,
 		"--ledger", ledgerDir,
@@ -38,7 +38,7 @@ func TestShip_ShortHash_AlreadyAcceptedProposal_ResolvesAgainstLedger(t *testing
 		t.Fatalf("ubx accept (adopt): %v", err)
 	}
 
-	termOut, err := planDestroy(t, env, ledgerDir, addr, "--provider", fakeProviderBinary)
+	termOut, err := planDestroy(t, env, ledgerDir, addr)
 	if err != nil {
 		t.Fatalf("plan the destroy: %v\noutput: %s", err, termOut)
 	}
@@ -59,7 +59,7 @@ func TestShip_ShortHash_AlreadyAcceptedProposal_ResolvesAgainstLedger(t *testing
 	// THE bug: ship this already-accepted proposal by a short hash, not
 	// its full 64-char ID.
 	shortHash := fullID[:12]
-	shipOut, err := runUbx(t, env, "ship", shortHash, "--provider", fakeProviderBinary, "--ledger", ledgerDir)
+	shipOut, err := runUbx(t, env, "ship", shortHash, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx ship %s: expected success, got err=%v\noutput: %s\n\n"+
 			"this is the exact bug: an already-accepted proposal's plan file is pruned, "+

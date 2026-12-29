@@ -1,6 +1,6 @@
 // UBI-182's own real, final proof for Google, mirroring
 // dynamicprovider_pinned_live_test.go's own Kubernetes proof exactly: a
-// single [providers.google] pin resolves ALL 524 real members of the
+// single provider google pin resolves ALL 524 real members of the
 // group together, against the real, live
 // github.com/Ubiquex/ubx-schema-google release, with zero schema_url
 // network at resolution time. Checks actual type names, not just
@@ -33,7 +33,7 @@ func googleSchemaCacheDir(t *testing.T) string {
 	return filepath.Join(home, ".ubx", "schemas", "ubiquex", "google", "1.0.0")
 }
 
-// pinnedGoogleParams is the real, ONLY [providers.google] entry a real
+// pinnedGoogleParams is the real, ONLY provider google entry a real
 // stack needs -- source = "ubiquex/google" resolves to
 // github.com/Ubiquex/ubx-schema-google, version 1.0.0 is the real,
 // live GitHub Release cut by that repo's own publish.yml. No separate

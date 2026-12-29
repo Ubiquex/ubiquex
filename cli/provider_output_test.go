@@ -28,7 +28,7 @@ import (
 // declared secrets in it, and can put one into anything it says.
 
 const (
-	saidVar   = "UBX_TEST_PROVIDER_SAYS"
+	saidVar   = "UBX_SECRET_DB_PASSWORD"
 	saidValue = `Made-up "db" <&> 7/8+é`
 	// saidRest is what the provider says around it.
 	saidBefore = "login failed for user app with password "
@@ -36,35 +36,24 @@ const (
 )
 
 // outputStack is a stack that declares a secret and holds one adopted
-// widget, and a revert. table is that its provider is in a table, and so comes
-// out of a pool.
+// widget, and a revert.
 type outputStack struct {
 	*changeHarness
 	other           *changeHarness // another server, which gets things ready
-	table           bool
-	revert          string // a proposal
-	files           string // a directory
-	intent, tfstate string // files in it
+	revert          string         // a proposal
+	files           string         // a directory
+	intent, tfstate string         // files in it
 }
 
-const outputSecrets = "\n[secrets]\ndb_password = { env = \"" + saidVar + "\" }\n"
-
-func newOutputStack(t *testing.T, table bool) *outputStack {
+func newOutputStack(t *testing.T) *outputStack {
 	t.Helper()
-	root, addr, _ := buildFixtureLedger(t)
-	provides := "[provider]\npath = \"" + fakeProviderBinary + "\"\n"
-	if table {
-		mirror := t.TempDir()
-		writeMirrorProvider(t, mirror, "fake", "widget", "0.1.0")
-		t.Setenv("UBX_PROVIDER_MIRROR", mirror)
-		provides = "[thirdparty_providers]\n\"fake/widget\" = \"0.1.0\"\n"
-	}
-	writeConfig(t, root, "stack = \"payments\"\n\n"+provides+outputSecrets)
-	withConfigSearchDir(t, root)
+	root := t.TempDir()
+	recordSettings(t, core.Open(root), "payments", secrets("db_password"))
+	_, addr, _ := buildFixtureLedgerAt(t, root)
 	t.Setenv("FAKEPROVIDER_MODE", "ok-v6")
 	t.Setenv(saidVar, saidValue)
 	t.Setenv("FAKEPROVIDER_SAYS_VAR", saidVar)
-	s := &outputStack{table: table, files: t.TempDir(), changeHarness: newChangeHarnessFor(t, root, addr), other: newChangeHarnessFor(t, root, addr)}
+	s := &outputStack{files: t.TempDir(), changeHarness: newChangeHarnessFor(t, root, addr), other: newChangeHarnessFor(t, root, addr)}
 
 	drift := filepath.Join(s.files, "revert.json")
 	t.Setenv("FAKEPROVIDER_EXTRA_TAG", "owner=somebody")
@@ -118,16 +107,12 @@ type used struct {
 // commandUses is every command there is, by its path, each with the ways to
 // use it that differ in how a provider is started. A new command fails
 // TestProviderOutput_HoldsNoSecret until it is here.
-func commandUses(t *testing.T, s *outputStack, says string) map[string][]used {
+func commandUses(t *testing.T, s *outputStack) map[string][]used {
 	t.Helper()
 	ledger := []string{"--ledger", s.root}
 	one := []string{"--type", "fake_widget", "--name", "mcp-fixture"}
 	run := func(args ...string) used { return used{args: slices.Concat(args, ledger)} }
 	none := func(args ...string) []used { return []used{{args: args, startsNone: true}} }
-	reverify := []string{"--reverify-with", fakeProviderBinary, "--resource-type", "fake_widget", "--resource-name", "mcp-fixture"}
-	if s.table {
-		reverify = append([]string{"--reverify-source", "fake/widget", "--reverify-provider-version", "0.1.0"}, reverify[2:]...)
-	}
 	plan := func(env string) func(t *testing.T) string {
 		return func(t *testing.T) string {
 			return mustExtractPlanHash(t, s.root, s.run(t, "plan", s.tagging(t, env)))
@@ -135,12 +120,11 @@ func commandUses(t *testing.T, s *outputStack, says string) map[string][]used {
 	}
 	return map[string][]used{
 		"version":         none("version"),
-		"config":          none("config"),
 		"init":            none("init", "--ledger", t.TempDir(), "--name", "another", "--provider", "ubiquex/vault@1.4.0"),
 		"verify":          none(append([]string{"verify"}, ledger...)...),
 		"stats":           none(append([]string{"stats"}, ledger...)...),
 		"revert-plan":     none(append([]string{"revert-plan", s.revert}, ledger...)...),
-		"providers check": none("providers", "check"),
+		"providers check": none(append([]string{"providers", "check"}, ledger...)...),
 		"store gc":        none("store", "gc"),
 		"sdk init-repo":   none("sdk", "init-repo", "--out", t.TempDir(), "--short-name", "x", "--provider-display", "X", "--source-note", "X."),
 		// What it serves is toolUses.
@@ -148,9 +132,9 @@ func commandUses(t *testing.T, s *outputStack, says string) map[string][]used {
 
 		"plan":    {run("plan", s.intent)},
 		"resolve": {run("resolve", s.intent)},
-		"accept":  {{args: slices.Concat([]string{"accept"}, reverify, ledger), before: plan("accepted")}},
+		"accept":  {{args: slices.Concat([]string{"accept", "--reverify"}, ledger), before: plan("accepted")}},
 		"ship":    {{args: slices.Concat([]string{"ship", "--yes"}, ledger), before: plan("shipped")}, {args: slices.Concat([]string{"ship", "--yes"}, ledger), before: s.planReconcile}},
-		"render":  {{args: slices.Concat([]string{"render", "--sync-overrides"}, ledger), passesOver: s.table || says != "start"}},
+		"render":  {{args: slices.Concat([]string{"render", "--sync-overrides"}, ledger), passesOver: true}},
 		"promote": {{do: func(t *testing.T) string { return s.promote(t) }}},
 		"scan": {
 			run("scan"),
@@ -223,7 +207,7 @@ func (s *outputStack) promote(t *testing.T) string {
 // sdkGen is `ubx sdk gen` for a provider of each kind: from a registry,
 // ubx's own, and a group of those.
 func (s *outputStack) sdkGen(t *testing.T) string {
-	mirror, said := t.TempDir(), ""
+	was, mirror, said := os.Getenv("UBX_PROVIDER_MIRROR"), t.TempDir(), ""
 	writeMirrorProvider(t, mirror, "fake", "widget", "0.1.0")
 	t.Setenv("UBX_PROVIDER_MIRROR", mirror)
 	for _, declares := range []string{
@@ -232,8 +216,8 @@ func (s *outputStack) sdkGen(t *testing.T) string {
 		"[dynamic_providers.one]\nschema_source = \"openapi\"\n\n[dynamic_provider_groups.both]\nmembers = [\"one\"]\n",
 	} {
 		dir := t.TempDir()
-		writeConfig(t, dir, declares+outputSecrets)
-		withConfigSearchDir(t, dir)
+		writeConfig(t, dir, declares)
+		t.Chdir(dir)
 		args := []string{"sdk", "gen", "--lang", "go", "--out", filepath.Join(dir, "out"), "--dynamic-provider-bin", fakeProviderBinary}
 		if strings.Contains(declares, "both") {
 			args = append(args, "--only", "both")
@@ -246,7 +230,8 @@ func (s *outputStack) sdkGen(t *testing.T) string {
 			}
 		}
 	}
-	withConfigSearchDir(t, s.root)
+	t.Chdir(s.root)
+	t.Setenv("UBX_PROVIDER_MIRROR", was)
 	return said
 }
 
@@ -273,89 +258,87 @@ func TestProviderOutput_HoldsNoSecret(t *testing.T) {
 	commands := map[string]bool{}
 	runnable(NewRootCmd(), "", commands)
 
-	for _, table := range []bool{false, true} {
-		for _, says := range []string{"start", "read", "read-diagnostic", "read-warning"} {
-			t.Run(fmt.Sprintf("%s, table %v", says, table), func(t *testing.T) {
-				withDiscoveryTaggingAPI(t, &fakeCLITaggingAPI{pages: [][]types.ResourceTagMapping{{cliMapping("arn:aws:sqs:us-east-1:1:q1", nil)}}})
-				s := newOutputStack(t, table)
-				byCommand, byTool := commandUses(t, s, says), toolUses(s)
-				if got, want := slices.Sorted(maps.Keys(byCommand)), slices.Sorted(maps.Keys(commands)); !slices.Equal(got, want) {
-					t.Fatalf("the commands are %q, and this test covers %q", want, got)
+	for _, says := range []string{"start", "read", "read-diagnostic", "read-warning"} {
+		t.Run(says, func(t *testing.T) {
+			withDiscoveryTaggingAPI(t, &fakeCLITaggingAPI{pages: [][]types.ResourceTagMapping{{cliMapping("arn:aws:sqs:us-east-1:1:q1", nil)}}})
+			s := newOutputStack(t)
+			byCommand, byTool := commandUses(t, s), toolUses(s)
+			if got, want := slices.Sorted(maps.Keys(byCommand)), slices.Sorted(maps.Keys(commands)); !slices.Equal(got, want) {
+				t.Fatalf("the commands are %q, and this test covers %q", want, got)
+			}
+			tools, err := s.session.ListTools(t.Context(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			served := []string{"the approval page"}
+			for _, tool := range tools.Tools {
+				served = append(served, tool.Name)
+			}
+			if got := slices.Sorted(maps.Keys(byTool)); !slices.Equal(got, slices.Sorted(slices.Values(served))) {
+				t.Fatalf("the server offers %q, and this test covers %q", served, got)
+			}
+
+			t.Setenv("UBX_REGISTRY_VERSIONS_API_BASE", "http://127.0.0.1:0/unreachable")
+			runs := filepath.Join(t.TempDir(), "runs")
+			t.Setenv("FAKEPROVIDER_RUNS", runs)
+			check := func(name string, u used) {
+				t.Helper()
+				if u.before != nil {
+					t.Setenv("FAKEPROVIDER_SAYS", "")
+					if made := u.before(t); u.tool != nil {
+						u.tool["proposal_hash"] = made
+					} else if u.do == nil {
+						u.args = append(u.args, made)
+					}
 				}
-				tools, err := s.session.ListTools(t.Context(), nil)
-				if err != nil {
+				t.Setenv("FAKEPROVIDER_SAYS", says)
+				os.Remove(runs)
+				text := ""
+				printed := captured(t, func() {
+					switch {
+					case u.do != nil:
+						text = u.do(t)
+					case u.args != nil:
+						out, err := runUbx(t, nil, u.args...)
+						text = out + errText(err)
+					default:
+						text = toolTextContent(t, callTool(t, s.session, name, u.tool))
+					}
+				})
+				text += printed
+				files := snapshot(t, s.root)
+				files["what it says"] = text
+				for in, content := range files {
+					for _, form := range valueForms(saidValue) {
+						if strings.Contains(content, form) {
+							t.Errorf("%s %v%v: the value is in %s, as %s:\n%s", name, u.args, u.tool, in, form, content)
+						}
+					}
+				}
+				started, err := os.ReadFile(runs)
+				if err != nil && !errors.Is(err, fs.ErrNotExist) {
 					t.Fatal(err)
 				}
-				served := []string{"the approval page"}
-				for _, tool := range tools.Tools {
-					served = append(served, tool.Name)
+				if u.startsNone != (len(started) == 0) && !(u.remembers && says != "start") {
+					t.Errorf("%s %v%v ran a provider: %q\n%s", name, u.args, u.tool, started, text)
 				}
-				if got := slices.Sorted(maps.Keys(byTool)); !slices.Equal(got, slices.Sorted(slices.Values(served))) {
-					t.Fatalf("the server offers %q, and this test covers %q", served, got)
+				tells := !u.startsNone && !u.passesOver && (says == "start" || strings.HasPrefix(says, "read") && says != "read-warning" && s.reads(name, u))
+				if tells && !strings.Contains(text, saidBefore+provider.SecretMark+saidAfter) {
+					t.Errorf("%s %v%v doesn't say what the provider said:\n%s", name, u.args, u.tool, text)
 				}
-
-				t.Setenv("UBX_REGISTRY_VERSIONS_API_BASE", "http://127.0.0.1:0/unreachable")
-				runs := filepath.Join(t.TempDir(), "runs")
-				t.Setenv("FAKEPROVIDER_RUNS", runs)
-				check := func(name string, u used) {
-					t.Helper()
-					if u.before != nil {
-						t.Setenv("FAKEPROVIDER_SAYS", "")
-						if made := u.before(t); u.tool != nil {
-							u.tool["proposal_hash"] = made
-						} else if u.do == nil {
-							u.args = append(u.args, made)
-						}
+			}
+			for _, uses := range []map[string][]used{byTool, byCommand} {
+				for _, name := range slices.Sorted(maps.Keys(uses)) {
+					if name == "promote" && noDeno != nil {
+						t.Log("no deno here, and promote runs a program that needs it")
+						continue
 					}
-					t.Setenv("FAKEPROVIDER_SAYS", says)
-					os.Remove(runs)
-					text := ""
-					printed := captured(t, func() {
-						switch {
-						case u.do != nil:
-							text = u.do(t)
-						case u.args != nil:
-							out, err := runUbx(t, nil, u.args...)
-							text = out + errText(err)
-						default:
-							text = toolTextContent(t, callTool(t, s.session, name, u.tool))
-						}
-					})
-					text += printed
-					files := snapshot(t, s.root)
-					files["what it says"] = text
-					for in, content := range files {
-						for _, form := range valueForms(saidValue) {
-							if strings.Contains(content, form) {
-								t.Errorf("%s %v%v: the value is in %s, as %s:\n%s", name, u.args, u.tool, in, form, content)
-							}
-						}
-					}
-					started, err := os.ReadFile(runs)
-					if err != nil && !errors.Is(err, fs.ErrNotExist) {
-						t.Fatal(err)
-					}
-					if u.startsNone != (len(started) == 0) && !(u.remembers && says != "start") {
-						t.Errorf("%s %v%v ran a provider: %q\n%s", name, u.args, u.tool, started, text)
-					}
-					tells := !u.startsNone && !u.passesOver && (says == "start" || strings.HasPrefix(says, "read") && says != "read-warning" && s.reads(name, u))
-					if tells && !strings.Contains(text, saidBefore+provider.SecretMark+saidAfter) {
-						t.Errorf("%s %v%v doesn't say what the provider said:\n%s", name, u.args, u.tool, text)
+					for _, u := range uses[name] {
+						check(name, u)
 					}
 				}
-				for _, uses := range []map[string][]used{byTool, byCommand} {
-					for _, name := range slices.Sorted(maps.Keys(uses)) {
-						if name == "promote" && noDeno != nil {
-							t.Log("no deno here, and promote runs a program that needs it")
-							continue
-						}
-						for _, u := range uses[name] {
-							check(name, u)
-						}
-					}
-				}
-			})
-		}
+			}
+		})
 	}
 }
 
@@ -383,7 +366,7 @@ func TestProviderOutput_OfAGenerator(t *testing.T) {
 		"note": 2,
 	} {
 		t.Run(says, func(t *testing.T) {
-			s := newOutputStack(t, false)
+			s := newOutputStack(t)
 			t.Setenv("FAKEPROVIDER_SAYS", says)
 			said, printed := "", ""
 			printed = captured(t, func() { said = s.sdkGen(t) })
@@ -406,7 +389,7 @@ func TestProviderOutput_OfAGenerator(t *testing.T) {
 func TestProviderOutput_OfAnotherSecret(t *testing.T) {
 	for _, says := range []string{"plan", "apply", "returned"} {
 		t.Run("says it in "+says, func(t *testing.T) {
-			s := newOutputStack(t, false)
+			s := newOutputStack(t)
 			id := s.planApproved(t, createWidget("c"))
 			t.Setenv("FAKEPROVIDER_SAYS", says)
 			text := toolTextContent(t, callTool(t, s.session, "apply", obj{"stack": "payments", "proposal_hash": id}))
@@ -438,76 +421,72 @@ func TestProviderOutput_OfAnotherSecret(t *testing.T) {
 // same. What the ledger has written out stays as it is, and is no drift.
 func TestProviderOutput_OfAScan(t *testing.T) {
 	const url = "db://app:" + saidValue + "@host"
-	for _, table := range []bool{false, true} {
-		t.Run(fmt.Sprintf("table %v", table), func(t *testing.T) {
-			s := newOutputStack(t, table)
-			noValue := func(what, text string) {
-				t.Helper()
-				for _, form := range valueForms(saidValue) {
-					if strings.Contains(text, form) {
-						t.Errorf("%s has the value, as %s:\n%s", what, form, text)
-					}
-				}
+	s := newOutputStack(t)
+	noValue := func(what, text string) {
+		t.Helper()
+		for _, form := range valueForms(saidValue) {
+			if strings.Contains(text, form) {
+				t.Errorf("%s has the value, as %s:\n%s", what, form, text)
 			}
-			ask := func(tool string, args obj) string {
-				t.Helper()
-				args["stack"] = "payments"
-				return toolTextContent(t, callTool(t, s.session, tool, args))
-			}
-			// For ubx render, which writes in the language of the stack's program.
-			writeFile(t, filepath.Join(s.root, "stack.go"), goSDKMarkerFile)
-			t.Setenv("FAKEPROVIDER_EXTRA_TAG", "url="+url)
-			drift := map[string]string{
-				"the scan tool":            ask("scan", obj{"address": s.addr}),
-				"a resource it adopts":     ask("scan", obj{"type": "fake_widget", "name": "another", "lookup": `{"name":"another"}`}),
-				"ubx scan":                 s.run(t, "scan"),
-				"ubx scan --json":          s.run(t, "scan", "--json"),
-				"ubx scan --propose":       s.run(t, "scan", "--propose", "both", "--no-attribution"),
-				"ubx render":               s.run(t, "render", "--sync-overrides"),
-				"ubx scan --all --tfstate": s.run(t, "scan", "--all", "--tfstate", s.tfstate),
-			}
-			for what, text := range drift {
-				noValue(what, text)
-				if what != "ubx render" && what != "ubx scan --propose" && what != "ubx scan --all --tfstate" && !strings.Contains(text, "redacted") {
-					t.Errorf("%s shows no fingerprint:\n%s", what, text)
-				}
-			}
-			var p planJSON
-			callToolJSON(t, s.session, "plan", reconcileArgs(s.addr, "keep"), &p)
-			s.approve(t, p.ApprovalURL)
-			noValue("state", ask("state", obj{"address": s.addr}))
-			noValue("why", ask("why", obj{"subject": p.ProposalHash}))
-			noValue("history", ask("history", obj{}))
-			for in, content := range snapshot(t, s.root) {
-				noValue(in, content)
-			}
-			if !strings.Contains(ask("state", obj{"address": s.addr}), "$redacted") {
-				t.Error("the ledger has no fingerprint of it")
-			}
-			clean := func(when string) {
-				t.Helper()
-				var out scanServedJSON
-				callToolJSON(t, s.session, "scan", obj{"stack": "payments", "address": s.addr}, &out)
-				if out.Summary.Clean != 1 {
-					t.Errorf("%s: %+v", when, out)
-				}
-			}
-			clean("read again")
-			t.Setenv(saidVar, "another value now")
-			clean("read again when the secret has another value")
-
-			// The ledger has this one written out, from before it was a secret's.
-			t.Setenv("FAKEPROVIDER_EXTRA_TAG", "plain=db://written-out")
-			callToolJSON(t, s.session, "plan", reconcileArgs(s.addr, "keep"), &p)
-			s.approve(t, p.ApprovalURL)
-			clean("written out")
-			if !strings.Contains(ask("state", obj{"address": s.addr}), `db://written-out`) {
-				t.Error("the ledger does not have it written out, so this test shows nothing")
-			}
-			t.Setenv(saidVar, "written-out")
-			clean("written out, and now a secret's value")
-		})
+		}
 	}
+	ask := func(tool string, args obj) string {
+		t.Helper()
+		args["stack"] = "payments"
+		return toolTextContent(t, callTool(t, s.session, tool, args))
+	}
+	// For ubx render, which writes in the language of the stack's program.
+	writeFile(t, filepath.Join(s.root, "stack.go"), goSDKMarkerFile)
+	t.Setenv("FAKEPROVIDER_EXTRA_TAG", "url="+url)
+	drift := map[string]string{
+		"the scan tool":            ask("scan", obj{"address": s.addr}),
+		"a resource it adopts":     ask("scan", obj{"type": "fake_widget", "name": "another", "lookup": `{"name":"another"}`}),
+		"ubx scan":                 s.run(t, "scan"),
+		"ubx scan --json":          s.run(t, "scan", "--json"),
+		"ubx scan --propose":       s.run(t, "scan", "--propose", "both", "--no-attribution"),
+		"ubx render":               s.run(t, "render", "--sync-overrides"),
+		"ubx scan --all --tfstate": s.run(t, "scan", "--all", "--tfstate", s.tfstate),
+	}
+	for what, text := range drift {
+		noValue(what, text)
+		if what != "ubx render" && what != "ubx scan --propose" && what != "ubx scan --all --tfstate" && !strings.Contains(text, "redacted") {
+			t.Errorf("%s shows no fingerprint:\n%s", what, text)
+		}
+	}
+	var p planJSON
+	callToolJSON(t, s.session, "plan", reconcileArgs(s.addr, "keep"), &p)
+	s.approve(t, p.ApprovalURL)
+	noValue("state", ask("state", obj{"address": s.addr}))
+	noValue("why", ask("why", obj{"subject": p.ProposalHash}))
+	noValue("history", ask("history", obj{}))
+	for in, content := range snapshot(t, s.root) {
+		noValue(in, content)
+	}
+	if !strings.Contains(ask("state", obj{"address": s.addr}), "$redacted") {
+		t.Error("the ledger has no fingerprint of it")
+	}
+	clean := func(when string) {
+		t.Helper()
+		var out scanServedJSON
+		callToolJSON(t, s.session, "scan", obj{"stack": "payments", "address": s.addr}, &out)
+		if out.Summary.Clean != 1 {
+			t.Errorf("%s: %+v", when, out)
+		}
+	}
+	clean("read again")
+	t.Setenv(saidVar, "another value now")
+	clean("read again when the secret has another value")
+
+	// The ledger has this one written out, from before it was a secret's.
+	t.Setenv("FAKEPROVIDER_EXTRA_TAG", "plain=db://written-out")
+	callToolJSON(t, s.session, "plan", reconcileArgs(s.addr, "keep"), &p)
+	s.approve(t, p.ApprovalURL)
+	clean("written out")
+	if !strings.Contains(ask("state", obj{"address": s.addr}), `db://written-out`) {
+		t.Error("the ledger does not have it written out, so this test shows nothing")
+	}
+	t.Setenv(saidVar, "written-out")
+	clean("written out, and now a secret's value")
 }
 
 // TestProviderOutput_SecretsThatCantBeRead: nothing of what a provider says
@@ -571,7 +550,7 @@ func TestProviderOutput_ASecretIsReadOnce(t *testing.T) {
 
 // TestProviderOutput_OfAShortSecret: the message can still be read.
 func TestProviderOutput_OfAShortSecret(t *testing.T) {
-	s := newOutputStack(t, false)
+	s := newOutputStack(t)
 	for value, want := range map[string]string{
 		"a":    "login failed for user app with password " + provider.SecretMark + " at db.internal",
 		"at":   "login failed for user app with password " + provider.SecretMark + " " + provider.SecretMark + " db.internal",

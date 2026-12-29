@@ -31,7 +31,7 @@ func (g *applyGate) providerPath() string {
 func (g *applyGate) refusedEverywhere(t *testing.T, id string, code int, wants ...string) {
 	t.Helper()
 	g.refused(t, id, wants...)
-	_, err := runUbx(t, nil, "ship", id, "--yes", "--provider", g.providerPath(), "--ledger", g.root)
+	_, err := runUbx(t, nil, "ship", id, "--yes", "--ledger", g.root)
 	if exitCode(err) != code {
 		t.Errorf("ubx ship: exit code %d, want %d: %v", exitCode(err), code, err)
 	}
@@ -104,7 +104,7 @@ func TestApprovedCreate_ResumesWhatItCreatedItself(t *testing.T) {
 	}
 	unblock()
 	g.refusedEverywhere(t, other, 1, "payments.fake_widget.b", hash)
-	ubx(t, "ship", hash, "--confirm-create-again", "payments.fake_widget.last", "--provider", g.providerPath(), "--ledger", g.root)
+	ubx(t, "ship", hash, "--confirm-create-again", "payments.fake_widget.last", "--ledger", g.root)
 	if got := madeAtProvider(t); got != "b last" {
 		t.Errorf("the provider holds %q", got)
 	}
@@ -134,7 +134,7 @@ func TestPlan_NamesApprovedChangesNotApplied(t *testing.T) {
 
 	intent := filepath.Join(t.TempDir(), "intent.json")
 	writeFile(t, intent, strings.Replace(intentDoc("create", "b-three", "prod"), `"name":"a"`, `"name":"b"`, 1))
-	out := ubx(t, "plan", intent, "--provider", fakeProviderBinary, "--full-hashes", "--ledger", h.root)
+	out := ubx(t, "plan", intent, "--full-hashes", "--ledger", h.root)
 	if !strings.Contains(out, "already approved, and not applied yet:\n    payments.fake_widget.b: proposal "+first+" is to create it") {
 		t.Errorf("ubx plan:\n%s", out)
 	}
@@ -190,7 +190,7 @@ func TestTwoEntriesForOneAddress_IsRefused(t *testing.T) {
 			for _, args := range [][]string{
 				{"accept", planFilePath(g.root, hash), "--confirm-destroys"},
 				{"accept", hash, "--confirm-destroys"},
-				{"ship", hash, "--yes", "--confirm-destroys", "--provider", g.providerPath()},
+				{"ship", hash, "--yes", "--confirm-destroys"},
 			} {
 				out, err := runUbx(t, nil, append(args, "--ledger", g.root)...)
 				if exitCode(err) != 2 || !strings.Contains(errText(err), says) || strings.Contains(out, "accepted") {
@@ -235,7 +235,7 @@ func TestTwoKeysForOneField_IsRefused(t *testing.T) {
 		for _, args := range [][]string{
 			{"accept", file, "--confirm-destroys"},
 			{"accept", hash, "--confirm-destroys"},
-			{"ship", hash, "--yes", "--confirm-destroys", "--provider", g.providerPath()},
+			{"ship", hash, "--yes", "--confirm-destroys"},
 		} {
 			_, err := runUbx(t, nil, append(args, "--ledger", g.root)...)
 			// A create's own keys are part of the hash, so an edited plan
@@ -272,7 +272,7 @@ func TestAccept_PrintsWhatPlanPrints(t *testing.T) {
 		"resources":[{"type":"fake_widget","name":"new","op":"create","config":{"name":"brand-new","tags":{"env":"prod"}}},
 			{"type":"fake_widget","name":"mine","op":"modify","config":{"name":"renamed"}}],
 		"destroys":["payments.fake_widget.other"]}`)
-	planned := ubx(t, "plan", intent, "--provider", fakeProviderBinary, "--ledger", g.root)
+	planned := ubx(t, "plan", intent, "--ledger", g.root)
 	file := planFilePath(g.root, mustExtractPlanHash(t, g.root, planned))
 	out := ubx(t, "accept", file, "--confirm-destroys", "--ledger", g.root)
 	for _, want := range []string{"Accept  payments · change", "+ fake_widget.new create", "brand-new", "~ payments.fake_widget.mine change", "renamed", "- payments.fake_widget.other destroy", "no dependent stacks were checked"} {
@@ -342,7 +342,7 @@ func TestAccept_RefusesWhatItMayNotRecord(t *testing.T) {
 		{"an adoption outside the stack", outside, 2, `it creates billing.fake_widget.found, which is not in stack "payments"`},
 	} {
 		hash, head := savePlan(t, g.root, c.p), ledgerHead(t, g.root)
-		for _, args := range [][]string{{"accept", planFilePath(g.root, hash)}, {"accept", hash}, {"ship", hash, "--yes", "--provider", g.providerPath()}} {
+		for _, args := range [][]string{{"accept", planFilePath(g.root, hash)}, {"accept", hash}, {"ship", hash, "--yes"}} {
 			if _, err := runUbx(t, nil, append(args, "--ledger", g.root)...); exitCode(err) != c.code || !strings.Contains(errText(err), c.says) {
 				t.Errorf("%s, ubx %s: exit code %d, want %d and %q: %v", c.name, args[0], exitCode(err), c.code, c.says, err)
 			}
@@ -353,7 +353,7 @@ func TestAccept_RefusesWhatItMayNotRecord(t *testing.T) {
 	}
 	for what, changes := range outsidePayments(t, g.root, g.addr, "billing.fake_widget.invoice") {
 		hash := savePlan(t, g.root, changes)
-		for _, args := range [][]string{{"accept", hash, "--confirm-destroys"}, {"ship", hash, "--yes", "--confirm-destroys", "--provider", g.providerPath()}} {
+		for _, args := range [][]string{{"accept", hash, "--confirm-destroys"}, {"ship", hash, "--yes", "--confirm-destroys"}} {
 			if _, err := runUbx(t, nil, append(args, "--ledger", g.root)...); exitCode(err) != 2 || !strings.Contains(errText(err), `is not in stack "payments"`) {
 				t.Errorf("one that %s, ubx %s: exit code %d: %v", what, args[0], exitCode(err), err)
 			}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -18,21 +19,20 @@ import (
 // ubx's own, and is applied with that or not at all. The providers here are
 // acquired as real ones are, from mirrors, so nothing below is swapped out.
 
-// pinnedKinds are the three ways that a stack pins a provider with a version.
+// pinnedKinds are the two ways that a stack pins a provider with a version.
 var pinnedKinds = map[string]struct {
-	name, config string // the name in the ledger, and the config with SOURCE and VERSION
-	schema       string // core.ProviderRef.Schema
+	name   string // in the ledger
+	schema string // core.ProviderRef.Schema
 }{
-	"own":          {"vault", "[providers.vault]\nsource = \"SOURCE/vault\"\nversion = \"VERSION\"\n", "ubiquex/vault"},
-	"terraform":    {"ubiquex/vault", "[thirdparty_providers]\n\"SOURCE/vault\" = \"VERSION\"\n", ""},
-	"terraform, 1": {"ubiquex/vault", "[provider]\nsource = \"SOURCE/vault\"\nversion = \"VERSION\"\n", ""},
+	core.ProviderUbx:       {"vault", "ubiquex/vault"},
+	core.ProviderTerraform: {"ubiquex/vault", ""},
 }
 
 // pinnedStack is a stack with the fake vault provider pinned to 1.4.0 in one
 // of those ways. 1.5.0 is there too, and so is acme's.
 type pinnedStack struct {
 	*changeHarness
-	config, log string
+	kind, log string
 }
 
 const pinnedProgram = "1.3.0"
@@ -41,7 +41,7 @@ func newPinnedStack(t *testing.T, kind string) *pinnedStack {
 	t.Helper()
 	noCloudCredentials(t)
 	schemas, programs, providers := t.TempDir(), t.TempDir(), t.TempDir()
-	s := &pinnedStack{log: filepath.Join(t.TempDir(), "started"), config: "stack = \"payments\"\n\n" + pinnedKinds[kind].config}
+	s := &pinnedStack{log: filepath.Join(t.TempDir(), "started"), kind: kind}
 	platform := runtime.GOOS + "_" + runtime.GOARCH
 	put := func(path, content string) {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -71,16 +71,23 @@ func newPinnedStack(t *testing.T, kind string) *pinnedStack {
 	t.Setenv("FAKEPROVIDER_STATE_DIR", t.TempDir())
 	root := t.TempDir()
 	s.changeHarness = &changeHarness{root: root}
-	withConfigSearchDir(t, root)
 	s.pin(t, "ubiquex", "1.4.0")
 	return s
 }
 
-// pin changes what the stack pins, and starts the server again, which has read
-// the config.
+// pin changes what the stack pins, and starts the server again.
 func (s *pinnedStack) pin(t *testing.T, source, version string) {
 	t.Helper()
-	writeConfig(t, s.root, strings.NewReplacer("SOURCE", source, "VERSION", version).Replace(s.config))
+	p := core.SettingsProvider{Kind: s.kind, Source: source + "/vault", Version: version}
+	if s.kind == core.ProviderUbx {
+		p.Name = "vault"
+	}
+	l := core.Open(s.root)
+	if now, _, err := l.Settings("payments"); err != nil {
+		t.Fatal(err)
+	} else if now == nil || !reflect.DeepEqual(now.Providers, []core.SettingsProvider{p}) {
+		recordSettings(t, l, "payments", with(p))
+	}
 	s.changeHarness = newChangeHarnessFor(t, s.root, vaultAddr)
 	s.started(t)
 }
@@ -135,7 +142,7 @@ func TestPlan_RecordsThePinnedVersion(t *testing.T) {
 			program := func(rec *core.ApplyRecord) {
 				t.Helper()
 				ran, ok := rec.ProviderPrograms[k.name]
-				if own := kind == "own"; ok != own || own && (ran.Program != "ubx-provider-dynamic" || ran.Version != pinnedProgram || !strings.Contains(ran.Note, "UBX_DYNAMIC_PROVIDER_MIRROR")) {
+				if own := kind == core.ProviderUbx; ok != own || own && (ran.Program != "ubx-provider-dynamic" || ran.Version != pinnedProgram || !strings.Contains(ran.Note, "UBX_DYNAMIC_PROVIDER_MIRROR")) {
 					t.Errorf("the apply record has %+v", rec.ProviderPrograms)
 				}
 			}
@@ -177,7 +184,11 @@ func TestPlan_RecordsThePinnedVersion(t *testing.T) {
 			is("a keep", s.recorded(t, keep.ProposalHash).ReadWith(paymentsAddr("fake_vault", "b")))
 
 			// What another stack made, found by this one.
-			other := t.TempDir()
+			settings, _, err := core.Open(s.root).Settings("payments")
+			if err != nil {
+				t.Fatal(err)
+			}
+			configured := settings.Providers
 			lookup := `{"id":"vault-vault-b"}`
 			tfstate := filepath.Join(t.TempDir(), "terraform.tfstate")
 			writeFile(t, tfstate, `{"version":4,"terraform_version":"1.9.0","resources":[{"mode":"managed","type":"fake_vault","name":"b","provider":"provider[\"registry.terraform.io/ubiquex/vault\"]","instances":[{"schema_version":0,"attributes":`+lookup+`}]}]}`)
@@ -185,7 +196,7 @@ func TestPlan_RecordsThePinnedVersion(t *testing.T) {
 				"one":     {"--type", "fake_vault", "--name", "b", "--lookup", lookup},
 				"tfstate": {"--all", "--tfstate", tfstate},
 			} {
-				dir := filepath.Join(other, how)
+				dir := stackIn(t, "payments", func(s *core.StackSettings) { s.Providers = configured })
 				if how == "tfstate" {
 					args = append(args, "--out-dir", filepath.Join(dir, ".ubx", "plans"))
 				}
@@ -225,7 +236,7 @@ func TestApply_RefusesAnotherVersion(t *testing.T) {
 	type pin struct{ source, version string }
 	for kind, k := range pinnedKinds {
 		now := []pin{{"ubiquex", "1.5.0"}}
-		if kind == "own" {
+		if kind == core.ProviderUbx {
 			// The ledger has the name vault for both.
 			now = append(now, pin{"acme", "1.4.0"})
 		}
@@ -234,7 +245,6 @@ func TestApply_RefusesAnotherVersion(t *testing.T) {
 				s := newPinnedStack(t, kind)
 				vaultApplied(t, s.changeHarness, change("add b", vault("create", obj{"note": "one"})))
 				setInAPI(t, "note", "by hand")
-				undo := s.reconcile(t, core.ReconcileUndo).ProposalHash
 				for name, plan := range map[string]func() string{
 					"a modify": func() string { return s.plan(t, change("two", noted("two"))).ProposalHash },
 					"a create": func() string { return s.plan(t, change("add c", vaultAs("c", "create", obj{}))).ProposalHash },
@@ -243,7 +253,7 @@ func TestApply_RefusesAnotherVersion(t *testing.T) {
 						destroy["destroys"] = []any{vaultAddr}
 						return s.plan(t, destroy).ProposalHash
 					},
-					"an undo": func() string { return undo },
+					"an undo": func() string { return s.reconcile(t, core.ReconcileUndo).ProposalHash },
 				} {
 					s.pin(t, "ubiquex", "1.4.0")
 					hash := plan()
@@ -263,6 +273,7 @@ func TestApply_RefusesAnotherVersion(t *testing.T) {
 						}
 					}
 					s.pin(t, now.source, now.version)
+					hash = asIfPlannedNow(t, s.root, hash)
 					before := snapshot(t, s.root)
 					for by, args := range map[string][]string{
 						"ubx ship":   {"ship", hash, "--yes", "--confirm-destroys"},
@@ -330,6 +341,18 @@ func TestApply_RefusesAnotherVersion(t *testing.T) {
 	}
 }
 
+// asIfPlannedNow is a plan of the stack in root that the ledger has not moved
+// past, so that nothing but its content is wrong. It returns its new hash.
+func asIfPlannedNow(t *testing.T, root, hash string) string {
+	t.Helper()
+	p, err := readPlanFile(inDir(root), hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Parent = ledgerHead(t, root)
+	return savePlan(t, root, p)
+}
+
 // TestScan_AfterAnotherPin: a change of the version hides no resource, from the
 // scan tool, `ubx scan`, `ubx scan --propose` or `ubx render`, and each reads
 // with the version that is pinned now. The proposal has that version. Another
@@ -389,7 +412,7 @@ func TestScan_AfterAnotherPin(t *testing.T) {
 				t.Errorf("adopted: %v", got)
 			}
 
-			if kind == "own" {
+			if kind == core.ProviderUbx {
 				s.pin(t, "acme", "1.4.0")
 				for by, msg := range map[string]string{"a look": scan(2), "--propose": scan(2, "--propose", "adopt"), "the tool": scanned(t, s.changeHarness).Reason} {
 					if !strings.Contains(msg, "the ledger recorded ubiquex/vault as provider vault") || !strings.Contains(msg, "has acme/vault") {
@@ -427,7 +450,7 @@ const (
 func TestLedgerWithoutVersions(t *testing.T) {
 	for _, version := range []string{"1.4.0", "1.5.0"} {
 		t.Run(version, func(t *testing.T) {
-			s := newPinnedStack(t, "own")
+			s := newPinnedStack(t, core.ProviderUbx)
 			for path, content := range snapshot(t, filepath.Join("testdata", "ledger_unversioned")) {
 				to := filepath.Join(s.root, path)
 				if in, ok := strings.CutPrefix(path, "api"+string(filepath.Separator)); ok {
@@ -440,7 +463,7 @@ func TestLedgerWithoutVersions(t *testing.T) {
 			}
 			s.pin(t, "ubiquex", version)
 			h, addrA := s.changeHarness, "payments.fake_vault.a"
-			if out := ubx(t, "verify", "--ledger", h.root); !strings.Contains(out, "3 proposal(s) checked") {
+			if out := ubx(t, "verify", "--ledger", h.root); !strings.Contains(out, "4 proposal(s) checked") {
 				t.Fatal(out)
 			}
 
@@ -488,7 +511,6 @@ func TestLedgerWithoutVersions(t *testing.T) {
 // what this one would leave out. The commands say to upgrade.
 func TestNewerProposalFile(t *testing.T) {
 	h := vaultStack(t)
-	withConfigSearchDir(t, h.root)
 	hash := h.plan(t, change("add b", vault("create", obj{"note": "one"}))).ProposalHash
 	path := planFilePath(h.root, hash)
 	raw, err := os.ReadFile(path)
@@ -518,7 +540,6 @@ func TestNewerProposalFile(t *testing.T) {
 // taken for one that somebody changed either.
 func TestNewerProposal(t *testing.T) {
 	h := vaultStack(t)
-	withConfigSearchDir(t, h.root)
 	hash := vaultApplied(t, h, change("add b", vault("create", obj{"note": "one"})))
 	raw, err := os.ReadFile(filepath.Join(h.root, "ledger", "proposals", hash+".prop.json"))
 	if err != nil {
@@ -559,7 +580,6 @@ func TestNewerProposal(t *testing.T) {
 // that somebody changed. ubx verify can't check the ledger then, and says so.
 func TestNewerApplyRecord(t *testing.T) {
 	h := vaultStack(t)
-	withConfigSearchDir(t, h.root)
 	hash := vaultApplied(t, h, change("add b", vault("create", obj{"note": "one"})))
 	path := filepath.Join(h.root, "ledger", "applies", hash+".attempt-1.apply.json")
 	raw, err := os.ReadFile(path)
@@ -592,7 +612,7 @@ func TestCheckoutNote(t *testing.T) {
 
 // TestApply_FromACheckout: the record says so, and says of which commit.
 func TestApply_FromACheckout(t *testing.T) {
-	s := newPinnedStack(t, "own")
+	s := newPinnedStack(t, core.ProviderUbx)
 	repo := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(repo, "cmd", "ubx-provider-dynamic"), 0o755); err != nil {
 		t.Fatal(err)

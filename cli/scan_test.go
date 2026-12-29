@@ -27,7 +27,8 @@ func TestMain(m *testing.M) {
 	}
 	defer os.RemoveAll(dir)
 
-	fakeProviderBinary = filepath.Join(dir, "fakeprovider")
+	fakeProviderBinary = inMirror(filepath.Join(dir, "mirror"))
+	os.Setenv("UBX_PROVIDER_MIRROR", filepath.Join(dir, "mirror"))
 	build := exec.Command("go", "build", "-o", fakeProviderBinary, "../provider/internal/fakeprovider")
 	build.Stdout = os.Stdout
 	build.Stderr = os.Stderr
@@ -36,32 +37,7 @@ func TestMain(m *testing.M) {
 		panic("building fakeprovider fixture: " + err.Error())
 	}
 
-	// Every test in this package that runs a command indirectly calls
-	// LoadConfig, which walks upward from configSearchStartDir() looking
-	// for .ubx/config. Left at its real os.Getwd default, that walk would
-	// depend on whatever happens to exist above wherever `go test` is
-	// invoked from (a developer's home directory, say) -- exactly the kind
-	// of ambient host-machine state `go test ./...` staying hermetic is
-	// supposed to rule out. Pin it to this run's own scratch directory by
-	// default, whose config says what a ledger without settings does not: the
-	// stack is payments, and has the fake provider. A test of what is said
-	// without it uses noConfig.
-	configDir := filepath.Join(dir, "config-of-every-test")
-	if err := os.MkdirAll(filepath.Join(configDir, ".ubx"), 0o755); err != nil {
-		panic(err)
-	}
-	if err := os.WriteFile(filepath.Join(configDir, ".ubx", "config"), []byte("stack = \"payments\"\n\n[provider]\npath = \""+fakeProviderBinary+"\"\n"), 0o644); err != nil {
-		panic(err)
-	}
-	configSearchStartDir = func() (string, error) { return configDir, nil }
-
-	// Same reasoning, for the cascade's own $HOME ceiling check (UBI-32
-	// Arc B addendum): left at the real os.UserHomeDir, every test's own
-	// upward walk would compare against whatever the real host machine's
-	// $HOME actually is -- harmless today only because no test's temp
-	// directory happens to collide with it, not because it's actually
-	// pinned. A deliberately nonexistent path removes that coincidence;
-	// configcascade_test.go's own ceiling tests override this per-test.
+	// ~ in the address of a ledger is no real home directory.
 	noHomeDir := filepath.Join(dir, "no-home-here")
 	userHomeDir = func() (string, error) { return noHomeDir, nil }
 
@@ -81,6 +57,11 @@ func onLedger(t *testing.T, l *core.Ledger, proposal string) string {
 	var p core.Proposal
 	if err := json.Unmarshal([]byte(proposal), &p); err != nil {
 		t.Fatal(err)
+	}
+	if has, err := l.SettingsOfLedger(); err != nil {
+		t.Fatal(err)
+	} else if has == nil {
+		recordSettings(t, l, p.Stack)
 	}
 	held := map[string]string{}
 	for _, m := range p.Delta.Modifies {
@@ -278,8 +259,8 @@ func TestScanAcceptWhy(t *testing.T) {
 	ledgerDir := t.TempDir()
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 
+	withSettings(t, ledgerDir, "payments")
 	scanOut, err := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_widget",
 		"--name", "widget1",
 		"--lookup", `{"name":"widget1","tags":{"env":"prod"}}`,
@@ -306,7 +287,6 @@ func TestScanAcceptWhy(t *testing.T) {
 	// the last scan" (the same effect a real mutated cloud resource would
 	// have: a different observed_hash).
 	scanOut2, err := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_widget",
 		"--name", "widget1",
 		"--lookup", `{"name":"widget1","tags":{"env":"staging"}}`,
@@ -333,7 +313,6 @@ func TestScanAcceptWhy(t *testing.T) {
 	// Scanning again with the same (post-drift) lookup should now report
 	// no drift.
 	scanOut3, err := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_widget",
 		"--name", "widget1",
 		"--lookup", `{"name":"widget1","tags":{"env":"staging"}}`,
@@ -350,9 +329,8 @@ func TestScanAcceptWhy(t *testing.T) {
 // TestAccept_ReverifyBlocksStaleAcceptance is the CLI-level version of the
 // "drift-on-drift staleness" adversarial requirement: a proposal generated
 // by scan must be refused at accept time if reality changed again in the
-// meantime. --reverify-with no longer takes --lookup (UBI-7 follow-up: the
-// lookup key scan used is now persisted in the proposal's
-// resolution.inputs and read back from there), so staleness has to come
+// meantime. --reverify reads with the lookup that scan put into the proposal's
+// resolution.inputs, so staleness has to come
 // from the provider actually returning something different on the second
 // call — FAKEPROVIDER_EXTRA_TAG simulates that real out-of-band change
 // (see provider/internal/fakeprovider) rather than the test varying
@@ -360,8 +338,8 @@ func TestScanAcceptWhy(t *testing.T) {
 func TestAccept_ReverifyBlocksStaleAcceptance(t *testing.T) {
 	ledgerDir := t.TempDir()
 
+	withSettings(t, ledgerDir, "payments")
 	scanOut, err := runUbx(t, []string{"FAKEPROVIDER_MODE=ok-v6"}, "scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_widget",
 		"--name", "widget2",
 		"--lookup", `{"name":"widget2","tags":{"env":"prod"}}`,
@@ -370,14 +348,13 @@ func TestAccept_ReverifyBlocksStaleAcceptance(t *testing.T) {
 	)
 	requireExitCode(t, err, 1, scanOut)
 
+	head := ledgerHead(t, ledgerDir)
 	// Reality changes again before accept runs: someone tags the resource
 	// out-of-band, same lookup key or not.
 	_, err = runUbx(t, []string{"FAKEPROVIDER_MODE=ok-v6", "FAKEPROVIDER_EXTRA_TAG=mutated=yes"},
 		"accept", filepath.Join(ledgerDir, "adopt.json"),
 		"--ledger", ledgerDir,
-		"--reverify-with", fakeProviderBinary,
-		"--resource-type", "fake_widget",
-		"--resource-name", "widget2",
+		"--reverify",
 	)
 	requireExitCode(t, err, 1, "")
 	if !strings.Contains(err.Error(), "stale") {
@@ -385,20 +362,20 @@ func TestAccept_ReverifyBlocksStaleAcceptance(t *testing.T) {
 	}
 
 	// And confirm it truly never reached the ledger.
-	if _, statErr := os.Stat(filepath.Join(ledgerDir, ".ubx", "ledger.lock")); statErr == nil {
-		t.Fatal("ledger.lock should not exist -- the stale proposal must not have been accepted")
+	if ledgerHead(t, ledgerDir) != head {
+		t.Fatal("the head has moved -- the stale proposal must not have been accepted")
 	}
 }
 
-// TestAccept_ReverifyPassesWhenFresh confirms --reverify-with doesn't block
+// TestAccept_ReverifyPassesWhenFresh confirms --reverify doesn't block
 // a legitimate accept when nothing changed since scan, using only the
 // lookup key persisted in the proposal (no --lookup flag on accept).
 func TestAccept_ReverifyPassesWhenFresh(t *testing.T) {
 	ledgerDir := t.TempDir()
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 
+	withSettings(t, ledgerDir, "payments")
 	_, err := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_widget",
 		"--name", "widget3",
 		"--lookup", `{"name":"widget3"}`,
@@ -409,12 +386,21 @@ func TestAccept_ReverifyPassesWhenFresh(t *testing.T) {
 
 	acceptOut, err := runUbx(t, env, "accept", filepath.Join(ledgerDir, "adopt.json"),
 		"--ledger", ledgerDir,
-		"--reverify-with", fakeProviderBinary,
-		"--resource-type", "fake_widget",
-		"--resource-name", "widget3",
+		"--reverify",
 	)
 	if err != nil {
 		t.Fatalf("ubx accept (fresh, should pass): %v\noutput: %s", err, acceptOut)
+	}
+}
+
+// TestAccept_ReverifyWithNothingToRead: a proposal that only creates was made
+// from no resource that is there. --reverify says so and is no error.
+func TestAccept_ReverifyWithNothingToRead(t *testing.T) {
+	dir := stackIn(t, "payments")
+	file := jsonFile(t, stackChange("payments", ledgerHead(t, dir), "a"))
+	out, errs, err := saidOn(t, "accept", file, "--ledger", dir, "--reverify")
+	if err != nil || !strings.Contains(out, "accepted ") || !strings.Contains(errs, "note: --reverify read nothing") {
+		t.Errorf("%v\n%s\n%s", err, out, errs)
 	}
 }
 
@@ -424,8 +410,8 @@ func TestAccept_ReverifyPassesWhenFresh(t *testing.T) {
 func TestGenerateProposal_PersistsLookup(t *testing.T) {
 	ledgerDir := t.TempDir()
 
+	withSettings(t, ledgerDir, "payments")
 	_, err := runUbx(t, []string{"FAKEPROVIDER_MODE=ok-v6"}, "scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_widget",
 		"--name", "widget4",
 		"--lookup", `{"name":"widget4"}`,

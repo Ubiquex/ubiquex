@@ -133,7 +133,7 @@ func TestMCPScan_DestroyedButManagedByAnotherStack(t *testing.T) {
 	l := &liveProviders{types: map[string][]string{"one": {"fake_widget"}}, live: func(context.Context, string) (string, error) { return `{"id":"there"}`, nil }}
 	payments, _ := serveLive(t, l)
 	billing := t.TempDir()
-	writeConfig(t, billing, "stack = \"billing\"\n\n[providers.one]\nsource = \"ubiquex/one\"\n")
+	withSettings(t, billing, "billing", with(own("one")))
 	a, lookup := paymentsAddr("fake_widget", "a"), `{"id":"there"}`
 	adopt(t, payments, a, `{"id":"there"}`, lookup)
 	shipDestroyWith(t, core.Open(payments), a, json.RawMessage(`{"id":"there"}`), &core.ProviderRef{Source: "one"}, json.RawMessage(lookup))
@@ -153,7 +153,7 @@ func TestMCPScan_LookupOfWhatTheStackManages(t *testing.T) {
 	l := &liveProviders{types: map[string][]string{"one": {"fake_widget", "fake_other"}}, live: func(context.Context, string) (string, error) { return found, nil }}
 	root, _ := serveLive(t, l)
 	billing := t.TempDir()
-	writeConfig(t, billing, "stack = \"billing\"\n\n[providers.one]\nsource = \"ubiquex/one\"\n")
+	withSettings(t, billing, "billing", with(own("one")))
 	session := connectMCPTestClientServing(t, root, billing)
 	const lookup = `{"id":"there","n":9007199254740993}`
 	scan := func(lookup string) (scanServedResource, string) {
@@ -227,69 +227,60 @@ func mirrorWidgets(t *testing.T) (launches func() string) {
 }
 
 // TestMCPScan_ReadsThroughThePinnedVersion: the stack made its resources
-// with acme/widgets 1.0.0 and now pins 2.0.0, in a table or in [provider].
-// scan reads them through 2.0.0 and says so.
+// with acme/widgets 1.0.0 and has 2.0.0 now. scan reads them through 2.0.0 and says so.
 func TestMCPScan_ReadsThroughThePinnedVersion(t *testing.T) {
-	for name, config := range map[string]string{
-		"table":  "[thirdparty_providers]\n\"acme/widgets\" = \"VERSION\"\n",
-		"single": "[provider]\nsource = \"acme/widgets\"\nversion = \"VERSION\"\n",
-	} {
-		t.Run(name, func(t *testing.T) {
-			launches := mirrorWidgets(t)
-			root := t.TempDir()
-			pin := func(version string) {
-				writeConfig(t, root, "stack = \"payments\"\n\n"+strings.ReplaceAll(config, "VERSION", version))
-			}
-			pin("1.0.0")
-			ship := func(verb string, args ...string) {
-				t.Helper()
-				out, err := runUbx(t, nil, append([]string{verb}, append(args, "--ledger", root)...)...)
-				if err != nil {
-					t.Fatalf("%s: %v\n%s", verb, err, out)
-				}
-				if out, err = runUbx(t, nil, "ship", mustExtractPlanHash(t, root, out), "--ledger", root, "--yes", "--confirm-destroys"); err != nil {
-					t.Fatalf("ship: %v\n%s", err, out)
-				}
-			}
-			withConfigSearchDir(t, root)
-			for _, widget := range []string{"made", "old"} {
-				intent := filepath.Join(t.TempDir(), "intent.json")
-				writeFile(t, intent, `{"schema_version": 1, "kind": "ubx:intent/v1", "stack": "payments", "intent": {"summary": "make it"},
+	launches := mirrorWidgets(t)
+	root := t.TempDir()
+	pin := func(version string) {
+		recordSettings(t, core.Open(root), "payments", with(terraform("acme/widgets", version)))
+	}
+	pin("1.0.0")
+	ship := func(verb string, args ...string) {
+		t.Helper()
+		out, err := runUbx(t, nil, append([]string{verb}, append(args, "--ledger", root)...)...)
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", verb, err, out)
+		}
+		if out, err = runUbx(t, nil, "ship", mustExtractPlanHash(t, root, out), "--ledger", root, "--yes", "--confirm-destroys"); err != nil {
+			t.Fatalf("ship: %v\n%s", err, out)
+		}
+	}
+	for _, widget := range []string{"made", "old"} {
+		intent := filepath.Join(t.TempDir(), "intent.json")
+		writeFile(t, intent, `{"schema_version": 1, "kind": "ubx:intent/v1", "stack": "payments", "intent": {"summary": "make it"},
   "resources": [{"type": "fake_widget", "name": "`+widget+`", "op": "create", "config": {"name": "`+widget+`-widget", "tags": {"env": "prod"}}}], "destroys": []}`)
-				ship("plan", intent)
-			}
-			remove := filepath.Join(t.TempDir(), "remove.json")
-			writeFile(t, remove, `{"schema_version": 1, "kind": "ubx:intent/v1", "stack": "payments", "intent": {"summary": "remove it"}, "destroys": ["payments.fake_widget.old"]}`)
-			ship("plan", remove)
+		ship("plan", intent)
+	}
+	remove := filepath.Join(t.TempDir(), "remove.json")
+	writeFile(t, remove, `{"schema_version": 1, "kind": "ubx:intent/v1", "stack": "payments", "intent": {"summary": "remove it"}, "destroys": ["payments.fake_widget.old"]}`)
+	ship("plan", remove)
 
-			scan := func(address string) (scanServedResource, string) {
-				t.Helper()
-				launches()
-				out, text := scanCall(t, connectMCPTestClientServing(t, root), map[string]any{"address": address})
-				return out.Resources[0], text
-			}
-			const made, old = "payments.fake_widget.made", "payments.fake_widget.old"
-			r, text := scan(made)
-			if r.Status != scanClean || launches() != "1.0.0" || strings.Contains(text, "_version") {
-				t.Errorf("before the bump: %s", text)
-			}
+	scan := func(address string) (scanServedResource, string) {
+		t.Helper()
+		launches()
+		out, text := scanCall(t, connectMCPTestClientServing(t, root), map[string]any{"address": address})
+		return out.Resources[0], text
+	}
+	const made, old = "payments.fake_widget.made", "payments.fake_widget.old"
+	r, text := scan(made)
+	if r.Status != scanClean || launches() != "1.0.0" || strings.Contains(text, "_version") {
+		t.Errorf("before the bump: %s", text)
+	}
 
-			pin("2.0.0")
-			r, text = scan(made)
-			if used := launches(); r.Status != scanClean || used != "2.0.0" || r.RecordedVersion != "1.0.0" || r.ReadVersion != "2.0.0" {
-				t.Errorf("after the bump, read by %q: %s", used, text)
-			}
-			r, text = scan(old)
-			if used := launches(); r.Status != scanUnmanaged || used != "2.0.0" || r.RecordedVersion != "1.0.0" || r.ReadVersion != "2.0.0" {
-				t.Errorf("destroyed, after the bump, read by %q: %s", used, text)
-			}
+	pin("2.0.0")
+	r, text = scan(made)
+	if used := launches(); r.Status != scanClean || used != "2.0.0" || r.RecordedVersion != "1.0.0" || r.ReadVersion != "2.0.0" {
+		t.Errorf("after the bump, read by %q: %s", used, text)
+	}
+	r, text = scan(old)
+	if used := launches(); r.Status != scanUnmanaged || used != "2.0.0" || r.RecordedVersion != "1.0.0" || r.ReadVersion != "2.0.0" {
+		t.Errorf("destroyed, after the bump, read by %q: %s", used, text)
+	}
 
-			// Nobody touched the resource: 2.0.0 reports it differently.
-			t.Setenv("V2_TAG", "new=default")
-			r, text = scan(made)
-			if r.Status != scanDrifted || len(r.Diff) != 1 || r.Diff[0].Path != "tags.new" || r.RecordedVersion != "1.0.0" || r.ReadVersion != "2.0.0" {
-				t.Errorf("a version that reads differently: %s", text)
-			}
-		})
+	// Nobody touched the resource: 2.0.0 reports it differently.
+	t.Setenv("V2_TAG", "new=default")
+	r, text = scan(made)
+	if r.Status != scanDrifted || len(r.Diff) != 1 || r.Diff[0].Path != "tags.new" || r.RecordedVersion != "1.0.0" || r.ReadVersion != "2.0.0" {
+		t.Errorf("a version that reads differently: %s", text)
 	}
 }

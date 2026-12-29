@@ -40,7 +40,7 @@ func TestInit_ResetLedger_HeadPointsToMissingProposal_GitStore(t *testing.T) {
 	// Before reset: a fold-touching command other than verify (scan
 	// walks Chain() via FoldState) hits the raw chain crash, now with the
 	// UBI-64 teaching text instead of a bare "proposal not found."
-	_, scanErr := runUbx(t, nil, "scan", "--ledger", dir, "--provider", fakeProviderBinary)
+	_, scanErr := runUbx(t, nil, "scan", "--ledger", dir)
 	if scanErr == nil {
 		t.Fatal("expected ubx scan to fail against a dangling head")
 	}
@@ -73,13 +73,14 @@ func TestInit_ResetLedger_HeadPointsToMissingProposal_GitStore(t *testing.T) {
 
 	// Post-reset, the ledger is a genesis ledger again -- every command
 	// that used to crash now sees an ordinary empty chain.
-	scanOut, err := runUbx(t, nil, "scan", "--ledger", dir, "--provider", fakeProviderBinary)
-	if err != nil {
-		t.Fatalf("ubx scan after reset: %v\noutput: %s", err, scanOut)
-	}
 	// Nothing of it was left but its head, so there is no ledger to verify.
 	if _, err := runUbx(t, nil, "verify", "--ledger", dir); exitCode(err) != 2 || !strings.Contains(err.Error(), "there is no ledger at") {
 		t.Fatalf("ubx verify after reset: %v", err)
+	}
+	recordSettings(t, core.Open(dir), "payments")
+	scanOut, err := runUbx(t, nil, "scan", "--ledger", dir)
+	if err != nil {
+		t.Fatalf("ubx scan after reset: %v\noutput: %s", err, scanOut)
 	}
 }
 

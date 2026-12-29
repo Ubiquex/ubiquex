@@ -221,7 +221,7 @@ type ownSecrets struct {
 	asked  atomic.Int32
 }
 
-func (s *ownSecrets) Value(_ context.Context, stack, name string, _ SecretSource) (string, bool, error) {
+func (s *ownSecrets) Value(_ context.Context, stack, name string) (string, bool, error) {
 	s.asked.Add(1)
 	if s.err != nil {
 		return "", false, s.err
@@ -233,7 +233,7 @@ func (s *ownSecrets) Value(_ context.Context, stack, name string, _ SecretSource
 const vaultValue = "Made-up-from-a-vault"
 
 // ownServer is a server for the stack payments whose four parts are the test's.
-// The stack's root has a config and nothing else.
+// The stack's settings are in the ledger, and its root has nothing.
 type ownServer struct {
 	changeHarness
 	channel *ownChannel
@@ -248,9 +248,9 @@ func newOwnServer(t *testing.T) *ownServer {
 	t.Setenv("FAKEPROVIDER_MODE", "ok-v6")
 	ensureFakeProviderStateDir(t)
 	root := t.TempDir()
-	writeConfig(t, root, "stack = \"payments\"\n\n[provider]\npath = \""+fakeProviderBinary+"\"\n\n[secrets]\ndb_password = { env = \"UBX_TEST_NOBODY_SETS_THIS\" }\n")
 	s := &ownServer{plans: &ownPlans{}, ledger: newOwnLedger(t), secrets: &ownSecrets{values: map[string]string{"payments/db_password": vaultValue}}}
 	s.root = root
+	recordSettings(t, s.ledger.ledger(), "payments", secrets("db_password"))
 	s.start(t)
 	return s
 }
@@ -274,7 +274,7 @@ func (s *ownServer) start(t *testing.T) {
 		},
 		Secrets: s.secrets,
 	}
-	served, channel, err := serveWith([]string{s.root}, parts, &bytes.Buffer{})
+	served, channel, err := serveWith([]string{"payments=" + s.root}, parts, &bytes.Buffer{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -630,7 +630,7 @@ func TestParts_SecretsFail(t *testing.T) {
 
 	// A provider that can't be started may print its environment. What it says
 	// is not passed on if the values can't be taken out of it.
-	cleaned := newStackSecrets(s.served.byName["payments"].file.Config, s.secrets).Clean(t.Context(), fmt.Errorf("panic: %s", vaultValue))
+	cleaned := newStackSecrets(inCall(t, s.served.byName["payments"]).Cfg, s.secrets).Clean(t.Context(), fmt.Errorf("panic: %s", vaultValue))
 	saysAll(t, "clean", cleaned.Error(), says)
 	noValue("clean", cleaned.Error())
 

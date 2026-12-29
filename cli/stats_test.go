@@ -14,7 +14,7 @@ func TestStats_NoDrift(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ubx stats: %v\noutput: %s", err, out)
 	}
-	if !strings.Contains(out, "1 proposal(s) total") {
+	if !strings.Contains(out, "2 proposal(s) total") {
 		t.Fatalf("unexpected output: %s", out)
 	}
 	if !strings.Contains(out, "no drift proposals in this window") {
@@ -29,8 +29,8 @@ func TestStats_DriftOpen_RealCLI(t *testing.T) {
 	ledgerDir := t.TempDir()
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 
+	withSettings(t, ledgerDir, "payments")
 	if _, err := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_widget",
 		"--name", "widget-stats",
 		"--lookup", `{"name":"widget-stats","tags":{"env":"prod"}}`,
@@ -44,7 +44,6 @@ func TestStats_DriftOpen_RealCLI(t *testing.T) {
 	}
 
 	if _, err := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_widget",
 		"--name", "widget-stats",
 		"--lookup", `{"name":"widget-stats","tags":{"env":"staging"}}`,
@@ -63,8 +62,8 @@ func TestStats_DriftOpen_RealCLI(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ubx stats: %v\noutput: %s", err, out)
 	}
-	if !strings.Contains(out, "2 proposal(s) total") {
-		t.Fatalf("expected 2 total (adoption + drift_adopt), got: %s", out)
+	if !strings.Contains(out, "3 proposal(s) total") {
+		t.Fatalf("expected 3 total (settings + adoption + drift_adopt), got: %s", out)
 	}
 	if !strings.Contains(out, "adoption: 1") || !strings.Contains(out, "drift_adopt: 1") {
 		t.Fatalf("expected by-kind breakdown, got: %s", out)
@@ -72,15 +71,15 @@ func TestStats_DriftOpen_RealCLI(t *testing.T) {
 	if !strings.Contains(out, "1 still open") {
 		t.Fatalf("expected the drift to be counted as still open, got: %s", out)
 	}
-	if !strings.Contains(out, "local: 2 (100%)") {
-		t.Fatalf("expected both proposals accepted locally, got: %s", out)
+	if !strings.Contains(out, "local: 3 (100%)") {
+		t.Fatalf("expected all proposals accepted locally, got: %s", out)
 	}
 }
 
 func TestStats_JSON_Shape(t *testing.T) {
 	ledgerDir := t.TempDir()
 	proposalPath := filepath.Join(t.TempDir(), "proposal.json")
-	writeFile(t, proposalPath, draftProposalJSON)
+	writeFile(t, proposalPath, nextIn(t, ledgerDir, "payments", draftProposalJSON))
 	if _, err := runUbx(t, nil, "accept", proposalPath, "--ledger", ledgerDir); err != nil {
 		t.Fatalf("ubx accept: %v", err)
 	}
@@ -101,7 +100,7 @@ func TestStats_JSON_Shape(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &payload); err != nil {
 		t.Fatalf("unmarshal: %v\noutput: %s", err, out)
 	}
-	if payload.Format != 1 || payload.TotalProposals != 1 || payload.ByKind["change"] != 1 {
+	if payload.Format != 1 || payload.TotalProposals != 2 || payload.ByKind["change"] != 1 {
 		t.Fatalf("unexpected payload: %+v", payload)
 	}
 	if payload.DriftResolution.SurfacedEvents != 0 || payload.DriftResolution.ResolutionPct != nil {
@@ -112,7 +111,7 @@ func TestStats_JSON_Shape(t *testing.T) {
 func TestStats_SinceUntil_RFC3339(t *testing.T) {
 	ledgerDir := t.TempDir()
 	proposalPath := filepath.Join(t.TempDir(), "proposal.json")
-	writeFile(t, proposalPath, draftProposalJSON)
+	writeFile(t, proposalPath, nextIn(t, ledgerDir, "payments", draftProposalJSON))
 	if _, err := runUbx(t, nil, "accept", proposalPath, "--ledger", ledgerDir); err != nil {
 		t.Fatalf("ubx accept: %v", err)
 	}
@@ -129,8 +128,8 @@ func TestStats_SinceUntil_RFC3339(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ubx stats: %v\noutput: %s", err, out2)
 	}
-	if !strings.Contains(out2, "1 proposal(s) total") {
-		t.Fatalf("expected 1 proposal for a past --since window, got: %s", out2)
+	if !strings.Contains(out2, "2 proposal(s) total") {
+		t.Fatalf("expected 2 proposals for a past --since window, got: %s", out2)
 	}
 }
 
@@ -145,7 +144,7 @@ func TestStats_InvalidSince_ExitsTwo(t *testing.T) {
 func TestStats_AttributionCoverage_RealCLI(t *testing.T) {
 	ledgerDir := t.TempDir()
 	adoptPath := filepath.Join(t.TempDir(), "adopt.json")
-	writeFile(t, adoptPath, `{
+	writeFile(t, adoptPath, nextIn(t, ledgerDir, "conformance", `{
 		"schema_version": 1, "stack": "conformance", "parent": "", "kind": "adoption",
 		"intent": {"summary": "adopt"},
 		"delta": {"creates": [{"stack": "conformance", "type": "aws_s3_bucket", "name": "ubx-states", "state": {"tags": {"env": "prod"}}}]},
@@ -154,7 +153,7 @@ func TestStats_AttributionCoverage_RealCLI(t *testing.T) {
 		]},
 		"cost_delta": {"monthly_usd": 0}, "blast_radius": {"creates": 0, "modifies": 0, "destroys": 0},
 		"status": "draft"
-	}`)
+	}`))
 	acceptOut, err := runUbx(t, nil, "accept", adoptPath, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx accept (adopt): %v\noutput: %s", err, acceptOut)

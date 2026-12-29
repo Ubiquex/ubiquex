@@ -32,14 +32,10 @@ import (
 // (resolver.ApplyOverrides), so it outlived blueprints (ADR 0008).
 func newRenderCmd() *cobra.Command {
 	var (
-		ledgerFlag      string
-		fromDrift       string
-		syncOverrides   bool
-		providerPath    string
-		source          string
-		providerVersion string
-		providerConfig  string
-		timeout         time.Duration
+		ledgerFlag    string
+		fromDrift     string
+		syncOverrides bool
+		timeout       time.Duration
 	)
 
 	cmd := &cobra.Command{
@@ -56,36 +52,19 @@ func newRenderCmd() *cobra.Command {
 				return &ExitCodeError{Code: 2, Err: errors.New("render: pass --from-drift <address> for one drifted resource, or --sync-overrides for every drifted resource in the stack")}
 			}
 
-			file, err := LoadConfigResolved(cmd.ErrOrStderr())
-			if err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("render: %w", err)}
-			}
-			at, ledger, closeLedger, cfg, err := openStack(cmd.Context(), cmd, ledgerFlag, "", file)
+			at, ledger, closeLedger, cfg, err := openStack(cmd.Context(), cmd, ledgerFlag, "")
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("render: %w", err)}
 			}
 			defer closeLedger()
-			stack, err := stackOf(ledger, at, cfg)
-			if err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("render: %w", err)}
-			}
-			applyProviderDefaults(cmd, &providerPath, &source, &providerVersion, cfg)
-			if err := applyProviderConfigDefault(cmd, &providerConfig, cfg); err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("render: %w", err)}
-			}
 
-			return runRenderOverrideGeneration(cmd, cmd.OutOrStdout(), cmp.Or(at.dir, "."), ledger, cfg, stack, fromDrift,
-				providerPath, source, providerVersion, providerConfig, timeout)
+			return runRenderOverrideGeneration(cmd, cmd.OutOrStdout(), cmp.Or(at.dir, "."), ledger, cfg, cfg.Stack, fromDrift, timeout)
 		},
 	}
 
 	addLedgerFlag(cmd, &ledgerFlag)
 	cmd.Flags().StringVar(&fromDrift, "from-drift", "", "generate a single override statement for one drifted resource's own address, in the calling stack's own SDK language (mutually exclusive with --sync-overrides)")
 	cmd.Flags().BoolVar(&syncOverrides, "sync-overrides", false, "walk the whole stack's drift and generate an override statement for every drifted resource, in the calling stack's own SDK language (mechanical, zero AI)")
-	cmd.Flags().StringVar(&providerPath, "provider", "", "path to the provider binary (mutually exclusive with --source)")
-	cmd.Flags().StringVar(&source, "source", "", "provider source address, e.g. hashicorp/aws (mutually exclusive with --provider; requires --provider-version)")
-	cmd.Flags().StringVar(&providerVersion, "provider-version", "", "explicit provider version to acquire (required with --source)")
-	cmd.Flags().StringVar(&providerConfig, "provider-config", "{}", "JSON object configuring the provider")
 	cmd.Flags().DurationVar(&timeout, "timeout", 60*time.Second, "overall timeout for the drift scan")
 	return cmd
 }
@@ -97,7 +76,6 @@ func runRenderOverrideGeneration(
 	ledger *core.Ledger,
 	cfg *Config,
 	stack, fromDrift string,
-	providerPath, source, providerVersion, providerConfig string,
 	timeout time.Duration,
 ) error {
 	fleet, err := ledger.Fleet(stack)
@@ -124,7 +102,7 @@ func runRenderOverrideGeneration(
 
 	ctx, cancel := context.WithTimeout(cmd.Context(), timeout)
 	defer cancel()
-	drifted, err := scanDrift(ctx, ledger, cfg, providerPath, source, providerVersion, providerConfig, fleet)
+	drifted, err := scanDrift(ctx, ledger, cfg, fleet)
 	if err != nil {
 		return &ExitCodeError{Code: 2, Err: fmt.Errorf("render: %w", err)}
 	}

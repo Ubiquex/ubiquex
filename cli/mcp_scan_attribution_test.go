@@ -52,12 +52,12 @@ func TestMCPScan_SaysWhoMadeTheDrift(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			l := &liveProviders{types: map[string][]string{"prod": {"fake_widget"}}, live: func(context.Context, string) (string, error) { return `{"id":"made-id","note":"changed"}`, nil }}
 			root, _ := serveLive(t, l)
-			writeConfig(t, root, "stack = \"payments\"\n\n[providers.prod]\nsource = \"ubiquex/"+tt.provider+"\"\n")
+			recordSettings(t, core.Open(root), "payments", with(core.SettingsProvider{Kind: core.ProviderUbx, Name: "prod", Source: "ubiquex/" + tt.provider, Version: "1.0.0"}))
 			adopt(t, root, paymentsAddr("fake_widget", "made"), `{"id":"made-id","note":"n"}`, `{"id":"made-id"}`)
 			asked := ""
 			orig := openAuditLog
 			t.Cleanup(func() { openAuditLog = orig })
-			openAuditLog = func(_ context.Context, source string, _ json.RawMessage, _ K8sAuditConfig) (core.EventLookup, core.AttributionBackend, func() error, error) {
+			openAuditLog = func(_ context.Context, source string, _ json.RawMessage, _ core.K8sAudit) (core.EventLookup, core.AttributionBackend, func() error, error) {
 				asked = source
 				return tt.log, core.AttributionBackend{DeliveryLag: tt.lag}, func() error { return nil }, tt.openErr
 			}
@@ -87,7 +87,7 @@ func TestMCPScan_SaysWhoMadeTheDrift(t *testing.T) {
 			}
 
 			// What keep records about it is told apart in the same way.
-			p, _, err := planReconcile(context.Background(), core.Open(root), &stackInCall{h.served.byName["payments"], h.served.byName["payments"].file.Config}, nil, &planReconcileInput{Address: "payments.fake_widget.made", Action: core.ReconcileKeep}, "keep it")
+			p, _, err := planReconcile(context.Background(), core.Open(root), inCall(t, h.served.byName["payments"]), nil, &planReconcileInput{Address: "payments.fake_widget.made", Action: core.ReconcileKeep}, "keep it")
 			if err != nil {
 				t.Fatal(err)
 			}

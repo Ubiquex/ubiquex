@@ -418,7 +418,7 @@ func shipping(g *applyGate, clock executor.Clock, args ...string) <-chan applyAn
 		root.SetOut(printed)
 		root.SetErr(printed)
 		root.SetIn(strings.NewReader(""))
-		root.SetArgs(append([]string{"ship", "--provider", g.providerPath(), "--ledger", g.root}, args...))
+		root.SetArgs(append([]string{"ship", "--ledger", g.root}, args...))
 		err := root.ExecuteContext(executor.WithClock(context.Background(), clock))
 		out <- applyAnswer{text: printed.String(), err: err}
 	}()
@@ -493,28 +493,6 @@ func TestShip_Limits(t *testing.T) {
 			t.Errorf("%v", a.err)
 		}
 	})
-}
-
-// TestSlowApply_AProviderThatDoesNotStart: a stack with one provider starts it
-// before anything else, and has 5 minutes for that too.
-func TestSlowApply_AProviderThatDoesNotStart(t *testing.T) {
-	clock := testclock.New()
-	fetching, stop := context.WithCancel(context.Background())
-	defer stop()
-	ctx := executor.WithClock(fetching, &movesAtOnce{clock})
-	_, _, err := newShipPool(ctx, &Config{}, newStackSecrets(&Config{}, envSecrets{}), nil, fakeProviderBinary, "", "", "{}")
-	if err == nil || !strings.HasPrefix(err.Error(), "nothing was applied: starting the provider, reading and planning took longer than 5 minutes") {
-		t.Errorf("%v", err)
-	}
-}
-
-// movesAtOnce lets the time of every limit pass as soon as it begins.
-type movesAtOnce struct{ *testclock.Clock }
-
-func (c *movesAtOnce) AfterFunc(d time.Duration, f func()) func() bool {
-	stop := c.Clock.AfterFunc(d, f)
-	c.Clock.Move(5 * time.Minute)
-	return stop
 }
 
 // TestLimits_TheTextsAreTrue: what the description and the help say, word for

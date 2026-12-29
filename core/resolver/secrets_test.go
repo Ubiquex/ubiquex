@@ -86,7 +86,7 @@ func TestResolve_SecretReferences(t *testing.T) {
 			t.Errorf("%s: repeats what is there: %v", c.name, err)
 		}
 	}
-	if _, err := resolveDB(t, `{"master_password":`+ref+`}`); !errors.Is(err, ErrSecretUndeclared) || !strings.Contains(err.Error(), "It declares none") {
+	if _, err := resolveDB(t, `{"master_password":`+ref+`}`); !errors.Is(err, ErrSecretUndeclared) || !strings.Contains(err.Error(), "The stack's settings name none") {
 		t.Errorf("nothing declared: %v", err)
 	}
 }

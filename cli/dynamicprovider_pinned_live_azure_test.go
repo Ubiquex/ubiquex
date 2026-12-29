@@ -1,6 +1,6 @@
 // UBI-193's own real, final proof for Azure, the sixth and last real
 // provider, mirroring dynamicprovider_pinned_live_google_test.go's own
-// proof exactly: a single [providers.azure] pin resolves ALL 604 real
+// proof exactly: a single provider azure pin resolves ALL 604 real
 // members of the group together, against the real, live
 // github.com/Ubiquex/ubx-schema-azure release, with zero schema_url
 // network at resolution time. Azure was the one real provider blocked
@@ -37,7 +37,7 @@ func azureSchemaCacheDir(t *testing.T) string {
 	return filepath.Join(home, ".ubx", "schemas", "ubiquex", "azure", "1.0.0")
 }
 
-// pinnedAzureParams is the real, ONLY [providers.azure] entry a real
+// pinnedAzureParams is the real, ONLY provider azure entry a real
 // stack needs -- source = "ubiquex/azure" resolves to
 // github.com/Ubiquex/ubx-schema-azure, version 1.0.0 is the real, live
 // GitHub Release cut by that repo's own publish.yml. No separate entry

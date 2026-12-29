@@ -46,7 +46,7 @@ func writeMirrorProvider(t *testing.T, mirrorDir, namespace, typ, version string
 // an unrelated config error.
 func TestSDKGen_StaleBuild_RefusesToRun(t *testing.T) {
 	dir := t.TempDir()
-	withConfigSearchDir(t, dir)
+	t.Chdir(dir)
 	writeConfig(t, dir, "") // config content is irrelevant -- staleness must be caught first
 
 	origVersion := Version
@@ -71,7 +71,7 @@ func TestSDKGen_StaleBuild_RefusesToRun(t *testing.T) {
 
 func TestSDKGen_NoProvidersDeclared_Errors(t *testing.T) {
 	dir := t.TempDir()
-	withConfigSearchDir(t, dir)
+	t.Chdir(dir)
 	writeConfig(t, dir, "") // no [thirdparty_providers] table at all
 
 	out, err := runUbx(t, nil, "sdk", "gen", "--out", filepath.Join(dir, "out"))
@@ -103,7 +103,7 @@ func TestSDKGen_MultipleLanguagesSameOut_DoNotCollide(t *testing.T) {
 	outDir := filepath.Join(dir, "generated")
 
 	writeMirrorProvider(t, mirrorDir, "fake", "widget", "0.1.0")
-	withConfigSearchDir(t, dir)
+	t.Chdir(dir)
 	writeConfig(t, dir, `
 [thirdparty_providers]
 "fake/widget" = "0.1.0"
@@ -154,7 +154,7 @@ func TestSDKGen_GeneratesBindingsFromRealSchema_ViaMirror(t *testing.T) {
 	outDir := filepath.Join(dir, "generated")
 
 	writeMirrorProvider(t, mirrorDir, "fake", "widget", "0.1.0")
-	withConfigSearchDir(t, dir)
+	t.Chdir(dir)
 	writeConfig(t, dir, `
 [thirdparty_providers]
 "fake/widget" = "0.1.0"
@@ -270,7 +270,7 @@ func TestSDKGen_GeneratesGoBindingsFromRealSchema_ViaMirror(t *testing.T) {
 	outDir := filepath.Join(dir, "generated")
 
 	writeMirrorProvider(t, mirrorDir, "fake", "widget", "0.1.0")
-	withConfigSearchDir(t, dir)
+	t.Chdir(dir)
 	writeConfig(t, dir, `
 [thirdparty_providers]
 "fake/widget" = "0.1.0"
@@ -390,7 +390,7 @@ func TestSDKGen_ExistingGoModDirective_PreservedNotOverwritten(t *testing.T) {
 	outDir := filepath.Join(dir, "generated")
 
 	writeMirrorProvider(t, mirrorDir, "fake", "widget", "0.1.0")
-	withConfigSearchDir(t, dir)
+	t.Chdir(dir)
 	writeConfig(t, dir, `
 [thirdparty_providers]
 "fake/widget" = "0.1.0"
@@ -439,7 +439,7 @@ func TestSDKGen_NoExistingGoMod_FallsBackToRuntimeGoVersion(t *testing.T) {
 	outDir := filepath.Join(dir, "generated")
 
 	writeMirrorProvider(t, mirrorDir, "fake", "widget", "0.1.0")
-	withConfigSearchDir(t, dir)
+	t.Chdir(dir)
 	writeConfig(t, dir, `
 [thirdparty_providers]
 "fake/widget" = "0.1.0"
@@ -474,7 +474,7 @@ func TestSDKGen_GeneratesPyBindingsFromRealSchema_ViaMirror(t *testing.T) {
 	outDir := filepath.Join(dir, "generated")
 
 	writeMirrorProvider(t, mirrorDir, "fake", "widget", "0.1.0")
-	withConfigSearchDir(t, dir)
+	t.Chdir(dir)
 	writeConfig(t, dir, `
 [thirdparty_providers]
 "fake/widget" = "0.1.0"
@@ -601,7 +601,7 @@ func TestSDKGen_GeneratesDataSourceBindingsFromRealSchema_ViaMirror(t *testing.T
 	outDir := filepath.Join(dir, "generated")
 
 	writeMirrorProvider(t, mirrorDir, "fake", "widget", "0.1.0")
-	withConfigSearchDir(t, dir)
+	t.Chdir(dir)
 	writeConfig(t, dir, `
 [thirdparty_providers]
 "fake/widget" = "0.1.0"
@@ -835,7 +835,7 @@ func TestSDKGen_DumpIR_WritesEnrichedIRJSONAndSkipsCodegen(t *testing.T) {
 	descDir := filepath.Join(dir, "descriptions")
 
 	writeMirrorProvider(t, mirrorDir, "fake", "widget", "0.1.0")
-	withConfigSearchDir(t, dir)
+	t.Chdir(dir)
 	writeConfig(t, dir, `
 [thirdparty_providers]
 "fake/widget" = "0.1.0"
@@ -952,7 +952,7 @@ func TestSDKGen_Only_RestrictsToNamedProvider(t *testing.T) {
 
 	writeMirrorProvider(t, mirrorDir, "fake", "widget", "0.1.0")
 	writeMirrorProvider(t, mirrorDir, "fake", "other", "0.1.0")
-	withConfigSearchDir(t, dir)
+	t.Chdir(dir)
 	writeConfig(t, dir, `
 [thirdparty_providers]
 "fake/widget" = "0.1.0"

@@ -157,7 +157,7 @@ func TestMCPApproval_PlanTheCLIMadeIsNotOffered(t *testing.T) {
 		t.Errorf("status %d\n%s", status, body)
 	}
 	made := h.plan(t, createWidget("c")).ProposalHash
-	ubx(t, "ship", made, "--yes", "--provider", fakeProviderBinary, "--ledger", h.root)
+	ubx(t, "ship", made, "--yes", "--ledger", h.root)
 	if status, body := getPage(t, h.pageOf(made)); status != http.StatusOK || !strings.Contains(body, "Approved: a change to payments") {
 		t.Errorf("a plan that ubx ship accepted: status %d\n%s", status, body)
 	}
@@ -324,7 +324,7 @@ func TestMCPPlan_DropsPlansTheLedgerHasMovedPast(t *testing.T) {
 	}
 
 	// The CLI moves the ledger as well.
-	ubx(t, "ship", c.ProposalHash, "--yes", "--provider", fakeProviderBinary, "--ledger", h.root)
+	ubx(t, "ship", c.ProposalHash, "--yes", "--ledger", h.root)
 	d := h.plan(t, createWidget("d"))
 	held(d.ProposalHash)
 }

@@ -161,11 +161,7 @@ func TestCross_DottedKey(t *testing.T) {
 	h := vaultStack(t)
 	vaultApplied(t, h, change("add b", vault("create", obj{"tags": obj{"x.y": "of x.y", "x": "of x"}})))
 	root := t.TempDir()
-	config, err := os.ReadFile(filepath.Join(h.root, ".ubx", "config"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeConfig(t, root, strings.Replace(string(config), `"payments"`, `"other"`, 1))
+	withSettings(t, root, "other")
 	both := newChangeHarnessForRoots(t, root, h.root)
 	plan := func(path string) string {
 		return toolTextContent(t, callTool(t, both.session, "plan", planArgs("other", change("read it", obj{"type": "fake_vault", "name": "reader", "op": "create",
@@ -187,7 +183,6 @@ func TestDrift_DottedKey(t *testing.T) {
 	for _, propose := range []string{"adopt", "revert"} {
 		t.Run(propose, func(t *testing.T) {
 			h := vaultStack(t)
-			withConfigSearchDir(t, h.root)
 			vaultApplied(t, h, change("add b", vault("create", obj{"tags": was})))
 			setInAPI(t, "tags", now)
 			got := scanned(t, h)
@@ -204,7 +199,7 @@ func TestDrift_DottedKey(t *testing.T) {
 			}
 			id, want := accepted(t, h, p), now
 			if propose == "revert" {
-				ubx(t, "ship", id, "--provider", fakeProviderBinary, "--yes", "--ledger", h.root)
+				ubx(t, "ship", id, "--yes", "--ledger", h.root)
 				want = was
 			}
 			if got := asHeld(t, inAPI(t)["tags"]); got != asHeld(t, want) {

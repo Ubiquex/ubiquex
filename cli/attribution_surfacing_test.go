@@ -34,8 +34,9 @@ func TestScan_Card_SurfacesUnattributedReason(t *testing.T) {
 	// Deliberately WITHOUT --no-attribution -- this is the path that
 	// tries (and, given the blanked credentials above, fails) real
 	// CloudTrail attribution.
+	withSettings(t, ledgerDir, "payments")
 	out, err := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary, "--type", "fake_widget", "--name", "widget-attr-card",
+		"--type", "fake_widget", "--name", "widget-attr-card",
 		"--lookup", `{"name":"widget-attr-card","tags":{"env":"staging"}}`, "--propose", "adopt",
 		"--ledger", ledgerDir,
 	)
@@ -64,8 +65,9 @@ func TestWhy_SurfacesUnattributedReason(t *testing.T) {
 	adoptViaCLI(t, ledgerDir, "payments", "fake_widget", "widget-attr-blame", `{"name":"widget-attr-blame","tags":{"env":"prod"}}`, env)
 
 	driftPath := filepath.Join(ledgerDir, "drift.json")
+	withSettings(t, ledgerDir, "payments")
 	scanOut, err := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary, "--type", "fake_widget", "--name", "widget-attr-blame",
+		"--type", "fake_widget", "--name", "widget-attr-blame",
 		"--lookup", `{"name":"widget-attr-blame","tags":{"env":"staging"}}`, "--propose", "adopt",
 		"--ledger", ledgerDir, "--out", driftPath,
 	)
@@ -103,8 +105,9 @@ func TestShip_WarnsBeforeAcceptingRecentUnattributedAdopt(t *testing.T) {
 
 	// No --out here -- scan --propose saves straight to the plan store,
 	// exactly the path `ubx ship`'s own inline accept consumes.
+	withSettings(t, ledgerDir, "payments")
 	scanOut, err := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary, "--type", "fake_widget", "--name", "widget-attr-warn",
+		"--type", "fake_widget", "--name", "widget-attr-warn",
 		"--lookup", `{"name":"widget-attr-warn","tags":{"env":"staging"}}`, "--propose", "adopt",
 		"--ledger", ledgerDir,
 	)

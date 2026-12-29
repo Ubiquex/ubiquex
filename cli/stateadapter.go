@@ -74,7 +74,7 @@ func (a stateReaderAdapter) Configure(ctx context.Context, providerSchema any, c
 	if !ok {
 		return fmt.Errorf("stateReaderAdapter: unexpected provider schema type %T", providerSchema)
 	}
-	if a.stack != nil && a.stack.recorded {
+	if a.stack != nil {
 		var err error
 		if config, err = a.withSecrets(ctx, ps.Block, config); err != nil {
 			return a.secrets.Clean(err)
@@ -352,19 +352,10 @@ func (a stateReaderAdapter) PlanResourceChange(ctx context.Context, resourceSche
 	return plannedState, plannedPrivate, nil
 }
 
-// newStateReader wraps a provider.Provider as a core.StateReader. salt is
-// the ledger directory's redaction salt (core.Ledger.Salt); source is the
-// provider's registry source (e.g. "hashicorp/aws"), empty for a raw
-// --provider path -- see stateReaderAdapter's own doc comment. secrets are the
-// ones that the stack declares.
-func newStateReader(p provider.Provider, salt []byte, source string, secrets *stackSecrets) core.StateReader {
-	return newAdapter(p, salt, source, secrets)
-}
-
-// newApplier wraps a provider.Provider as an executor.Applier (UBI-26) --
-// the same stateReaderAdapter newStateReader builds, since it now
-// implements ApplyResourceChange too. Returned as executor.Applier so
-// ship.go's own call site never needs to know the concrete adapter type.
+// newApplier wraps a provider.Provider as an executor.Applier, which is a
+// core.StateReader too. salt is the ledger's redaction salt (core.Ledger.Salt),
+// source is the name that the ledger has for the provider, and secrets are the
+// stack's.
 func newApplier(p provider.Provider, salt []byte, source string, secrets *stackSecrets) executor.Applier {
 	return newAdapter(p, salt, source, secrets)
 }

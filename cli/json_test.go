@@ -12,8 +12,8 @@ import (
 // line before or after the JSON document would break this).
 func TestScan_JSON_New(t *testing.T) {
 	ledgerDir := t.TempDir()
+	withSettings(t, ledgerDir, "payments")
 	out, err := runUbx(t, []string{"FAKEPROVIDER_MODE=ok-v6"}, "scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_widget",
 		"--name", "widget-json-new",
 		"--lookup", `{"name":"widget-json-new"}`,
@@ -45,8 +45,8 @@ func TestScan_JSON_Unchanged(t *testing.T) {
 	ledgerDir := t.TempDir()
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 	adoptPath := filepath.Join(t.TempDir(), "adopt.json")
+	withSettings(t, ledgerDir, "payments")
 	if _, err := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_widget",
 		"--name", "widget-json-clean",
 		"--lookup", `{"name":"widget-json-clean"}`,
@@ -60,7 +60,6 @@ func TestScan_JSON_Unchanged(t *testing.T) {
 	}
 
 	out, err := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_widget",
 		"--name", "widget-json-clean",
 		"--lookup", `{"name":"widget-json-clean"}`,

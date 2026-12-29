@@ -79,15 +79,16 @@ func TestPlan_SDKProgram_CanBeReplannedAfterShipping(t *testing.T) {
 	ledgerDir := t.TempDir()
 	entry := writeReshipStack(t, dir, "queue")
 
+	withSettings(t, ledgerDir, "payments")
 	planOut, err := runUbx(t, env, "plan", "--from-code", entry,
-		"--provider", fakeProviderBinary, "--ledger", ledgerDir, "--timeout", "60s")
+		"--ledger", ledgerDir, "--timeout", "60s")
 	if err != nil {
 		t.Fatalf("ubx plan (first): %v\noutput: %s", err, planOut)
 	}
 	hash := mustExtractPlanHash(t, ledgerDir, planOut)
 
 	shipOut, err := runUbx(t, env, "ship", hash,
-		"--provider", fakeProviderBinary, "--ledger", ledgerDir, "--yes")
+		"--ledger", ledgerDir, "--yes")
 	if err != nil {
 		t.Fatalf("ubx ship: %v\noutput: %s", err, shipOut)
 	}
@@ -97,7 +98,7 @@ func TestPlan_SDKProgram_CanBeReplannedAfterShipping(t *testing.T) {
 
 	// The same program, unchanged. This is what used to be refused.
 	replanOut, err := runUbx(t, env, "plan", "--from-code", entry,
-		"--provider", fakeProviderBinary, "--ledger", ledgerDir, "--timeout", "60s")
+		"--ledger", ledgerDir, "--timeout", "60s")
 	if err != nil {
 		t.Fatalf("re-planning an unchanged SDK program after shipping it: %v\noutput: %s", err, replanOut)
 	}
@@ -125,14 +126,15 @@ func TestPlan_SDKProgram_PartiallyShippedStackCompletes(t *testing.T) {
 
 	// The first resource ships, standing in for the DLQ that made it.
 	first := writeReshipStack(t, dir, "dlq")
+	withSettings(t, ledgerDir, "payments")
 	planOut, err := runUbx(t, env, "plan", "--from-code", first,
-		"--provider", fakeProviderBinary, "--ledger", ledgerDir, "--timeout", "60s")
+		"--ledger", ledgerDir, "--timeout", "60s")
 	if err != nil {
 		t.Fatalf("ubx plan (dlq): %v\noutput: %s", err, planOut)
 	}
 	hash := mustExtractPlanHash(t, ledgerDir, planOut)
 	if shipOut, err := runUbx(t, env, "ship", hash,
-		"--provider", fakeProviderBinary, "--ledger", ledgerDir, "--yes"); err != nil {
+		"--ledger", ledgerDir, "--yes"); err != nil {
 		t.Fatalf("ubx ship (dlq): %v\noutput: %s", err, shipOut)
 	}
 
@@ -140,7 +142,7 @@ func TestPlan_SDKProgram_PartiallyShippedStackCompletes(t *testing.T) {
 	// The author changed nothing about the DLQ and has no op to change.
 	both := writeReshipStack(t, dir, "dlq", "queue")
 	replanOut, err := runUbx(t, env, "plan", "--from-code", both,
-		"--provider", fakeProviderBinary, "--ledger", ledgerDir, "--timeout", "60s")
+		"--ledger", ledgerDir, "--timeout", "60s")
 	if err != nil {
 		t.Fatalf("completing a partially shipped stack from its own program: %v\noutput: %s", err, replanOut)
 	}
@@ -165,14 +167,15 @@ func TestPlan_HandWrittenIntent_KeepsTheExplicitOpCheck(t *testing.T) {
 	ledgerDir := t.TempDir()
 	entry := writeReshipStack(t, dir, "queue")
 
+	withSettings(t, ledgerDir, "payments")
 	planOut, err := runUbx(t, env, "plan", "--from-code", entry,
-		"--provider", fakeProviderBinary, "--ledger", ledgerDir, "--timeout", "60s")
+		"--ledger", ledgerDir, "--timeout", "60s")
 	if err != nil {
 		t.Fatalf("ubx plan: %v\noutput: %s", err, planOut)
 	}
 	hash := mustExtractPlanHash(t, ledgerDir, planOut)
 	if shipOut, err := runUbx(t, env, "ship", hash,
-		"--provider", fakeProviderBinary, "--ledger", ledgerDir, "--yes"); err != nil {
+		"--ledger", ledgerDir, "--yes"); err != nil {
 		t.Fatalf("ubx ship: %v\noutput: %s", err, shipOut)
 	}
 
@@ -189,7 +192,7 @@ func TestPlan_HandWrittenIntent_KeepsTheExplicitOpCheck(t *testing.T) {
 	})
 
 	out, err := runUbx(t, env, "plan", intentPath,
-		"--provider", fakeProviderBinary, "--ledger", ledgerDir)
+		"--ledger", ledgerDir)
 	if err == nil {
 		t.Fatalf("a hand-written op create against an existing address was accepted:\n%s", out)
 	}
@@ -211,8 +214,9 @@ func TestPlan_SDKProgram_ReceiptSaysOmittedAttributesArePreserved(t *testing.T) 
 	ledgerDir := t.TempDir()
 	entry := writeReshipStack(t, dir, "queue")
 
+	withSettings(t, ledgerDir, "payments")
 	planOut, err := runUbx(t, env, "plan", "--from-code", entry,
-		"--provider", fakeProviderBinary, "--ledger", ledgerDir, "--timeout", "60s")
+		"--ledger", ledgerDir, "--timeout", "60s")
 	if err != nil {
 		t.Fatalf("ubx plan: %v\noutput: %s", err, planOut)
 	}
@@ -224,7 +228,7 @@ func TestPlan_SDKProgram_ReceiptSaysOmittedAttributesArePreserved(t *testing.T) 
 
 	hash := mustExtractPlanHash(t, ledgerDir, planOut)
 	if shipOut, err := runUbx(t, env, "ship", hash,
-		"--provider", fakeProviderBinary, "--ledger", ledgerDir, "--yes"); err != nil {
+		"--ledger", ledgerDir, "--yes"); err != nil {
 		t.Fatalf("ubx ship: %v\noutput: %s", err, shipOut)
 	}
 
@@ -234,7 +238,7 @@ func TestPlan_SDKProgram_ReceiptSaysOmittedAttributesArePreserved(t *testing.T) 
 	// would have nothing to attach to.
 	changed := writeReshipStackWithValue(t, dir, "changed", "queue")
 	replanOut, err := runUbx(t, env, "plan", "--from-code", changed,
-		"--provider", fakeProviderBinary, "--ledger", ledgerDir, "--timeout", "60s")
+		"--ledger", ledgerDir, "--timeout", "60s")
 	if err != nil {
 		t.Fatalf("ubx plan (re-plan): %v\noutput: %s", err, replanOut)
 	}
@@ -256,14 +260,15 @@ func TestPlan_HandWrittenIntent_HasNoPreservedNote(t *testing.T) {
 	ledgerDir := t.TempDir()
 	entry := writeReshipStack(t, dir, "queue")
 
+	withSettings(t, ledgerDir, "payments")
 	planOut, err := runUbx(t, env, "plan", "--from-code", entry,
-		"--provider", fakeProviderBinary, "--ledger", ledgerDir, "--timeout", "60s")
+		"--ledger", ledgerDir, "--timeout", "60s")
 	if err != nil {
 		t.Fatalf("ubx plan: %v\noutput: %s", err, planOut)
 	}
 	hash := mustExtractPlanHash(t, ledgerDir, planOut)
 	if shipOut, err := runUbx(t, env, "ship", hash,
-		"--provider", fakeProviderBinary, "--ledger", ledgerDir, "--yes"); err != nil {
+		"--ledger", ledgerDir, "--yes"); err != nil {
 		t.Fatalf("ubx ship: %v\noutput: %s", err, shipOut)
 	}
 
@@ -280,7 +285,7 @@ func TestPlan_HandWrittenIntent_HasNoPreservedNote(t *testing.T) {
 	})
 
 	out, err := runUbx(t, env, "plan", intentPath,
-		"--provider", fakeProviderBinary, "--ledger", ledgerDir)
+		"--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx plan (hand-written modify): %v\noutput: %s", err, out)
 	}

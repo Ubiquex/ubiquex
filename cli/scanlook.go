@@ -22,12 +22,11 @@ import (
 // (core.Ledger.LearnSensitive).
 
 type scanLook struct {
-	stack          string
-	cfg            *Config // with the provider that the flags name
-	providerConfig string
-	timeout        time.Duration
-	noAttribution  bool
-	json           bool
+	stack         string
+	cfg           *Config
+	timeout       time.Duration
+	noAttribution bool
+	json          bool
 
 	one    core.Address // the zero value for the whole stack
 	lookup json.RawMessage
@@ -116,9 +115,7 @@ func (l scanLook) report(ctx context.Context, ledger *core.Ledger) (report *scan
 	if err != nil {
 		return nil, false, err
 	}
-	limited, cancel := context.WithTimeout(ctx, l.timeout)
-	defer cancel()
-	readers, err := commandReaders(limited, l.cfg, salt, newStackSecrets(l.cfg, envSecrets{}), l.providerConfig)
+	readers, err := newStackReaders(l.cfg, salt, newStackSecrets(l.cfg, envSecrets{}))
 	if err != nil {
 		return nil, false, err
 	}

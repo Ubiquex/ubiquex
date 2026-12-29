@@ -27,7 +27,7 @@ type fakeApplierStub struct{ executor.Applier }
 // times a real launch would have happened, not just the end state.
 func newTestPool(t *testing.T, versions map[string]string, configs map[string]map[string]any) (*providerPool, *[]string) {
 	t.Helper()
-	pp, err := newProviderPool(nil, noSecrets(), versions, nil, configs)
+	pp, err := newProviderPool(nil, noSecrets(), &Config{ThirdpartyProviders: versions, ProviderConfigs: configs})
 	if err != nil {
 		t.Fatalf("newProviderPool: %v", err)
 	}
@@ -41,7 +41,7 @@ func newTestPool(t *testing.T, versions map[string]string, configs map[string]ma
 
 // TestResolveProviderPrecedence_ProvidersWinsOverThirdparty is this
 // session's own explicit deliverable: both namespaces declare "aws" --
-// [providers.aws] (ubx's own) and [thirdparty_providers] with
+// provider aws (ubx's own) and a Terraform provider with
 // "hashicorp/aws" (whose own real short key is "aws", providerShortName's
 // identical derivation) -- and the resolved entry must be the DYNAMIC
 // one, never the thirdparty one.
@@ -61,16 +61,16 @@ func TestResolveProviderPrecedence_ProvidersWinsOverThirdparty(t *testing.T) {
 		t.Fatalf("resolved[aws] missing entirely, want a real entry")
 	}
 	if !got.Dynamic {
-		t.Fatalf("resolved[aws] = %+v, want Dynamic=true ([providers] must win over [thirdparty_providers])", got)
+		t.Fatalf("resolved[aws] = %+v, want Dynamic=true (ubx's own must win over a Terraform provider)", got)
 	}
 	if got.Params["schema_source"] != "cloudformation" {
-		t.Fatalf("resolved[aws].Params = %+v, want schema_source=cloudformation from [providers.aws]", got.Params)
+		t.Fatalf("resolved[aws].Params = %+v, want schema_source=cloudformation from provider aws", got.Params)
 	}
 }
 
 // TestResolveProviderPrecedence_ThirdpartyUsedWhenNoProvidersEntry proves
-// the other half of the rule: [thirdparty_providers.aws] (via
-// "hashicorp/aws") is used when [providers.aws] does not exist at all.
+// the other half of the rule: a Terraform provider of type aws (via
+// "hashicorp/aws") is used when provider aws does not exist at all.
 func TestResolveProviderPrecedence_ThirdpartyUsedWhenNoProvidersEntry(t *testing.T) {
 	cfg := &Config{
 		ThirdpartyProviders: map[string]string{
@@ -84,7 +84,7 @@ func TestResolveProviderPrecedence_ThirdpartyUsedWhenNoProvidersEntry(t *testing
 		t.Fatalf("resolved[aws] missing, want the real thirdparty entry")
 	}
 	if got.Dynamic {
-		t.Fatalf("resolved[aws] = %+v, want Dynamic=false (no [providers.aws] declared)", got)
+		t.Fatalf("resolved[aws] = %+v, want Dynamic=false (no provider aws declared)", got)
 	}
 	if got.Source != "hashicorp/aws" || got.Version != "6.60.0" {
 		t.Fatalf("resolved[aws] = %+v, want Source=hashicorp/aws Version=6.60.0", got)
@@ -116,11 +116,11 @@ func TestResolveProviderPrecedence_IndependentKeysBothSurvive(t *testing.T) {
 }
 
 // TestProviderPool_DynamicRouting_LaunchesViaDynamicLaunch proves Get
-// routes a key declared in [providers] through the dynamic launch path,
-// never the thirdparty one -- the real mechanism a [providers.aws] entry
+// routes a key declared in ubx's own through the dynamic launch path,
+// never the thirdparty one -- the real mechanism a provider aws entry
 // depends on to actually run infrastructure.
 func TestProviderPool_DynamicRouting_LaunchesViaDynamicLaunch(t *testing.T) {
-	pool, err := newProviderPool(nil, noSecrets(), nil, map[string]map[string]any{"aws": {"schema_source": "cloudformation"}}, nil)
+	pool, err := newProviderPool(nil, noSecrets(), &Config{Providers: map[string]map[string]any{"aws": {"schema_source": "cloudformation"}}})
 	if err != nil {
 		t.Fatalf("newProviderPool: %v", err)
 	}
@@ -149,7 +149,7 @@ func TestProviderPool_DynamicRouting_LaunchesViaDynamicLaunch(t *testing.T) {
 		t.Fatalf("dynamicLaunch called %d times, want exactly 1 (lazy, cached)", len(dynamicLaunches))
 	}
 	if len(thirdpartyLaunches) != 0 {
-		t.Fatalf("thirdparty launch called %d times, want 0 -- a [providers] key must never route through the real registry path", len(thirdpartyLaunches))
+		t.Fatalf("thirdparty launch called %d times, want 0 -- a ubx's own key must never route through the real registry path", len(thirdpartyLaunches))
 	}
 }
 
@@ -212,7 +212,7 @@ func TestProviderPool_MissingConfigDefaultsToEmptyObject(t *testing.T) {
 		t.Fatalf("Get: %v", err)
 	}
 	if string(config) != "{}" {
-		t.Fatalf("config = %s, want {} (a declared source with no [provider_configs] entry) -- the same default --provider-config already uses", config)
+		t.Fatalf("config = %s, want {} for a provider without a config", config)
 	}
 }
 
@@ -229,8 +229,8 @@ func TestProviderPool_UndeclaredSource_Refused(t *testing.T) {
 
 // TestProviderPool_VersionMismatch_Refused proves ubiquex-knowledge/records/retired/architecture.md's
 // own "explicit pins only" rule holds at ship time, not just at resolve
-// time: a proposal recorded against a version this stack's config no
-// longer pins is refused, never silently launched against whatever IS
+// time: a proposal recorded against a version this stack's settings no
+// longer have is refused, never silently launched against whatever IS
 // currently pinned -- the proposal was approved against a specific version,
 // and executing a different one than what was reviewed is exactly the
 // kind of silent drift this project exists to catch.
@@ -260,7 +260,7 @@ func TestProviderPool_VersionEmpty_UsesPinned(t *testing.T) {
 }
 
 func TestProviderPool_LaunchFailure_Propagates(t *testing.T) {
-	pool, err := newProviderPool(nil, noSecrets(), map[string]string{"hashicorp/aws": "6.60.0"}, nil, nil)
+	pool, err := newProviderPool(nil, noSecrets(), &Config{ThirdpartyProviders: map[string]string{"hashicorp/aws": "6.60.0"}})
 	if err != nil {
 		t.Fatalf("newProviderPool: %v", err)
 	}

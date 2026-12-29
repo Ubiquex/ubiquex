@@ -11,7 +11,7 @@ import (
 
 // runScanFleet is UBI-49 residual round 1's "fleet-scoped --propose":
 // `ubx scan --propose <mode>` (without --propose it is scanLook, UBI-375)
-// with a stack resolved (by flag or config)
+// with a stack resolved
 // but no --type/--name walks every address the stack's own ledger already
 // tracks (core.Ledger.Fleet,
 // ubiquex-knowledge/records/retired/architecture.md — Fleet status) instead of demanding a
@@ -24,7 +24,7 @@ import (
 // the caller before ever reaching here) -- a fleet walk's own output is N
 // independent cards, not one document.
 
-func runScanFleet(ctx context.Context, out io.Writer, st *styler, ledger *core.Ledger, at ledgerPlace, stack, propose string, noAttribution bool, cfg *Config, providerPath, source, providerVersion, providerConfig string) error {
+func runScanFleet(ctx context.Context, out io.Writer, st *styler, ledger *core.Ledger, at ledgerPlace, stack, propose string, noAttribution bool, cfg *Config) error {
 	fleet, err := ledger.Fleet(stack)
 	if err != nil {
 		return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan stack %s: %w", stack, err)}
@@ -44,7 +44,7 @@ func runScanFleet(ctx context.Context, out io.Writer, st *styler, ledger *core.L
 		unreadableCount++
 		fmt.Fprintf(out, "unreadable: %s: %s\n", addr, reason)
 	}
-	readers, err := commandReaders(ctx, withProviderFlags(cfg, providerPath, source, providerVersion), salt, newStackSecrets(cfg, envSecrets{}), providerConfig)
+	readers, err := newStackReaders(cfg, salt, newStackSecrets(cfg, envSecrets{}))
 	if err != nil {
 		return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan stack %s: %w", stack, err)}
 	}
@@ -117,7 +117,7 @@ func runScanFleet(ctx context.Context, out io.Writer, st *styler, ledger *core.L
 // concerns their own caller (newScanCmd's RunE) still handles alone --
 // jsonOut short-circuits before ever rendering a card at all, and --out
 // only ever makes sense for a single generated proposal.
-func generateProposeSaveAndRender(ctx context.Context, out io.Writer, st *styler, ledger *core.Ledger, at ledgerPlace, stack string, addr core.Address, res *core.ScanResult, propose string, noAttribution bool, k8sAudit K8sAuditConfig, providerConfig json.RawMessage, source string) ([]string, *core.Proposal, error) {
+func generateProposeSaveAndRender(ctx context.Context, out io.Writer, st *styler, ledger *core.Ledger, at ledgerPlace, stack string, addr core.Address, res *core.ScanResult, propose string, noAttribution bool, k8sAudit core.K8sAudit, providerConfig json.RawMessage, source string) ([]string, *core.Proposal, error) {
 	var proposals []*core.Proposal
 	switch {
 	case res.Outcome == core.ScanNew:

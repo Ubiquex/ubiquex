@@ -48,8 +48,8 @@ func TestScan_RedactsSensitiveAttribute_AdoptionAndDriftBothDirections(t *testin
 
 	adoptEnv := append(append([]string{}, sensitiveEnv...), "FAKEPROVIDER_MUTATE_ATTR=api_key", "FAKEPROVIDER_MUTATE_VALUE="+secretV1)
 	adoptPath := filepath.Join(ledgerDir, "adopt.json")
+	withSettings(t, ledgerDir, "payments")
 	scanOut, err := runUbx(t, adoptEnv, "scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_secret_resource",
 		"--name", "widget1",
 		"--lookup", `{"id":"widget1"}`,
@@ -71,7 +71,6 @@ func TestScan_RedactsSensitiveAttribute_AdoptionAndDriftBothDirections(t *testin
 	// Re-scanning against the exact same (unchanged) secret must report no
 	// drift -- redaction must not make every scan look like a change.
 	scanOut2, err := runUbx(t, adoptEnv, "scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_secret_resource",
 		"--name", "widget1",
 		"--lookup", `{"id":"widget1"}`,
@@ -88,7 +87,6 @@ func TestScan_RedactsSensitiveAttribute_AdoptionAndDriftBothDirections(t *testin
 	driftEnv := append(append([]string{}, sensitiveEnv...), "FAKEPROVIDER_MUTATE_ATTR=api_key", "FAKEPROVIDER_MUTATE_VALUE="+secretV2)
 	driftPath := filepath.Join(ledgerDir, "drift.json")
 	scanOut3, err := runUbx(t, driftEnv, "scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_secret_resource",
 		"--name", "widget1",
 		"--lookup", `{"id":"widget1"}`,
@@ -178,8 +176,9 @@ func TestScanAll_SummaryReportsRedactionCount(t *testing.T) {
 	ledgerDir := t.TempDir()
 	env := append(append([]string{}, sensitiveEnv...), "FAKEPROVIDER_MUTATE_ATTR=api_key", "FAKEPROVIDER_MUTATE_VALUE=onboarded-secret")
 
+	withSettings(t, ledgerDir, "payments")
 	out, err := runUbx(t, env, "scan", "--all", "--tfstate", statePath,
-		"--provider", fakeProviderBinary, "--ledger", ledgerDir)
+		"--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx scan --all: %v\noutput: %s", err, out)
 	}

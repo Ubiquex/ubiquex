@@ -39,7 +39,7 @@ func TestMCPApply_ValueThatCannotBeSent(t *testing.T) {
 	if out.Outcome != outcomeRefused || strings.Contains(out.Note, "may exist") {
 		t.Errorf("outcome %s, note %q", out.Outcome, out.Note)
 	}
-	if printed, err := runUbx(t, nil, "ship", hash, "--provider", fakeProviderBinary, "--ledger", h.root); err == nil || strings.Contains(printed, "may exist") {
+	if printed, err := runUbx(t, nil, "ship", hash, "--ledger", h.root); err == nil || strings.Contains(printed, "may exist") {
 		t.Errorf("ubx ship: %v\n%s", err, printed)
 	}
 }
@@ -136,7 +136,7 @@ func TestShip_UnknownCreateAsksAPerson(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			g, hash := afterInterruptedCreate(t)
 			withTerminal(t, tt.terminal)
-			args := append([]string{"ship", hash, "--provider", g.providerPath(), "--ledger", g.root}, tt.args...)
+			args := append([]string{"ship", hash, "--ledger", g.root}, tt.args...)
 			var printed string
 			var err error
 			if tt.terminal {
@@ -162,7 +162,7 @@ func TestShip_UnknownCreateAsksAPerson(t *testing.T) {
 func TestMCPApply_AdoptedAfterUnknownCreate(t *testing.T) {
 	g, hash := afterInterruptedCreate(t)
 	found := filepath.Join(t.TempDir(), "found.json")
-	if printed, err := runUbx(t, nil, "scan", "--provider", fakeProviderBinary, "--type", "fake_widget", "--name", "b",
+	if printed, err := runUbx(t, nil, "scan", "--type", "fake_widget", "--name", "b",
 		"--lookup", `{"id":"fake-id","name":"widget-b"}`, "--ledger", g.root, "--out", found); !strings.Contains(printed, "New resource found") {
 		t.Fatalf("ubx scan: %v\n%s", err, printed)
 	}
@@ -177,7 +177,7 @@ func (g *applyGate) refusedNow(t *testing.T, id string, wants ...string) {
 	t.Helper()
 	g.resetLaunches(t)
 	saysAll(t, "apply", callToolError(t, g.session, "apply", map[string]any{"stack": "payments", "proposal_hash": id}), wants)
-	_, err := runUbx(t, nil, "ship", id, "--confirm-create-again", widgetBAddr, "--provider", g.providerPath(), "--ledger", g.root)
+	_, err := runUbx(t, nil, "ship", id, "--confirm-create-again", widgetBAddr, "--ledger", g.root)
 	if exitCode(err) != 1 {
 		t.Errorf("ubx ship: %v", err)
 	}

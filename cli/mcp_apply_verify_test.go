@@ -42,11 +42,7 @@ func newApplyGate(t *testing.T) *applyGate {
 	if err := os.WriteFile(wrapper, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	writeConfig(t, root, `stack = "payments"
-
-[provider]
-path = "`+wrapper+`"
-`)
+	runInstead(t, wrapper)
 	return &applyGate{changeHarness: newChangeHarnessFor(t, root, addr), launchLog: launchLog}
 }
 

@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -9,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ubiquex/ubiquex/provider"
+	"github.com/ubiquex/ubiquex/core"
 )
 
 // attributionAWSProviderVersion is pinned, not "latest" (see
@@ -30,19 +29,12 @@ func requireAttributionLive(t *testing.T) {
 	}
 }
 
-func realAWSProviderPathForAttribution(t *testing.T) string {
+// withLiveAWS gives the ledger in dir settings with the AWS provider.
+func withLiveAWS(t *testing.T, dir string) {
 	t.Helper()
-	src, err := provider.ParseSource("hashicorp/aws")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
-	defer cancel()
-	res, err := provider.Acquire(ctx, src, attributionAWSProviderVersion)
-	if err != nil {
-		t.Fatalf("acquire real aws provider: %v", err)
-	}
-	return res.Path
+	aws := terraform("hashicorp/aws", attributionAWSProviderVersion)
+	aws.Config = core.ProviderSettings{"region": "us-east-1"}
+	recordSettings(t, core.Open(dir), "conformance", with(aws))
 }
 
 func runAWSForAttribution(t *testing.T, args ...string) {
@@ -65,7 +57,6 @@ func runAWSForAttribution(t *testing.T, args ...string) {
 // other test in this codebase that touches the real AWS account.
 func TestScan_AttributesRealDrift_LiveCloudTrail(t *testing.T) {
 	requireAttributionLive(t)
-	providerPath := realAWSProviderPathForAttribution(t)
 
 	identity, err := exec.Command("aws", "sts", "get-caller-identity", "--query", "Arn", "--output", "text").Output()
 	if err != nil {
@@ -75,16 +66,15 @@ func TestScan_AttributesRealDrift_LiveCloudTrail(t *testing.T) {
 
 	const bucket = "ubx-states"
 	ledgerDir := t.TempDir()
+	withLiveAWS(t, ledgerDir)
 
 	// Adopt first (scan reports "new" the first time, same as every other
 	// real-account test in this codebase) so the second scan has a prior
 	// ledger observation to diff against and bound the correlation window.
 	adoptOut, err := runUbx(t, nil, "scan",
-		"--provider", providerPath,
 		"--type", "aws_s3_bucket",
 		"--name", bucket,
 		"--lookup", `{"id":"ubx-states","bucket":"ubx-states"}`,
-		"--provider-config", `{"region":"us-east-1"}`,
 		"--ledger", ledgerDir,
 		"--out", filepath.Join(ledgerDir, "adopt.json"),
 	)
@@ -100,11 +90,9 @@ func TestScan_AttributesRealDrift_LiveCloudTrail(t *testing.T) {
 	driftPath := filepath.Join(ledgerDir, "drift.json")
 	scanDrift := func() string {
 		out, err := runUbx(t, nil, "scan",
-			"--provider", providerPath,
 			"--type", "aws_s3_bucket",
 			"--name", bucket,
 			"--lookup", `{"id":"ubx-states","bucket":"ubx-states"}`,
-			"--provider-config", `{"region":"us-east-1"}`,
 			"--ledger", ledgerDir,
 			"--out", driftPath,
 		)
@@ -193,18 +181,13 @@ func TestScan_AttributesRealDrift_LiveGCPAudit(t *testing.T) {
 	ledgerDir := t.TempDir()
 	lookup := `{"id":"projects/personal-273114/topics/` + topic + `","name":"` + topic + `"}`
 
-	// --source is required here (not --provider, a raw binary path, the
-	// way some other tests in this file use) -- attribution's own backend
-	// dispatch (cli/attribution.go's newAttributionBackend) keys off
-	// ScanRequest.ProviderSource, itself populated from --source, so ubx
-	// needs to know this scan is GCP to pick audit/gcp/ over cloudtrail/.
+	google := terraform("hashicorp/google", attributionGCPProviderVersion)
+	google.Config = core.ProviderSettings{"project": "personal-273114"}
+	recordSettings(t, core.Open(ledgerDir), "conformance", with(google))
 	adoptOut, err := runUbx(t, nil, "scan",
-		"--source", "hashicorp/google",
-		"--provider-version", attributionGCPProviderVersion,
 		"--type", "google_pubsub_topic",
 		"--name", topic,
 		"--lookup", lookup,
-		"--provider-config", `{"project":"personal-273114"}`,
 		"--ledger", ledgerDir,
 		"--out", filepath.Join(ledgerDir, "adopt.json"),
 	)
@@ -218,12 +201,9 @@ func TestScan_AttributesRealDrift_LiveGCPAudit(t *testing.T) {
 	driftPath := filepath.Join(ledgerDir, "drift.json")
 	scanDriftGCP := func() string {
 		out, err := runUbx(t, nil, "scan",
-			"--source", "hashicorp/google",
-			"--provider-version", attributionGCPProviderVersion,
 			"--type", "google_pubsub_topic",
 			"--name", topic,
 			"--lookup", lookup,
-			"--provider-config", `{"project":"personal-273114"}`,
 			"--ledger", ledgerDir,
 			"--out", driftPath,
 		)

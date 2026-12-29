@@ -9,7 +9,7 @@
 // no independent per-target binary/version to acquire from a registry at
 // all. This file is the missing launch path for that real, different
 // shape, reusing the identical [dynamic_providers.<name>] table format
-// (see Config.DynamicProviders' own doc comment) and the identical real
+// (see sdkGenConfig) and the identical real
 // provider.Launch/provider.WithDir mechanism UBI-158 Phase 5's own
 // conformance work already proved against ubx-provider-dynamic.
 package cli
@@ -56,7 +56,7 @@ import (
 const dynamicProviderHandshakeTimeout = 120 * time.Second
 
 // sortedDynamicProviderNames mirrors sortedProviderSources (providerpool.go)
-// for Config.DynamicProviders -- the same determinism discipline every
+// for sdkGenConfig.DynamicProviders -- the same determinism discipline every
 // other map-keyed config walk in this codebase already applies.
 func sortedDynamicProviderNames(m map[string]map[string]any) []string {
 	names := make([]string, 0, len(m))
@@ -93,7 +93,7 @@ var (
 //
 // This is the program for a [dynamic_providers.<name>] entry, and for a
 // developer who sets UBX_PROVIDER_DYNAMIC_REPO: whatever the checkout has at
-// its HEAD. A [providers.<name>] entry of a stack gets a release instead
+// its HEAD. A stack's provider gets a release instead
 // (acquirePinnedSchemaAndBinary).
 func resolveDynamicProviderBinary(explicitPath, repoPath string) (string, error) {
 	if explicitPath != "" {
@@ -366,7 +366,7 @@ func checkDynamicProviderProvenance(w io.Writer, prov dynamicProviderProvenance,
 }
 
 // pinnedSchemaFields extracts "source"/"version" from a
-// [providers.<name>]/[dynamic_providers.<name>] entry's own params --
+// provider's own params, a stack's or a [dynamic_providers.<name>] entry's --
 // real, mechanical presence-based detection of which of the two real
 // entry shapes this is. The pinned shape (source+version,
 // provider.AcquireSchema-backed, zero network at schema resolution time)
@@ -414,7 +414,7 @@ func pinnedSchemaFields(params map[string]any) (source, version string, ok bool,
 // today -- confirmed directly against sdk/providers/.ubx/config, not
 // assumed -- so it keeps resolving its own binary the old way, an
 // explicit, named, low-risk scope boundary, not a silent gap). See
-// acquirePinnedSchemaAndBinary for [providers.<name>]'s own real path,
+// acquirePinnedSchemaAndBinary for a stack's provider's own real path,
 // which additionally resolves and acquires the real binary the
 // snapshot itself requires (UBI-194).
 func acquirePinnedSchemaEnv(ctx context.Context, name, src, version string) ([]string, error) {
@@ -437,12 +437,12 @@ func acquireSchemaResult(ctx context.Context, name, src, version string) (*provi
 	return result, nil
 }
 
-// acquirePinnedSchemaAndBinary is [providers.<name>]'s own real, full
+// acquirePinnedSchemaAndBinary is the real, full
 // resolution (UBI-194): acquires the real, verified schema snapshot
 // (acquireSchemaResult, the same real work acquirePinnedSchemaEnv
 // does), then resolves the real ubx-provider-dynamic binary path. UBI-194:
 // this is what removes the UBX_PROVIDER_DYNAMIC_REPO/local-checkout
-// dependency from the real, normal [providers.<name>] path -- the
+// dependency from the real, normal path of a stack's provider -- the
 // NORMAL case resolves and acquires the exact real binary the
 // snapshot itself requires (provider.ResolveDynamicProviderBinaryVersion
 // reads the snapshot's own real, generation-time-stamped
@@ -456,17 +456,17 @@ func acquireSchemaResult(ctx context.Context, name, src, version string) (*provi
 // provider call site already has, letting a real, unreleased
 // ubx-provider-dynamic change be tested against an already-published
 // snapshot before it's ever cut into a real release. Both real
-// [providers.<name>] consumers (newDynamicProviderLaunchFunc's own
+// consumers of a stack's provider (newDynamicProviderLaunchFunc's own
 // providerPool.Get path, and loadDynamicProviderSchema's own ubx
 // resolve/ubx plan path) share this one function so binary resolution
 // can never drift between them.
 func acquirePinnedSchemaAndBinary(ctx context.Context, name string, params map[string]any) (*pinnedProvider, error) {
 	src, version, pinned, err := pinnedSchemaFields(params)
 	if err != nil {
-		return nil, fmt.Errorf("[providers.%s]: %w", name, err)
+		return nil, fmt.Errorf("provider %s: %w", name, err)
 	}
 	if !pinned {
-		return nil, fmt.Errorf("[providers.%s] must be pinned (\"source\" and \"version\" both required) -- live-fetch config (schema_source/schema_url/...) belongs under [dynamic_providers.%s] instead, never [providers.%s]", name, name, name)
+		return nil, fmt.Errorf("provider %s must be pinned: it needs a source and a version", name)
 	}
 
 	schemaResult, err := acquireSchemaResult(ctx, name, src, version)
@@ -534,13 +534,13 @@ func checkoutNote(prov dynamicProviderProvenance, err error) string {
 // dynamicProviderEnv resolves the real env vars a launched
 // ubx-provider-dynamic process needs to serve name (a real
 // [dynamic_providers.<name>] entry -- see acquirePinnedSchemaAndBinary
-// for [providers.<name>]'s own, now-pinned-only, separate real path), and
+// for a stack's provider, which is pinned and has a separate real path), and
 // prepares workDir to match. Two real, mutually exclusive shapes, chosen
 // by pinnedSchemaFields -- both still genuinely real here: a
 // [dynamic_providers.<name>] entry drives hash-watch.yml-style live
 // regeneration (schema_source/schema_url/...) in the overwhelming real
 // case, but a real, pinned one (source+version) is not refused either,
-// exactly as before UBI-182's own [providers.<name>] collapse:
+// exactly as before UBI-182:
 //
 //   - Pinned (source+version present): acquirePinnedSchemaEnv.
 //   - Live (existing shape, schema_source/schema_url/...): unchanged --
@@ -567,7 +567,7 @@ func dynamicProviderEnv(ctx context.Context, workDir, name string, params map[st
 // shaped or pinned-shaped, dynamicProviderEnv decides which), and
 // returns its real GetProviderSchema dump -- no Configure call, no real
 // credentials needed, matching this whole file's own real "schema dump
-// only" scope. See loadDynamicProviderSchema for [providers.<name>]'s
+// only" scope. See loadDynamicProviderSchema for a stack's provider's
 // own, separate, pinned-only real entry point -- the two tables keep
 // their own real env-resolution (dynamicProviderEnv vs
 // acquirePinnedSchemaAndBinary) but share launchAndFetchSchema's own real
@@ -593,7 +593,7 @@ func dynamicProviderSchema(ctx context.Context, binPath, name string, params map
 // surface real skip-reason notes, close. workDir is only ever real for
 // [dynamic_providers.<name>]'s own live-fetch shape (the launched
 // process reads .ubx/config from its own cwd there) -- empty for
-// [providers.<name>]'s own pinned-only shape, which never touches a
+// a stack's provider's own pinned-only shape, which never touches a
 // workDir at all (UBX_SNAPSHOT_PATH is self-sufficient), so Launch is
 // left to inherit the caller's own cwd rather than pointing it at a
 // real, empty temp directory for no reason.
@@ -661,12 +661,12 @@ func resolveAmbientDynamicProviderBinary() (string, error) {
 }
 
 // loadDynamicProviderSchema is `ubx resolve`'s own real entry point for
-// fetching a [providers.<name>] entry's real schema (cli/resolve.go's
+// fetching a stack's provider's real schema (cli/resolve.go's
 // own loadResolveProviders) -- resolves BOTH the real snapshot and the
 // real ubx-provider-dynamic binary that snapshot itself requires via
 // acquirePinnedSchemaAndBinary (UBI-194: no UBX_PROVIDER_DYNAMIC_REPO/
 // local-checkout dependency at all on this, the real, normal
-// [providers.<name>] path), then shares launchAndFetchSchema's own
+// path of a stack's provider), then shares launchAndFetchSchema's own
 // real launch/fetch/observability-note mechanics with
 // dynamicProviderSchema (schema-fetch-then-close, the identical real
 // shape resolve's own thirdparty branch already has for a real
@@ -756,7 +756,7 @@ func dynamicProviderNamespaces(ctx context.Context, binPath, name string, params
 }
 
 // newDynamicProviderLaunchFunc is providerPool's own real launchFunc for
-// a key declared under [providers] (ubx's own, dynamic-provider-backed)
+// one of ubx's own providers (Config.Providers, dynamic-provider-backed)
 // -- this session's own real addition, the first time a dynamic-
 // provider-backed source becomes usable for REAL infra through
 // ubx resolve/ubx ship, not just `ubx sdk gen`'s schema-only dump
@@ -778,7 +778,7 @@ func newDynamicProviderLaunchFunc(salt []byte, secrets *stackSecrets, dynamic ma
 	return func(ctx context.Context, key, _ string) (executor.Applier, io.Closer, error) {
 		params, ok := dynamic[key]
 		if !ok {
-			return nil, nil, fmt.Errorf("provider %q is not declared in this stack's [providers] config", key)
+			return nil, nil, fmt.Errorf("provider %q is not in the stack's settings", key)
 		}
 
 		// UBI-194: both the real snapshot and the real

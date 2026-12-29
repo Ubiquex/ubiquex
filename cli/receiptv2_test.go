@@ -46,7 +46,8 @@ func TestPlan_ReceiptV2_Format(t *testing.T) {
 		},
 	})
 
-	out, err := runUbx(t, env, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger", ledgerDir)
+	withSettings(t, ledgerDir, "platform")
+	out, err := runUbx(t, env, "plan", intentPath, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx plan: %v\noutput: %s", err, out)
 	}

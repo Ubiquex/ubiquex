@@ -96,7 +96,7 @@ func TestAccept_DestroysWithConfirmFlag_Accepted(t *testing.T) {
 func TestAccept_NoDestroys_NeverNeedsConfirmFlag(t *testing.T) {
 	ledgerDir := t.TempDir()
 	proposalPath := filepath.Join(t.TempDir(), "create.json")
-	writeFile(t, proposalPath, `{
+	writeFile(t, proposalPath, nextIn(t, ledgerDir, "payments", `{
 		"schema_version": 1,
 		"stack": "payments",
 		"parent": "",
@@ -111,7 +111,7 @@ func TestAccept_NoDestroys_NeverNeedsConfirmFlag(t *testing.T) {
 		"cost_delta": {"monthly_usd": 0},
 		"blast_radius": {"creates": 1, "modifies": 0, "destroys": 0},
 		"status": "draft"
-	}`)
+	}`))
 
 	out, err := runUbx(t, nil, "accept", proposalPath, "--ledger", ledgerDir)
 	if err != nil {

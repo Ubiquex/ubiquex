@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 
@@ -24,8 +25,17 @@ func servedModes(t *testing.T, root string) map[string]*mcp.ClientSession {
 	if err != nil {
 		t.Fatalf("--serve mode: %v", err)
 	}
-	withConfigSearchDir(t, root)
+	was, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(root); err != nil {
+		t.Fatal(err)
+	}
 	viaCwd, err := loadServedSet(nil, ubxParts(), &bytes.Buffer{})
+	if back := os.Chdir(was); back != nil {
+		t.Fatal(back)
+	}
 	if err != nil {
 		t.Fatalf("working-directory mode: %v", err)
 	}
@@ -39,9 +49,7 @@ func servedModes(t *testing.T, root string) map[string]*mcp.ClientSession {
 // it, that no server here serves.
 func otherStackRoot(t *testing.T) string {
 	t.Helper()
-	root, _, _ := buildFixtureLedger(t)
-	writeConfig(t, root, "stack = \"billing\"\n")
-	return root
+	return billingStack(t)
 }
 
 func TestMCP_UnservedStackIsRefusedByEveryTool(t *testing.T) {

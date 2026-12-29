@@ -21,7 +21,8 @@ func TestScanFleet_WalksMultipleAddresses_EachGetsItsOwnCard(t *testing.T) {
 	adoptViaCLI(t, ledgerDir, "payments", "fake_widget", "widget-b", `{"name":"widget-b","tags":{"env":"prod"}}`, adoptEnv)
 
 	driftEnv := []string{"FAKEPROVIDER_MODE=ok-v6", "FAKEPROVIDER_EXTRA_TAG=drift=byhand"}
-	out, err := runUbx(t, driftEnv, "scan", "--propose", "adopt", "--provider", fakeProviderBinary, "--ledger", ledgerDir, "--no-attribution")
+	withSettings(t, ledgerDir, "payments")
+	out, err := runUbx(t, driftEnv, "scan", "--propose", "adopt", "--ledger", ledgerDir, "--no-attribution")
 	requireExitCode(t, err, 1, out)
 
 	if !strings.Contains(out, "payments.fake_widget.widget-a") || !strings.Contains(out, "payments.fake_widget.widget-b") {
@@ -51,7 +52,8 @@ func TestScanFleet_AllClean_ExitZero(t *testing.T) {
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 	adoptViaCLI(t, ledgerDir, "payments", "fake_widget", "widget-clean", `{"name":"widget-clean","tags":{"env":"prod"}}`, env)
 
-	out, err := runUbx(t, env, "scan", "--provider", fakeProviderBinary, "--ledger", ledgerDir)
+	withSettings(t, ledgerDir, "payments")
+	out, err := runUbx(t, env, "scan", "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("expected exit 0 for an all-clean fleet, got: %v\noutput: %s", err, out)
 	}
@@ -65,7 +67,7 @@ func TestScanFleet_AllClean_ExitZero(t *testing.T) {
 // own more thorough sibling, run from this file since it's the
 // fleet-walk's own dedicated home.
 func TestScanFleet_EmptyLedger_ReportsCleanly(t *testing.T) {
-	out, err := runUbx(t, nil, "scan", "--ledger", t.TempDir())
+	out, err := runUbx(t, nil, "scan", "--ledger", stackIn(t, "payments"))
 	if err != nil {
 		t.Fatalf("expected exit 0 for an empty fleet, got: %v\noutput: %s", err, out)
 	}
@@ -78,7 +80,7 @@ func TestScanFleet_EmptyLedger_ReportsCleanly(t *testing.T) {
 // scan of the stack gives a card for each resource, and neither one JSON
 // document nor a single --out file.
 func TestScanFleet_JSON_Rejected(t *testing.T) {
-	_, err := runUbx(t, nil, "scan", "--propose", "both", "--json", "--ledger", t.TempDir())
+	_, err := runUbx(t, nil, "scan", "--propose", "both", "--json", "--ledger", stackIn(t, "payments"))
 	if err == nil {
 		t.Fatal("expected --json to be rejected for a fleet-scoped scan")
 	}
@@ -88,7 +90,7 @@ func TestScanFleet_JSON_Rejected(t *testing.T) {
 }
 
 func TestScanFleet_Out_Rejected(t *testing.T) {
-	_, err := runUbx(t, nil, "scan", "--out", "x.json", "--ledger", t.TempDir())
+	_, err := runUbx(t, nil, "scan", "--out", "x.json", "--ledger", stackIn(t, "payments"))
 	if err == nil {
 		t.Fatal("expected --out to be rejected for a fleet-scoped scan")
 	}
@@ -106,11 +108,12 @@ func TestScanFleet_ShipShortHash_EndToEnd(t *testing.T) {
 	adoptViaCLI(t, ledgerDir, "payments", "fake_widget", "widget-drifted", `{"name":"widget-drifted","tags":{"env":"prod"}}`, adoptEnv)
 
 	driftEnv := []string{"FAKEPROVIDER_MODE=ok-v6", "FAKEPROVIDER_EXTRA_TAG=drift=byhand"}
-	scanOut, err := runUbx(t, driftEnv, "scan", "--propose", "revert", "--provider", fakeProviderBinary, "--ledger", ledgerDir, "--no-attribution")
+	withSettings(t, ledgerDir, "payments")
+	scanOut, err := runUbx(t, driftEnv, "scan", "--propose", "revert", "--ledger", ledgerDir, "--no-attribution")
 	requireExitCode(t, err, 1, scanOut)
 	hash := mustExtractShipHash(t, scanOut)
 
-	shipOut, err := runUbx(t, driftEnv, "ship", hash, "--provider", fakeProviderBinary, "--ledger", ledgerDir, "--yes")
+	shipOut, err := runUbx(t, driftEnv, "ship", hash, "--ledger", ledgerDir, "--yes")
 	if err != nil {
 		t.Fatalf("ubx ship %s: %v\noutput: %s", hash, err, shipOut)
 	}
@@ -121,20 +124,14 @@ func TestScanFleet_ShipShortHash_EndToEnd(t *testing.T) {
 
 // TestScanFleet_MultiProviderConfig_NoProviderFlagsNeeded proves the
 // fleet walk resolves each tracked address's own provider through the
-// modern [thirdparty_providers] map (declaredProvidersForInference/InferProvider,
+// providers of the settings (declaredProvidersForInference/InferProvider,
 // the same mechanism scanall.go uses) rather than demanding --provider/--source on top of an already-
 // configured stack.
 func TestScanFleet_MultiProviderConfig_NoProviderFlagsNeeded(t *testing.T) {
 	dir := t.TempDir()
 	mirrorDir := t.TempDir()
 	writeMirrorProvider(t, mirrorDir, "fake", "widget", "0.1.0")
-	withConfigSearchDir(t, dir)
-	writeConfig(t, dir, `
-stack = "payments"
-
-[thirdparty_providers]
-"fake/widget" = "0.1.0"
-`)
+	withSettings(t, dir, "payments", with(terraform("fake/widget", "0.1.0")))
 
 	env := []string{"FAKEPROVIDER_MODE=ok-v6", "UBX_PROVIDER_MIRROR=" + mirrorDir}
 	adoptViaCLI(t, dir, "payments", "fake_widget", "widget-drifted", `{"name":"widget-drifted","tags":{"env":"prod"}}`, env)

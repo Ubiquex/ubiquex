@@ -42,10 +42,6 @@ type servedStack struct {
 	Name string
 	at   ledgerPlace
 
-	// file is the config file as it was when the server started. It counts only
-	// if the ledger has no settings. What a call goes by is inCall's to say.
-	file *ResolvedConfig
-
 	// set is the served set st belongs to: what a $cross from st, or a
 	// pin in one of st's pending plans, may read (servedStacks.ledgerScope).
 	set *servedStacks
@@ -62,11 +58,10 @@ type servedStack struct {
 	schemas   []stackSchema
 	schemasOf *Config // whose providers they are
 
-	// Of a new stack (mcp_new_stack.go): bare is that its place had no .ubx/ when
-	// the server started, so that no config file is its own, gotName that a plan
-	// gave it its name, and begun that it isn't new any more.
-	bare, gotName bool
-	begun         atomic.Bool
+	// Of a new stack (mcp_new_stack.go): gotName is that a plan gave it its name,
+	// and begun that it isn't new any more.
+	gotName bool
+	begun   atomic.Bool
 }
 
 // servedStacks is what the server serves: the same ledgers for as long as it runs,
@@ -117,7 +112,7 @@ func servedPlaces(serve []string) ([]string, error) {
 	if v := os.Getenv(ledgerVariable); v != "" {
 		return []string{v}, nil
 	}
-	cwd, err := configSearchStartDir()
+	cwd, err := os.Getwd()
 	if err != nil {
 		return nil, fmt.Errorf("resolve the server's own working directory: %w", err)
 	}
@@ -143,8 +138,7 @@ func loadServedSet(serve []string, parts serverParts, warnOut io.Writer) (*serve
 }
 
 // loadServedStacks resolves each value of --serve. A stack has its name from the
-// settings in its ledger, or else from .ubx/config, or else from what the ledger
-// has, since that name is the only handle an agent gets. One whose ledger has
+// settings in its ledger, or else from what the ledger has, since that name is the only handle an agent gets. One whose ledger has
 // nothing in it is new. It has the name that --serve gives it, and one
 // can be without until it is planned (mcp_new_stack.go). Two ledgers naming the same
 // stack are refused rather than one silently shadowing the other, and so is any
@@ -155,15 +149,12 @@ func loadServedStacks(serve []string, parts serverParts, warnOut io.Writer) (*se
 	out := newServedStacks(parts)
 	for _, v := range serve {
 		given, where := serveArg(v)
-		at, bare, err := resolveServed(where)
+		at, err := resolveServed(where)
 		if err != nil {
 			return nil, fmt.Errorf("--serve: %w", err)
 		}
-		file, err := at.file(warnOut)
-		if err != nil {
-			return nil, fmt.Errorf("--serve %s: %w", at, err)
-		}
-		name, err := nameFromLedger(context.Background(), at, file.Config, parts)
+		at.noteConfigFile(warnOut)
+		name, err := nameFromLedger(context.Background(), at, parts)
 		switch {
 		case given != "" && name != "" && given != name:
 			return nil, fmt.Errorf("--serve %s: the stack there is called %q, and not %q. A stack keeps its name, so leave the name out, or name the ledger that you mean", at, name, given)
@@ -181,7 +172,7 @@ func loadServedStacks(serve []string, parts serverParts, warnOut io.Writer) (*se
 				if out.unnamed != nil {
 					return nil, fmt.Errorf("--serve: %s and %s are both new stacks, and nothing says which is which. Give them their names: --serve <name>=%s --serve <name>=%s", out.unnamed.at, at, out.unnamed.at, at)
 				}
-				out.unnamed = &unnamedRoot{at: at, file: file}
+				out.unnamed = &unnamedRoot{at: at}
 				continue
 			}
 			if err := checkNewStackName(given); err != nil {
@@ -192,7 +183,7 @@ func loadServedStacks(serve []string, parts serverParts, warnOut io.Writer) (*se
 		if prev, ok := out.byName[name]; ok {
 			return nil, fmt.Errorf("--serve: stack %q is named by both %s and %s", name, prev.at, at)
 		}
-		out.byName[name] = &servedStack{Name: name, at: at, file: file, set: out, bare: bare}
+		out.byName[name] = &servedStack{Name: name, at: at, set: out}
 	}
 	if err := out.checkServedLedgers(context.Background(), warnOut); err != nil {
 		return nil, fmt.Errorf("--serve: %w", err)
@@ -349,23 +340,9 @@ func (st *stackInCall) secrets() *stackSecrets {
 	return newStackSecrets(st.Cfg, st.set.parts.Secrets)
 }
 
-// providerSelection is the single-provider selection st's config makes,
-// exactly what applyProviderDefaults would fill in for a CLI verb given
-// no flags.
-func (st *stackInCall) providerSelection() (path, source, version string) {
-	switch {
-	case st.Cfg.Provider.Path != "":
-		return st.Cfg.Provider.Path, "", ""
-	case st.Cfg.Provider.Source != "":
-		return "", st.Cfg.Provider.Source, st.Cfg.Provider.Version
-	}
-	return "", "", ""
-}
-
 // providers is st's part of core.Ledger.VerifyPlan.
 func (st *stackInCall) providers() core.StackProviders {
-	path, source, version := st.providerSelection()
-	return stackProviders(st.Cfg, path, source, version)
+	return declaredProviders(st.Cfg)
 }
 
 // providerSchemas fetches every declared provider's schema and keeps it for as
@@ -373,16 +350,15 @@ func (st *stackInCall) providers() core.StackProviders {
 // slowest thing these tools do, and the schema of one version does not change.
 // No provider is kept. Each is stopped before the call that started it ends.
 func (st *stackInCall) providerSchemas(ctx context.Context) ([]stackSchema, error) {
-	if !st.Cfg.recorded && !namesProvider(st.Cfg) {
-		return nil, fmt.Errorf("stack %s has no provider: its ledger has no settings, and no config file names one. Call plan with settings first, and have the human approve it: %s", st.Name, settingsInputShape)
+	if err := st.Cfg.checkHasProvider(); err != nil {
+		return nil, err
 	}
 	st.schemaMu.Lock()
 	defer st.schemaMu.Unlock()
 	if st.schemas != nil && sameProviders(st.schemasOf, st.Cfg) {
 		return st.schemas, nil
 	}
-	path, source, version := st.providerSelection()
-	loaded, err := loadStackSchemas(ctx, st.Cfg, st.secrets(), path, source, version)
+	loaded, err := loadStackSchemas(ctx, st.Cfg, st.secrets())
 	if err != nil {
 		return nil, fmt.Errorf("stack %s: load provider schema: %w", st.Name, err)
 	}
@@ -532,11 +508,11 @@ func registerStateTool(server *mcp.Server, served *servedStacks) {
 		Name: "state",
 		Description: "Report what a served stack holds now, from its ledger: every live resource, with the last proposal that took effect on it (kind and proposal_id) and when that one was approved (accepted_at). " +
 			"One that was approved and not applied, or whose apply failed or was refused, changed nothing, so it is not the one named here; history lists it. " +
-			"Without an address it also shows settings, which is what the stack is: its providers with their versions and configs, the names of its secrets and never a value, its known dependents and its Kubernetes audit log, as plan takes them. proposal_id there is the proposal that made them. A stack that has them in a config file still has none here. " +
+			"Without an address it also shows settings, which is what the stack is: its providers with their versions and configs, the names of its secrets and never a value, its known dependents and its Kubernetes audit log, as plan takes them. proposal_id there is the proposal that made them. " +
 			"Pass address to also get that one resource's full recorded state (every attribute's current value), which is what a modify " +
 			"in plan has to be written against, and provider, the source and version of the provider that the ledger recorded with the last change approved for that resource. " +
 			"One of ubx's own has the name that the stack gives it as its source, and schema says where its schema is from. An empty version means that an older ubx did not record it. " +
-			"It can be another version than the one in the stack's settings now, which is what schema answers from. An adopted resource has none until a change to it is approved, and one made with a provider that a config file names by path has none at all. summary.proposals_total counts every proposal the stack has recorded, so a stack with no live " +
+			"It can be another version than the one in the stack's settings now, which is what schema answers from. An adopted resource has none until a change to it is approved, and one that an older ubx made with a program on the computer has none at all. summary.proposals_total counts every proposal the stack has recorded, so a stack with no live " +
 			"resources can still have a history: if it has proposals and no resources, call history to see what happened. Reads the ledger only; it never contacts a provider, so it cannot say whether live " +
 			"infrastructure still matches. For that, call scan. The state is what ubx last recorded. An attribute that the provider does not return is there as ubx sent it, and nothing has checked it since. " +
 			"A sensitive value is returned as a fingerprint. That includes one an older ubx recorded in the clear, once a scan or plan of this stack has found it; until then it is returned as stored. " +
@@ -682,7 +658,7 @@ func registerSchemaTool(server *mcp.Server, served *servedStacks) {
 		}
 
 		if in.Type == "" {
-			out := schemaListJSON{Format: jsonFormatVersion, Stack: st.Name, Providers: []schemaProviderJSON{}, Secrets: secretNames(st.Cfg)}
+			out := schemaListJSON{Format: jsonFormatVersion, Stack: st.Name, Providers: []schemaProviderJSON{}, Secrets: st.Cfg.Secrets}
 			for _, l := range loaded {
 				out.Providers = append(out.Providers, schemaProviderJSON{
 					Source:          l.Source,
@@ -725,7 +701,7 @@ func registerSchemaTool(server *mcp.Server, served *servedStacks) {
 			Provider: m.Source,
 			Type:     in.Type,
 			Block:    schemaBlockToJSON(provider.SensitivityOf(m.Source, in.Type, block), block),
-			Secrets:  secretNames(st.Cfg),
+			Secrets:  st.Cfg.Secrets,
 		}, nil
 	})
 }

@@ -48,10 +48,9 @@ func shareLedger(t *testing.T, owner, other string) {
 func sharedLedger(t *testing.T) (payments, paymentsAddr, billing, billingAddr string) {
 	t.Helper()
 	payments, paymentsAddr = servedFixtureStack(t)
-	billingAddr = seedShippedWidget(t, payments, "billing", "invoice")
+	billingAddr = alsoIn(t, payments, "billing", "invoice")
 	billing = t.TempDir()
 	shareLedger(t, payments, billing)
-	writeConfig(t, billing, "stack = \"billing\"\n\n[provider]\npath = \""+fakeProviderBinary+"\"\n")
 	t.Setenv("FAKEPROVIDER_MODE", "ok-v6")
 	return payments, paymentsAddr, billing, billingAddr
 }
@@ -105,19 +104,19 @@ func TestMCPPlan_DestroyInAnotherStackIsRefused(t *testing.T) {
 
 // TestPlan_DestroyInAnotherStackIsRefused: the CLI resolves the same way.
 func TestPlan_DestroyInAnotherStackIsRefused(t *testing.T) {
-	payments, _, _, billingAddr := sharedLedger(t)
+	payments, paymentsAddr := servedFixtureStack(t)
 	path := filepath.Join(t.TempDir(), "intent.json")
-	intent := destroyIntent(billingAddr)
+	intent := destroyIntent("billing.fake_widget.invoice")
 	intent["schema_version"], intent["kind"], intent["stack"] = 1, "ubx:intent/v1", "payments"
 	writeIntentFile(t, path, intent)
-	out, err := runUbx(t, nil, "plan", path, "--provider", fakeProviderBinary, "--ledger", payments)
+	out, err := runUbx(t, nil, "plan", path, "--ledger", payments)
 	requireExitCode(t, err, 2, out)
 	if !strings.Contains(err.Error(), "can only target its own stack") {
 		t.Fatalf("ubx plan: %v", err)
 	}
-	// An intent of the stack that has it is not affected.
-	if out, err := planDestroy(t, nil, payments, billingAddr, "--provider", fakeProviderBinary); err != nil {
-		t.Fatalf("plan the destroy %s: %v\n%s", billingAddr, err, out)
+	// Its own is not affected.
+	if out, err := planDestroy(t, nil, payments, paymentsAddr); err != nil {
+		t.Fatalf("plan the destroy %s: %v\n%s", paymentsAddr, err, out)
 	}
 }
 
@@ -199,7 +198,6 @@ func remoteStacks(t *testing.T, stacks ...string) (roots map[string]string, open
 		})
 	})
 
-	mirrorFakeProvider(t)
 	roots = map[string]string{}
 	for _, stack := range stacks {
 		roots[stack] = remoteBase + "/" + stack + "/"
@@ -318,7 +316,11 @@ func servedPayments(t *testing.T, root string) *servedStack {
 func TestWhyAddress_ListsOnlyTheStacksOwnProposals(t *testing.T) {
 	payments, paymentsAddr := servedFixtureStack(t)
 	st := servedPayments(t, payments)
-	pinAcross(t, payments, "billing", payments, paymentsAddr)
+	reads := stackChange("billing", ledgerHead(t, payments), "consumer")
+	reads.Resolution.Inputs = []core.ResolutionInput{{Kind: "cross_stack_pin", Resource: paymentsAddr, ObservedHash: "sha256:01", PinnedHead: ledgerHead(t, payments), LedgerDir: payments}}
+	if _, err := core.Accept(core.Open(payments), reads); err != nil {
+		t.Fatal(err)
+	}
 
 	w, err := whyDirect(t, st, paymentsAddr, "")
 	if err != nil || len(w.Records) != 1 || w.Records[0].Kind != core.KindAdoption || w.Verdict != verdictNotReverifiable || !strings.Contains(w.VerdictWhy, "approved by") {

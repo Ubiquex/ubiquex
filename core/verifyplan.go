@@ -567,8 +567,7 @@ func (l *Ledger) disagreements(chain []*Proposal, p *Proposal, t planTarget, sta
 			if p.Kind == KindChange {
 				say("it names no provider")
 			}
-		// A plan made with --provider <path> has an empty source. Nothing
-		// but the one provider of a single-provider stack can run it.
+		// One with no source is StackProviders.Check's to refuse.
 		case t.provider.Source != "" && t.provider.Source != fold.ProviderSource:
 			say("its provider source differs")
 		}

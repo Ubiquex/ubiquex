@@ -75,7 +75,8 @@ func resolveAcceptShip(t *testing.T, dir, ledgerDir string, env []string, intent
 		t.Fatal(err)
 	}
 	resolvedPath := filepath.Join(dir, name+"-resolved.json")
-	resolveOut, err := runUbx(t, env, "resolve", intentPath, "--provider", fakeProviderBinary, "--ledger", ledgerDir, "--out", resolvedPath, "--timeout", "60s")
+	withSettings(t, ledgerDir, "payments")
+	resolveOut, err := runUbx(t, env, "resolve", intentPath, "--ledger", ledgerDir, "--out", resolvedPath, "--timeout", "60s")
 	if err != nil {
 		t.Fatalf("ubx resolve (%s): %v\noutput: %s", name, err, resolveOut)
 	}
@@ -85,7 +86,7 @@ func resolveAcceptShip(t *testing.T, dir, ledgerDir string, env []string, intent
 		t.Fatalf("ubx accept (%s): %v\noutput: %s", name, err, acceptOut)
 	}
 	changeID := mustExtractID(t, acceptOut)
-	shipOut, err := runUbx(t, env, "ship", changeID, "--provider", fakeProviderBinary, "--ledger", ledgerDir)
+	shipOut, err := runUbx(t, env, "ship", changeID, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx ship (%s): %v\noutput: %s", name, err, shipOut)
 	}
@@ -197,12 +198,13 @@ func parseRestorePlan(t *testing.T, ledgerDir, restoreID string) (string, restor
 // and ships a resolved restore proposal for real.
 func acceptShipRestore(t *testing.T, ledgerDir string, env []string, restoreID string) {
 	t.Helper()
+	withSettings(t, ledgerDir, "payments")
 	acceptOut, err := runUbx(t, env, "accept", restoreID, "--ledger", ledgerDir, "--confirm-destroys")
 	if err != nil {
 		t.Fatalf("ubx accept (restore): %v\noutput: %s", err, acceptOut)
 	}
 	acceptedID := mustExtractID(t, acceptOut)
-	shipOut, err := runUbx(t, env, "ship", acceptedID, "--provider", fakeProviderBinary, "--ledger", ledgerDir)
+	shipOut, err := runUbx(t, env, "ship", acceptedID, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx ship (restore): %v\noutput: %s", err, shipOut)
 	}

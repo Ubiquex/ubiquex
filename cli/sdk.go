@@ -38,12 +38,7 @@ func newSDKCmd() *cobra.Command {
 
 // newSDKGenCmd is ubiquex-knowledge/records/retired/sdk.md's own "ubx sdk gen: local, pinned,
 // offline-after-generation" design, built for real this session (slice
-// 2). Deliberately has no legacy single-provider (--provider/--source)
-// fallback the way "ubx resolve"/"ubx ship" still carry for pre-UBI-43
-// compatibility -- codegen is a UBI-33/34-era feature, introduced after
-// multi-provider stacks already landed, so there is no legacy shape to
-// stay compatible with; requiring a real [thirdparty_providers] table is
-// a real, deliberate scope decision, not an oversight.
+// 2). What it generates for is in a file of its own (readSDKGenConfig).
 //
 // Two CLI details ubiquex-knowledge/records/retired/sdk.md's own "Out of scope" list named as
 // "deliberately left to the session that builds it" are decided here,
@@ -94,9 +89,12 @@ func newSDKGenCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "gen",
-		Short: "Generate typed bindings for every provider declared in [thirdparty_providers] -- local, never published",
-		Long: `Reads .ubx/config's own [thirdparty_providers] table (the same source of truth "ubx resolve"/"ubx ship" already read),
-acquires each declared provider's real binary at its pinned version, dumps its real schema (no Configure, no
+		Short: "Generate typed bindings for the providers that a file names -- local, never published",
+		Long: `Reads .ubx/config in the working directory, a TOML file that only this command reads. It has nothing to do with the
+settings of a stack, which are in the stack's ledger. [thirdparty_providers] has the version of each provider from a
+Terraform registry, by its source, and [dynamic_providers.<name>] has one of ubx's own.
+
+It acquires each provider at its pinned version, dumps its real schema (no Configure, no
 credentials needed -- a pure local gRPC call against the launched binary), and writes idiomatic bindings under
 --out in the language named by --lang ("ts", "go", or "py") whose generated field map maps back to the provider's
 real wire attribute names at evaluation time.
@@ -108,10 +106,9 @@ Each template self-namespaces under its own "sdk/<lang>/" (UBI-138: the real Pul
 sdk/go/, sdk/python/, sdk/nodejs/) so generating multiple languages against the same --out never interleaves
 their manifests/source trees into one directory.
 
-Always regenerates from the exact config-pinned version's real, freshly-acquired schema -- never a stale cache
-from a different version (the same provider.Acquire version-pinned cache discipline "ubx scan"/"ubx accept
---reverify-with" already trust). Generated files are meant to be committed to git like any other reviewable
-generated code (ubiquex-knowledge/records/retired/sdk.md); re-run this command after bumping a provider's pinned version in [thirdparty_providers].`,
+Always regenerates from the exact pinned version's real, freshly-acquired schema -- never a stale cache
+from a different version. Generated files are meant to be committed to git like any other reviewable
+generated code (ubiquex-knowledge/records/retired/sdk.md); re-run this command after bumping a provider's pinned version.`,
 		Args:          cobra.NoArgs,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -124,12 +121,9 @@ generated code (ubiquex-knowledge/records/retired/sdk.md); re-run this command a
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("sdk gen: --lang must be \"ts\", \"go\", or \"py\", got %q", lang)}
 			}
 
-			cfg, err := LoadConfig(cmd.ErrOrStderr())
+			cfg, err := readSDKGenConfig("")
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("sdk gen: %w", err)}
-			}
-			if len(cfg.ThirdpartyProviders) == 0 && len(cfg.DynamicProviders) == 0 {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("sdk gen: no [thirdparty_providers] or [dynamic_providers.<name>] declared in .ubx/config -- ubx sdk gen has no legacy single-provider fallback (codegen is a multi-provider-stacks-era feature); declare at least one source")}
 			}
 
 			if err := os.MkdirAll(out, 0o755); err != nil {
@@ -156,7 +150,7 @@ generated code (ubiquex-knowledge/records/retired/sdk.md); re-run this command a
 			if describeEnabled {
 				describeGen = describe.New(describe.Config{Model: describeModel})
 			}
-			secrets := newStackSecrets(cfg, envSecrets{})
+			secrets := newStackSecrets(&Config{Secrets: secretsHere()}, envSecrets{})
 			perProviderCoverage := map[string]descriptionCoverage{}
 			var coverageOrder []string
 

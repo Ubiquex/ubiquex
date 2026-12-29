@@ -1,6 +1,6 @@
 // UBI-182's own real, final proof for Datadog, mirroring
 // dynamicprovider_pinned_live_test.go's own Kubernetes proof exactly: a
-// single [providers.datadog] pin resolves ALL FOUR real members of the
+// single provider datadog pin resolves ALL FOUR real members of the
 // group (datadog/datadog_v2 resource mode, datadog_ds/datadog_v2_ds
 // data-source mode) together, against the real, live
 // github.com/Ubiquex/ubx-schema-datadog release, with zero schema_url
@@ -31,7 +31,7 @@ func datadogSchemaCacheDir(t *testing.T) string {
 	return filepath.Join(home, ".ubx", "schemas", "ubiquex", "datadog", "1.0.0")
 }
 
-// pinnedDatadogParams is the real, ONLY [providers.datadog] entry a real
+// pinnedDatadogParams is the real, ONLY provider datadog entry a real
 // stack needs -- source = "ubiquex/datadog" resolves to
 // github.com/Ubiquex/ubx-schema-datadog, version 1.0.0 is the real, live
 // GitHub Release cut by that repo's own publish.yml. No separate

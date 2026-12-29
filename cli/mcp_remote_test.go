@@ -11,7 +11,6 @@ import (
 // address, with settings that have the fake provider.
 func servedRemote(t *testing.T, address string) *mcp.ClientSession {
 	t.Helper()
-	mirrorFakeProvider(t)
 	recordSettings(t, openAt(t, address), "payments")
 	return connectMCPTestClientServing(t, address)
 }
@@ -25,13 +24,13 @@ func TestMCPWhy_RemoteStore_ReadsFromStore(t *testing.T) {
 	// UBI-300, and the proposal's ID does not depend on how it was
 	// accepted.
 	proposalPath := filepath.Join(t.TempDir(), "proposal.json")
-	writeFile(t, proposalPath, draftProposalJSON)
-	if _, err := runUbx(t, nil, "accept", proposalPath, "--ledger", address); err != nil {
+	writeFile(t, proposalPath, nextIn(t, address, "payments", draftProposalJSON))
+	accepted, err := runUbx(t, nil, "accept", proposalPath, "--ledger", address)
+	if err != nil {
 		t.Fatalf("seed accept: %v", err)
 	}
-	session := servedRemote(t, address)
+	session, id := connectMCPTestClientServing(t, address), mustExtractID(t, accepted)
 
-	const id = "3ac4ad60be63780420495d6f6dc16e06c206ad5960fa0a664facce27e73ec6ae"
 	var w whyServedJSON
 	callToolJSON(t, session, "why", map[string]any{"stack": "payments", "subject": id}, &w)
 	if len(w.Records) != 1 || w.Records[0].Proposal != id || w.Verdict != verdictNotReverifiable {

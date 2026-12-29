@@ -50,8 +50,8 @@ func TestNoApplyVocabulary_AcrossRenderedOutput(t *testing.T) {
 	// --- Resource 1: adopt -> drift -> propose+accept a revert -> ship it
 	// (the create/modify progress-narration path, UBI-75).
 	adoptPath := filepath.Join(ledgerDir, "adopt.json")
+	withSettings(t, ledgerDir, "payments")
 	adoptOut, err := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_widget", "--name", "vocab-check-revert",
 		"--lookup", `{"name":"vocab-check-revert","tags":{"env":"prod"}}`,
 		"--ledger", ledgerDir,
@@ -65,7 +65,6 @@ func TestNoApplyVocabulary_AcrossRenderedOutput(t *testing.T) {
 
 	revertPath := filepath.Join(ledgerDir, "revert.json")
 	driftOut, err := runUbx(t, append(env, "FAKEPROVIDER_EXTRA_TAG=env=staging"), "scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_widget", "--name", "vocab-check-revert",
 		"--lookup", `{"name":"vocab-check-revert","tags":{"env":"prod"}}`,
 		"--ledger", ledgerDir,
@@ -82,17 +81,16 @@ func TestNoApplyVocabulary_AcrossRenderedOutput(t *testing.T) {
 		t.Fatalf("ubx accept (revert): %v\noutput: %s", err, revertOut)
 	}
 	revertID := mustExtractID(t, revertOut)
-	run("ship", revertID, "--provider", fakeProviderBinary, "--ledger", ledgerDir)
+	run("ship", revertID, "--ledger", ledgerDir)
 
 	// Fleet-scoped scan (scanfleet.go's own closing summary, UBI-76).
-	run("scan", "--provider", fakeProviderBinary, "--ledger", ledgerDir, "--no-attribution")
+	run("scan", "--ledger", ledgerDir, "--no-attribution")
 
 	// --- Resource 2: adopt -> plan -> ship the destroy -- the destroy progress-
 	// narration and full-state-receipt path (UBI-75/UBI-78).
 	addr2 := "payments.fake_widget.vocab-check-destroy"
 	adopt2Path := filepath.Join(ledgerDir, "adopt2.json")
 	adopt2Out, err := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_widget", "--name", "vocab-check-destroy",
 		"--lookup", `{"id":"vocab-check-destroy"}`,
 		"--ledger", ledgerDir,
@@ -104,13 +102,13 @@ func TestNoApplyVocabulary_AcrossRenderedOutput(t *testing.T) {
 	}
 	run("accept", adopt2Path, "--ledger", ledgerDir)
 
-	termOut, err := planDestroy(t, env, ledgerDir, addr2, "--provider", fakeProviderBinary)
+	termOut, err := planDestroy(t, env, ledgerDir, addr2)
 	rendered.WriteString(termOut)
 	if err != nil {
 		t.Fatalf("plan the destroy: %v\noutput: %s", err, termOut)
 	}
 	destroyHash := mustExtractPlanHash(t, ledgerDir, termOut)
-	shipDestroyOut, err := runUbx(t, env, "ship", destroyHash, "--provider", fakeProviderBinary, "--ledger", ledgerDir, "--confirm-destroys", "--yes")
+	shipDestroyOut, err := runUbx(t, env, "ship", destroyHash, "--ledger", ledgerDir, "--confirm-destroys", "--yes")
 	rendered.WriteString(shipDestroyOut)
 	if err != nil {
 		t.Fatalf("ubx ship (destroy): %v\noutput: %s", err, shipDestroyOut)

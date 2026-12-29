@@ -542,7 +542,7 @@ func TestApplyWaits_AcceptedElsewhere(t *testing.T) {
 			w.hasBegun(t)
 			args, outcome := []string{by, p.ProposalHash, "--ledger", g.root}, outcomeApplied
 			if by == "ship" {
-				args, outcome = append(args, "--yes", "--provider", g.providerPath()), "already_applied"
+				args, outcome = append(args, "--yes"), "already_applied"
 			}
 			ubx(t, args...)
 			select {

@@ -26,8 +26,7 @@ type serverParts struct {
 	// Ledger opens the store of a served stack's own ledger. It is called for
 	// every tool call that needs it, and what it returns is closed after that.
 	// If the store is a core.ApplyLocker too, that keeps applies in other
-	// processes out. Nil takes the ledger that the stack's .ubx/config says, as
-	// ubx does.
+	// processes out. Nil takes the ledger that --serve names.
 	Ledger func(ctx context.Context, stack string) (store core.LedgerStore, closeStore func() error, err error)
 
 	// Secrets has the values of the declared secrets.

@@ -178,14 +178,6 @@ type ScanResult struct {
 	// instead of discarding it after hashing.
 	PreviousState json.RawMessage
 
-	// ProviderChecksum is "sha256:<hex>" of the exact provider binary used
-	// for this scan, if the caller supplied one (see ScanRequest) —
-	// persisted into the generated proposal's resolution.inputs entry as
-	// attribution evidence (ubiquex-knowledge/records/retired/architecture.md — provider acquisition,
-	// UBI-8). Empty if the caller didn't supply one (e.g. scanning via a
-	// hand-picked --provider path rather than an acquired/verified one).
-	ProviderChecksum string
-
 	// ResourceSchema is the same opaque per-type schema handle
 	// readAndFingerprint already fetched and passed to ReadResource --
 	// carried onto the result (UBI-63 session 4) so a caller rendering or
@@ -212,20 +204,11 @@ type ScanRequest struct {
 	ProviderConfig json.RawMessage // passed to Provider.Configure
 	CurrentState   json.RawMessage // passed to Provider.ReadResource — the lookup key(s) (e.g. {"id":"...","bucket":"..."})
 
-	// ProviderChecksum is "sha256:<hex>" of the provider binary being used
-	// to run this scan (see provider.Acquire's AcquireResult.SHA256) —
-	// purely a pass-through value core records, never inspects. Optional;
-	// leave empty if unknown or not applicable.
-	ProviderChecksum string
-
 	// ProviderSource is the provider's Terraform-source identity (e.g.
 	// "hashicorp/google"), used only to look up a teaching-error hint for
 	// ErrResourceUnreadable (UBI-21, ubiquex-knowledge/records/retired/architecture.md — GCP support:
 	// core/lookuphints is keyed by (source, type), not type alone).
-	// Populated by the CLI from --source when that's how the provider was
-	// resolved; left empty for a raw --provider path, since ubx has no
-	// way to know a hand-picked binary's registry identity without
-	// guessing. An empty ProviderSource never fails a scan -- it just
+	// The CLI takes it from the stack's settings. An empty ProviderSource never fails a scan -- it just
 	// means ErrResourceUnreadable falls back to its honest generic
 	// message instead of a type-specific hint, the same graceful
 	// degradation an unrecognized type already gets.
@@ -268,16 +251,15 @@ func RunScan(ctx context.Context, prov StateReader, l *Ledger, req ScanRequest) 
 	}
 
 	res := &ScanResult{
-		Address:          req.Address,
-		Observed:         observed,
-		ObservedHash:     hash,
-		PreviousHash:     prevHash,
-		PreviousState:    foldedState,
-		Lookup:           req.CurrentState,
-		ProviderChecksum: req.ProviderChecksum,
-		ResourceSchema:   resourceSchema,
-		NotKnown:         read.NotKnown,
-		Through:          req.Through,
+		Address:        req.Address,
+		Observed:       observed,
+		ObservedHash:   hash,
+		PreviousHash:   prevHash,
+		PreviousState:  foldedState,
+		Lookup:         req.CurrentState,
+		ResourceSchema: resourceSchema,
+		NotKnown:       read.NotKnown,
+		Through:        req.Through,
 	}
 	switch {
 	case !found:
@@ -519,9 +501,8 @@ func readWith(ctx context.Context, prov StateReader, l *Ledger, addr Address, pr
 // core/lookuphints (generated from conformance.Registry's
 // empirically-verified LookupHint field, keyed by provider source since
 // UBI-21) actually knows about, or an honest fallback otherwise -- never
-// a fabricated guess dressed up as a known fact. providerSource is empty
-// when the scan used a raw --provider path (no known registry source);
-// lookuphints.For already handles that by simply not matching, so it
+// a fabricated guess dressed up as a known fact. providerSource can be
+// empty; lookuphints.For handles that by simply not matching, so it
 // falls through to the same honest fallback an unrecognized type gets.
 //
 // The hint's direction was itself verified live against real AWS during
@@ -614,12 +595,11 @@ func GenerateProposal(l *Ledger, stack string, res *ScanResult) (*Proposal, erro
 			ResolvedAt: time.Now().UTC().Format(time.RFC3339),
 			Inputs: []ResolutionInput{
 				{
-					Kind:             "live_state",
-					Resource:         res.Address.String(),
-					ObservedHash:     res.ObservedHash,
-					Lookup:           res.Lookup,
-					ProviderChecksum: res.ProviderChecksum,
-					Provider:         res.Through,
+					Kind:         "live_state",
+					Resource:     res.Address.String(),
+					ObservedHash: res.ObservedHash,
+					Lookup:       res.Lookup,
+					Provider:     res.Through,
 				},
 			},
 		},
@@ -760,12 +740,11 @@ func GenerateRevertProposal(l *Ledger, stack string, res *ScanResult) (*Proposal
 			ResolvedAt: time.Now().UTC().Format(time.RFC3339),
 			Inputs: []ResolutionInput{
 				{
-					Kind:             "live_state",
-					Resource:         res.Address.String(),
-					ObservedHash:     res.ObservedHash,
-					Lookup:           res.Lookup,
-					ProviderChecksum: res.ProviderChecksum,
-					Provider:         res.Through,
+					Kind:         "live_state",
+					Resource:     res.Address.String(),
+					ObservedHash: res.ObservedHash,
+					Lookup:       res.Lookup,
+					Provider:     res.Through,
 				},
 			},
 		},

@@ -422,10 +422,6 @@ func TestNewStack_WaysToStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(filepath.Dir(withEquals))
-	named := t.TempDir()
-	writeConfig(t, named, "stack = \"payments\"\n")
-	remote := t.TempDir()
-	writeConfig(t, remote, "stack = \"payments\"\n[ledger]\nstore = \"file://"+t.TempDir()+"\"\n")
 
 	for name, c := range map[string]struct {
 		serve   []string
@@ -442,14 +438,11 @@ func TestNewStack_WaysToStart(t *testing.T) {
 		"a directory with a = in its name":         {serve: []string{withEquals}, unnamed: withEquals},
 		"one from here with a = in its name":       {serve: []string{"a=b"}, unnamed: withEquals},
 		"a name for one with a = in its name":      {serve: []string{"web=" + withEquals}, names: []string{"web"}},
-		"a config file that has the name":          {serve: []string{"payments=" + named}, names: []string{"payments"}},
 		"one from before, by what the ledger says": {serve: []string{before}, names: []string{"payments"}},
 
 		"two without names":                     {serve: []string{one, other}, refused: []string{one, other, "both new stacks", "--serve <name>="}},
 		"another name than the settings have":   {serve: []string{"web=" + s.root}, refused: []string{`is called "payments", and not "web"`}},
 		"another name than the entries have":    {serve: []string{"web=" + before}, refused: []string{`is called "payments", and not "web"`}},
-		"another name than the config has":      {serve: []string{"web=" + named}, refused: []string{`is called "payments", and not "web"`}},
-		"another name in a remote store":        {serve: []string{"web=" + remote}, refused: []string{`is called "payments", and not "web"`}},
 		"a name that can't be one":              {serve: []string{"pay.ments=" + one}, refused: []string{"can't be the name of a stack"}},
 		"no name before the =":                  {serve: []string{"=" + one}, unnamed: one},
 		"one name twice":                        {serve: []string{"web=" + one, "web=" + other}, refused: []string{`"web" is named by both`}},
@@ -487,16 +480,10 @@ func TestNewStack_WaysToStart(t *testing.T) {
 }
 
 // copyLedgerFromBefore makes root a stack whose ledger has a change and no settings, as
-// one from before has it, and no config file.
+// one from before has it.
 func copyLedgerFromBefore(t *testing.T, root string) {
 	t.Helper()
-	fixture, _, _ := buildFixtureLedger(t)
-	if err := os.CopyFS(root, os.DirFS(fixture)); err != nil {
-		t.Fatal(err)
-	}
-	if chain, err := core.Open(root).Chain(); err != nil || len(chain) == 0 || chain[0].Stack != "payments" {
-		t.Fatalf("%v %+v", err, chain)
-	}
+	adoptForTestCLI(t, core.Open(root), paymentsAddr("fake_widget", "mcp-fixture"), json.RawMessage(`{"id":"w-1","name":"mcp-fixture"}`))
 }
 
 // TestNewStack_OneFromBeforeIsNot: a ledger with entries and no settings gets
@@ -525,7 +512,7 @@ func TestNewStack_OneFromBeforeIsNot(t *testing.T) {
 // says how to start one there.
 func TestNewStack_InTheWorkingDirectory(t *testing.T) {
 	root := t.TempDir()
-	withConfigSearchDir(t, root)
+	t.Chdir(root)
 	_, _, err := startServing(nil, "127.0.0.1:0", &bytes.Buffer{})
 	if err == nil {
 		t.Fatal("it starts")
@@ -546,42 +533,4 @@ func TestNewStack_InTheWorkingDirectory(t *testing.T) {
 		t.Errorf("%+v", served.unnamed)
 	}
 	saysAll(t, "stderr", stderr.String(), []string{"a new stack at " + root + ", which has no name yet"})
-}
-
-// TestNewStack_WithAConfigFile: the name is from it. If it names a provider, the stack is one from before, and everything works.
-func TestNewStack_WithAConfigFile(t *testing.T) {
-	const vaultFile = "[providers.vault]\nsource = \"ubiquex/vault\"\nversion = \"1.4.0\"\n"
-	s := newRecordedStack(t)
-	writeConfig(t, s.root, "stack = \"payments\"\n")
-	h := s.served(t)
-	if got := h.stacks(t)[0]; !got.New || got.Name != "payments" || !strings.Contains(got.Next, "Stack payments, at "+s.root+", "+newStackWords) {
-		t.Errorf("%+v", got)
-	}
-	h.settled(t, vaultOnly)
-	if got := h.versions(t); got != "vault 1.4.0" {
-		t.Errorf("schema answers from %s", got)
-	}
-
-	s = newRecordedStack(t)
-	writeConfig(t, s.root, "stack = \"payments\"\n"+vaultFile)
-	h = s.served(t)
-	if got := h.stacks(t)[0]; got.New || got.Next != "" {
-		t.Errorf("%+v", got)
-	}
-	h.applied(t, vaultAs("b", "create", obj{"note": "one"}))
-
-	// One of a directory above names another stack, and is not this one's.
-	above := t.TempDir()
-	writeConfig(t, above, vaultFile)
-	below := filepath.Join(above, "web")
-	if err := os.Mkdir(below, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	served, err := loadServedStacks([]string{"web=" + below}, ubxParts(), &bytes.Buffer{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !served.byName["web"].isNew(context.Background()) {
-		t.Error("a directory with nothing in it is not new")
-	}
 }

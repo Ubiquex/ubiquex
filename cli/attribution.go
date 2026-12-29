@@ -16,8 +16,7 @@ import (
 )
 
 // errK8sAuditNotConfigured means a kubernetes_*/helm_release drift was
-// detected but .ubx/config's [k8s_audit] table (or its required "cluster"
-// key) is absent -- UBI-22's "ONE configured backend in v1" constraint.
+// detected but the settings' k8s_audit (or its required "cluster") is absent -- UBI-22's "ONE configured backend in v1" constraint.
 // This is a deliberate, non-error condition, not a real failure:
 // attributeDrift recognizes it (errors.Is) and records
 // audit_unattributed/not_configured instead of the generic not_logged
@@ -34,7 +33,7 @@ var errK8sAuditNotConfigured = errors.New("k8s_audit: the stack does not say whi
 // the failure happens before core.AttributeDrift even gets a chance to
 // run. This never returns an error that could block `ubx scan` from
 // printing/writing the proposal it already generated.
-func attributeDrift(ctx context.Context, ledger *core.Ledger, addr core.Address, res *core.ScanResult, proposal *core.Proposal, providerConfig json.RawMessage, providerSource string, k8sAudit K8sAuditConfig) {
+func attributeDrift(ctx context.Context, ledger *core.Ledger, addr core.Address, res *core.ScanResult, proposal *core.Proposal, providerConfig json.RawMessage, providerSource string, k8sAudit core.K8sAudit) {
 	until, err := time.Parse(time.RFC3339, proposal.Resolution.ResolvedAt)
 	if err != nil {
 		until = time.Now().UTC()
@@ -59,7 +58,7 @@ func driftSince(ledger *core.Ledger, addr core.Address, until time.Time) time.Ti
 
 // driftSources is the attribution as a proposal records it. The scan tool,
 // which records nothing, says it in its own words (driftAttribution).
-func driftSources(ctx context.Context, ledger *core.Ledger, addr core.Address, observed json.RawMessage, until time.Time, providerConfig json.RawMessage, providerSource string, k8sAudit K8sAuditConfig) []core.IntentSource {
+func driftSources(ctx context.Context, ledger *core.Ledger, addr core.Address, observed json.RawMessage, until time.Time, providerConfig json.RawMessage, providerSource string, k8sAudit core.K8sAudit) []core.IntentSource {
 	since := driftSince(ledger, addr, time.Now().UTC())
 
 	source, ok := auditLogSource(providerSource, addr)
@@ -110,7 +109,7 @@ func noAuditLog() []core.IntentSource {
 // exists to find), so the search window is simply "as far back as this
 // backend's own default retention goes" (CloudTrail's own documented
 // 90-day management-event trail) through resolvedAt (or now).
-func attributeGenesis(ctx context.Context, addr core.Address, observed json.RawMessage, proposal *core.Proposal, providerConfig json.RawMessage, providerSource string, k8sAudit K8sAuditConfig, creationVerbs []string) {
+func attributeGenesis(ctx context.Context, addr core.Address, observed json.RawMessage, proposal *core.Proposal, providerConfig json.RawMessage, providerSource string, k8sAudit core.K8sAudit, creationVerbs []string) {
 	until := time.Now().UTC()
 	if resolvedAt, err := time.Parse(time.RFC3339, proposal.Resolution.ResolvedAt); err == nil {
 		until = resolvedAt
@@ -145,17 +144,17 @@ func attributeGenesis(ctx context.Context, addr core.Address, observed json.RawM
 // source -> attribution backend"; UBI-22 adds a third entry). Dispatch is
 // by which provider *scanned* the drifted resource, not by which cloud
 // hosts it -- a kubernetes_*/helm_release resource is only ever scanned
-// via --source hashicorp/kubernetes or hashicorp/helm, which is exactly
+// through hashicorp/kubernetes or hashicorp/helm, which is exactly
 // what disambiguates it from an aws_eks_cluster's own CloudTrail-attributable
 // drift (ubiquex-knowledge/records/retired/architecture.md — Kubernetes support §3). "hashicorp/google"
 // gets audit/gcp; "hashicorp/kubernetes"/"hashicorp/helm" get audit/k8s,
-// returning errK8sAuditNotConfigured if .ubx/config's [k8s_audit].cluster
+// returning errK8sAuditNotConfigured if the settings' k8s_audit.cluster
 // is unset -- never blocking, degrading to audit_unattributed/not_configured
 // at the call site instead; "hashicorp/azurerm" gets audit/azure (UBI-37);
 // everything else gets audit/cloudtrail. Callers ask auditLogSource or
 // auditLogs first, so nothing but "hashicorp/aws" gets that far. closeFn is always non-nil and
 // safe to call even when err != nil (a no-op in that case).
-func newAttributionBackend(ctx context.Context, providerSource string, providerConfig json.RawMessage, k8sAudit K8sAuditConfig) (lookup core.EventLookup, backend core.AttributionBackend, closeFn func() error, err error) {
+func newAttributionBackend(ctx context.Context, providerSource string, providerConfig json.RawMessage, k8sAudit core.K8sAudit) (lookup core.EventLookup, backend core.AttributionBackend, closeFn func() error, err error) {
 	noop := func() error { return nil }
 	switch providerSource {
 	case "hashicorp/google":

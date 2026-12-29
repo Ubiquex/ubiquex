@@ -48,9 +48,6 @@ func newPromoteCmd() *cobra.Command {
 	var (
 		from            string
 		to              string
-		providerPath    string
-		source          string
-		providerVersion string
 		out             string
 		timeout         time.Duration
 		knownDependents []string
@@ -144,19 +141,15 @@ directory for plans, so --out says where the plan goes.`,
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}
 			}
 
-			targetFile, err := target.file(cmd.ErrOrStderr())
-			if err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: target %s: %w", target, err)}
+			if target != sourceAt {
+				target.noteConfigFile(cmd.ErrOrStderr())
 			}
-			targetLedger, closeTarget, targetCfg, err := openStackAt(ctx, cmd, target, "", targetFile)
+			targetLedger, closeTarget, targetCfg, err := openStackAt(ctx, target, "")
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: target: %w", err)}
 			}
 			defer closeTarget()
-			targetStack, err := stackOf(targetLedger, target, targetCfg)
-			if err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: target: %w", err)}
-			}
+			targetStack := targetCfg.Stack
 
 			var intent *resolver.IntentFile
 			switch authSource.Kind {
@@ -193,7 +186,7 @@ directory for plans, so --out says where the plan goes.`,
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}
 			}
 
-			providers, err := loadResolveProviders(ctx, cmd, targetCfg, &providerPath, &source, &providerVersion)
+			providers, err := loadResolveProviders(ctx, targetCfg)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}
 			}
@@ -251,7 +244,7 @@ directory for plans, so --out says where the plan goes.`,
 			outWriter := cmd.OutOrStdout()
 			st := newStyler(cmd)
 			fmt.Fprintf(outWriter, "promoted %s -> %s (%s)\n", st.Hash(p.ID), targetStack, target)
-			// UBI-72's own show_defaults toggle is hardcoded true here --
+			// The defaults are always shown here --
 			// promote's own SDK path re-resolves fresh against the target's
 			// own live state/providers, so Intent.Assumptions/Defaults are
 			// always empty in practice; shown in full regardless, matching
@@ -264,9 +257,6 @@ directory for plans, so --out says where the plan goes.`,
 
 	addPlaceFlag(cmd, &from, "from", "the ledger that has the proposal: a directory, or the address of a remote store. Without it, what "+ledgerVariable+" says, or else the working directory, if that has a ledger")
 	addPlaceFlag(cmd, &to, "to", "the ledger of the stack to promote to, which goes by its own settings: a directory, or the address of a remote store (required)")
-	cmd.Flags().StringVar(&providerPath, "provider", "", "path to the provider binary for the target (mutually exclusive with --source)")
-	cmd.Flags().StringVar(&source, "source", "", "provider source address for the target, e.g. hashicorp/aws (mutually exclusive with --provider; requires --provider-version; unused if --to's own config declares [thirdparty_providers])")
-	cmd.Flags().StringVar(&providerVersion, "provider-version", "", "explicit provider version to acquire for the target (required with --source)")
 	cmd.Flags().StringVar(&out, "out", "", "additionally write the full resolved proposal here (required if --to is in a remote store, which has no directory for plans)")
 	cmd.Flags().DurationVar(&timeout, "timeout", 3*time.Minute, "timeout for re-evaluating the SDK program and for the target's own provider acquisition/schema fetch -- one shared budget for the whole command")
 	cmd.Flags().StringArrayVar(&knownDependents, "known-dependent", nil, knownDependentUsage)

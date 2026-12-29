@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -20,96 +19,21 @@ import (
 	"github.com/ubiquex/ubiquex/provider"
 )
 
-// SecretSource is where the value of one declared secret comes from
-// (ADR 0013). A stack whose ledger has its settings has no choice there
-// (core.SecretVariable). For any other it is an entry of .ubx/config's
-// [secrets] table:
-//
-//	[secrets]
-//	db_password = { env = "PAYMENTS_DB_PASSWORD" }
-//
-// A change refers to the secret by its name. The value is read when the
-// change is applied, from the environment of the process that applies it. It
-// is also read when a provider has said something, to take it out (stackSecrets).
-type SecretSource struct {
-	Env string `toml:"env" json:"env"`
-}
-
-var (
-	secretNameRe = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
-	envNameRe    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-)
-
-const secretSourceForm = `{ env = "NAME_OF_AN_ENVIRONMENT_VARIABLE" }`
-
-// checkSecretsTable refuses a [secrets] table that is not names with one
-// known source each. Someone may have put the secret itself there, so no
-// error repeats anything but the name.
-func checkSecretsTable(tree genericTree) error {
-	v, present := tree["secrets"]
-	if !present {
-		return nil
-	}
-	table, ok := v.(genericTree)
-	if !ok {
-		return errors.New("secrets is not a table of names, each with a source such as " + secretSourceForm)
-	}
-	for _, name := range sortedKeys(table) {
-		if !secretNameRe.MatchString(name) {
-			return fmt.Errorf("secrets: %q can't be the name of a secret, which has only letters, digits, _, - and .", name)
-		}
-		source, ok := table[name].(genericTree)
-		if !ok {
-			return fmt.Errorf("secrets.%s says no source. It has to be %s: ubx never takes the value itself from a config file. If one was written there, it is on disk now, and maybe in version control, so replace it at the provider", name, secretSourceForm)
-		}
-		if len(source) != 1 {
-			return fmt.Errorf("secrets.%s has to have exactly one source: %s", name, secretSourceForm)
-		}
-		env, ok := source["env"]
-		if !ok {
-			return fmt.Errorf("secrets.%s has a source that ubx does not know. The only one there is: %s", name, secretSourceForm)
-		}
-		if s, ok := env.(string); !ok || !envNameRe.MatchString(s) {
-			return fmt.Errorf("secrets.%s: env is not the name of an environment variable (letters, digits and _). It takes the name, never the value", name)
-		}
-	}
-	return nil
-}
-
-// parseErrorLine finds the line at the start of what a parser says, where no
-// contents of the file are yet: "toml: line 3 ...", ": yaml: line 3: ..." or
-// ":3,5-9: ...".
-var parseErrorLine = regexp.MustCompile(`^\W*(?:toml: |yaml: )?(?:line )?([0-9]+)\b`)
-
-// withoutFileContents is err, from parsing the config file at path, without
-// what the parser quotes of it, if the file may have a secrets table.
-func withoutFileContents(path string, err error) error {
-	data, readErr := os.ReadFile(path)
-	if readErr != nil || !strings.Contains(string(data), "secrets") {
-		return err
-	}
-	where := ""
-	if m := parseErrorLine.FindStringSubmatch(strings.ReplaceAll(err.Error(), path, "")); m != nil {
-		where = " at line " + m[1]
-	}
-	return fmt.Errorf("it can't be read%s. The file has secrets, so what is wrong there is not repeated here", where)
-}
-
 // SecretValues has the values of declared secrets. All of ubx takes them from
 // its environment (envSecrets). A program that runs the MCP server can have them
 // come from somewhere else (ADR 0015).
 type SecretValues interface {
-	// Value is the value now of the secret that stack declares as name, with
-	// source. ok is false if it has none. An error says that
+	// Value is the value now of the secret that the settings of stack name. ok
+	// is false if it has none. An error says that
 	// this is not known. Its text is shown to nobody, because it could hold
 	// the value, so log what has to be known.
-	Value(ctx context.Context, stack, name string, source SecretSource) (value string, ok bool, err error)
+	Value(ctx context.Context, stack, name string) (value string, ok bool, err error)
 }
 
 type envSecrets struct{}
 
-func (envSecrets) Value(_ context.Context, _, _ string, source SecretSource) (string, bool, error) {
-	v, ok := os.LookupEnv(source.Env)
+func (envSecrets) Value(_ context.Context, _, name string) (string, bool, error) {
+	v, ok := os.LookupEnv(core.SecretVariable(name))
 	return v, ok, nil
 }
 
@@ -128,30 +52,17 @@ func (e *unreadSecret) Unwrap() error { return e.err }
 // valueOf is the value that the declared secret name has now. White space alone
 // counts as none, as no value at all does: it could not be found in an error
 // either.
-func valueOf(ctx context.Context, values SecretValues, stack, name string, source SecretSource) (string, bool, error) {
-	v, ok, err := values.Value(ctx, stack, name, source)
+func valueOf(ctx context.Context, values SecretValues, stack, name string) (string, bool, error) {
+	v, ok, err := values.Value(ctx, stack, name)
 	if err != nil {
 		return "", false, &unreadSecret{name, err}
 	}
 	return v, ok && strings.TrimSpace(v) != "", nil
 }
 
-// secretNames are the names that cfg declares, sorted.
-func secretNames(cfg *Config) []string {
-	names := make([]string, 0, len(cfg.Secrets))
-	for name := range cfg.Secrets {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return names
-}
-
 // resolveSecrets lets Resolve take references to the secrets cfg declares.
 func resolveSecrets(cfg *Config) resolver.ResolveOption {
-	if cfg.recorded {
-		return resolver.WithSecretsInSettings(secretNames(cfg))
-	}
-	return resolver.WithSecrets(secretNames(cfg))
+	return resolver.WithSecrets(cfg.Secrets)
 }
 
 // secretsWithoutValue returns which of names have no value now: they are
@@ -160,10 +71,10 @@ func resolveSecrets(cfg *Config) resolver.ResolveOption {
 func secretsWithoutValue(ctx context.Context, cfg *Config, values SecretValues, names []string) ([]string, error) {
 	var out []string
 	for _, name := range names {
-		source, ok := cfg.Secrets[name]
+		ok := slices.Contains(cfg.Secrets, name)
 		if ok {
 			var err error
-			if _, ok, err = valueOf(ctx, values, cfg.Stack, name, source); err != nil {
+			if _, ok, err = valueOf(ctx, values, cfg.Stack, name); err != nil {
 				return nil, err
 			}
 		}
@@ -227,11 +138,7 @@ func maybeSecretsNote(ctx context.Context, cfg *Config, p *core.Proposal) string
 	if len(notSet) == 0 {
 		return ""
 	}
-	says := "there is no value here now for " + nameSecrets(notSet)
-	if cfg.recorded {
-		says += " (" + variablesOf(notSet) + ")"
-	}
-	return says + ". " + maybeNeeded
+	return "there is no value here now for " + nameSecrets(notSet) + " (" + variablesOf(notSet) + "). " + maybeNeeded
 }
 
 // maybeNeeded is said of a secret without a value that a plan may need.
@@ -247,14 +154,14 @@ func checkSecretsDeclared(cfg *Config, p *core.Proposal) error {
 	}
 	var unknown []string
 	for _, n := range names {
-		if _, ok := cfg.Secrets[n]; !ok {
+		if !slices.Contains(cfg.Secrets, n) {
 			unknown = append(unknown, n)
 		}
 	}
 	if len(unknown) == 0 {
 		return nil
 	}
-	return fmt.Errorf("the change refers to %s. %s", notDeclared(unknown, cfg.recorded), resolver.DeclaredSecrets(secretNames(cfg), cfg.recorded))
+	return fmt.Errorf("the change refers to %s. %s", notDeclared(unknown), resolver.DeclaredSecrets(cfg.Secrets))
 }
 
 // checkSecretsReady is checkSecretsDeclared that also refuses a change whose
@@ -272,18 +179,13 @@ func checkSecretsReady(ctx context.Context, cfg *Config, p *core.Proposal) error
 		return err
 	}
 	if len(unset) > 0 {
-		return fmt.Errorf("the change needs %s", withoutValue(unset, cfg.recorded))
+		return fmt.Errorf("the change needs %s", withoutValue(unset))
 	}
 	return newStackSecrets(cfg, envSecrets{}).readyFor(cfg.ProviderConfigs)
 }
 
-// withoutValue is names, for a text that says that they have no value here. A
-// config file can give a variable any name, and that is in the file. recorded
-// is Config.recorded.
-func withoutValue(names []string, recorded bool) string {
-	if !recorded {
-		return nameSecrets(names) + ", whose environment variable is not set, or is empty, where ubx runs. The stack's .ubx/config says which variable it is"
-	}
+// withoutValue is names, for a text that says that they have no value here.
+func withoutValue(names []string) string {
 	if len(names) == 1 {
 		return nameSecrets(names) + ", which has no value where ubx runs: " + variablesOf(names) + " is not set, or is empty"
 	}
@@ -299,11 +201,8 @@ func variablesOf(names []string) string {
 }
 
 // notDeclared is names, for a text that says that the stack has no such secret.
-func notDeclared(names []string, recorded bool) string {
-	if recorded {
-		return nameSecrets(names) + ", which the stack's settings do not name"
-	}
-	return nameSecrets(names) + ", which the stack's .ubx/config does not declare"
+func notDeclared(names []string) string {
+	return nameSecrets(names) + ", which the stack's settings do not name"
 }
 
 func nameSecrets(names []string) string {
@@ -324,11 +223,10 @@ func nameSecrets(names []string) string {
 // sends. The rest is only looked for. If all was before the first read, then
 // that takes the values from it, so that the source is asked once.
 type stackSecrets struct {
-	stack    string
-	sources  map[string]SecretSource
-	recorded bool // Config.recorded
-	values   SecretValues
-	known    *provider.Secrets // what was sent, or came back as sensitive
+	stack  string
+	names  []string
+	values SecretValues
+	known  *provider.Secrets // what was sent, or came back as sensitive
 
 	once     sync.Once
 	declared provider.Secrets // every declared value, see all
@@ -344,17 +242,13 @@ type secretValue struct {
 }
 
 func newStackSecrets(cfg *Config, values SecretValues) *stackSecrets {
-	return &stackSecrets{stack: cfg.Stack, sources: cfg.Secrets, recorded: cfg.recorded, values: values, known: &provider.Secrets{}}
+	return &stackSecrets{stack: cfg.Stack, names: cfg.Secrets, values: values, known: &provider.Secrets{}}
 }
 
 // readyFor refuses configs, the settings of the stack's providers, if one of
 // them refers to a secret that has no value here. It is asked before the first
-// provider is started that will be configured, and about all of them. Only the
-// settings in a ledger have such a reference.
+// provider is started that will be configured, and about all of them.
 func (s *stackSecrets) readyFor(configs map[string]map[string]any) error {
-	if !s.recorded {
-		return nil
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), readTimeout)
 	defer cancel()
 	for _, source := range slices.Sorted(maps.Keys(configs)) {
@@ -364,7 +258,7 @@ func (s *stackSecrets) readyFor(configs map[string]map[string]any) error {
 		}
 		var unset []string
 		for _, name := range names {
-			_, ok, err := valueOf(ctx, s.values, s.stack, name, s.sources[name])
+			_, ok, err := valueOf(ctx, s.values, s.stack, name)
 			if err != nil {
 				return err
 			}
@@ -373,7 +267,7 @@ func (s *stackSecrets) readyFor(configs map[string]map[string]any) error {
 			}
 		}
 		if len(unset) > 0 {
-			return fmt.Errorf("the settings of the provider %s need %s", source, withoutValue(unset, true))
+			return fmt.Errorf("the settings of the provider %s need %s", source, withoutValue(unset))
 		}
 	}
 	return nil
@@ -382,9 +276,6 @@ func (s *stackSecrets) readyFor(configs map[string]map[string]any) error {
 // secretsOfProviders are the names of the secrets that the settings of cfg's
 // providers refer to. An apply needs all of them (readyFor).
 func secretsOfProviders(cfg *Config) ([]string, error) {
-	if !cfg.recorded {
-		return nil, nil
-	}
 	var all []string
 	for _, source := range slices.Sorted(maps.Keys(cfg.ProviderConfigs)) {
 		names, err := secretsInSettings(cfg.ProviderConfigs[source])
@@ -422,15 +313,14 @@ func (s *stackSecrets) read(ctx context.Context, names []string) error {
 	values := make(map[string]string, len(names))
 	var undeclared, unset []string
 	for _, name := range names {
-		source, ok := s.sources[name]
-		if !ok {
+		if !slices.Contains(s.names, name) {
 			undeclared = append(undeclared, name)
 			continue
 		}
 		v, has := early[name]
 		if !has {
 			var err error
-			if v.value, v.ok, err = valueOf(ctx, s.values, s.stack, name, source); err != nil {
+			if v.value, v.ok, err = valueOf(ctx, s.values, s.stack, name); err != nil {
 				return err
 			}
 		}
@@ -442,10 +332,10 @@ func (s *stackSecrets) read(ctx context.Context, names []string) error {
 	}
 	var says []string
 	if len(undeclared) > 0 {
-		says = append(says, notDeclared(undeclared, s.recorded))
+		says = append(says, notDeclared(undeclared))
 	}
 	if len(unset) > 0 {
-		says = append(says, withoutValue(unset, s.recorded))
+		says = append(says, withoutValue(unset))
 	}
 	if len(says) > 0 {
 		return errors.New("it needs " + strings.Join(says, "; and "))
@@ -464,9 +354,9 @@ func (s *stackSecrets) all(ctx context.Context) (*provider.Secrets, error) {
 		// ctx can be over already, which may be what an error is about.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), readTimeout)
 		defer cancel()
-		early := make(map[string]secretValue, len(s.sources))
-		for name, source := range s.sources {
-			v, ok, err := valueOf(ctx, s.values, s.stack, name, source)
+		early := make(map[string]secretValue, len(s.names))
+		for _, name := range s.names {
+			v, ok, err := valueOf(ctx, s.values, s.stack, name)
 			if err != nil {
 				s.unread = err
 				return

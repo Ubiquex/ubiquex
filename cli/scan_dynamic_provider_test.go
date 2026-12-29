@@ -40,7 +40,7 @@ func withFakeDynamicLaunch(t *testing.T) {
 // already passed cfg.Providers into it, and only the gate above refused
 // to let a dynamic-only stack through. Single-resource scan had no pool
 // at all. UBI-49 finding #4 taught it to read a provider table, but it
-// read [thirdparty_providers] by launching each declared source and
+// read only the Terraform providers by launching each declared source and
 // asking its schema, and a dynamic provider is not acquired from a
 // registry, so that mechanism could never have found one however its
 // inputs were fixed.
@@ -52,13 +52,7 @@ func TestScan_SingleResource_DynamicProvidersTable(t *testing.T) {
 	withFakeDynamicLaunch(t)
 
 	dir := t.TempDir()
-	withConfigSearchDir(t, dir)
-	writeConfig(t, dir, `
-stack = "playground"
-
-[providers.fake]
-source = "ubiquex/fake"
-`)
+	withSettings(t, dir, "playground", with(own("fake")))
 
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 	out, err := runUbx(t, env, "scan",
@@ -89,13 +83,7 @@ func TestScan_SingleResource_UnknownTypeNamesBothTables(t *testing.T) {
 	withFakeDynamicLaunch(t)
 
 	dir := t.TempDir()
-	withConfigSearchDir(t, dir)
-	writeConfig(t, dir, `
-stack = "playground"
-
-[providers.fake]
-source = "ubiquex/fake"
-`)
+	withSettings(t, dir, "playground", with(own("fake")))
 
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 	out, err := runUbx(t, env, "scan",

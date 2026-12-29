@@ -64,8 +64,9 @@ func TestShip_CreateFailsNotFoundReferencingShippedDependency_RealFakeProvider(t
 	})
 
 	resolvedPath := filepath.Join(ledgerDir, "resolved.json")
+	withSettings(t, ledgerDir, "playground")
 	resolveOut, err := runUbx(t, env, "resolve", intentPath,
-		"--provider", fakeProviderBinary, "--ledger", ledgerDir, "--out", resolvedPath)
+		"--ledger", ledgerDir, "--out", resolvedPath)
 	if err != nil {
 		t.Fatalf("ubx resolve: %v\noutput: %s", err, resolveOut)
 	}
@@ -86,7 +87,7 @@ func TestShip_CreateFailsNotFoundReferencingShippedDependency_RealFakeProvider(t
 		"FAKEPROVIDER_FAIL_CREATE_TARGET=attach-ci-runner-v14",
 		"FAKEPROVIDER_FAIL_CREATE_COUNT=3",
 	}
-	shipOut, err := runUbx(t, shipEnv, "ship", changeID, "--provider", fakeProviderBinary, "--ledger", ledgerDir)
+	shipOut, err := runUbx(t, shipEnv, "ship", changeID, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx ship: %v\noutput: %s", err, shipOut)
 	}
@@ -174,8 +175,9 @@ func TestShip_CreateFailsNotFoundReferencingShippedDependency_BudgetExhausted_Re
 	})
 
 	resolvedPath := filepath.Join(ledgerDir, "resolved.json")
+	withSettings(t, ledgerDir, "playground")
 	resolveOut, err := runUbx(t, env, "resolve", intentPath,
-		"--provider", fakeProviderBinary, "--ledger", ledgerDir, "--out", resolvedPath)
+		"--ledger", ledgerDir, "--out", resolvedPath)
 	if err != nil {
 		t.Fatalf("ubx resolve: %v\noutput: %s", err, resolveOut)
 	}
@@ -195,7 +197,7 @@ func TestShip_CreateFailsNotFoundReferencingShippedDependency_BudgetExhausted_Re
 		"FAKEPROVIDER_FAIL_CREATE_TARGET=attach-ci-runner-v99",
 		"FAKEPROVIDER_FAIL_CREATE_COUNT=1000",
 	}
-	shipOut, err := runUbx(t, shipEnv, "ship", changeID, "--provider", fakeProviderBinary, "--ledger", ledgerDir)
+	shipOut, err := runUbx(t, shipEnv, "ship", changeID, "--ledger", ledgerDir)
 	if exitCode(err) != 1 {
 		t.Fatalf("ubx ship against a dependency that never becomes visible: want exit 1 (an outcome other than fully applied), got %v\noutput: %s", err, shipOut)
 	}

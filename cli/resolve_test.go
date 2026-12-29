@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/spf13/cobra"
-
 	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/core/resolver"
 	"github.com/ubiquex/ubiquex/provider"
@@ -56,8 +54,8 @@ func TestResolveAccept_SimpleCreate(t *testing.T) {
 	})
 
 	resolvedPath := filepath.Join(ledgerDir, "resolved.json")
+	withSettings(t, ledgerDir, "payments")
 	resolveOut, err := runUbx(t, env, "resolve", intentPath,
-		"--provider", fakeProviderBinary,
 		"--ledger", ledgerDir,
 		"--out", resolvedPath,
 	)
@@ -110,8 +108,8 @@ func TestResolve_UnknownType(t *testing.T) {
 		},
 	})
 
+	withSettings(t, ledgerDir, "payments")
 	_, err := runUbx(t, env, "resolve", intentPath,
-		"--provider", fakeProviderBinary,
 		"--ledger", ledgerDir,
 	)
 	requireExitCode(t, err, 2, "")
@@ -158,8 +156,8 @@ func TestResolve_HallucinatedAttributeNames_Refused(t *testing.T) {
 		},
 	})
 
+	withSettings(t, ledgerDir, "platform")
 	_, err := runUbx(t, env, "resolve", intentPath,
-		"--provider", fakeProviderBinary,
 		"--ledger", ledgerDir,
 	)
 	requireExitCode(t, err, 2, "")
@@ -186,10 +184,9 @@ func TestResolveAccept_CrossStackPin_StaleBlocksAccept(t *testing.T) {
 
 	// Seed the neighbor ("networking") ledger with a real adopted resource
 	// via the same scan/accept path every other CLI test uses.
-	done := named(t, "networking")
 	neighborAdopt := filepath.Join(neighborDir, "adopt.json")
+	withSettings(t, neighborDir, "networking")
 	scanOut, err := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_widget",
 		"--name", "vpc",
 		"--lookup", `{"name":"vpc","tags":{"env":"prod"}}`,
@@ -201,7 +198,6 @@ func TestResolveAccept_CrossStackPin_StaleBlocksAccept(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ubx accept (neighbor seed): %v\noutput: %s", err, acceptOut)
 	}
-	done()
 
 	// Resolve a proposal in "payments" that cross-references the
 	// neighbor's vpc.name -- this records the neighbor's CURRENT head as
@@ -229,8 +225,8 @@ func TestResolveAccept_CrossStackPin_StaleBlocksAccept(t *testing.T) {
 		},
 	})
 	resolvedPath := filepath.Join(stackDir, "resolved.json")
+	withSettings(t, stackDir, "payments")
 	resolveOut, err := runUbx(t, env, "resolve", intentPath,
-		"--provider", fakeProviderBinary,
 		"--ledger", stackDir,
 		"--out", resolvedPath,
 	)
@@ -251,7 +247,6 @@ func TestResolveAccept_CrossStackPin_StaleBlocksAccept(t *testing.T) {
 	// else changed the neighbor stack in the meantime."
 	neighborAdopt2 := filepath.Join(neighborDir, "adopt2.json")
 	scanOut2, err := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_widget",
 		"--name", "subnet",
 		"--lookup", `{"name":"subnet"}`,
@@ -265,6 +260,7 @@ func TestResolveAccept_CrossStackPin_StaleBlocksAccept(t *testing.T) {
 	}
 
 	// Now accepting the pinned proposal must be refused.
+	head := ledgerHead(t, stackDir)
 	_, err = runUbx(t, env, "accept", resolvedPath, "--ledger", stackDir)
 	requireExitCode(t, err, 1, "")
 	if !strings.Contains(err.Error(), "stale") {
@@ -272,8 +268,8 @@ func TestResolveAccept_CrossStackPin_StaleBlocksAccept(t *testing.T) {
 	}
 
 	// And confirm it truly never reached the stack's own ledger.
-	if _, statErr := os.Stat(filepath.Join(stackDir, ".ubx", "ledger.lock")); statErr == nil {
-		t.Fatal("ledger.lock should not exist -- the stale-pinned proposal must not have been accepted")
+	if ledgerHead(t, stackDir) != head {
+		t.Fatal("the head has moved -- the stale-pinned proposal must not have been accepted")
 	}
 }
 
@@ -290,7 +286,7 @@ func fakeSchemas(types ...string) *provider.Schemas {
 
 // TestLoadResolveProviders_BothNamespacesDeclareSameKey_PrefersProviders
 // is this checkpoint's own real, explicit deliverable: a stack declaring
-// "aws" under BOTH [providers] and [thirdparty_providers] resolves an
+// "aws" as one of ubx's own AND as one of Terraform's resolves an
 // unrecorded resource's own type through the dynamic (ubx-provider-
 // dynamic) entry, never the real HashiCorp binary -- the same real
 // precedence rule providerPool.Get already enforced, now reachable
@@ -314,6 +310,7 @@ func TestLoadResolveProviders_BothNamespacesDeclareSameKey_PrefersProviders(t *t
 	}
 
 	cfg := &Config{
+		settingsFrom: "a proposal",
 		Providers: map[string]map[string]any{
 			"aws": {"schema_source": "cloudformation"},
 		},
@@ -321,8 +318,7 @@ func TestLoadResolveProviders_BothNamespacesDeclareSameKey_PrefersProviders(t *t
 			"hashicorp/aws": "6.60.0",
 		},
 	}
-	providerPath, source, providerVersion := "", "", ""
-	declared, err := loadResolveProviders(context.Background(), &cobra.Command{}, cfg, &providerPath, &source, &providerVersion)
+	declared, err := loadResolveProviders(context.Background(), cfg)
 	if err != nil {
 		t.Fatalf("loadResolveProviders: %v", err)
 	}
@@ -331,7 +327,7 @@ func TestLoadResolveProviders_BothNamespacesDeclareSameKey_PrefersProviders(t *t
 		t.Fatalf("dynamic fetch calls = %v, want exactly one call for key \"aws\"", dynamicCalls)
 	}
 	if len(thirdpartyCalls) != 0 {
-		t.Fatalf("thirdparty fetch calls = %v, want zero -- a [providers] entry must shadow the same real key's [thirdparty_providers] entry entirely, never launch it at all", thirdpartyCalls)
+		t.Fatalf("thirdparty fetch calls = %v, want zero -- one of ubx's own must shadow Terraform's of the same real key entirely, never launch it at all", thirdpartyCalls)
 	}
 	if len(declared) != 1 || declared[0].Source != "aws" {
 		t.Fatalf("declared providers = %+v, want exactly one entry with Source=\"aws\" (the dynamic key)", declared)
@@ -348,8 +344,8 @@ func TestLoadResolveProviders_BothNamespacesDeclareSameKey_PrefersProviders(t *t
 
 // TestLoadResolveProviders_OnlyThirdpartyDeclared_FallsThroughToHashiCorp
 // is this checkpoint's own real inverse proof: with only
-// [thirdparty_providers.aws] ("hashicorp/aws") declared and no
-// [providers.aws] at all, resolution correctly falls through to the real
+// a Terraform provider of type aws ("hashicorp/aws") declared and no
+// provider aws at all, resolution correctly falls through to the real
 // HashiCorp binary -- precedence never invents a dynamic entry that was
 // never declared.
 func TestLoadResolveProviders_OnlyThirdpartyDeclared_FallsThroughToHashiCorp(t *testing.T) {
@@ -367,12 +363,12 @@ func TestLoadResolveProviders_OnlyThirdpartyDeclared_FallsThroughToHashiCorp(t *
 	}
 
 	cfg := &Config{
+		settingsFrom: "a proposal",
 		ThirdpartyProviders: map[string]string{
 			"hashicorp/aws": "6.60.0",
 		},
 	}
-	providerPath, source, providerVersion := "", "", ""
-	declared, err := loadResolveProviders(context.Background(), &cobra.Command{}, cfg, &providerPath, &source, &providerVersion)
+	declared, err := loadResolveProviders(context.Background(), cfg)
 	if err != nil {
 		t.Fatalf("loadResolveProviders: %v", err)
 	}

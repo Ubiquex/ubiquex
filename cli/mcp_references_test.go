@@ -273,7 +273,7 @@ func TestPlan_ReferenceToSensitive(t *testing.T) {
 	} {
 		saysAll(t, name, planError(t, h, change("both", vaultAs("a", "create", nil), vault("create", config))), []string{
 			"payments.fake_vault.b", "$ref to a sensitive attribute: payments.fake_vault.a.api_key",
-			`Set both from a secret that the stack's .ubx/config declares: {"$secret": {"name": "..."}}`,
+			`Set both from a secret that the stack's settings name: {"$secret": {"name": "..."}}`,
 		})
 	}
 	vaultApplied(t, h, change("a", vaultAs("a", "create", nil)))

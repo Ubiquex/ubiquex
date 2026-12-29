@@ -24,8 +24,8 @@ import (
 // the stack's config declares. Every value here is made up.
 
 const (
-	pwVar    = "UBX_TEST_DB_PASSWORD"
-	otherVar = "UBX_TEST_OTHER_PASSWORD"
+	pwVar    = "UBX_SECRET_DB_PASSWORD"
+	otherVar = "UBX_SECRET_OTHER"
 	// pwValue is written differently in each encoding an error could use.
 	pwValue    = `Made-up "pw" <&> 1/2+é\x`
 	otherValue = "Made-up-other-one"
@@ -52,11 +52,7 @@ func change(summary string, resources ...any) map[string]any {
 func secretStack(t *testing.T) *changeHarness {
 	t.Helper()
 	root, addr := servedFixtureStack(t)
-	config, err := os.ReadFile(filepath.Join(root, ".ubx", "config"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeConfig(t, root, string(config)+"\n[secrets]\ndb_password = { env = \""+pwVar+"\" }\nother = { env = \""+otherVar+"\" }\n")
+	recordSettings(t, core.Open(root), "payments", secrets("db_password", "other"))
 	t.Setenv(pwVar, pwValue)
 	t.Setenv(otherVar, otherValue)
 	return newChangeHarnessFor(t, root, addr)
@@ -145,7 +141,6 @@ func TestSecrets_ValueGoesOnlyToTheProvider(t *testing.T) {
 					say("ubx "+args[0], out+errText(err))
 					return out
 				}
-				withConfigSearchDir(t, h.root)
 				last := ""
 				output := captured(t, func() {
 					for i, intent := range []map[string]any{
@@ -217,9 +212,7 @@ func TestSecrets_ValueGoesOnlyToTheProvider(t *testing.T) {
 							}
 						}
 					}
-					// Where the values come from is for the person who wrote
-					// the config.
-					if what != "the file .ubx/config" && (strings.Contains(text, pwVar) || strings.Contains(text, otherVar)) {
+					if strings.Contains(text, pwVar) || strings.Contains(text, otherVar) {
 						t.Errorf("%s names the variable:\n%s", what, text)
 					}
 				}
@@ -253,7 +246,7 @@ func TestMCPPlan_RefusesTypedSecrets(t *testing.T) {
 	override := change("add b", widget("create", "b", nil))
 	override["overrides"] = []any{map[string]any{"address": widgetBAddr, "config": map[string]any{"password": typed}}}
 	refuse("an override", override, "a value is written into a sensitive attribute")
-	refuse("undeclared", change("add b", widget("create", "b", ref("Typed"))), "does not declare", "It declares: db_password, other")
+	refuse("undeclared", change("add b", widget("create", "b", ref("Typed"))), "names a secret this stack does not declare", "The stack's settings name: db_password, other")
 	refuse("the old shape", change("add b", widget("create", "b", map[string]any{"$secret": map[string]any{"backend": "x", "path": typed}})), "it has to be exactly "+right)
 	bad := change("add b", map[string]any{"type": "fake_widget", "name": "b", "op": "create", "config": map[string]any{"name": ref("db_password")}})
 	if msg := callToolError(t, h.session, "plan", planArgs("payments", bad)); !strings.Contains(msg, "does not flag Sensitive: fake_widget.name") {
@@ -320,7 +313,7 @@ func TestMCPApply_MissingSecretAppliesNothing(t *testing.T) {
 			if !slices.Equal(p.SecretsNotSet, []string{"other"}) {
 				t.Errorf("secrets_not_set: %v", p.SecretsNotSet)
 			}
-			saysAll(t, "next", p.Next, []string{"no value for the secret other", "Tell the human before they approve"})
+			saysAll(t, "next", p.Next, []string{"the secret other, which has no value where ubx runs: UBX_SECRET_OTHER", "Tell the human before they approve"})
 			h.approve(t, p.ApprovalURL)
 			msg := callToolError(t, h.session, "apply", map[string]any{"stack": "payments", "proposal_hash": p.ProposalHash})
 			saysAll(t, "the refusal", msg, []string{"nothing was applied", "the secret other", "not set, or is empty"})
@@ -361,18 +354,18 @@ func TestSecrets_ValueIsReadAtApply(t *testing.T) {
 	}
 
 	reads := 0
-	secrets := newStackSecrets(h.served.byName["payments"].file.Config, envSecrets{})
+	secrets := newStackSecrets(inCall(t, h.served.byName["payments"]).Cfg, envSecrets{})
 	p, err := core.Open(h.root).Read(h.planApproved(t, change("add d and e", widget("create", "d", ref("db_password")), widget("create", "e", ref("other")))))
 	if err != nil {
 		t.Fatal(err)
 	}
 	ledger := core.Open(h.root)
 	salt, _ := ledger.Salt()
-	pool, closePool, err := newShipPool(t.Context(), h.served.byName["payments"].file.Config, secrets, salt, fakeProviderBinary, "", "", "{}")
+	pool, err := newShipPool(t.Context(), inCall(t, h.served.byName["payments"]).Cfg, secrets, salt)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer closePool()
+	defer pool.Close()
 	if _, err := executor.Ship(t.Context(), ledger, pool, "", p, executor.ReadSecrets(func(names []string) error {
 		reads++
 		if !slices.Equal(names, []string{"db_password", "other"}) {
@@ -536,7 +529,6 @@ func TestSecrets_ProviderThatGivesNoValueBack(t *testing.T) {
 // ubx accept takes no reference that nothing declares.
 func TestCLI_SecretsBeforeApproval(t *testing.T) {
 	h := secretStack(t)
-	withConfigSearchDir(t, h.root)
 	intent := change("add b", widget("create", "b", ref("other")))
 	intent["stack"], intent["kind"], intent["schema_version"] = "payments", "ubx:intent/v1", 1
 	raw, _ := json.Marshal(intent)
@@ -569,7 +561,7 @@ func TestCLI_SecretsBeforeApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 	for what, c := range map[string]struct{ ref, says string }{
-		"undeclared":    {`{"$secret":{"name":"nobody"}}`, "the secret nobody, which the stack's .ubx/config does not declare. It declares: db_password, other"},
+		"undeclared":    {`{"$secret":{"name":"nobody"}}`, "the secret nobody, which the stack's settings do not name. The stack's settings name: db_password, other"},
 		"the old shape": {`{"$secret":{"backend":"x","path":"y"}}`, "not a reference to a declared secret"},
 	} {
 		bad := p
@@ -605,9 +597,8 @@ func TestCLI_RefusesTypedSecrets(t *testing.T) {
 	}
 	refused := func(t *testing.T, h *changeHarness, args ...string) {
 		t.Helper()
-		withConfigSearchDir(t, h.root)
 		before := snapshot(t, h.root)
-		out, err := runUbx(t, nil, append(args, "--provider", fakeProviderBinary)...)
+		out, err := runUbx(t, nil, args...)
 		if err == nil {
 			t.Fatalf("ubx %s took it:\n%s", args[0], out)
 		}
@@ -631,7 +622,7 @@ func TestCLI_RefusesTypedSecrets(t *testing.T) {
 			requireDeno(t)
 			h := secretStack(t)
 			refused(t, h, cmd, filepath.Join(programs, "password_widget.ts"), "--ledger", h.root)
-			if out, err := runUbx(t, nil, cmd, filepath.Join(programs, "secret_widget.ts"), "--ledger", h.root, "--provider", fakeProviderBinary); err != nil {
+			if out, err := runUbx(t, nil, cmd, filepath.Join(programs, "secret_widget.ts"), "--ledger", h.root); err != nil {
 				t.Errorf("a declared secret: %v\n%s", err, out)
 			}
 		})

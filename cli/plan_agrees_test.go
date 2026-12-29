@@ -83,7 +83,7 @@ func (g *applyGate) planFor(t *testing.T, verb string) *core.Proposal {
 		hash = g.plan(t, destroyIntent("payments.fake_widget.mine")).ProposalHash
 	case "revert":
 		t.Setenv("FAKEPROVIDER_EXTRA_TAG", "token=hunter4")
-		out, err := runUbx(t, nil, "scan", "--provider", fakeProviderBinary, "--type", "fake_widget", "--name", "mine",
+		out, err := runUbx(t, nil, "scan", "--type", "fake_widget", "--name", "mine",
 			"--ledger", g.root, "--no-attribution", "--propose", "revert")
 		requireExitCode(t, err, 1, out)
 		if hash, _, err = resolvePlanHash(inDir(g.root), mustExtractShipHash(t, out)); err != nil {
@@ -241,7 +241,7 @@ func TestPlanThatDisagrees_IsNotOfferedOrAccepted(t *testing.T) {
 		saysAll(t, "why", w.VerdictWhy, says)
 
 		for what, args := range map[string][]string{
-			"ubx ship":   {"ship", hash, "--yes", "--confirm-destroys", "--provider", filepath.Join(filepath.Dir(g.launchLog), "provider"), "--ledger", g.root},
+			"ubx ship":   {"ship", hash, "--yes", "--confirm-destroys", "--ledger", g.root},
 			"ubx accept": {"accept", planFilePath(g.root, hash), "--confirm-destroys", "--ledger", g.root},
 		} {
 			_, err := runUbx(t, nil, args...)
@@ -265,7 +265,7 @@ func TestMCPApply_RefusesAPlanThatDisagreesWithTheLedger(t *testing.T) {
 			t.Fatal(err)
 		}
 		saysAll(t, "apply", g.refused(t, accepted.ID, says...), nil)
-		_, err = runUbx(t, nil, "ship", accepted.ID, "--provider", filepath.Join(filepath.Dir(g.launchLog), "provider"), "--ledger", g.root)
+		_, err = runUbx(t, nil, "ship", accepted.ID, "--ledger", g.root)
 		if exitCode(err) != 1 {
 			t.Errorf("ubx ship: exit code %d, want 1: %v", exitCode(err), err)
 		}
@@ -324,7 +324,7 @@ func TestMCPApply_ResumesWhatWentThrough(t *testing.T) {
 	if msg := callToolError(t, g.session, "apply", map[string]any{"stack": "payments", "proposal_hash": hash}); !strings.Contains(msg, "payments.fake_widget.last may exist") {
 		t.Errorf("apply: %s", msg)
 	}
-	ubx(t, "ship", hash, "--confirm-create-again", "payments.fake_widget.last", "--provider", g.providerPath(), "--ledger", g.root)
+	ubx(t, "ship", hash, "--confirm-create-again", "payments.fake_widget.last", "--ledger", g.root)
 	if out := g.apply(t, hash); out.Outcome != "already_applied" {
 		t.Errorf("outcome %q", out.Outcome)
 	}
@@ -334,16 +334,7 @@ func TestMCPApply_ResumesWhatWentThrough(t *testing.T) {
 func mirrored(t *testing.T, dir, version string) {
 	t.Helper()
 	writeMirrorProvider(t, os.Getenv("UBX_PROVIDER_MIRROR"), "fake", "widget", version)
-	writeConfig(t, dir, "stack = \"payments\"\n\n[thirdparty_providers]\n\"fake/widget\" = \""+version+"\"\n")
-}
-
-func version(t *testing.T, dir string) string {
-	t.Helper()
-	cfg, err := loadConfigResolvedFromDir(dir, os.Stderr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return cfg.Config.ThirdpartyProviders["fake/widget"]
+	recordSettings(t, core.Open(dir), "payments", with(terraform("fake/widget", version)))
 }
 
 func ubx(t *testing.T, args ...string) string {
@@ -421,11 +412,9 @@ func TestEverythingThatMakesAPlan_MakesOneThatAgrees(t *testing.T) {
 			writeFile(t, program, "package main\n\nimport \"fmt\"\n\nfunc main() { fmt.Println(`"+intentDoc("create", "a-promoted", "test")+"`) }\n")
 			// Staging has its own widgets at the provider.
 			t.Setenv("FAKEPROVIDER_STATE_DIR", t.TempDir())
-			withConfigSearchDir(t, staging)
 			from := ship(t, staging, ubx(t, "plan", "--from-code", program, "--ledger", staging))
 			t.Setenv("FAKEPROVIDER_STATE_DIR", fakeProviderStateDirFor(t))
 			promoted := ubx(t, "promote", from, "--from", staging, "--to", dir)
-			withConfigSearchDir(t, dir)
 			ship(t, dir, promoted)
 		},
 		"ubx scan, adopt": func(t *testing.T, dir, _ string) {
@@ -444,7 +433,6 @@ func TestEverythingThatMakesAPlan_MakesOneThatAgrees(t *testing.T) {
 				t.Setenv("FAKEPROVIDER_STATE_DIR", fakeProviderStateDirFor(t))
 				t.Setenv("UBX_PROVIDER_MIRROR", t.TempDir())
 				dir := t.TempDir()
-				withConfigSearchDir(t, dir)
 				mirrored(t, dir, "0.1.0")
 				first := change(t, dir, intentDoc("create", "a", "prod"))
 				history(t, dir)
@@ -462,15 +450,14 @@ func TestPlan_ProviderSourceIsTheLedgers(t *testing.T) {
 	t.Setenv("FAKEPROVIDER_STATE_DIR", fakeProviderStateDirFor(t))
 	t.Setenv("UBX_PROVIDER_MIRROR", t.TempDir())
 	dir := t.TempDir()
-	withConfigSearchDir(t, dir)
 	mirrored(t, dir, "0.1.0")
 	writeMirrorProvider(t, os.Getenv("UBX_PROVIDER_MIRROR"), "other", "gadget", "0.1.0")
 	declare := func(sources ...string) {
-		cfg := "stack = \"payments\"\n\n[thirdparty_providers]\n"
+		var providers []core.SettingsProvider
 		for _, s := range sources {
-			cfg += "\"" + s + "\" = \"0.1.0\"\n"
+			providers = append(providers, terraform(s, "0.1.0"))
 		}
-		writeConfig(t, dir, cfg)
+		recordSettings(t, core.Open(dir), "payments", with(providers...))
 	}
 	path := filepath.Join(t.TempDir(), "intent.json")
 	planned := func(op, name, source string) (string, error) {
@@ -509,6 +496,7 @@ func TestPlan_ProviderSourceIsTheLedgers(t *testing.T) {
 	h := newChangeHarnessForRoots(t, dir)
 	refused := func(what string, p *core.Proposal, says string) {
 		t.Helper()
+		p.Parent = ledgerHead(t, dir)
 		hash := h.pending(t, p)
 		if status, body := getPage(t, h.page.URL()+"/approve/payments/"+hash); status == http.StatusOK || !strings.Contains(body, says) {
 			t.Errorf("%s: the page: status %d\n%s", what, status, body)
@@ -527,6 +515,7 @@ func TestPlan_ProviderSourceIsTheLedgers(t *testing.T) {
 
 	// Accepted by an ubx that did not check. apply asks before the pool.
 	modify.Delta.Modifies[0].Provider = &core.ProviderRef{Source: "other/gadget", Version: "0.1.0"}
+	modify.Parent = ledgerHead(t, dir)
 	accepted, err := core.Accept(core.Open(dir), modify)
 	if err != nil {
 		t.Fatal(err)
@@ -547,7 +536,7 @@ func TestPlan_ProviderSourceIsTheLedgers(t *testing.T) {
 func TestScan_RevertUsesTheRecordedLookup(t *testing.T) {
 	g := twoWidgets(t)
 	scan := func(args ...string) (string, error) {
-		return runUbx(t, nil, append([]string{"scan", "--provider", fakeProviderBinary, "--type", "fake_widget", "--name", "mine",
+		return runUbx(t, nil, append([]string{"scan", "--type", "fake_widget", "--name", "mine",
 			"--ledger", g.root, "--no-attribution"}, args...)...)
 	}
 	for _, propose := range []string{"revert", "both"} {
@@ -562,5 +551,5 @@ func TestScan_RevertUsesTheRecordedLookup(t *testing.T) {
 	t.Setenv("FAKEPROVIDER_EXTRA_TAG", "token=hunter4")
 	out, err = scan("--propose", "revert")
 	requireExitCode(t, err, 1, out)
-	ubx(t, "ship", mustExtractShipHash(t, out), "--provider", fakeProviderBinary, "--yes", "--ledger", g.root)
+	ubx(t, "ship", mustExtractShipHash(t, out), "--yes", "--ledger", g.root)
 }

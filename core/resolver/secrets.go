@@ -12,7 +12,7 @@ import (
 	"github.com/ubiquex/ubiquex/internal/attrpath"
 )
 
-// References to the secrets a stack's config declares (ADR 0013). Nothing
+// References to the secrets that a stack's settings name (ADR 0013). Nothing
 // here reads a value, and no error says more than the attribute: what is
 // written there may be a secret.
 
@@ -22,7 +22,7 @@ var (
 	ErrSecretShape = errors.New("resolve: malformed $secret")
 
 	// ErrSecretUndeclared means a $secret names a secret that the stack's
-	// config does not declare.
+	// settings do not name.
 	ErrSecretUndeclared = errors.New("resolve: $secret names a secret this stack does not declare")
 
 	// ErrTypedSecret means a sensitive attribute has a value written into
@@ -31,16 +31,10 @@ var (
 	ErrTypedSecret = errors.New("resolve: a value is written into a sensitive attribute")
 )
 
-// WithSecrets gives Resolve the names of the secrets the stack's config
-// declares. Without it there are none, and every $secret is refused.
+// WithSecrets gives Resolve the names of the secrets in the stack's settings.
+// Without it there are none, and every $secret is refused.
 func WithSecrets(declared []string) ResolveOption {
 	return func(o *resolveOptions) { o.secrets = declared }
-}
-
-// WithSecretsInSettings is WithSecrets for a stack whose ledger has its
-// settings, and names the secrets there.
-func WithSecretsInSettings(names []string) ResolveOption {
-	return func(o *resolveOptions) { o.secrets, o.inSettings = names, true }
 }
 
 // secretInstead is err with what to do about it, if it is that a sensitive
@@ -55,15 +49,7 @@ func (o resolveOptions) secretInstead(err error) error {
 	default:
 		return err
 	}
-	return fmt.Errorf("%w. Set %s from a secret that %s: %s", err, which, o.declares(), secretForm(nil))
-}
-
-// declares is what says which secrets there are, for a text about one.
-func (o resolveOptions) declares() string {
-	if o.inSettings {
-		return "the stack's settings name"
-	}
-	return "the stack's .ubx/config declares"
+	return fmt.Errorf("%w. Set %s from a secret that the stack's settings name: %s", err, which, secretForm(nil))
 }
 
 // SensitivePlacer is an optional SchemaInspector capability, what
@@ -109,18 +95,12 @@ type hidingScope struct {
 	providers []DeclaredProvider
 }
 
-// DeclaredSecrets says which secrets a stack declares, for an error. inSettings
-// is that the settings in its ledger name them.
-func DeclaredSecrets(names []string, inSettings bool) string {
-	switch {
-	case inSettings && len(names) == 0:
+// DeclaredSecrets says which secrets a stack declares, for an error.
+func DeclaredSecrets(names []string) string {
+	if len(names) == 0 {
 		return "The stack's settings name none. Propose settings that name it, with the plan tool of ubx mcp, and have them approved"
-	case inSettings:
-		return "The stack's settings name: " + strings.Join(names, ", ")
-	case len(names) == 0:
-		return "It declares none. A person has to add one to its .ubx/config"
 	}
-	return "It declares: " + strings.Join(names, ", ")
+	return "The stack's settings name: " + strings.Join(names, ", ")
 }
 
 // secretForm is how to refer to a secret, with a name from declared if
@@ -166,7 +146,7 @@ func checkSecrets(addr core.Address, typeName string, config interface{}, schema
 		if !checked && path != "" && schema.IsSensitive(typeName, path) {
 			checked = true
 			if holdsTyped(v) {
-				say(shown, ErrTypedSecret, "the value is not repeated here, and it must not be sent again. Refer to a secret by the name that %s: %s. %s", opts.declares(), secretForm(opts.secrets), DeclaredSecrets(opts.secrets, opts.inSettings))
+				say(shown, ErrTypedSecret, "the value is not repeated here, and it must not be sent again. Refer to a secret by the name that the stack's settings name: %s. %s", secretForm(opts.secrets), DeclaredSecrets(opts.secrets))
 			}
 		}
 		switch t := v.(type) {
@@ -177,7 +157,7 @@ func checkSecrets(addr core.Address, typeName string, config interface{}, schema
 				case !ok:
 					say(shown, ErrSecretShape, "it has to be exactly %s", secretForm(opts.secrets))
 				case !slices.Contains(opts.secrets, name):
-					say(shown, ErrSecretUndeclared, "%s", DeclaredSecrets(opts.secrets, opts.inSettings))
+					say(shown, ErrSecretUndeclared, "%s", DeclaredSecrets(opts.secrets))
 				}
 				return
 			}

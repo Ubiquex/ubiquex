@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,20 +16,14 @@ import (
 
 	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/core/resolver"
-	"github.com/ubiquex/ubiquex/provider"
 )
 
 func newAcceptCmd() *cobra.Command {
 	var (
-		ledgerFlag              string
-		reverifyWith            string
-		reverifySource          string
-		reverifyProviderVersion string
-		resourceType            string
-		resourceName            string
-		providerConfig          string
-		timeout                 time.Duration
-		confirmDestroys         bool
+		ledgerFlag      string
+		reverifyLive    bool
+		timeout         time.Duration
+		confirmDestroys bool
 	)
 
 	cmd := &cobra.Command{
@@ -43,23 +38,6 @@ func newAcceptCmd() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			file, err := LoadConfigResolved(cmd.ErrOrStderr())
-			if err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("accept: %w", err)}
-			}
-			if err := applyProviderConfigDefault(cmd, &providerConfig, file.Config); err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("accept: %w", err)}
-			}
-			// Config's [provider] only fills a gap in an ALREADY-opted-into
-			// reverify (--reverify-source given without --reverify-provider-version)
-			// -- it never turns reverification on by itself. accept's reverify
-			// is opt-in per invocation, unlike scan/status where a provider is
-			// always needed; config supplying [provider] shouldn't silently
-			// make every `ubx accept` start reverifying.
-			if reverifySource != "" && !cmd.Flags().Changed("reverify-provider-version") && file.Config.Provider.Version != "" {
-				reverifyProviderVersion = file.Config.Provider.Version
-			}
-
 			if len(args) != 1 {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("accept requires a proposal.json argument")}
 			}
@@ -88,42 +66,11 @@ func newAcceptCmd() *cobra.Command {
 				return &ExitCodeError{Code: acceptErrorCode(err), Err: fmt.Errorf("accept: %w", err)}
 			}
 
-			ledger, closeLedger, cfg, err := openStackFor(cmd.Context(), cmd, at, p, file)
+			ledger, closeLedger, cfg, err := openStackFor(cmd.Context(), at, p)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("accept: %w", err)}
 			}
 			defer closeLedger()
-
-			if reverifyWith != "" || reverifySource != "" {
-				if resourceType == "" || resourceName == "" {
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("accept: reverification requires --resource-type and --resource-name")}
-				}
-				addr := core.Address{Stack: p.Stack, Type: resourceType, Name: resourceName}
-
-				ctx, cancel := context.WithTimeout(cmd.Context(), timeout)
-				defer cancel()
-
-				path, _, err := resolveProviderBinary(ctx, reverifyWith, reverifySource, reverifyProviderVersion)
-				if err != nil {
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("accept: reverify: %w", err)}
-				}
-
-				secrets := newStackSecrets(cfg, envSecrets{})
-				client, err := provider.Launch(ctx, path, secrets)
-				if err != nil {
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("accept: reverify: %w", err)}
-				}
-				defer client.Close()
-
-				salt, err := ledger.Salt()
-				if err != nil {
-					return &ExitCodeError{Code: 2, Err: fmt.Errorf("accept: %w", err)}
-				}
-				if err := core.VerifyFreshness(ctx, newStateReader(client.Provider, salt, reverifySource, secrets), ledger, addr, reverifySource,
-					json.RawMessage(providerConfig), p); err != nil {
-					return &ExitCodeError{Code: acceptErrorCode(err), Err: fmt.Errorf("accept: %w", err)}
-				}
-			}
 
 			// Cross-stack pins (UBI-27, ubiquex-knowledge/docs/engine/schema.md's "cross_stack_pin"
 			// resolution inputs) are re-verified unconditionally, not gated
@@ -135,12 +82,24 @@ func newAcceptCmd() *cobra.Command {
 				return &ExitCodeError{Code: acceptErrorCode(err), Err: fmt.Errorf("accept: %w", err)}
 			}
 
-			if err := ledger.VerifyPlan(p, stackProviders(cfg, cfg.Provider.Path, cfg.Provider.Source, cfg.Provider.Version)); err != nil {
+			if err := ledger.VerifyPlan(p, declaredProviders(cfg)); err != nil {
 				return &ExitCodeError{Code: acceptErrorCode(err), Err: fmt.Errorf("accept: %w", err)}
 			}
 
 			if err := checkSecretsDeclared(cfg, p); err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("accept: %w", err)}
+			}
+
+			if reverifyLive {
+				ctx, cancel := context.WithTimeout(cmd.Context(), timeout)
+				defer cancel()
+				read, err := reverify(ctx, ledger, cfg, p)
+				if err != nil {
+					return &ExitCodeError{Code: acceptErrorCode(err), Err: fmt.Errorf("accept: %w", err)}
+				}
+				if !read {
+					fmt.Fprintln(cmd.ErrOrStderr(), "note: --reverify read nothing: this proposal changes no resource that is there already")
+				}
 			}
 
 			// What is about to be recorded, before it is (UBI-348). A file
@@ -156,11 +115,7 @@ func newAcceptCmd() *cobra.Command {
 			})
 			fmt.Fprintln(cmd.OutOrStdout())
 
-			reread := cfg
-			if reverifyWith != "" || reverifySource != "" {
-				reread = nil // done above, with the provider that the flags name
-			}
-			accepted, err := acceptRechecked(cmd.Context(), ledger, reread, p)
+			accepted, err := acceptRechecked(cmd.Context(), ledger, cfg, p)
 			if err != nil {
 				return &ExitCodeError{Code: acceptErrorCode(err), Err: err}
 			}
@@ -176,21 +131,58 @@ func newAcceptCmd() *cobra.Command {
 			}
 
 			fmt.Fprintf(cmd.OutOrStdout(), "accepted %s (stack %s)\n", accepted.ID, accepted.Stack)
-			noteNewSettings(cmd.OutOrStdout(), accepted, file)
+			noteNewSettings(cmd.OutOrStdout(), accepted)
 			return nil
 		},
 	}
 
 	addLedgerFlag(cmd, &ledgerFlag)
-	cmd.Flags().StringVar(&reverifyWith, "reverify-with", "", "path to a provider binary: re-read the resource live and refuse to accept if it no longer matches the proposal's recorded observation (stale). Mutually exclusive with --reverify-source")
-	cmd.Flags().StringVar(&reverifySource, "reverify-source", "", "provider source address to acquire for reverification, e.g. hashicorp/aws (mutually exclusive with --reverify-with; requires --reverify-provider-version)")
-	cmd.Flags().StringVar(&reverifyProviderVersion, "reverify-provider-version", "", "explicit provider version to acquire for reverification (required with --reverify-source)")
-	cmd.Flags().StringVar(&resourceType, "resource-type", "", "resource type to re-read (required with --reverify-with/--reverify-source)")
-	cmd.Flags().StringVar(&resourceName, "resource-name", "", "resource name to re-read (required with --reverify-with/--reverify-source)")
-	cmd.Flags().StringVar(&providerConfig, "provider-config", "{}", "JSON object configuring the provider (used with --reverify-with/--reverify-source)")
-	cmd.Flags().DurationVar(&timeout, "timeout", 60*time.Second, "timeout for the reverify provider round trip")
+	cmd.Flags().BoolVar(&reverifyLive, "reverify", false, "read each resource that the proposal was made from again, through the providers in the stack's settings, and refuse to accept if one is not as it was")
+	cmd.Flags().DurationVar(&timeout, "timeout", 60*time.Second, "timeout for --reverify")
 	cmd.Flags().BoolVar(&confirmDestroys, "confirm-destroys", false, "required to accept any proposal with blast_radius.destroys > 0 -- this project's first hardcoded acceptance-time friction invariant (ubiquex-knowledge/docs/engine/schema.md)")
 	return cmd
+}
+
+// reverify reads each resource again that p was made from, and refuses p if one is
+// not as it was then. read is whether there is any. One that a reconcile is for is
+// read by acceptRechecked, with or without this.
+func reverify(ctx context.Context, ledger *core.Ledger, cfg *Config, p *core.Proposal) (read bool, err error) {
+	if _, _, ok := p.Reconciles(); ok {
+		return true, nil
+	}
+	fleet, err := ledger.Fleet(p.Stack)
+	if err != nil {
+		return false, err
+	}
+	recorded := map[core.Address]*core.ProviderRef{}
+	for _, e := range fleet {
+		recorded[e.Address] = e.Provider
+	}
+	var readers *stackReaders
+	for _, in := range p.Resolution.Inputs {
+		addr, ok := core.ParseAddress(in.Resource)
+		if !ok || in.Kind != "live_state" && in.Kind != "destroy_target" || len(in.Lookup) == 0 {
+			continue
+		}
+		if readers == nil {
+			salt, err := ledger.Salt()
+			if err != nil {
+				return false, err
+			}
+			if readers, err = newStackReaders(cfg, salt, newStackSecrets(cfg, envSecrets{})); err != nil {
+				return false, err
+			}
+			defer readers.Close()
+		}
+		prov, err := readers.forRecorded(ctx, addr, cmp.Or(in.Provider, recorded[addr]))
+		if err != nil {
+			return false, fmt.Errorf("reverify %s: %w", addr, err)
+		}
+		if err := core.VerifyFreshness(ctx, prov.Reader, ledger, addr, prov.Source, prov.Config, p); err != nil {
+			return false, err
+		}
+	}
+	return readers != nil, nil
 }
 
 // writeAdoptedNote says what an adoption or a drift_adopt records about each
@@ -322,7 +314,7 @@ func readProposalArg(at ledgerPlace, ref string) (p *core.Proposal, planHash str
 // So are core.ErrDisagreesWithLedger (UBI-345) and core.ErrAlreadyManaged
 // (UBI-348): the ledger holds something else, and the proposal has to be made
 // again. core.ErrOtherProviderVersion (UBI-381) is the same with what the stack
-// pins. And core.ErrApplyRunning (UBI-353): the same command works once the
+// pins, and core.ErrUnnamedProvider with one that names none. And core.ErrApplyRunning (UBI-353): the same command works once the
 // other apply has ended.
 // Anything else (a malformed proposal, a double-accept attempt, ledger
 // I/O) is a genuine error (exit 2).
@@ -330,7 +322,7 @@ func acceptErrorCode(err error) int {
 	if errors.Is(err, core.ErrStaleObservation) || errors.Is(err, core.ErrParentMismatch) ||
 		errors.Is(err, resolver.ErrCrossStackPinStale) || errors.Is(err, ErrDestroysNotConfirmed) ||
 		errors.Is(err, core.ErrDisagreesWithLedger) || errors.Is(err, core.ErrAlreadyManaged) ||
-		errors.Is(err, core.ErrOtherProviderVersion) || errors.Is(err, core.ErrApplyRunning) {
+		errors.Is(err, core.ErrOtherProviderVersion) || errors.Is(err, core.ErrUnnamedProvider) || errors.Is(err, core.ErrApplyRunning) {
 		return 1
 	}
 	return 2

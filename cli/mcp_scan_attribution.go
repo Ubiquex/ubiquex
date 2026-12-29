@@ -61,8 +61,8 @@ var auditLogs = map[string]struct {
 	"helm":       {"the Kubernetes audit log", "hashicorp/helm", k8s.Backend},
 }
 
-// declaredSource is the source of the provider that the config names source.
-// Under [providers] that name is a key of the config's own choosing.
+// declaredSource is the source of the provider that the ledger names source. One
+// of ubx's own has the name there that the stack's settings give it.
 func declaredSource(cfg *Config, source string) string {
 	if cfg != nil {
 		if declared, ok := cfg.Providers[source]["source"].(string); ok && declared != "" {
@@ -78,9 +78,8 @@ var openAuditLog = newAttributionBackend
 // maxAuditErrorBytes is how much of a failed lookup's error is repeated.
 const maxAuditErrorBytes = 500
 
-// driftAttribution looks for who changed addr. source is the provider's, as
-// the stack's config names it: under [providers] that is a key of the
-// config's own choosing, and declared is what it stands for.
+// driftAttribution looks for who changed addr. prov is what addr was
+// read through.
 func driftAttribution(ctx context.Context, ledger *core.Ledger, addr core.Address, observed json.RawMessage, prov *stackProvider, cfg *Config) *scanAttribution {
 	said, _ := whoDrifted(ctx, ledger, addr, observed, prov, cfg)
 	return said
@@ -93,12 +92,8 @@ func whoDrifted(ctx context.Context, ledger *core.Ledger, addr core.Address, obs
 	source := declaredSource(cfg, prov.Source)
 	log, ok := auditLogs[providerShortName(source)]
 	if !ok {
-		which := "provider " + source
-		if source == "" {
-			which = "a provider that the stack configures by path"
-		}
 		return &scanAttribution{Result: attributionNoAuditLog,
-			Detail: fmt.Sprintf("ubx has no audit log to read for %s, so nothing was looked up. Who made this change is not known, and that says nothing about whether anyone is on record", which)}, noAuditLog()
+			Detail: fmt.Sprintf("ubx has no audit log to read for provider %s, so nothing was looked up. Who made this change is not known, and that says nothing about whether anyone is on record", source)}, noAuditLog()
 	}
 	unknown := func(reason string) []core.IntentSource {
 		return []core.IntentSource{{Kind: log.backend.UnattributedKind, Reason: reason, Backend: log.backend.Name}}

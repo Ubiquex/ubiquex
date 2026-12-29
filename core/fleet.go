@@ -31,9 +31,9 @@ type FleetEntry struct {
 	// resource this ledger only ever adopted or drift-recorded, or one
 	// created before this amendment -- see ubiquex-knowledge/docs/engine/executor.md's own
 	// "Scan/status/fleet" section for how a caller is expected to handle
-	// that: attribute it to whichever single provider the invocation's
-	// own --source/--provider named, or, for a genuinely multi-provider
-	// stack, infer it fresh by type against the declared set (the same
+	// that: attribute it to the stack's single provider, or, for a
+	// genuinely multi-provider stack, infer it fresh by type against the
+	// declared set (the same
 	// mechanism core/resolver already uses for a brand-new resource).
 	Provider *ProviderRef
 }

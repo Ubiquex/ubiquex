@@ -37,8 +37,8 @@ func TestShip_LyingDestroy_ResolvesFailed_NeverDestroyed(t *testing.T) {
 	env := []string{"FAKEPROVIDER_MODE=ok-v6"}
 	addr := "payments.fake_widget.lying-widget"
 
+	withSettings(t, ledgerDir, "payments")
 	adoptOut, err := runUbx(t, env, "scan",
-		"--provider", fakeProviderBinary,
 		"--type", "fake_widget", "--name", "lying-widget",
 		"--lookup", `{"id":"lying-widget"}`,
 		"--ledger", ledgerDir,
@@ -62,7 +62,7 @@ func TestShip_LyingDestroy_ResolvesFailed_NeverDestroyed(t *testing.T) {
 	}`)
 	resolvedPath := filepath.Join(ledgerDir, "destroy-resolved.json")
 	if _, err := runUbx(t, env, "resolve", intentPath,
-		"--provider", fakeProviderBinary, "--ledger", ledgerDir, "--out", resolvedPath); err != nil {
+		"--ledger", ledgerDir, "--out", resolvedPath); err != nil {
 		t.Fatalf("ubx resolve: %v", err)
 	}
 
@@ -77,7 +77,7 @@ func TestShip_LyingDestroy_ResolvesFailed_NeverDestroyed(t *testing.T) {
 	// marked, so the resource stays reachable on the next ReadResource --
 	// exactly the real google_pubsub_topic shape.
 	shipEnv := []string{"FAKEPROVIDER_MODE=ok-v6", "FAKEPROVIDER_APPLY_MODE=lying-destroy"}
-	shipOut, err := runUbx(t, shipEnv, "ship", destroyID, "--provider", fakeProviderBinary, "--ledger", ledgerDir)
+	shipOut, err := runUbx(t, shipEnv, "ship", destroyID, "--ledger", ledgerDir)
 	if exitCode(err) != 1 {
 		t.Fatalf("ubx ship against a lying provider: want exit 1 (an outcome other than fully applied), got %v\noutput: %s", err, shipOut)
 	}

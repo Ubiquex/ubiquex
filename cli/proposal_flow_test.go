@@ -18,7 +18,7 @@ func TestAcceptThenWhy(t *testing.T) {
 	ledgerDir := t.TempDir()
 	proposalPath := filepath.Join(t.TempDir(), "proposal.json")
 
-	writeFile(t, proposalPath, `{
+	writeFile(t, proposalPath, nextIn(t, ledgerDir, "payments", `{
 		"schema_version": 1,
 		"stack": "payments",
 		"parent": "",
@@ -38,7 +38,7 @@ func TestAcceptThenWhy(t *testing.T) {
 		"cost_delta": {"monthly_usd": 59},
 		"blast_radius": {"creates": 1, "modifies": 0, "destroys": 0},
 		"status": "draft"
-	}`)
+	}`))
 
 	acceptOut := &bytes.Buffer{}
 	acceptCmd := NewRootCmd()

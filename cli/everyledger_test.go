@@ -431,17 +431,3 @@ func TestScan_ProposeForAWholeStackInAStore(t *testing.T) {
 	s.run(t, "scan", "--propose", "adopt", "--type", "fake_vault", "--name", "b", "--no-attribution", "--out", file)
 	s.ok(t, "accept", file)
 }
-
-// TestConfig_AnAddressInTheFile: the table is ignored, with a warning that says
-// what took its place, and the login in it is not shown.
-func TestConfig_AnAddressInTheFile(t *testing.T) {
-	dir := t.TempDir()
-	writeConfig(t, dir, "stack = \"payments\"\n[ledger]\nstore = \"s3://usr1name:pw2word@acme-ledger/?session_token=sek3ret\"\n")
-	withConfigSearchDir(t, dir)
-	out, err := runUbx(t, nil, "config")
-	if err != nil {
-		t.Fatal(err)
-	}
-	saysAll(t, "ubx config", out, []string{"payments", "--ledger or " + ledgerVariable})
-	hasNoLogin(t, "ubx config", out)
-}

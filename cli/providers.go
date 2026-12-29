@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"regexp"
-	"strconv"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -33,97 +31,33 @@ func newProvidersCmd() *cobra.Command {
 	return cmd
 }
 
-// newProvidersCheckCmd is the actual registry-check primitive.
-//
-// THE REAL DESIGN DECISION (UBI-124 item 4), made here, not punted:
-// build a first-class `ubx providers check` subcommand, not GitHub-
-// Actions-only boilerplate. Reasoning:
-//
-//  1. Portability the ticket itself names as the deciding property: a
-//     shell-script-in-YAML answer only works on GitHub Actions. A real Go
-//     subcommand works identically from GitLab CI, a local cron job, a
-//     pre-commit hook, or a human's own terminal -- zero of those get a
-//     say in how UBI-99's own hand-rolled curl+jq+sort -V is invoked.
-//  2. DRY, for real, not hypothetically: UBI-99's own registry-check
-//     shell survives independently, hand-copied, in 12 real live repos'
-//     own version-watch.yml today (ubiquex-knowledge/records/retired/sdk.md's own amendment log).
-//     Adding this ticket's own check as shell would have made it the
-//     13th independent copy of the identical curl+jq+sort logic, in a
-//     DIFFERENT repo family with a genuinely different write target
-//     ([thirdparty_providers] in a stack's own config, not a bindings repo's own
-//     VERSION file) -- the two were always going to diverge in every
-//     detail except the registry call itself; centralizing that ONE
-//     shared piece in Go, once, tested, is the only way "shared" means
-//     anything real here.
-//  3. Correctness: `provider/versions.go`'s own real semver comparison
-//     (`golang.org/x/mod/semver`, with pre-releases excluded from
-//     consideration) is hermetically tested (provider/versions_test.go)
-//     -- shell embedded in a YAML heredoc can't be unit-tested at all,
-//     which is exactly the class of bug UBI-99 hit TWICE live (a real
-//     rsync self-overlap, a real flag-ordering bug) with zero unit-test
-//     coverage able to catch either beforehand.
-//  4. `ubx` already owns the ONE piece of information this check
-//     actually needs -- .ubx/config's own real, already-parsed
-//     [thirdparty_providers] table and its own cascade PROVENANCE (which real file
-//     supplied which pin) -- through `LoadConfigResolved`, already
-//     built, already tested. A shell script re-deriving "where is the
-//     provider pin declared" by grepping/regexing a config file by hand
-//     would be redoing real, already-solved work worse.
-//
-// The counter-considerations (staying Actions-only would ship faster;
-// UBI-99 itself never built a subcommand for its OWN registry check) are
-// real but don't outweigh the above: UBI-99's own workflow only ever
-// needed to check ONE hardcoded provider for ONE repo family it fully
-// controls, never asked to generalize; this ticket's own [thirdparty_providers]
-// table can name an arbitrary number of providers, in a stack repo ubx
-// has no other special relationship to, which is exactly the shape a
-// reusable primitive earns its own existence for.
 func newProvidersCheckCmd() *cobra.Command {
 	var (
 		ledgerFlag string
-		write      bool
 		timeout    time.Duration
 	)
 
 	cmd := &cobra.Command{
 		Use:   "check",
 		Short: "Ask for a newer version of every Terraform provider that the stack has",
-		Long: `Takes the providers of the stack from where "ubx resolve"/"ubx ship" take them, which is the settings in its ledger,
-or .ubx/config's own [thirdparty_providers] table if the ledger has none. It asks the registry that ubx downloads
-providers from (registry.opentofu.org) for the newest release of each. A pre-release counts only if there is nothing else.
+		Long: `Takes the providers of the stack from the settings in its ledger, and asks the registry that ubx downloads
+them from (registry.opentofu.org) for the newest release of each. A pre-release counts only if there is nothing else.
+It changes nothing: a new version has to be approved, like any other change of the settings.
 
 Exit code as for "ubx scan" (UBI-20): 0 if every pin is already current,
 1 if a newer version is available for at least one provider (a real, actionable signal a CI workflow can branch
-on -- never a hard failure on its own), 2 on a real error (registry unreachable, no provider declared, ...).
-
-With settings in the ledger, a new version has to be approved like any other change of them, so --write is refused.
-Without, --write additionally rewrites the affected provider's own version pin, IN PLACE, in whichever real file the
-cascade's own provenance names as that key's source -- a targeted substitution preserving every other line
-untouched, never a full re-serialization of the file (which would silently drop comments/formatting). Never
-commits, never opens a PR, never touches git at all -- that stays the caller's own job (a real GitHub Actions
-workflow, a human, or any other automation), matching every other UBX write path's own "the tool does the one
-well-scoped thing, the caller owns the surrounding workflow" posture.`,
+on -- never a hard failure on its own), 2 on a real error (registry unreachable, no provider declared, ...).`,
 		Args:          cobra.NoArgs,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			rc, err := LoadConfigResolved(cmd.ErrOrStderr())
-			if err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("providers check: %w", err)}
-			}
-			_, _, closeLedger, cfg, err := openStack(cmd.Context(), cmd, ledgerFlag, "", rc)
+			_, _, closeLedger, cfg, err := openStack(cmd.Context(), cmd, ledgerFlag, "")
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("providers check: %w", err)}
 			}
 			defer closeLedger()
-			if cfg.recorded && write {
-				return &ExitCodeError{Code: 2, Err: errors.New("providers check: --write changes a config file, and the settings of this stack are in its ledger. Propose settings with the new version, with the plan tool of ubx mcp, and have them approved")}
-			}
-			if cfg.recorded && len(cfg.ThirdpartyProviders) == 0 {
-				return &ExitCodeError{Code: 2, Err: errors.New("providers check: the stack's settings have no Terraform provider, so there is none to check")}
-			}
 			if len(cfg.ThirdpartyProviders) == 0 {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("providers check: no [thirdparty_providers] declared in .ubx/config -- declare at least one source to check")}
+				return &ExitCodeError{Code: 2, Err: errors.New("providers check: the stack's settings have no Terraform provider, so there is none to check")}
 			}
 
 			var anyNewer bool
@@ -150,17 +84,6 @@ well-scoped thing, the caller owns the surrounding workflow" posture.`,
 				anyNewer = true
 				fmt.Fprintf(cmd.OutOrStdout(), "%s: %s -> %s available\n", source, pinned, latest)
 
-				if write {
-					key := "thirdparty_providers." + strconv.Quote(source)
-					file, ok := rc.Provenance[key]
-					if !ok {
-						return &ExitCodeError{Code: 2, Err: fmt.Errorf("providers check: --write: no provenance recorded for %s -- this shouldn't happen for an already-loaded provider pin", source)}
-					}
-					if err := bumpProviderVersion(file, source, pinned, latest); err != nil {
-						return &ExitCodeError{Code: 2, Err: fmt.Errorf("providers check: --write: %w", err)}
-					}
-					fmt.Fprintf(cmd.OutOrStdout(), "%s: wrote %s -> %s in %s\n", source, pinned, latest, file)
-				}
 			}
 
 			if anyNewer {
@@ -171,61 +94,9 @@ well-scoped thing, the caller owns the surrounding workflow" posture.`,
 	}
 
 	addLedgerFlag(cmd, &ledgerFlag)
-	cmd.Flags().BoolVar(&write, "write", false, "rewrite each newer-version provider's own pin in place, in the real file its cascade provenance names -- never commits, never opens a PR")
 	cmd.Flags().DurationVar(&timeout, "timeout", 30*time.Second, "timeout for querying the registry, applied per provider, not once for the whole command")
 
 	return cmd
-}
-
-// providerPinPattern matches one provider's own "<source>" = "<version>"
-// line inside a real .ubx/config cascade file -- the exact shape every
-// real config in this project's own history writes (a quoted key, "=",
-// a quoted value), regardless of whether the file calls itself
-// config.hcl, config.toml, or config (all three are read through the
-// same genericTree parse, and every one of them renders this same
-// quoted-key/quoted-value shape for a provider source, since a provider
-// source string is never a bare identifier -- joinProvenancePath's own
-// reasoning, configcascade.go).
-func providerPinPattern(source, currentVersion string) *regexp.Regexp {
-	keyPat := regexp.QuoteMeta(strconv.Quote(source))
-	valPat := regexp.QuoteMeta(strconv.Quote(currentVersion))
-	return regexp.MustCompile(`(` + keyPat + `\s*=\s*)` + valPat)
-}
-
-// bumpProviderVersion rewrites source's own version pin from
-// currentVersion to newVersion inside file, a targeted single-line
-// substitution (providerPinPattern, above) -- never a full re-parse/
-// re-serialize of the file, which would silently drop comments/
-// formatting genericTree's own merge already discards. Refuses loudly,
-// changing nothing, if the expected line isn't found exactly once --
-// either the file has already changed since LoadConfigResolved read it,
-// or (a real, if unlikely, edge) the same source+version pair appears
-// more than once in the same file.
-func bumpProviderVersion(file, source, currentVersion, newVersion string) error {
-	data, err := os.ReadFile(file)
-	if err != nil {
-		return fmt.Errorf("read %s: %w", file, err)
-	}
-	pattern := providerPinPattern(source, currentVersion)
-	matches := pattern.FindAllStringIndex(string(data), -1)
-	switch len(matches) {
-	case 0:
-		return fmt.Errorf("%s: expected line %q = %q not found -- has the file changed since it was read?", file, source, currentVersion)
-	case 1:
-		// exactly one match, the expected case -- proceed.
-	default:
-		return fmt.Errorf("%s: %q = %q appears %d times -- refusing to guess which one to rewrite", file, source, currentVersion, len(matches))
-	}
-
-	newData := pattern.ReplaceAllString(string(data), `${1}`+strconv.Quote(newVersion))
-	info, err := os.Stat(file)
-	if err != nil {
-		return fmt.Errorf("stat %s: %w", file, err)
-	}
-	if err := os.WriteFile(file, []byte(newData), info.Mode()); err != nil {
-		return fmt.Errorf("write %s: %w", file, err)
-	}
-	return nil
 }
 
 // askForVersionsAt is where a test has its own server for what versions there

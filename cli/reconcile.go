@@ -42,7 +42,7 @@ func readLive(ctx context.Context, l *core.Ledger, cfg *Config, secrets *stackSe
 		if e.Address != addr {
 			continue
 		}
-		if err := requireStackProvider(cfg); err != nil {
+		if err := cfg.checkHasProvider(); err != nil {
 			return err
 		}
 		salt, err := l.Salt()
@@ -211,23 +211,10 @@ func acceptRechecked(ctx context.Context, l *core.Ledger, cfg *Config, p *core.P
 		return nil, err
 	}
 	defer release()
-	if cfg != nil {
-		if err := recheckReconcile(ctx, locked, cfg, newStackSecrets(cfg, envSecrets{}), p); err != nil {
-			return nil, err
-		}
+	if err := recheckReconcile(ctx, locked, cfg, newStackSecrets(cfg, envSecrets{}), p); err != nil {
+		return nil, err
 	}
 	return core.Accept(locked, p)
-}
-
-// withProviderFlags is cfg with the provider that a command's flags name, if
-// they name one and cfg has no table of them.
-func withProviderFlags(cfg *Config, path, source, version string) *Config {
-	if hasProviderTable(cfg) || path == "" && source == "" {
-		return cfg
-	}
-	with := *cfg
-	with.Provider.Path, with.Provider.Source, with.Provider.Version = path, source, version
-	return &with
 }
 
 // reconcileNext is what the plan tool says about a reconcile, for the agent to

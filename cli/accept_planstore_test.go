@@ -33,7 +33,8 @@ func TestAccept_ShortHashFromPlanStore_Accepts(t *testing.T) {
 		},
 	})
 
-	planOut, err := runUbx(t, env, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger", ledgerDir)
+	withSettings(t, ledgerDir, "payments")
+	planOut, err := runUbx(t, env, "plan", intentPath, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx plan: %v\noutput: %s", err, planOut)
 	}

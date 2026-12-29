@@ -201,7 +201,8 @@ func TestApplyCancelled_BeforeTheFirst(t *testing.T) {
 	answerOf(t, answer)
 	eventually(t, "the apply ends", g.served.byName["payments"].idle)
 	check()
-	if got := changed(before, snapshot(t, g.root)); len(got) > 0 || len(gate.asked(t)) != 0 {
+	// It says of each resource that it was not started.
+	if got := changed(before, snapshot(t, g.root)); len(got) != 1 || !strings.Contains(got[0], ".attempt-1.apply.json") || len(gate.asked(t)) != 0 {
 		t.Errorf("it changed %v, and asked for %d changes", got, len(gate.asked(t)))
 	}
 

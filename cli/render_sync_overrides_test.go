@@ -72,8 +72,9 @@ func TestRenderSyncOverrides_GoSyntax_CorrectStatement(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	withSettings(t, ledgerDir, "payments")
 	out, err := runUbx(t, driftEnvForName("v2"), "render", "--sync-overrides",
-		"--ledger", ledgerDir, "--provider", fakeProviderBinary)
+		"--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx render --sync-overrides: %v\noutput: %s", err, out)
 	}
@@ -90,8 +91,9 @@ func TestRenderFromDrift_SingleAddress_GeneratesOneStatement(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	withSettings(t, ledgerDir, "payments")
 	out, err := runUbx(t, driftEnvForName("v2"), "render", "--from-drift", "payments.fake_widget.primary",
-		"--ledger", ledgerDir, "--provider", fakeProviderBinary)
+		"--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx render --from-drift: %v\noutput: %s", err, out)
 	}
@@ -111,45 +113,13 @@ func TestRenderFromDrift_NotDrifted_ExitOne(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	withSettings(t, ledgerDir, "payments")
 	out, err := runUbx(t, conformanceWidgetEnv, "render", "--from-drift", "payments.fake_widget.primary",
-		"--ledger", ledgerDir, "--provider", fakeProviderBinary)
+		"--ledger", ledgerDir)
 	requireExitCode(t, err, 1, out)
 	if !strings.Contains(err.Error(), "is not currently drifted") {
 		t.Fatalf("expected a not-currently-drifted refusal, got: %v", err)
 	}
-}
-
-// TestRenderFromDrift_UsesConfigFileProviderDefault is a real, live-found
-// fix: the first version of --from-drift/--sync-overrides required
-// --provider on every invocation even when .ubx/config already declared
-// one -- every OTHER provider-launching command (ubx scan, ubx
-// resolve) applies that config-file default automatically
-// (applyProviderDefaults). Caught during this ticket's own required live
-// verification (a real `ubx render --sync-overrides` run against a
-// real playground config failed with "either --provider or --source... is
-// required" despite .ubx/config already naming one), fixed at the actual
-// cause rather than worked around by always passing --provider in tests.
-func TestRenderFromDrift_UsesConfigFileProviderDefault(t *testing.T) {
-	ledgerDir := t.TempDir()
-	shipOneDriftableWidget(t, ledgerDir)
-	if err := os.WriteFile(filepath.Join(ledgerDir, "create_primary.go"), []byte(goSDKMarkerFile), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	writeConfig(t, ledgerDir, "stack = \"payments\"\n\nprovider = {\n  path = "+quoteHCL(fakeProviderBinary)+"\n}\n")
-	withConfigSearchDir(t, ledgerDir)
-
-	out, err := runUbx(t, driftEnvForName("v2"), "render", "--from-drift", "payments.fake_widget.primary",
-		"--ledger", ledgerDir)
-	if err != nil {
-		t.Fatalf("ubx render --from-drift (no --provider flag, config default only): %v\noutput: %s", err, out)
-	}
-	if !strings.Contains(out, `sdk.Override("payments.fake_widget.primary"`) {
-		t.Fatalf("expected the override statement, got:\n%s", out)
-	}
-}
-
-func quoteHCL(s string) string {
-	return "\"" + strings.ReplaceAll(s, `"`, `\"`) + "\""
 }
 
 func TestRenderSyncOverrides_AmbiguousMedium_Refused(t *testing.T) {
@@ -164,8 +134,9 @@ func TestRenderSyncOverrides_AmbiguousMedium_Refused(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	withSettings(t, ledgerDir, "payments")
 	out, err := runUbx(t, driftEnvForName("v2"), "render", "--sync-overrides",
-		"--ledger", ledgerDir, "--provider", fakeProviderBinary)
+		"--ledger", ledgerDir)
 	requireExitCode(t, err, 2, out)
 	if !strings.Contains(err.Error(), "found 2") {
 		t.Fatalf("expected an ambiguous-medium refusal naming 2 candidates, got: %v", err)

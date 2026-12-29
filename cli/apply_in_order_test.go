@@ -46,7 +46,7 @@ func TestApprovedChange_StoppedByADriftRecord(t *testing.T) {
 	g := twoWidgets(t)
 	id := g.planApproved(t, renameWidget("mine", "renamed"))
 	drifted := filepath.Join(t.TempDir(), "drift.json")
-	printed, err := runUbx(t, []string{"FAKEPROVIDER_EXTRA_TAG=by=hand"}, "scan", "--propose", "adopt", "--provider", fakeProviderBinary, "--type", "fake_widget", "--name", "mine",
+	printed, err := runUbx(t, []string{"FAKEPROVIDER_EXTRA_TAG=by=hand"}, "scan", "--propose", "adopt", "--type", "fake_widget", "--name", "mine",
 		"--ledger", g.root, "--out", drifted)
 	if exitCode(err) > 1 {
 		t.Fatalf("ubx scan: %v\n%s", err, printed)
@@ -73,7 +73,7 @@ func TestApply_OneAtATime(t *testing.T) {
 	saysAll(t, "apply", callToolError(t, g.session, "apply", map[string]any{"stack": "payments", "proposal_hash": accepted}),
 		[]string{"not applied", running, "This call changed nothing", "It is not one of this server's, so what it is doing is not known here", "Call apply again in a few minutes, with the same proposal_hash"})
 	ship := func(id string) (string, error) {
-		return runUbxTTY(t, "yes\n", nil, "ship", id, "--provider", g.providerPath(), "--ledger", g.root)
+		return runUbxTTY(t, "yes\n", nil, "ship", id, "--ledger", g.root)
 	}
 	if _, err := ship(accepted); exitCode(err) != 1 || !strings.Contains(errText(err), running) || !strings.Contains(errText(err), "ubx ship "+accepted) {
 		t.Errorf("ubx ship of an accepted change: %v", err)
@@ -126,7 +126,7 @@ func TestCreate_MisspelledConfigIsNotAccepted(t *testing.T) {
 	if _, err := core.Accept(core.Open(g.root), draft); !errors.Is(err, core.ErrMisspelledKey) {
 		t.Errorf("Accept: %v", err)
 	}
-	for _, args := range [][]string{{"accept", hash}, {"accept", planFilePath(g.root, hash)}, {"ship", hash, "--yes", "--provider", g.providerPath()}} {
+	for _, args := range [][]string{{"accept", hash}, {"accept", planFilePath(g.root, hash)}, {"ship", hash, "--yes"}} {
 		if printed, err := runUbx(t, nil, append(args, "--ledger", g.root)...); err == nil || !strings.Contains(errText(err), want) {
 			t.Errorf("ubx %s: %v\n%s", args[0], err, printed)
 		}

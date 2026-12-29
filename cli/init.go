@@ -150,10 +150,6 @@ func proposeFirstSettings(cmd *cobra.Command, at ledgerPlace, name string, sourc
 	if !inTerminal && at.remote() && outFile == "" {
 		return errors.New("this is not a terminal, so nobody can approve the settings here, and a ledger in a remote store has no directory for plans. Say with --out <file> where the proposal goes")
 	}
-	file, err := LoadConfigResolved(cmd.ErrOrStderr())
-	if err != nil {
-		return err
-	}
 
 	p, notes, err := planSettings(ctx, ledger, name, askVersionsFor, settings, "The first settings of "+name+".")
 	if err != nil {
@@ -185,12 +181,12 @@ func proposeFirstSettings(cmd *cobra.Command, at ledgerPlace, name string, sourc
 		fmt.Fprintln(w, "nothing was approved, and nothing was written")
 		return nil
 	}
-	accepted, err := acceptRechecked(ctx, ledger, nil, p)
+	accepted, err := acceptRechecked(ctx, ledger, &Config{Stack: name}, p)
 	if err != nil {
 		return err
 	}
 	fmt.Fprintf(w, "accepted %s (stack %s)\n", st.Hash(accepted.ID), accepted.Stack)
-	noteNewSettings(w, accepted, file)
+	noteNewSettings(w, accepted)
 	plan := "ubx plan"
 	if at.dir != "." {
 		plan += " --ledger " + at.arg()

@@ -40,15 +40,9 @@ func (h *changeHarness) approve(t *testing.T, approvalURL string) string {
 	return rh
 }
 
-// serveLedger gives a hand-written ledger the .ubx/config a served stack
-// needs and connects a server to it.
+// serveLedger connects a server to a hand-written ledger.
 func serveLedger(t *testing.T, root, stack string) *changeHarness {
 	t.Helper()
-	writeConfig(t, root, `stack = "`+stack+`"
-
-[provider]
-path = "`+fakeProviderBinary+`"
-`)
 	return newChangeHarnessFor(t, root, "")
 }
 
@@ -405,7 +399,8 @@ func TestMCPWhy_RestoreCarriesBlueprintSourceForward(t *testing.T) {
 	resolveAcceptShip(t, dir, ledgerDir, env, restoreProvRecreateIntent, "recreate-a-v2")
 
 	restoreID := planRestoreOf(t, ledgerDir, targetHead)
-	if out, err := runUbx(t, env, "ship", restoreID, "--yes", "--provider", fakeProviderBinary, "--ledger", ledgerDir); err != nil {
+	withSettings(t, ledgerDir, "payments")
+	if out, err := runUbx(t, env, "ship", restoreID, "--yes", "--ledger", ledgerDir); err != nil {
 		t.Fatalf("ubx ship (restore): %v\n%s", err, out)
 	}
 

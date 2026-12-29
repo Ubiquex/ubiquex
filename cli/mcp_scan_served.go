@@ -66,7 +66,7 @@ type scanServedResource struct {
 	// one of theirs (UBI-336, UBI-340).
 	ManagedAs []string `json:"managed_as,omitempty"`
 
-	// Both are set when the stack's config pins another version of the
+	// Both are set when the stack's settings pin another version of the
 	// resource's provider than the ledger recorded for it.
 	RecordedVersion string `json:"recorded_version,omitempty"`
 	ReadVersion     string `json:"read_version,omitempty"`
@@ -117,7 +117,7 @@ const scanToolDescription = "Compare a served stack with live infrastructure. Wi
 	"and, if the ledger's files hold the value of a sensitive attribute in the clear, a list of the names of such attributes (.ubx/sensitive.json), by which every tool hides it from then on. " +
 	"recorded_in_clear lists those values, by address, attribute and the first proposal that has it, without the value: tell the person that each has to be rotated, if it was not since. " +
 	"A resource the ledger knows, live or destroyed, is read with the lookup, and through the provider source, that the ledger recorded for it; a call that gives a lookup for one is refused. " +
-	"If the stack's settings no longer have that provider, or have one of ubx's own under that name with another source, the resource is unreadable, except that a provider that a config file gives by path has no source to compare and reads every resource. If they have another version of it, that version does the reading and the resource carries " +
+	"If the stack's settings no longer have that provider, or have one of ubx's own under that name with another source, the resource is unreadable. If they have another version of it, that version does the reading and the resource carries " +
 	"recorded_version and read_version; a difference it shows can then come from the version, with nobody having changed anything. " +
 	providerFromStackClaim + " " +
 	"A sensitive attribute's value is returned only as a salted fingerprint, in the diff as well. " +
@@ -253,7 +253,7 @@ func computeServedScan(ctx context.Context, served *servedStack, in scanServedIn
 	if err != nil {
 		return nil, err
 	}
-	if err := requireStackProvider(st.Cfg); err != nil {
+	if err := st.Cfg.checkHasProvider(); err != nil {
 		return nil, err
 	}
 	out := &scanServedJSON{Format: jsonFormatVersion, Stack: st.Name, Resources: []scanServedResource{}}
@@ -417,12 +417,11 @@ func readTarget(ctx context.Context, ledger *core.Ledger, readers *stackReaders,
 
 // atPinnedVersion is the provider scan reads a resource through, given the
 // one the ledger recorded for it: the same source, at the version the
-// stack's config pins now, so that a version bump does not hide every
-// resource until each is modified (UBI-335). A source the config does not
-// declare is refused, and so is one of ubx's own providers that has another
+// stack's settings pin now, so that a version bump does not hide every
+// resource until each is modified (UBI-335). A source the settings do not
+// have is refused, and so is one of ubx's own providers that has another
 // schema source under the same name now: that is another provider. One
-// configured by path has no version to compare, and one recorded before
-// UBI-381 can have none either.
+// recorded before UBI-381 can have no version to compare.
 //
 // Only scan reads this way. apply ships through the exact version a
 // proposal was approved with, and providerPool.Get refuses any other.
@@ -430,12 +429,7 @@ func (r *stackReaders) atPinnedVersion(recorded *core.ProviderRef) (*core.Provid
 	if recorded == nil {
 		return nil, nil
 	}
-	now, declared := core.ProviderRef{Source: recorded.Source, Version: r.cfg.Provider.Version}, r.cfg.Provider.Source == recorded.Source
-	if r.pool != nil {
-		now, declared = declaredNow(r.cfg, recorded.Source)
-	} else if r.cfg.Provider.Path != "" {
-		return recorded, nil
-	}
+	now, declared := declaredNow(r.cfg, recorded.Source)
 	if !declared {
 		return nil, fmt.Errorf("the ledger recorded provider %s for this resource, and the stack does not declare it", recorded.Source)
 	}

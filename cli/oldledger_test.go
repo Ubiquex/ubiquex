@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/ubiquex/ubiquex/core"
+	"github.com/ubiquex/ubiquex/core/executor"
+	"github.com/ubiquex/ubiquex/provider"
 )
 
 // testdata/ledger_v2_dotted was written by the ubx before UBI-357, with the
@@ -30,23 +32,10 @@ const (
 	oldNoDot   = "4cc7121136bd328f09393cbd0e3b2975aa013489db57d6b4982034dae5696e38"
 )
 
-// oldStack is a served copy of that ledger, with its provider.
+// oldStack is a served copy of that ledger, which has been given settings.
 func oldStack(t *testing.T) *changeHarness {
 	t.Helper()
-	h := vaultStack(t)
-	from := filepath.Join("testdata", "ledger_v2_dotted")
-	for path, content := range snapshot(t, from) {
-		to := filepath.Join(h.root, path)
-		if in, ok := strings.CutPrefix(path, "api"+string(filepath.Separator)); ok {
-			to = filepath.Join(os.Getenv("FAKEPROVIDER_STATE_DIR"), in)
-		}
-		if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		writeFile(t, to, content)
-	}
-	withConfigSearchDir(t, h.root)
-	return newChangeHarnessFor(t, h.root, vaultAddr)
+	return vaultStackFrom(t, filepath.Join("testdata", "ledger_v2_dotted"))
 }
 
 func oldAddr(name string) string { return "payments.fake_vault." + name }
@@ -132,7 +121,7 @@ func TestOldLedger_WhatItSays(t *testing.T) {
 	}
 
 	verify := ubx(t, "verify", "--ledger", h.root)
-	saysAll(t, "ubx verify", verify, []string{"8 proposal(s) checked", "chain: intact", "acceptance: 8 re-derived", "wrong place: 4 change(s)"})
+	saysAll(t, "ubx verify", verify, []string{"9 proposal(s) checked", "chain: intact", "acceptance: 8 re-derived", "wrong place: 4 change(s)"})
 	if got := changed(before, snapshot(t, h.root)); len(got) > 0 {
 		t.Errorf("reading it changed %q", got)
 	}
@@ -185,8 +174,32 @@ func TestOldLedger_WrongPlace(t *testing.T) {
 // two ways, and the recorded state settles which it is.
 func TestOldLedger_ApprovedThen(t *testing.T) {
 	h := oldStack(t)
-	if out := h.apply(t, oldWaiting); out.Outcome != outcomeApplied {
-		t.Fatalf("%+v", out)
+	before := snapshot(t, h.root)
+	saysAll(t, "apply", h.applyError(t, oldWaiting), []string{core.ErrUnnamedProvider.Error(), "Plan the change again"})
+	if _, err := runUbx(t, nil, "ship", oldWaiting, "--ledger", h.root); exitCode(err) != 1 || !strings.Contains(errText(err), core.ErrUnnamedProvider.Error()) {
+		t.Errorf("ubx ship ended with %d: %v", exitCode(err), err)
+	}
+	if diff := changed(before, snapshot(t, h.root)); len(diff) > 0 {
+		t.Errorf("it changed %q", diff)
+	}
+	// As a program that has one provider for all of it does.
+	l := core.Open(h.root)
+	p, err := l.Read(oldWaiting)
+	if err != nil {
+		t.Fatal(err)
+	}
+	salt, err := l.Salt()
+	if err != nil {
+		t.Fatal(err)
+	}
+	secrets := noSecrets()
+	client, err := provider.Launch(t.Context(), fakeProviderBinary, secrets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	if rec, err := executor.Ship(t.Context(), l, executor.SingleApplierPool(newApplier(client.Provider, salt, "", secrets), json.RawMessage("{}")), "", p); err != nil || rec.Summary.Outcome != "applied" {
+		t.Fatalf("%+v, %v", rec, err)
 	}
 	if api, ledger := keyedOf(t, h, "waiting"); api != `{"x.y":{"label":"b"}}` || ledger != api {
 		t.Errorf("the provider has %s, the ledger %s", api, ledger)
@@ -200,24 +213,28 @@ func TestOldLedger_ApprovedThen(t *testing.T) {
 }
 
 // TestOldLedger_Drafts: a plan of an older ubx that nobody approved yet has to
-// be made again if a path in it would be shown as something else. Any other
-// still ships.
+// be made again, for a path in it that would be shown as something else, or for
+// the provider that it does not name.
 func TestOldLedger_Drafts(t *testing.T) {
 	h := oldStack(t)
 	before := snapshot(t, h.root)
-	out, err := runUbx(t, nil, "ship", oldDraft, "--yes", "--ledger", h.root)
-	if err == nil {
-		t.Fatalf("it shipped: %s", out)
-	}
-	saysAll(t, "ubx ship", out+errText(err), []string{"an older ubx planned it", `what it calls keyed.x.y.label is keyed["x.y"].label`})
-	for path := range snapshot(t, h.root) {
-		if _, had := before[path]; !had && strings.HasPrefix(path, "ledger") {
-			t.Errorf("it left %s", path)
+	l := core.Open(h.root)
+	for hash, says := range map[string][]string{
+		oldDraft: {core.ErrDisagreesWithLedger.Error(), "an older ubx planned it", `what it calls keyed.x.y.label is keyed["x.y"].label`},
+		oldNoDot: {core.ErrUnnamedProvider.Error()},
+	} {
+		p, err := readPlanFile(inDir(h.root), hash)
+		if err != nil {
+			t.Fatal(err)
+		}
+		saysAll(t, "the check", errText(l.VerifyPlan(p, core.StackProviders{fakeSource: {Source: fakeSource, Version: fakeVersion}})), says)
+		// The settings, which such a ledger needs first, have moved its head.
+		if _, err := runUbx(t, nil, "ship", hash, "--yes", "--ledger", h.root); exitCode(err) != 2 || !strings.Contains(errText(err), "Re-run `ubx plan`") {
+			t.Errorf("ubx ship: %v", err)
 		}
 	}
-	ubx(t, "ship", oldNoDot, "--yes", "--ledger", h.root)
-	if got := scannedOld(t, h, "draft"); got.Status != scanClean {
-		t.Errorf("scan: %+v", got)
+	if diff := changed(before, snapshot(t, h.root)); len(diff) > 0 {
+		t.Errorf("it changed %q", diff)
 	}
 }
 
@@ -252,7 +269,7 @@ func TestOldLedger_Settled(t *testing.T) {
 				id := accepted(t, h, p)
 				want := held
 				if propose == "revert" {
-					ubx(t, "ship", id, "--provider", fakeProviderBinary, "--yes", "--ledger", h.root)
+					ubx(t, "ship", id, "--yes", "--ledger", h.root)
 					want = meant
 				}
 				if api, ledger := keyedOf(t, h, name); api != want || ledger != want {

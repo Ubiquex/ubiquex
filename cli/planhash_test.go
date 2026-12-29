@@ -37,7 +37,8 @@ func TestShip_ShortHash_ResolvesUniquePrefix(t *testing.T) {
 		},
 	})
 
-	planOut, err := runUbx(t, env, "plan", intentPath, "--provider", fakeProviderBinary, "--ledger", ledgerDir)
+	withSettings(t, ledgerDir, "payments")
+	planOut, err := runUbx(t, env, "plan", intentPath, "--ledger", ledgerDir)
 	if err != nil {
 		t.Fatalf("ubx plan: %v\noutput: %s", err, planOut)
 	}
@@ -47,7 +48,7 @@ func TestShip_ShortHash_ResolvesUniquePrefix(t *testing.T) {
 		t.Fatalf("shortRef(%q) = %q, want a 12-char prefix", fullHash, short)
 	}
 
-	shipOut, err := runUbx(t, env, "ship", short, "--provider", fakeProviderBinary, "--ledger", ledgerDir, "--yes")
+	shipOut, err := runUbx(t, env, "ship", short, "--ledger", ledgerDir, "--yes")
 	if err != nil {
 		t.Fatalf("ubx ship %s (short hash): %v\noutput: %s", short, err, shipOut)
 	}

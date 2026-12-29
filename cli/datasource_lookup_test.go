@@ -90,7 +90,6 @@ func TestDataSourcesLookup_NobodyIsAskedToApprove(t *testing.T) {
 	g := newApplyGate(t)
 	good, p, hash := misdirectedPlan(t, g)
 	head := ledgerHead(t, g.root)
-	provider := filepath.Join(filepath.Dir(g.launchLog), "provider")
 	g.resetLaunches(t)
 
 	status, body := getPage(t, strings.Replace(good.ApprovalURL, good.ProposalHash, hash, 1))
@@ -112,7 +111,7 @@ func TestDataSourcesLookup_NobodyIsAskedToApprove(t *testing.T) {
 		t.Fatal(err)
 	}
 	for what, args := range map[string][]string{
-		"ubx ship":   {"ship", hash, "--yes", "--provider", provider, "--ledger", g.root},
+		"ubx ship":   {"ship", hash, "--yes", "--ledger", g.root},
 		"ubx accept": {"accept", file, "--ledger", g.root},
 	} {
 		out, err := runUbx(t, nil, args...)
@@ -142,7 +141,7 @@ func TestShip_RefusesAnAcceptedPlanWithADataSourcesLookup(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.resetLaunches(t)
-	_, err = runUbx(t, nil, "ship", accepted.ID, "--provider", filepath.Join(filepath.Dir(g.launchLog), "provider"), "--ledger", g.root)
+	_, err = runUbx(t, nil, "ship", accepted.ID, "--ledger", g.root)
 	if exitCode(err) != 1 {
 		t.Errorf("exit code %d, want 1: %v", exitCode(err), err)
 	}

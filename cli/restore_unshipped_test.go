@@ -60,7 +60,8 @@ func TestRestore_NothingWhenTheChangeNeverShipped(t *testing.T) {
 		t.Fatal(err)
 	}
 	resolvedPath := filepath.Join(dir, "v2-resolved.json")
-	if out, err := runUbx(t, env, "resolve", intentPath, "--provider", fakeProviderBinary,
+	withSettings(t, ledgerDir, "payments")
+	if out, err := runUbx(t, env, "resolve", intentPath,
 		"--ledger", ledgerDir, "--out", resolvedPath, "--timeout", "60s"); err != nil {
 		t.Fatalf("resolve v2: %v\n%s", err, out)
 	}
@@ -76,7 +77,7 @@ func TestRestore_NothingWhenTheChangeNeverShipped(t *testing.T) {
 	// back, which is what makes the answer above meaningful rather
 	// than a restore that never proposes anything.
 	changeID := mustExtractID(t, acceptOut)
-	if shipOut, err := runUbx(t, env, "ship", changeID, "--provider", fakeProviderBinary, "--ledger", ledgerDir); err != nil {
+	if shipOut, err := runUbx(t, env, "ship", changeID, "--ledger", ledgerDir); err != nil {
 		t.Fatalf("ship v2: %v\n%s", err, shipOut)
 	}
 	_, doc := parseRestorePlan(t, ledgerDir, planRestoreOf(t, ledgerDir, targetHead))

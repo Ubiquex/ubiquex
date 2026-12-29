@@ -243,7 +243,6 @@ func TestPlan_PinHasNoCredentials(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			roots, opened := secretStacks(t)
 			root := roots["payments"]
-			noConfig(t)
 			cross["to"] = "billing.fake_widget.main.name"
 			intent := crossTo(cross)
 			intent["schema_version"], intent["kind"], intent["stack"] = 1, "ubx:intent/v1", "payments"
@@ -395,7 +394,6 @@ func TestPendingPlan_WithCredentialsIsRefused(t *testing.T) {
 	// apply sends the reader to the page, as for any plan not approved.
 	requireNoCredentials(t, "apply", callToolError(t, h.session, "apply", map[string]any{"stack": "payments", "proposal_hash": hash}))
 
-	noConfig(t)
 	out, err := runUbx(t, nil, "accept", jsonFile(t, draft), "--ledger", root)
 	if err == nil || !strings.Contains(err.Error(), "lan the change again") {
 		t.Fatalf("ubx accept: %v\n%s", err, out)

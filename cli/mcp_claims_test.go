@@ -187,9 +187,7 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"apply", "They still have to have each provider in the version that the change was planned with, and one of ubx's own with the same source", "TestApply_RefusesAnotherVersion"},
 		{"apply", "The stack's settings are read again once no other apply of the stack can run", "TestMCPSettings_ApplyReadsThemWithTheLock"},
 		{"apply", "and stay as they are until this one ends", "TestSettings_WaitForAnApply"},
-		{"apply", "If a config file says something else than the settings that the stack's ledger has, the call is refused before anybody is asked to approve anything, and the refusal names the file and what differs", "TestMCPSettings_AConfigThatSaysSomethingElse"},
-		{"apply", "A person corrects the file, and this server does not have to be restarted for that", "TestMCPSettings_AConfigThatSaysSomethingElse"},
-		{"apply", "A settings proposal took effect when it was approved: apply does nothing for it, and note says whether its settings are in effect and which config file is in the way", "TestMCPSettings_SaysWhetherTheyAreInEffect"},
+		{"apply", "A settings proposal took effect when it was approved: apply does nothing for it, and note says whether its settings are in effect", "TestMCPSettings_SaysWhetherTheyAreInEffect"},
 		{"plan", "with the stack's settings as they are when you call: if other ones are approved before the plan is, it can't be approved any more, and has to be planned again", "TestMCPSettings_ApprovedDuringACall"},
 		{"plan", "That includes a secret that the settings of one of the stack's providers refer to", "TestMCPSettings_ASecretOfAProvider"},
 		{"schema", "for the providers and versions in the stack's settings now: settings that a human approves count from the next call on", "TestMCPSettings_ApprovedWhileTheServerRuns"},
@@ -318,13 +316,12 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"scan", "A resource the ledger knows, live or destroyed, is read with the lookup", "TestMCPScan_DestroyedResource"},
 		{"scan", "through the provider source, that the ledger recorded for it", "TestMCPScan_ReadsThroughTheRecordedProvider"},
 		{"scan", "no longer have that provider, or have one of ubx's own under that name with another source, the resource is unreadable", "TestMCPScan_RecordedProviderTheStackDoesNotDeclare"},
-		{"scan", "a provider that a config file gives by path has no source to compare and reads every resource", "TestMCPScan_PathProviderRecordsNoName"},
 		{"scan", "that version does the reading and the resource carries recorded_version and read_version", "TestScan_AfterAnotherPin"},
 		{"scan", "that version does the reading and the resource carries recorded_version and read_version", "TestMCPScan_ReadsThroughThePinnedVersion"},
 		{"scan", "a difference it shows can then come from the version, with nobody having changed anything", "TestMCPScan_ReadsThroughThePinnedVersion"},
 		{"scan", "a call that gives a lookup for one is refused", "TestMCPScan_RefusedCalls"},
 		{"scan", "no call can name a binary to run or supply provider configuration", "TestMCP_ProviderIsNeverNamedByTheCall"},
-		{"scan", "come from the stack's own settings as they are when you call, exactly as for schema, plan and apply", "TestMCP_ProviderComesFromTheStackConfig"},
+		{"scan", "come from the stack's own settings as they are when you call, exactly as for schema, plan and apply", "TestMCP_ProviderComesFromTheSettings"},
 		{"scan", "A sensitive attribute's value is returned only as a salted fingerprint, in the diff as well", "TestMCPScan_SensitiveValuesAreFingerprints"},
 		{"history", "outcome says whether it did", "TestMCPHistory_SaysWhatHappened"},
 		{"history", "refused: ubx stopped before changing anything", "TestMCPHistory_SaysWhatHappened"},
@@ -386,10 +383,9 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"plan", "No setting can name a program on the computer, or say which variable a secret has its value from", "TestPlanSettings_WhatIsRefused"},
 		{"plan", "a value written into a setting whose name says that it is a secret is refused and not repeated", "TestPlanSettings_WhatIsRefused"},
 		{"plan", "The approval is all there is to do: the settings count from the next call on. If they are as you ask for already, plan says so, with nothing_to_plan", "TestPlanSettings_OneAfterTheOther"},
-		{"plan", "unapplied_changes and next then name the approved changes that apply would refuse with the new settings, because a provider has another version or is gone, secrets_not_set the declared secrets without a value here, and next a config file that is in the way", "TestPlanSettings_SaysWhatFollows"},
+		{"plan", "unapplied_changes and next then name the approved changes that apply would refuse with the new settings, because a provider has another version or is gone, and secrets_not_set the declared secrets without a value here", "TestPlanSettings_SaysWhatFollows"},
 		{"state", "it also shows settings, which is what the stack is", "TestPlanSettings_OneAfterTheOther"},
 		{"state", "the names of its secrets and never a value", "TestPlanSettings_NothingRunsBeforeTheApproval"},
-		{"state", "A stack that has them in a config file still has none here", "TestPlanSettings_OfAStackFromBefore"},
 		{"schema", "To have another name, or another provider, propose it with plan and settings", "TestPlanSettings_OneAfterTheOther"},
 		{"plan", "A value written into a sensitive attribute is refused, at any depth and also inside a JSON string, and the refusal names the attribute and does not repeat the value", "TestMCPPlan_RefusesTypedSecrets"},
 		{"plan", "A value written into a sensitive attribute is refused, at any depth and also inside a JSON string", "TestResolve_RefusesTypedSecrets"},
@@ -434,7 +430,7 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"--serve", "the server does not start on a ledger several stacks share", "TestMCPStartup_SharedLedgerIsRefusedBeforeTheHandshake"},
 		{"--serve", "or if two stacks named have one ledger", "TestMCPStartup_TwoRootsWithOneLedgerAreRefused"},
 		{"--serve", "refuses a call if a ledger becomes shared later", "TestMCP_EveryToolRefusesASharedLedger"},
-		{"--serve", "ubx verify and ubx stats read such a ledger", "TestCLI_StillWorksOnASharedLedger"},
+		{"--serve", "ubx verify and ubx stats read such a ledger", "TestCLI_ReadsASharedLedger"},
 		{"--serve", "a destroy's known_dependents check", "TestMCPPlan_KnownDependentsExceptionOnlyRefusesAnOrphaningDestroy"},
 	}
 
@@ -590,15 +586,12 @@ func TestMCPPlan_WritesOnlyPlanFiles(t *testing.T) {
 	}
 }
 
-// brokenProviderStack serves a stack whose only provider path does not
-// exist, so any call that tried to reach a provider would fail.
+// brokenProviderStack serves a stack whose only provider is not where it should be,
+// so any call that tried to reach a provider would fail.
 func brokenProviderStack(t *testing.T, root, stack string) *changeHarness {
 	t.Helper()
-	writeConfig(t, root, `stack = "`+stack+`"
-
-[provider]
-path = "`+filepath.Join(t.TempDir(), "no-such-provider")+`"
-`)
+	withSettings(t, root, stack)
+	runInstead(t, filepath.Join(t.TempDir(), "no-such-provider"))
 	return newChangeHarnessFor(t, root, "")
 }
 
@@ -618,7 +611,7 @@ func TestMCPState_NeverContactsAProvider(t *testing.T) {
 }
 
 // TestMCPState_RecordedProvider: the provider is the ledger's, and not the
-// config's, which has another version here. Without address there is none.
+// settings', which have another version here. Without address there is none.
 func TestMCPState_RecordedProvider(t *testing.T) {
 	root := t.TempDir()
 	l := core.Open(root)
@@ -626,11 +619,7 @@ func TestMCPState_RecordedProvider(t *testing.T) {
 	adopted := core.Address{Stack: "payments", Type: "fake_widget", Name: "adopted"}
 	shipFakeWidgetCreate(t, l, created, "w-1")
 	adoptForTestCLI(t, l, adopted, json.RawMessage(`{"id":"w-2","name":"b"}`))
-	writeConfig(t, root, `stack = "payments"
-
-[thirdparty_providers]
-"fake/widget" = "0.3.0"
-`)
+	withSettings(t, root, "payments", with(terraform("fake/widget", "0.3.0")))
 	h := newChangeHarnessFor(t, root, "")
 	recorded := func(args map[string]any, want *core.ProviderRef) {
 		t.Helper()
@@ -760,17 +749,17 @@ func TestStackProposalCount_CountsOnlyTheStack(t *testing.T) {
 	h := newChangeHarnessFor(t, root, "")
 	var st stateJSON
 	callToolJSON(t, h.session, "state", map[string]any{"stack": "payments"}, &st)
-	if st.Summary.ProposalsTotal != 1 {
-		t.Errorf("proposals_total: state %d, want 1", st.Summary.ProposalsTotal)
+	if st.Summary.ProposalsTotal != 2 {
+		t.Errorf("proposals_total: state %d, want 2", st.Summary.ProposalsTotal)
 	}
 
 	writeHandWrittenEntry(t, root, strings.Replace(billingEntry, "PARENT", ledgerHead(t, root), 1), "2026-08-01T09:06:00Z", "invoice")
 	chain, err := core.Open(root).Chain()
-	if err != nil || len(chain) != 2 {
-		t.Fatalf("fixture: want a two-proposal, two-stack chain, got %d (%v)", len(chain), err)
+	if err != nil || len(chain) != 3 {
+		t.Fatalf("fixture: want a three-proposal, two-stack chain, got %d (%v)", len(chain), err)
 	}
-	if got := stackProposalCount(chain, "payments"); got != 1 {
-		t.Errorf("payments' count is %d, want 1: the billing proposal is not payments'", got)
+	if got := stackProposalCount(chain, "payments"); got != 2 {
+		t.Errorf("payments' count is %d, want 2: the billing proposal is not payments'", got)
 	}
 }
 
@@ -855,49 +844,44 @@ func TestMCP_ProviderIsNeverNamedByTheCall(t *testing.T) {
 	}
 }
 
-// The provider comes from the stack's .ubx/config, including its
-// [providers] table, as it does for schema, plan and apply. This stack
-// declares only [providers.fake]; the dynamic launch is pointed at
-// fakeprovider. scan reads through it both what the call describes and what
+// The provider comes from the stack's settings, also one of ubx's own, as it does
+// for schema, plan and apply. This stack has only that; the launch of those is
+// pointed at fakeprovider. scan reads through it both what the call describes and what
 // the ledger holds.
-func TestMCP_ProviderComesFromTheStackConfig(t *testing.T) {
+func TestMCP_ProviderComesFromTheSettings(t *testing.T) {
 	withFakeDynamicLaunch(t)
 	root, _ := servedFixtureStack(t)
-	writeConfig(t, root, "stack = \"payments\"\n\n[providers.fake]\nsource = \"ubiquex/fake\"\n")
+	recordSettings(t, core.Open(root), "payments", with(own("fake")))
 	session := connectMCPTestClientServing(t, root)
 
 	if out, text := scanCall(t, session, map[string]any{"type": "fake_widget", "name": "from-config", "lookup": `{"name":"from-config"}`}); out.Summary.Unmanaged != 1 {
-		t.Fatalf("scan on a [providers]-only stack: %s", text)
+		t.Fatalf("scan with only one of ubx's own: %s", text)
 	}
 	if out, text := scanCall(t, session, nil); out.Summary != (scanServedSummary{Total: 1, Clean: 1}) {
-		t.Fatalf("want the one resource read clean through [providers.fake], got %s", text)
+		t.Fatalf("want the one resource read clean through it, got %s", text)
 	}
 }
 
-// A stack whose .ubx/config names no provider is refused, and the call
-// cannot make up the difference. The refusal says where the provider is
-// configured, and nothing is written, not even the salt.
+// A stack without settings, or whose settings have no provider, is refused, and
+// the call cannot make up the difference. The refusal says how the stack gets
+// one, and nothing is written, not even the salt.
 func TestMCP_StackWithNoProviderIsRefused(t *testing.T) {
-	root, addr, _ := buildFixtureLedger(t)
-	writeConfig(t, root, "stack = \"payments\"\n")
-	if err := os.Remove(filepath.Join(root, ".ubx", "salt")); err != nil {
-		t.Fatal(err)
-	}
-	session := connectMCPTestClientServing(t, root)
-	before := snapshot(t, root)
-
-	for _, args := range []map[string]any{
-		{"stack": "payments"},
-		{"stack": "payments", "address": addr},
-		{"stack": "payments", "type": "fake_widget", "name": "no-provider", "lookup": `{"name":"no-provider"}`},
+	for says, prepare := range map[string]func(root string){
+		"Call plan with settings first":         func(root string) { copyLedgerFromBefore(t, root) },
+		"the stack's settings have no provider": func(root string) { recordSettings(t, core.Open(root), "payments", with()) },
 	} {
-		text := callToolError(t, session, "scan", args)
-		if !strings.Contains(text, "configures no provider") || !strings.Contains(text, ".ubx/config") {
-			t.Fatalf("scan %v: want a refusal naming the missing provider configuration, got %q", args, text)
+		root := t.TempDir()
+		prepare(root)
+		session := connectMCPTestClientServing(t, root)
+		before := snapshot(t, root)
+		for _, args := range []map[string]any{
+			{"stack": "payments", "type": "fake_widget", "name": "no-provider", "lookup": `{"name":"no-provider"}`},
+		} {
+			saysAll(t, "scan", callToolError(t, session, "scan", args), []string{says})
 		}
-	}
-	if got := changed(before, snapshot(t, root)); len(got) != 0 {
-		t.Errorf("a refused scan changed the stack: %v", got)
+		if got := changed(before, snapshot(t, root)); len(got) != 0 {
+			t.Errorf("a refused scan changed the stack: %v", got)
+		}
 	}
 }
 
