@@ -12,7 +12,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"math"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -20,6 +19,7 @@ import (
 
 	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/internal/attrpath"
+	"github.com/ubiquex/ubiquex/internal/decimal"
 )
 
 // overrideMediumFromDetected maps one autodetectMedium (plan.go) result
@@ -148,7 +148,7 @@ func renderOverridePython(addr string, fields []DriftedField) string {
 
 func jsonToGoLiteral(raw json.RawMessage) string {
 	var v interface{}
-	if err := json.Unmarshal(raw, &v); err != nil {
+	if err := decimal.Unmarshal(raw, &v); err != nil {
 		return fmt.Sprintf("%q", string(raw))
 	}
 	return goLiteral(v)
@@ -162,11 +162,8 @@ func goLiteral(v interface{}) string {
 		return fmt.Sprintf("%q", t)
 	case bool:
 		return strconv.FormatBool(t)
-	case float64:
-		if t == math.Trunc(t) {
-			return strconv.FormatInt(int64(t), 10)
-		}
-		return strconv.FormatFloat(t, 'g', -1, 64)
+	case json.Number:
+		return goNumber(t.String())
 	case map[string]interface{}:
 		keys := make([]string, 0, len(t))
 		for k := range t {
@@ -189,6 +186,21 @@ func goLiteral(v interface{}) string {
 	}
 }
 
+// goNumber is n in Go. An integer that no int has doesn't compile, and a float64
+// would change a fraction that it can't hold, so these are a json.Number, which
+// the SDK writes as it is.
+func goNumber(n string) string {
+	if _, err := strconv.Atoi(n); err == nil {
+		return n
+	}
+	if f, err := strconv.ParseFloat(n, 64); err == nil && strings.ContainsAny(n, ".e") {
+		if same, _ := decimal.Canonical(strconv.FormatFloat(f, 'g', -1, 64)); same == n {
+			return n
+		}
+	}
+	return fmt.Sprintf("json.Number(%q)", n)
+}
+
 // jsonToTSLiteral needs no recursive renderer at all -- JSON is already
 // valid TS/JS object/array/string/number/bool/null expression syntax
 // verbatim; only whitespace is normalized.
@@ -202,7 +214,7 @@ func jsonToTSLiteral(raw json.RawMessage) string {
 
 func jsonToPyLiteral(raw json.RawMessage) string {
 	var v interface{}
-	if err := json.Unmarshal(raw, &v); err != nil {
+	if err := decimal.Unmarshal(raw, &v); err != nil {
 		return fmt.Sprintf("%q", string(raw))
 	}
 	return pyLiteral(v)
@@ -220,11 +232,8 @@ func pyLiteral(v interface{}) string {
 			return "True"
 		}
 		return "False"
-	case float64:
-		if t == math.Trunc(t) {
-			return strconv.FormatInt(int64(t), 10)
-		}
-		return strconv.FormatFloat(t, 'g', -1, 64)
+	case json.Number:
+		return t.String()
 	case map[string]interface{}:
 		keys := make([]string, 0, len(t))
 		for k := range t {

@@ -40,11 +40,9 @@ func isRedactedMarker(v map[string]interface{}) bool {
 // that needs to recognize a redacted attribute value without recursing
 // into it or ever printing/writing its contents.
 func IsRedactedValue(raw json.RawMessage) bool {
-	var m map[string]interface{}
-	if err := json.Unmarshal(raw, &m); err != nil {
-		return false
-	}
-	return isRedactedMarker(m)
+	v, err := decodeAny(raw)
+	m, _ := v.(map[string]interface{})
+	return err == nil && isRedactedMarker(m)
 }
 
 // SameButFingerprints reports whether a and b are the same but for what their
@@ -78,8 +76,8 @@ func blankMarkers(v any) any {
 // report how many attributes were redacted across a batch. A marker is
 // atomic: once found, its own contents aren't descended into further.
 func CountRedacted(raw json.RawMessage) int {
-	var v interface{}
-	if err := json.Unmarshal(raw, &v); err != nil {
+	v, err := decodeAny(raw)
+	if err != nil {
 		return 0
 	}
 	return countRedactedValue(v)
@@ -123,8 +121,8 @@ func countRedactedValue(v interface{}) int {
 // Anything that does not decode is reported as nothing: deciding whether
 // a value is well formed is not this function's job.
 func RedactedPaths(raw json.RawMessage) []string {
-	var v interface{}
-	if err := json.Unmarshal(raw, &v); err != nil {
+	v, err := decodeAny(raw)
+	if err != nil {
 		return nil
 	}
 	var paths []string
@@ -164,8 +162,8 @@ func collectRedacted(v interface{}, path string, out *[]string) {
 			collectRedacted(vv, attrpath.Join(path, strconv.Itoa(i)), out)
 		}
 	case string:
-		var inner interface{}
-		if err := json.Unmarshal([]byte(t), &inner); err != nil {
+		inner, err := DecodeEmbedded(t)
+		if err != nil {
 			return
 		}
 		// Only an object or array is a document; a string such as "3"

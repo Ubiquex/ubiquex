@@ -77,7 +77,7 @@ func (l *Ledger) ManagedLookups() (ManagedLookups, error) {
 
 // key is the same for two of one type exactly if SameLookup says so.
 func (a AdoptedLookup) key() (string, bool) {
-	v, err := decodeAsWritten(a.Lookup)
+	v, err := decodePlain(a.Lookup)
 	if err != nil {
 		return "", false
 	}

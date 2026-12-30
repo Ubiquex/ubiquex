@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ubiquex/ubiquex/internal/decimal"
 )
 
 // renderFixture is a proposal touching every part of the renderer: a create
@@ -487,8 +489,8 @@ func TestRenderProposal_RefusesWhatCannotHash(t *testing.T) {
 		t.Fatal("nil proposal rendered")
 	}
 	p := sampleProposal()
-	p.Delta.Creates = []json.RawMessage{json.RawMessage(`{"stack":"payments","type":"t","name":"n","config":{"ratio":0.5}}`)}
-	if _, err := RenderProposal(p); !errors.Is(err, ErrFloatRejected) {
-		t.Fatalf("float in hashed content: got %v, want ErrFloatRejected", err)
+	p.Delta.Creates = []json.RawMessage{json.RawMessage(`{"stack":"payments","type":"t","name":"n","config":{"ratio":1e999}}`)}
+	if _, err := RenderProposal(p); !errors.Is(err, decimal.ErrTooLong) {
+		t.Fatalf("a number that is too long: got %v, want decimal.ErrTooLong", err)
 	}
 }

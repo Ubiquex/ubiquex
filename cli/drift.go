@@ -74,11 +74,13 @@ func scanDrift(ctx context.Context, ledger *core.Ledger, cfg *Config, fleet []co
 		if err != nil || res.Outcome != core.ScanDrifted {
 			continue
 		}
-		before, after, err := core.DiffAttributes(res.PreviousState, res.Observed)
+		if res.StateMissing != "" {
+			continue // there is nothing that it drifted from
+		}
+		before, after, err := res.Diff(res.PreviousState)
 		if err != nil {
 			continue
 		}
-		before, after = core.FilterNormalizationNoise(before, after, res.ResourceSchema)
 		var fields []DriftedField
 		for _, path := range sortedAttributePaths(before, after) {
 			fields = append(fields, DriftedField{Path: path, Before: before[path], After: after[path]})

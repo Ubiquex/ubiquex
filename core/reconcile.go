@@ -150,7 +150,7 @@ func (p *Proposal) checkReconcile() error {
 func withSecretsBack(after, refs map[string]json.RawMessage) (out map[string]json.RawMessage, noSecret []string, err error) {
 	out = make(map[string]json.RawMessage, len(after))
 	for key, raw := range after {
-		v, err := decodeAsWritten(raw)
+		v, err := decodePlain(raw)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -158,7 +158,7 @@ func withSecretsBack(after, refs map[string]json.RawMessage) (out map[string]jso
 			if !attrpath.Within(path, key) || !completeReference(ref) {
 				continue
 			}
-			to, err := decodeAsWritten(ref)
+			to, err := decodePlain(ref)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -181,13 +181,13 @@ func asRecordedThere(after map[string]json.RawMessage, uses map[string]SecretUse
 	if len(uses) == 0 {
 		return after, nil
 	}
-	state, err := decodeAsWritten(recorded)
+	state, err := decodePlain(recorded)
 	if err != nil {
 		return nil, err
 	}
 	out := make(map[string]json.RawMessage, len(after))
 	for key, raw := range after {
-		v, err := decodeAsWritten(raw)
+		v, err := decodePlain(raw)
 		if err != nil {
 			return nil, err
 		}

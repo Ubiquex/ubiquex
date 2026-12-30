@@ -1013,11 +1013,11 @@ func newProgressPrinter(out io.Writer, st *styler, tty bool, termWidth int, kind
 	seenAddr := map[string]bool{}
 	spin := map[string]int{}
 
-	// unverified holds UBI-269's own "this resource may exist" events
+	// notes holds UBI-269's own "this resource may exist" events
 	// until finish(), which prints them outside the one-row-per-write
 	// region. See the "unverified" case in fn for why they cannot go
 	// through updateRow.
-	var unverified []executor.ProgressEvent
+	var notes []executor.ProgressEvent
 
 	// UBI-84 (third finding): the max address length across the WHOLE
 	// batch, computed once, up front -- the full set of resources this
@@ -1312,7 +1312,7 @@ func newProgressPrinter(out io.Writer, st *styler, tty bool, termWidth int, kind
 			errKey := fmt.Sprintf("%s#error#%d", ev.Address, len(order))
 			updateRow(errKey, ev.Address, kind, st.Yellow("!"), ev.Detail, "", true)
 
-		case "unverified":
+		case "unverified", "state_missing":
 			// UBI-269: a create whose outcome is genuinely unknown.
 			//
 			// Deliberately NOT rendered through updateRow. Every row this
@@ -1329,7 +1329,7 @@ func newProgressPrinter(out io.Writer, st *styler, tty bool, termWidth int, kind
 			// row-tracked region is sealed and the cursor math no longer
 			// applies, where it can take as many lines as it needs.
 			stopTicker(ev.Address)
-			unverified = append(unverified, ev)
+			notes = append(notes, ev)
 
 		case "transition":
 			switch ev.State {
@@ -1398,10 +1398,14 @@ func newProgressPrinter(out io.Writer, st *styler, tty bool, termWidth int, kind
 			cursorRow++
 			sealed = true
 		}
-		for _, ev := range unverified {
-			writeUnverifiedBlock(out, st, ev)
+		for _, ev := range notes {
+			says := " may exist"
+			if ev.Kind == "state_missing" {
+				says = " was changed, and its state is not recorded"
+			}
+			writeNote(out, st, ev, says)
 		}
-		unverified = nil
+		notes = nil
 	}
 
 	return fn, finish
@@ -1589,8 +1593,8 @@ type shipJSON struct {
 	ApplyRecord    *core.ApplyRecord `json:"apply_record,omitempty"`
 }
 
-// writeUnverifiedBlock renders one create whose outcome is unknown
-// (UBI-269), as a free-standing block rather than a progress row.
+// writeNote renders what a person has to know about one resource, such as a
+// create whose outcome is unknown (UBI-269), as a free-standing block rather than a progress row.
 //
 // Every line of ev.Detail is printed, indented, and the block is preceded
 // by a blank line so it reads as its own thing rather than as more
@@ -1599,9 +1603,9 @@ type shipJSON struct {
 // still soft-wrap a long command, which is fine and is what a terminal
 // does to any pasted command line; what must not happen is ubx cutting it
 // off itself.
-func writeUnverifiedBlock(out io.Writer, st *styler, ev executor.ProgressEvent) {
+func writeNote(out io.Writer, st *styler, ev executor.ProgressEvent, says string) {
 	fmt.Fprintln(out)
-	fmt.Fprintf(out, "  %s %s\n", st.Yellow("?"), st.Yellow(ev.Address+" may exist"))
+	fmt.Fprintf(out, "  %s %s\n", st.Yellow("?"), st.Yellow(ev.Address+says))
 	for _, line := range strings.Split(strings.TrimRight(ev.Detail, "\n"), "\n") {
 		if line == "" {
 			fmt.Fprintln(out)

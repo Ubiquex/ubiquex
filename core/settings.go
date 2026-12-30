@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/ubiquex/ubiquex/internal/attrpath"
+
+	"github.com/ubiquex/ubiquex/internal/decimal"
 )
 
 // What a stack is, its ledger says: its settings (UBI-382,
@@ -89,12 +91,10 @@ type SettingsProvider struct {
 // ProviderSettings is what a provider is set up with, such as a region.
 type ProviderSettings map[string]any
 
-// UnmarshalJSON keeps a number as it is written.
+// UnmarshalJSON makes no float64 of a number.
 func (s *ProviderSettings) UnmarshalJSON(raw []byte) error {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
 	var m map[string]any
-	if err := dec.Decode(&m); err != nil {
+	if err := decimal.Unmarshal(raw, &m); err != nil {
 		return err
 	}
 	*s = m
@@ -614,10 +614,8 @@ func (s *StackSettings) flat() (map[string]json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
 	var doc map[string]any
-	if err := dec.Decode(&doc); err != nil {
+	if err := decimal.Unmarshal(raw, &doc); err != nil {
 		return nil, err
 	}
 	byName := map[string]any{}

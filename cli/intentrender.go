@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/ubiquex/ubiquex/core"
+	"github.com/ubiquex/ubiquex/internal/decimal"
 )
 
 // renderAmbiguityStyled renders an intent's ambiguity content -- the
@@ -186,10 +187,8 @@ func firstParagraph(s string) string {
 // isPricedCostDelta reports whether a cost delta carries a real figure,
 // as opposed to the placeholder zero every writer sets today (UBI-251).
 //
-// MonthlyUSD is json.RawMessage holding a union per ubiquex-knowledge/docs/engine/schema.md's
-// ratified number rule: a bare JSON integer, or a JSON string for
-// anything fractional, never a float literal. So "is this zero" has more
-// than one spelling to check, and the string form has quotes.
+// MonthlyUSD is a JSON number, or a string that has one in it, so "is this zero"
+// has more than one spelling to check.
 //
 // Absent and zero are treated identically on purpose. Both mean the same
 // thing right now, which is that nothing priced this change, and a
@@ -200,10 +199,11 @@ func firstParagraph(s string) string {
 func isPricedCostDelta(c core.CostDelta) bool {
 	raw := strings.TrimSpace(string(c.MonthlyUSD))
 	switch raw {
-	case "", "0", `"0"`, "null", `""`:
+	case "", "null", `""`:
 		return false
 	}
-	return true
+	n, err := decimal.Canonical(strings.Trim(raw, `"`))
+	return err != nil || n != "0"
 }
 
 // renderPinnedHeads shows which neighbour ledger head each cross-stack

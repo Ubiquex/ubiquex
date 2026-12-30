@@ -222,6 +222,7 @@ var planToolDescription = "Propose a change to a served stack. This is the one p
 	"undo sets a sensitive attribute again from the declared secret that the ledger recorded for it, with the value the name has now. If the ledger has none, undo is refused and names the attribute. " +
 	"After keep, a sensitive attribute that somebody changed has a fingerprint in the ledger and no declared secret, so a later change to the resource may have to set it. " +
 	"A sensitive attribute that the provider returned no value for is left as the ledger has it, and render and next name it, because nobody knows whether it changed. " +
+	"One that scan has state_missing for can be kept and not undone, and a modify of it is refused until then. It can be destroyed as it is. " +
 	"For a resource that is gone, keep records it as gone. That one does need apply, which looks again, destroys nothing, and is refused if the resource is there. undo is refused for it, and the refusal says how to create it again in two plans. " +
 	"If the resource changes again before the human approves, the approval is refused, and if it changes between the approval and apply, apply is refused. Either says to plan again. " +
 	"No plan of this kind can be approved while an apply of the stack runs, except where the ledger is in a remote store, which has no lock for that. " +
@@ -295,6 +296,9 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in planToolInput) (*mcp.CallToolResult, any, error) {
 		if channel == nil {
 			return nil, nil, noChannelError
+		}
+		if err := in.numbersFrom(req.Params.Arguments); err != nil {
+			return nil, nil, fmt.Errorf("plan: %w", err)
 		}
 		served, err := served.getForPlan(ctx, in.Stack, in.Settings != nil)
 		if err != nil {
@@ -554,6 +558,8 @@ const applyToolDescription = "Apply a planned change once a human has approved i
 	"It reads each one again just before destroying it, and does not destroy it if it differs then. " +
 	"The one exception, at either read, is a resource that differs after this change has destroyed or modified something that depends on it, in this call or an earlier one: " +
 	"the difference is put down to that, the resource is destroyed, and its record says present_differs_excused. " +
+	"If the ledger never had the state of a resource, which its entry in the change says in state_missing, only what the entry has is compared. " +
+	"What the provider says it made is recorded as applied even if the rest of its answer can't be: state_missing in the apply record then says why there is no state, lookup has what the resource is found by, and note says how a person records what is there. " +
 	"A resource whose destroy an earlier call began without learning the result is only looked up, to find out whether it is gone. " +
 	"Someone else's change to it in that time cannot be told apart, so if you see present_differs_excused, tell the human which attributes it names. " +
 	"The program that runs as one of ubx's own providers has a version of its own, which no plan has and nothing is refused for: provider_programs in the apply record says which one ran, with a note if it came from a local checkout or a mirror. " +
@@ -768,11 +774,11 @@ func applyProposal(ctx context.Context, served *servedStack, ledger *core.Ledger
 			out.Note += ". Do not call apply again, it is refused. " + unknownCreateAdvice(p, attempts, unknown)
 		}
 	}
-	if left := notKnownIn(sealed); len(left) > 0 {
-		if out.Note != "" {
+	for _, more := range []string{notKnownNote(notKnownIn(sealed)), stateMissingIn(sealed)} {
+		if out.Note != "" && more != "" {
 			out.Note += ". "
 		}
-		out.Note += notKnownNote(left)
+		out.Note += more
 	}
 	return out, nil
 }
@@ -815,8 +821,27 @@ func notKnownIn(rec *core.ApplyRecord) []string {
 }
 
 func notKnownNote(left []string) string {
+	if len(left) == 0 {
+		return ""
+	}
 	return "The provider made a value itself and does not return it: " + strings.Join(left, "; ") +
 		". ubx could not send it with the change, and does not know whether it is still what it was"
+}
+
+// stateMissingIn is what rec has of changes that were made and whose state is not
+// recorded, "" if there are none.
+func stateMissingIn(rec *core.ApplyRecord) string {
+	var each []string
+	for _, ra := range rec.Resources {
+		if ra.StateMissing != "" {
+			each = append(each, fmt.Sprintf("%s (%s)", ra.Address, ra.StateMissing))
+		}
+	}
+	if len(each) == 0 {
+		return ""
+	}
+	return "The provider made the change and gave an answer that can't be recorded: " + strings.Join(each, "; ") +
+		". So the ledger has the change, and not what the resource is now. Tell the person, and call plan with reconcile and action keep for each address, which records what is there once they approve it. Until then nothing that needs that state can be planned"
 }
 
 // neitherModifies lists the resources rec found to be neither as they were

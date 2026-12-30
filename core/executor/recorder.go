@@ -170,6 +170,36 @@ func (r *recorder) stopped(ctx context.Context, ra *core.ResourceApply, hist res
 	return r.persist()
 }
 
+// answered records a create or a modify that the provider says it made, with what
+// it said. If there is no state then the entry says why.
+func (r *recorder) answered(ctx context.Context, ra *core.ResourceApply, a answer) {
+	r.mutate(ra, func(ra *core.ResourceApply) {
+		ra.ProviderResult, ra.Lookup, ra.StateMissing = a.state, a.lookup, a.missing
+		if len(ra.Lookup) == 0 {
+			ra.Lookup = core.DeriveLookupFromResult(a.state, nil)
+		}
+	})
+	r.transition(ctx, ra, core.ResourceApplied, "")
+	if a.missing != "" {
+		emitProgress(ctx, ProgressEvent{Address: ra.Address.String(), Kind: "state_missing", Detail: ra.StateMissingSays()})
+	}
+}
+
+// noOutput is what to record of err, which stopped a change that needs a value
+// from another one.
+func (r *recorder) noOutput(err error) string {
+	says := fmt.Sprintf("resolve dependency output: %v", err)
+	var missing *outputMissing
+	if !errors.As(err, &missing) {
+		return says
+	}
+	addr, _ := core.ParseAddress(missing.addr)
+	if why, err := r.l.StateMissing(addr); err == nil && why != "" {
+		return fmt.Sprintf("%s. %v. Then plan again what needs it", says, core.NoStateError(addr, why))
+	}
+	return says
+}
+
 // neverSent records a change that could not be sent to the provider, so
 // was not made: failed, unless an earlier attempt's call may have made it.
 func (r *recorder) neverSent(ctx context.Context, ra *core.ResourceApply, hist resourceHistory, why error) error {

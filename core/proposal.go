@@ -344,6 +344,11 @@ type DestroyEntry struct {
 	DependsOn []string        `json:"depends_on,omitempty"`
 	Provider  *ProviderRef    `json:"provider,omitempty"`
 
+	// StateMissing is why State is not all that there is
+	// (Ledger.StateMissing). What the provider has besides is then no
+	// difference that stops the destroy.
+	StateMissing string `json:"state_missing,omitempty"`
+
 	// Sources is what declared the resource being destroyed (UBI-284),
 	// completing the provenance creates have carried since 2026-08-05 and
 	// modifies since UBI-281. A destroy was the last delta shape with no
@@ -472,12 +477,9 @@ type ResolutionInput struct {
 	CheckedLedgerDirs []string        `json:"checked_ledger_dirs,omitempty"`
 }
 
-// CostDelta is Proposal.CostDelta. MonthlyUSD is left as raw JSON because
-// its legal shape is a union per ubiquex-knowledge/docs/engine/schema.md's ratified number rule: a
-// bare JSON integer (e.g. `59`) OR a JSON string for anything fractional
-// (e.g. `"59.99"`) — never a JSON float literal. Canonicalization enforces
-// this uniformly across the whole proposal tree (see canonical.go), so this
-// field doesn't need its own bespoke Go type/validation.
+// CostDelta is Proposal.CostDelta. MonthlyUSD is raw JSON because it is a number
+// (59, or 59.99) or a string that has one in it, which is how a fraction had to be
+// written before ADR 0022.
 type CostDelta struct {
 	MonthlyUSD json.RawMessage `json:"monthly_usd,omitempty"`
 }

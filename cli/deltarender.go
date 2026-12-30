@@ -158,6 +158,9 @@ func renderDestroys(out io.Writer, st *styler, destroys []core.DestroyEntry, ind
 			fmt.Fprintln(out)
 		}
 		fmt.Fprintf(out, "%s%s\n", indent, st.RedBold(fmt.Sprintf("- %s destroy", d.Address)))
+		if d.StateMissing != "" {
+			fmt.Fprintf(out, "%s    %s\n", indent, core.DestroyWithoutState(d.StateMissing))
+		}
 		var state map[string]json.RawMessage
 		if err := json.Unmarshal(d.State, &state); err != nil {
 			continue

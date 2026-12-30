@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/ubiquex/ubiquex/internal/attrpath"
+	"github.com/ubiquex/ubiquex/internal/decimal"
 )
 
 // secretMarkerKey matches core.SecretMarkerKey, a wire-format convention
@@ -276,7 +277,7 @@ func fingerprint(salt []byte, v any) (string, error) {
 		return "", err
 	}
 	var plain any
-	if err := json.Unmarshal(raw, &plain); err != nil {
+	if err := decimal.Unmarshal(raw, &plain); err != nil {
 		return "", err
 	}
 	marker, err := redactValue(salt, plain)

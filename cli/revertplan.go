@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/ubiquex/ubiquex/core"
+	"github.com/ubiquex/ubiquex/internal/decimal"
 )
 
 // newRevertPlanCmd is UBI-16's "revert emits plan"
@@ -149,7 +150,7 @@ func rawOrAbsent(raw json.RawMessage) string {
 		return "(redacted)"
 	}
 	var v any
-	if json.Unmarshal(raw, &v) == nil {
+	if decimal.Unmarshal(raw, &v) == nil {
 		if name, ok := core.SecretName(v); ok {
 			return "$secret:" + name
 		}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/internal/attrpath"
+	"github.com/ubiquex/ubiquex/internal/decimal"
 )
 
 // What a change can't have in it is refused here, before anything of it is
@@ -89,8 +90,8 @@ func checkIntentMarkers(providers []DeclaredProvider, intent *IntentFile, opts r
 	check := func(typeName, name string, hint *ProviderHint, raw json.RawMessage) {
 		prov, err := InferProvider(providers, typeName, hint)
 		var config interface{}
-		if err != nil || json.Unmarshal(raw, &config) != nil {
-			return
+		if err != nil || decimal.Unmarshal(raw, &config) != nil {
+			return // whatever can't be decoded is refused when it is resolved
 		}
 		c.addr, c.schema = core.Address{Stack: intent.Stack, Type: typeName, Name: name}, prov.Schema
 		c.walk(config, place{})

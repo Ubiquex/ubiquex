@@ -7,6 +7,7 @@ import (
 	"sort"
 
 	"github.com/ubiquex/ubiquex/internal/attrpath"
+	"github.com/ubiquex/ubiquex/internal/decimal"
 )
 
 // BlameEntry is one dot-path attribute's own provenance, the unit of
@@ -133,7 +134,7 @@ func Blame(l *Ledger, addr Address) (*BlameResult, error) {
 				continue
 			}
 			var node map[string]interface{}
-			if err := json.Unmarshal(raw, &node); err != nil {
+			if err := decimal.Unmarshal(raw, &node); err != nil {
 				continue
 			}
 			if st, ok := node["state"].(map[string]interface{}); ok {
@@ -154,7 +155,7 @@ func Blame(l *Ledger, addr Address) (*BlameResult, error) {
 					continue
 				}
 				var seed map[string]interface{}
-				if err := json.Unmarshal(result, &seed); err != nil {
+				if err := decimal.Unmarshal(result, &seed); err != nil {
 					return nil, fmt.Errorf("blame: %s: bad provider_result: %w", addr, err)
 				}
 				current = seed

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/ubiquex/ubiquex/core"
+	"github.com/ubiquex/ubiquex/internal/decimal"
 )
 
 // IntentFileKind is the only legal IntentFile.Kind value for v1.
@@ -1144,7 +1145,7 @@ func resolveOnce(l *core.Ledger, providers []DeclaredProvider, intent *IntentFil
 	for _, key := range order {
 		e := batch[key]
 		var raw interface{}
-		if err := json.Unmarshal(e.rawValue(), &raw); err != nil {
+		if err := decimal.Unmarshal(e.rawValue(), &raw); err != nil {
 			return nil, fmt.Errorf("resolve %s: decode %s: %w", e.addr, rawValueLabel(e), err)
 		}
 		// UBI-66: schema-key validation runs here, at resolve time,
@@ -1213,7 +1214,7 @@ func resolveOnce(l *core.Ledger, providers []DeclaredProvider, intent *IntentFil
 	for _, key := range topoOrder {
 		e := batch[key]
 		var raw interface{}
-		if err := json.Unmarshal(e.rawValue(), &raw); err != nil {
+		if err := decimal.Unmarshal(e.rawValue(), &raw); err != nil {
 			return nil, fmt.Errorf("resolve %s: decode %s: %w", e.addr, rawValueLabel(e), err)
 		}
 		resolvedVal, inputs, err := resolveValue(raw, "", e.typeName(), e.addr.String(), l, e.provider.Schema, batch, destroySet, opts.scope)
@@ -1285,7 +1286,7 @@ func resolveOnce(l *core.Ledger, providers []DeclaredProvider, intent *IntentFil
 			return nil, fmt.Errorf("%w: %s: %w", ErrDataSourceReadFailed, e.addr, err)
 		}
 		var observedMap map[string]interface{}
-		if err := json.Unmarshal(observed, &observedMap); err != nil {
+		if err := decimal.Unmarshal(observed, &observedMap); err != nil {
 			return nil, fmt.Errorf("%w: %s: provider returned a non-object read result: %w", ErrDataSourceReadFailed, e.addr, err)
 		}
 		e.resolvedConfig = observedMap
@@ -1472,7 +1473,7 @@ func currentAttrs(current json.RawMessage) map[string]interface{} {
 		return nil
 	}
 	var m map[string]interface{}
-	if err := json.Unmarshal(current, &m); err != nil {
+	if err := decimal.Unmarshal(current, &m); err != nil {
 		return nil
 	}
 	return m
@@ -1552,6 +1553,12 @@ func planModifies(l *core.Ledger, batch map[string]*batchEntry, topoOrder []stri
 		current, _, err := l.FoldState(e.addr)
 		if err != nil {
 			return nil, fmt.Errorf("resolve %s: %w", e.addr, err)
+		}
+		// Against what there is of it, everything would look like a change.
+		if missing, err := l.StateMissing(e.addr); err != nil {
+			return nil, fmt.Errorf("resolve %s: %w", e.addr, err)
+		} else if missing != "" {
+			return nil, fmt.Errorf("resolve %s: %w", e.addr, core.NoStateError(e.addr, missing))
 		}
 		for k, v := range currentAttrs(current) {
 			if _, present := e.resolvedConfig[k]; present {
@@ -1737,7 +1744,7 @@ func resolveDroppedComputed(l *core.Ledger, v interface{}, dropped map[string]bo
 			if !found {
 				return nil, fmt.Errorf("%w: %s", ErrRefNotFound, addr)
 			}
-			return recordedAttribute(state, addr, attrPath)
+			return recordedIn(l, state, addr, attrPath)
 		}
 		out := make(map[string]interface{}, len(t))
 		for k, sub := range t {

@@ -158,6 +158,7 @@ type whyServedSteps struct {
 
 	SentAgainUnchanged map[string]core.SecretUse `json:"sent_again_unchanged,omitempty"`
 	NotKnown           []string                  `json:"not_known,omitempty"`
+	StateMissing       string                    `json:"state_missing,omitempty"`
 }
 
 type whyServedAttribute struct {

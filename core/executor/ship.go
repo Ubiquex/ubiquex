@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/ubiquex/ubiquex/core"
+	"github.com/ubiquex/ubiquex/internal/decimal"
 )
 
 // Applier is core/executor's own minimal view of "something that can read
@@ -193,6 +194,44 @@ type NotSentError struct{ Err error }
 func (e *NotSentError) Error() string { return e.Err.Error() }
 func (e *NotSentError) Unwrap() error { return e.Err }
 
+// UnrecordedError is an ApplyResourceChange error for a change that the provider
+// says it made, where what it answered can't be recorded (UBI-414). Err goes into
+// the ledger, so it has no value in it.
+type UnrecordedError struct{ Err error }
+
+func (e *UnrecordedError) Error() string { return e.Err.Error() }
+func (e *UnrecordedError) Unwrap() error { return e.Err }
+
+// answer is what a provider said to a change that it made.
+type answer struct {
+	state, lookup json.RawMessage
+	// missing is why there is no state, "" if there is one.
+	missing string
+}
+
+// ask asks for a change. Once the provider has said that it was made, nothing about
+// what else it said is an error.
+func ask(ctx context.Context, app Applier, resourceSchema any, typeName string, priorState, plannedState json.RawMessage, plannedPrivate []byte) (answer, error) {
+	state, lookup, err := app.ApplyResourceChange(ctx, resourceSchema, typeName, priorState, plannedState, plannedPrivate)
+	a := answer{state: state, lookup: lookup}
+	var unrecorded *UnrecordedError
+	var v any
+	switch {
+	case errors.As(err, &unrecorded):
+		a.state, a.missing = nil, unrecorded.Error()
+	case err != nil:
+		return answer{}, err
+	case decimal.Unmarshal(state, &v) != nil:
+		a.state, a.missing = nil, "it is not something that ubx can read"
+	case v == nil:
+		a.state, a.missing = nil, "the provider gave none back"
+	}
+	if decimal.Unmarshal(lookup, new(any)) != nil {
+		a.lookup = nil
+	}
+	return a, nil
+}
+
 func notSent(err error) bool {
 	var e *NotSentError
 	return errors.As(err, &e)
@@ -301,6 +340,12 @@ var (
 	// have it.
 	ErrDependencyOutputMissing = errors.New("ship: dependency's applied output has no value at the referenced path")
 )
+
+// outputMissing is ErrDependencyOutputMissing for what is at from, in addr.
+type outputMissing struct{ from, addr string }
+
+func (e *outputMissing) Error() string { return ErrDependencyOutputMissing.Error() + ": " + e.from }
+func (e *outputMissing) Unwrap() error { return ErrDependencyOutputMissing }
 
 // Retry/reconciliation budgets -- package vars, not constants, so tests can
 // shrink them (same convention as core's lockWaitTimeout/lockRetryInterval).
@@ -923,11 +968,11 @@ func reconcileLoop(ctx context.Context, app Applier, addr core.Address, lookup j
 // asked for in observed.
 func notAsAsked(observed json.RawMessage, mod core.Modification) []string {
 	var state map[string]interface{}
-	_ = json.Unmarshal(observed, &state) // reconciliationVerdict has decoded it
+	_ = decimal.Unmarshal(observed, &state) // reconciliationVerdict has decoded it
 	var out []string
 	for path, raw := range mod.After {
 		var want interface{}
-		if got, ok := core.AttributeAt(state, path); json.Unmarshal(raw, &want) != nil || !ok || !reflect.DeepEqual(got, want) {
+		if got, ok := core.AttributeAt(state, path); decimal.Unmarshal(raw, &want) != nil || !ok || !reflect.DeepEqual(got, want) {
 			out = append(out, path)
 		}
 	}
@@ -949,7 +994,7 @@ func notAsAsked(observed json.RawMessage, mod core.Modification) []string {
 // "inconclusive" otherwise (ubiquex-knowledge/docs/engine/executor.md's reconcile-by-query rule).
 func reconciliationVerdict(observed json.RawMessage, mod core.Modification) (string, error) {
 	var state map[string]interface{}
-	if err := json.Unmarshal(observed, &state); err != nil {
+	if err := decimal.Unmarshal(observed, &state); err != nil {
 		return "", fmt.Errorf("decode observed state: %w", err)
 	}
 
@@ -979,7 +1024,7 @@ func matchesRestoreTarget(state map[string]interface{}, mod core.Modification) b
 	}
 	for path, raw := range mod.After {
 		var want interface{}
-		if err := json.Unmarshal(raw, &want); err != nil {
+		if err := decimal.Unmarshal(raw, &want); err != nil {
 			return false
 		}
 		got, ok := core.AttributeAt(state, path)
@@ -1009,7 +1054,7 @@ func matchesOriginalDrift(state map[string]interface{}, mod core.Modification) b
 	}
 	for path, raw := range mod.Before {
 		var want interface{}
-		if err := json.Unmarshal(raw, &want); err != nil {
+		if err := decimal.Unmarshal(raw, &want); err != nil {
 			return false
 		}
 		got, ok := core.AttributeAt(state, path)
@@ -1083,8 +1128,8 @@ func foldResourceHistory(attempts []*core.ApplyRecord, addr core.Address) resour
 			if ra.Address.String() != target {
 				continue
 			}
-			if len(ra.ProviderResult) > 0 {
-				h.lastProviderResult = ra.ProviderResult
+			if known := ra.Known(); len(known) > 0 {
+				h.lastProviderResult = known
 			}
 			if len(ra.Secrets) > 0 {
 				h.lastSecrets = ra.Secrets
@@ -1431,10 +1476,10 @@ func substituteComputed(v interface{}, resultsByAddr map[string]json.RawMessage)
 					return nil, fmt.Errorf("resolve %s: %w", from, err)
 				}
 				if !found {
-					return nil, fmt.Errorf("%w: %s", ErrDependencyOutputMissing, from)
+					return nil, &outputMissing{from: from, addr: addr}
 				}
 				var out interface{}
-				if err := json.Unmarshal(val, &out); err != nil {
+				if err := decimal.Unmarshal(val, &out); err != nil {
 					return nil, fmt.Errorf("resolve %s: decode: %w", from, err)
 				}
 				return out, nil
@@ -1493,7 +1538,7 @@ func substituteModificationComputed(m core.Modification, resultsByAddr map[strin
 	out.After = make(map[string]json.RawMessage, len(m.After))
 	for path, raw := range m.After {
 		var v interface{}
-		if err := json.Unmarshal(raw, &v); err != nil {
+		if err := decimal.Unmarshal(raw, &v); err != nil {
 			return core.Modification{}, fmt.Errorf("after[%q]: %w", path, err)
 		}
 		sv, err := substituteComputed(v, resultsByAddr)
@@ -1837,7 +1882,7 @@ func shipChange(ctx context.Context, l *core.Ledger, pool ApplierPool, p *core.P
 				return
 			}
 			if st, ok := ra.LastState(); ok && st == core.ResourceApplied {
-				rcd.setResult(key, ra.ProviderResult)
+				rcd.setResult(key, ra.Known())
 			}
 			if debugDelayBetweenChangeResources > 0 {
 				time.Sleep(debugDelayBetweenChangeResources)
@@ -1962,6 +2007,9 @@ func reconcileSameBatchEffects(ctx context.Context, l *core.Ledger, pool Applier
 		}
 		if st, ok := ra.LastState(); !ok || st != core.ResourceApplied {
 			continue
+		}
+		if ra.StateMissing != "" {
+			continue // a person records that one
 		}
 		lookup := ra.Lookup
 		if len(lookup) == 0 {
@@ -2099,10 +2147,10 @@ func hasShippedDependency(dependsOn []string, resultsByAddr map[string]json.RawM
 //
 // begun is the context of a call that has been sent (finishing). Once ctx is
 // cancelled there is no further try (tryAgain).
-func retryCreateOnDependencyNotVisible(ctx, begun context.Context, app Applier, addr core.Address, resourceSchema any, typeName string, plannedState json.RawMessage, dependsOn []string, resultsByAddr map[string]json.RawMessage, firstErr error, ra *core.ResourceApply, rcd *recorder) (result, lookup json.RawMessage, err error) {
+func retryCreateOnDependencyNotVisible(ctx, begun context.Context, app Applier, addr core.Address, resourceSchema any, typeName string, plannedState json.RawMessage, dependsOn []string, resultsByAddr map[string]json.RawMessage, firstErr error, ra *core.ResourceApply, rcd *recorder) (answer, error) {
 	var terminal *TerminalError
 	if !errors.As(firstErr, &terminal) || !looksNotFound(terminal.Error()) || !hasShippedDependency(dependsOn, resultsByAddr) {
-		return nil, nil, firstErr
+		return answer{}, firstErr
 	}
 
 	rcd.mutate(ra, func(ra *core.ResourceApply) {
@@ -2124,16 +2172,16 @@ func retryCreateOnDependencyNotVisible(ctx, begun context.Context, app Applier, 
 			rcd.mutate(ra, func(ra *core.ResourceApply) {
 				ra.Reconciliation = append(ra.Reconciliation, core.ReconciliationAttempt{At: nowRFC3339(), Outcome: "inconclusive", Detail: "not tried again: " + whyEnded(ctx)})
 			})
-			return nil, nil, lastErr
+			return answer{}, lastErr
 		}
 		elapsed += eventualConsistencyBackoffSchedule[attempt]
 
-		res, lu, applyErr := app.ApplyResourceChange(begun, resourceSchema, typeName, json.RawMessage("null"), plannedState, nil)
+		made, applyErr := ask(begun, app, resourceSchema, typeName, json.RawMessage("null"), plannedState, nil)
 		if applyErr == nil {
 			rcd.mutate(ra, func(ra *core.ResourceApply) {
 				ra.Reconciliation = append(ra.Reconciliation, core.ReconciliationAttempt{At: nowRFC3339(), Outcome: "applied", Detail: "dependency became visible, retry succeeded"})
 			})
-			return res, lu, nil
+			return made, nil
 		}
 		lastErr = applyErr
 
@@ -2142,7 +2190,7 @@ func retryCreateOnDependencyNotVisible(ctx, begun context.Context, app Applier, 
 			rcd.mutate(ra, func(ra *core.ResourceApply) {
 				ra.Reconciliation = append(ra.Reconciliation, core.ReconciliationAttempt{At: nowRFC3339(), Outcome: "inconclusive", Detail: "retry surfaced a different error, stopping early: " + applyErr.Error()})
 			})
-			return nil, nil, lastErr
+			return answer{}, lastErr
 		}
 
 		// UBI-93: elapsed already clearly exceeds realistic propagation
@@ -2157,14 +2205,14 @@ func retryCreateOnDependencyNotVisible(ctx, begun context.Context, app Applier, 
 			rcd.mutate(ra, func(ra *core.ResourceApply) {
 				ra.Reconciliation = append(ra.Reconciliation, core.ReconciliationAttempt{At: nowRFC3339(), Outcome: "inconclusive", Detail: fmt.Sprintf("giving up early after %s with zero progress -- this doesn't look like propagation lag: %s", elapsed.Round(time.Millisecond), t.Error())})
 			})
-			return nil, nil, honest
+			return answer{}, honest
 		}
 
 		rcd.mutate(ra, func(ra *core.ResourceApply) {
 			ra.Reconciliation = append(ra.Reconciliation, core.ReconciliationAttempt{At: nowRFC3339(), Outcome: "inconclusive", Detail: t.Error()})
 		})
 	}
-	return nil, nil, lastErr
+	return answer{}, lastErr
 }
 
 // shipCreate ships one delta.creates entry: PriorState is the literal
@@ -2205,12 +2253,12 @@ func shipCreate(ctx, ready context.Context, app Applier, providerConfig json.Raw
 	}
 
 	var raw interface{}
-	if err := json.Unmarshal(cn.Config, &raw); err != nil {
+	if err := decimal.Unmarshal(cn.Config, &raw); err != nil {
 		return rcd.stopped(ready, ra, hist, fmt.Sprintf("decode config: %v", err), core.ErrorTerminal)
 	}
 	substituted, err := substituteComputed(raw, resultsByAddr)
 	if err != nil {
-		return rcd.stopped(ready, ra, hist, fmt.Sprintf("resolve dependency output: %v", err), core.ErrorTerminal)
+		return rcd.stopped(ready, ra, hist, rcd.noOutput(err), core.ErrorTerminal)
 	}
 	planned, err := json.Marshal(substituted)
 	if err != nil {
@@ -2258,7 +2306,7 @@ func shipCreate(ctx, ready context.Context, app Applier, providerConfig json.Raw
 	traceShipCreateConfig(ra.Address, planned)
 	begun, done := finishing(ctx)
 	defer done()
-	result, lookup, applyErr := app.ApplyResourceChange(begun, resourceSchemas[cn.Type], cn.Type, json.RawMessage("null"), planned, nil)
+	made, applyErr := ask(begun, app, resourceSchemas[cn.Type], cn.Type, json.RawMessage("null"), planned, nil)
 
 	// Only the first call's own error can say this. Once a call has gone
 	// out, a retry that was not sent proves nothing about it.
@@ -2271,12 +2319,12 @@ func shipCreate(ctx, ready context.Context, app Applier, providerConfig json.Raw
 	// backoff treatment reconcileDestroyLoop's own post-destroy read-back
 	// already established -- AWS IAM's own well-documented eventual-
 	// consistency lag (CreateRole succeeding before AttachRolePolicy can
-	// see it), found live. A no-op (returns applyErr/result/lookup
+	// see it), found live. A no-op (returns applyErr
 	// completely unchanged) for every create that doesn't match this
 	// narrow shape -- see retryCreateOnDependencyNotVisible's own doc
 	// comment for the full scoping.
 	if applyErr != nil {
-		result, lookup, applyErr = retryCreateOnDependencyNotVisible(ctx, begun, app, ra.Address, resourceSchemas[cn.Type], cn.Type, planned, cn.DependsOn, resultsByAddr, applyErr, ra, rcd)
+		made, applyErr = retryCreateOnDependencyNotVisible(ctx, begun, app, ra.Address, resourceSchemas[cn.Type], cn.Type, planned, cn.DependsOn, resultsByAddr, applyErr, ra, rcd)
 	}
 
 	if applyErr == nil {
@@ -2297,14 +2345,7 @@ func shipCreate(ctx, ready context.Context, app Applier, providerConfig json.Raw
 		// own doc comment) over the id-only default derivation here,
 		// which core/executor's own provider-import-free boundary means
 		// it can never do any better than on its own.
-		rcd.mutate(ra, func(ra *core.ResourceApply) {
-			ra.ProviderResult = result
-			ra.Lookup = lookup
-			if len(ra.Lookup) == 0 {
-				ra.Lookup = core.DeriveLookupFromResult(result, nil)
-			}
-		})
-		rcd.transition(ctx, ra, core.ResourceApplied, "")
+		rcd.answered(ctx, ra, made)
 		rcd.tally(core.ResourceApplied)
 		return rcd.persist()
 	}
@@ -2391,7 +2432,7 @@ func shipModifyNode(ctx, ready context.Context, app Applier, providerSource stri
 		}
 		substitutedMod, err := substituteModificationComputed(m, resultsByAddr)
 		if err != nil {
-			return rcd.stopped(ready, ra, hist, fmt.Sprintf("resolve dependency output: %v", err), core.ErrorTerminal)
+			return rcd.stopped(ready, ra, hist, rcd.noOutput(err), core.ErrorTerminal)
 		}
 		outcome := reconcileLoop(ready, app, m.Target, lookup, substitutedMod, hist.lastSecrets, providerSource, providerConfig, rcd, ra, true)
 		rcd.tally(outcome)
@@ -2429,7 +2470,7 @@ func shipModifyNode(ctx, ready context.Context, app Applier, providerSource stri
 
 	substitutedMod, err := substituteModificationComputed(m, resultsByAddr)
 	if err != nil {
-		return rcd.stopped(ready, ra, hist, fmt.Sprintf("resolve dependency output: %v", err), core.ErrorTerminal)
+		return rcd.stopped(ready, ra, hist, rcd.noOutput(err), core.ErrorTerminal)
 	}
 
 	planned, err := core.ApplyAfter(observed, substitutedMod)
@@ -2464,40 +2505,33 @@ func shipModifyNode(ctx, ready context.Context, app Applier, providerSource stri
 
 	begun, done := finishing(ctx)
 	defer done()
-	result, freshLookup, applyErr := app.ApplyResourceChange(begun, resourceSchemas[m.Target.Type], m.Target.Type, observed, planned, nil)
+	made, applyErr := ask(begun, app, resourceSchemas[m.Target.Type], m.Target.Type, observed, planned, nil)
 
 	if applyErr == nil {
 		if debugDelayAfterApplySuccess > 0 {
 			time.Sleep(debugDelayAfterApplySuccess)
 		}
-		rcd.mutate(ra, func(ra *core.ResourceApply) {
-			ra.ProviderResult = result
-			// UBI-238: mirrors the create path's own identical discipline
-			// above (result, lookup, applyErr := ...; ra.Lookup = lookup
-			// ...) -- a modify's own fresh ApplyResourceChange call already
-			// computes a lookup from the real schema's Required attributes
-			// (cli/stateadapter.go's own ApplyResourceChange), the same
-			// mechanism create already relies on, but this call site
-			// discarded it (result, _, applyErr := ...) instead of
-			// recording it. Without this, LastLookup (core/fleet.go) keeps
-			// returning whatever lookup create originally recorded,
-			// forever -- correct only for a resource type whose provider-
-			// required lookup is (or reduces to) a genuinely immutable id.
-			// A type whose lookup includes an attribute a modify can
-			// change (ubiquex-knowledge/records/retired/architecture.md's own "Lookup keys must be
-			// derivable from immutable attributes" invariant, added
-			// alongside this fix) accumulates a stale lookup after its
-			// first successful modify, and every later freshness check
-			// compares against it. Confirmed live, UBI-238: fake_widget's
-			// own degenerate constant "id" forces its mutable "name" into
-			// that role, and a second real modify failed with a spurious
-			// stale-observation refusal until this fix.
-			ra.Lookup = freshLookup
-			if len(ra.Lookup) == 0 {
-				ra.Lookup = core.DeriveLookupFromResult(result, nil)
-			}
-		})
-		rcd.transition(ctx, ra, core.ResourceApplied, "")
+		// UBI-238: mirrors the create path's own identical discipline
+		// above (result, lookup, applyErr := ...; ra.Lookup = lookup
+		// ...) -- a modify's own fresh ApplyResourceChange call already
+		// computes a lookup from the real schema's Required attributes
+		// (cli/stateadapter.go's own ApplyResourceChange), the same
+		// mechanism create already relies on, but this call site
+		// discarded it (result, _, applyErr := ...) instead of
+		// recording it. Without this, LastLookup (core/fleet.go) keeps
+		// returning whatever lookup create originally recorded,
+		// forever -- correct only for a resource type whose provider-
+		// required lookup is (or reduces to) a genuinely immutable id.
+		// A type whose lookup includes an attribute a modify can
+		// change (ubiquex-knowledge/records/retired/architecture.md's own "Lookup keys must be
+		// derivable from immutable attributes" invariant, added
+		// alongside this fix) accumulates a stale lookup after its
+		// first successful modify, and every later freshness check
+		// compares against it. Confirmed live, UBI-238: fake_widget's
+		// own degenerate constant "id" forces its mutable "name" into
+		// that role, and a second real modify failed with a spurious
+		// stale-observation refusal until this fix.
+		rcd.answered(ctx, ra, made)
 		rcd.tally(core.ResourceApplied)
 		return rcd.persist()
 	}
@@ -2694,7 +2728,7 @@ func shipDestroyNode(ctx, ready context.Context, app Applier, providerSource str
 	// PlanResourceChange call above, opaque, never inspected here.
 	begun, done := finishing(ctx)
 	defer done()
-	_, _, applyErr := app.ApplyResourceChange(begun, resourceSchemas[entry.Address.Type], entry.Address.Type, observed, json.RawMessage("null"), plannedPrivate)
+	_, applyErr := ask(begun, app, resourceSchemas[entry.Address.Type], entry.Address.Type, observed, json.RawMessage("null"), plannedPrivate)
 
 	if applyErr == nil {
 		if debugDelayAfterApplySuccess > 0 {

@@ -192,7 +192,11 @@ func (l scanLook) render(out io.Writer, st *styler, report *scanServedJSON) {
 		}
 		switch r.Status {
 		case scanDrifted:
-			fmt.Fprintf(out, "%s %s\n", st.Yellow("drifted:"), addr)
+			if r.StateMissing != "" {
+				fmt.Fprintf(out, "%s %s\n", st.Yellow("state not recorded:"), neverRecorded(addr, r.StateMissing))
+			} else {
+				fmt.Fprintf(out, "%s %s\n", st.Yellow("drifted:"), addr)
+			}
 			for _, d := range r.Diff {
 				fmt.Fprintf(out, "    %s %s: %s -> %s\n", st.Yellow("~"), d.Path, rawOrAbsent(d.Before), rawOrAbsent(d.After))
 			}
@@ -201,6 +205,10 @@ func (l scanLook) render(out io.Writer, st *styler, report *scanServedJSON) {
 			}
 			if line := lookedForWho(st, r.Attribution); line != "" {
 				fmt.Fprintf(out, "    %s\n", line)
+			}
+			if r.StateMissing != "" {
+				fmt.Fprintf(out, "    next: %s  (to record this)\n", next)
+				continue
 			}
 			fmt.Fprintf(out, "    next: %s  (to keep this. Or --propose revert, to undo it)\n", next)
 		case scanUnmanaged:

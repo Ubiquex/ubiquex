@@ -30,6 +30,10 @@ var (
 	// Accepting it would record a "before"/"after" that's no longer true.
 	ErrStaleObservation = errors.New("stale observation: reality changed since this proposal was generated")
 
+	// ErrStateMissing is for what needs the state of a resource that the ledger
+	// has none of.
+	ErrStateMissing = errors.New("the ledger doesn't have the state of this resource")
+
 	// ErrNormalizationNoiseOnly means a ScanDrifted result's diff, once
 	// FilterNormalizationNoise strips null<->zero-value/materialization
 	// noise, has nothing real left to propose (UBI-63 session 4) --
@@ -203,6 +207,22 @@ type ScanResult struct {
 
 	// Through is ScanRequest.Through.
 	Through *ProviderRef
+
+	// StateMissing is why the ledger has no state to compare Observed with, "" if
+	// it has one (Ledger.StateMissing). Then Outcome is ScanDrifted, and nobody
+	// has to have changed anything.
+	StateMissing string
+}
+
+// Diff is what differs between recorded, which is PreviousState, and Observed.
+// Where the state is missing that is everything, null too, because the proposal
+// that is made from it has to record all of it.
+func (r *ScanResult) Diff(recorded json.RawMessage) (before, after map[string]json.RawMessage, err error) {
+	if before, after, err = DiffAttributes(recorded, r.Observed); err != nil || r.StateMissing != "" {
+		return before, after, err
+	}
+	before, after = FilterNormalizationNoise(before, after, r.ResourceSchema)
+	return before, after, nil
 }
 
 // ScanRequest describes one resource to scan.
@@ -245,10 +265,15 @@ func RunScan(ctx context.Context, prov StateReader, l *Ledger, req ScanRequest) 
 	// section ("A necessary correction") for why these two, which coincide
 	// for every proposal kind that predates drift_revert, can genuinely
 	// diverge once an accepted-but-not-yet-applied drift_revert exists.
-	foldedState, found, err := l.FoldState(req.Address)
+	chain, err := l.Chain()
 	if err != nil {
 		return nil, fmt.Errorf("scan %s: %w", req.Address, err)
 	}
+	fold, err := l.foldStateOverChain(chain, req.Address)
+	if err != nil {
+		return nil, fmt.Errorf("scan %s: %w", req.Address, err)
+	}
+	foldedState, found := fold.State, fold.Found
 	var prevHash string
 	if found {
 		prevHash, err = ObservedHash(foldedState)
@@ -267,10 +292,13 @@ func RunScan(ctx context.Context, prov StateReader, l *Ledger, req ScanRequest) 
 		ResourceSchema: resourceSchema,
 		NotKnown:       read.NotKnown,
 		Through:        req.Through,
+		StateMissing:   fold.StateMissing,
 	}
 	switch {
 	case !found:
 		res.Outcome = ScanNew
+	case fold.StateMissing != "":
+		res.Outcome = ScanDrifted
 	case prevHash != hash:
 		res.Outcome = ScanDrifted
 		// UBI-63 session 3/4: a candidate drift may be fully explained by
@@ -637,6 +665,9 @@ func GenerateProposal(l *Ledger, stack string, res *ScanResult) (*Proposal, erro
 	case ScanDrifted:
 		p.Kind = KindDriftAdopt
 		p.Intent = Intent{Summary: fmt.Sprintf("record drift on %s observed outside the ledger", res.Address)}
+		if res.StateMissing != "" {
+			p.Intent.Summary = fmt.Sprintf("record the state of %s, which was missing since it was created", res.Address)
+		}
 		prevState, found, err := l.FoldState(res.Address)
 		if err != nil {
 			return nil, fmt.Errorf("generate proposal: %w", err)
@@ -645,12 +676,11 @@ func GenerateProposal(l *Ledger, stack string, res *ScanResult) (*Proposal, erro
 			return nil, fmt.Errorf("generate proposal: %w: %s has a prior observed_hash but no reconstructable state",
 				ErrCorruptLedgerEntry, res.Address)
 		}
-		before, after, err := DiffAttributes(prevState, res.Observed)
+		before, after, err := res.Diff(prevState)
 		if err != nil {
 			return nil, fmt.Errorf("generate proposal: %w", err)
 		}
-		before, after = FilterNormalizationNoise(before, after, res.ResourceSchema)
-		if len(before) == 0 && len(after) == 0 {
+		if len(before) == 0 && len(after) == 0 && res.StateMissing == "" {
 			return nil, ErrNormalizationNoiseOnly
 		}
 		// Whoever accepts it reads what these were set from. The ledger has
@@ -720,6 +750,9 @@ func JoinAdoptions(found []*Proposal) (*Proposal, error) {
 func GenerateRevertProposal(l *Ledger, stack string, res *ScanResult) (*Proposal, error) {
 	if res.Outcome != ScanDrifted {
 		return nil, errors.New("generate revert proposal: scan result is not drifted, nothing to revert")
+	}
+	if res.StateMissing != "" {
+		return nil, fmt.Errorf("generate revert proposal: %w", NoStateError(res.Address, res.StateMissing))
 	}
 
 	head, err := l.Head()
@@ -919,4 +952,9 @@ func VerifyDataSourceFreshness(ctx context.Context, prov StateReader, providerSo
 		return fmt.Errorf("%w: %s recorded %s, now %s", ErrStaleObservation, addr, in.ObservedHash, read.Hash)
 	}
 	return nil
+}
+
+// NoStateError is ErrStateMissing for addr, with why and what to do.
+func NoStateError(addr Address, why string) error {
+	return fmt.Errorf("%w: %s was created, and what the provider answered couldn't be recorded: %s. Scan it and record what is there first", ErrStateMissing, addr, why)
 }

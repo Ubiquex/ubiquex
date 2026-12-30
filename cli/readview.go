@@ -9,6 +9,7 @@ import (
 
 	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/internal/attrpath"
+	"github.com/ubiquex/ubiquex/internal/decimal"
 )
 
 // How the terminal prints the attributes of a change, and its counts.
@@ -139,7 +140,7 @@ func renderConfigAttr(w io.Writer, st *styler, indent, key string, raw []byte) {
 		return
 	}
 	var probe any
-	if err := json.Unmarshal(raw, &probe); err == nil {
+	if err := decimal.Unmarshal(raw, &probe); err == nil {
 		switch probe.(type) {
 		case map[string]any, []any:
 			flat := map[string]string{}

@@ -12,7 +12,11 @@ import "context"
 // somewhere to go without a breaking change.
 type ProgressEvent struct {
 	Address string
-	// Kind is "transition" | "reconcile_attempt" | "error" | "unverified".
+	// Kind is "transition" | "reconcile_attempt" | "error" | "unverified" |
+	// "state_missing".
+	//
+	// "state_missing" is for a change that the provider made and whose answer
+	// can't be recorded (core.ResourceApply.StateMissing). Detail is for a person.
 	//
 	// "unverified" (UBI-269) is emitted once, for a create whose apply
 	// failed in a way that leaves the resource's existence unknown, and

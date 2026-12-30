@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+
+	"github.com/ubiquex/ubiquex/internal/decimal"
 )
 
 // applyHashDomainPrefix is prepended to canonical bytes before hashing an
@@ -102,6 +104,33 @@ type ResourceApply struct {
 	// NotKnown is the sensitive attributes that the provider gave no value
 	// for and nobody can send, because the provider made the value itself.
 	NotKnown []string `json:"not_known,omitempty"`
+
+	// StateMissing is why ProviderResult has nothing: the provider made the
+	// change, and what it answered can't be recorded (ADR 0022). Lookup has what
+	// the resource is found by, and a scan records its state.
+	StateMissing string `json:"state_missing,omitempty"`
+}
+
+// Known is what the entry has of the resource's state: what the provider answered,
+// or what it is found by if that is missing. It is nil if the entry has no answer.
+func (ra *ResourceApply) Known() json.RawMessage {
+	switch {
+	case len(ra.ProviderResult) > 0 || ra.StateMissing == "":
+		return ra.ProviderResult
+	case len(ra.Lookup) > 0:
+		return ra.Lookup
+	default:
+		return json.RawMessage(`{}`)
+	}
+}
+
+// StateMissingSays is StateMissing for a person.
+func (ra *ResourceApply) StateMissingSays() string {
+	says := fmt.Sprintf("The provider made this change, and what it answered can't be recorded: %s.\nThe ledger has the change, and ", ra.StateMissing)
+	if len(ra.Lookup) == 0 {
+		return says + "nothing to find the resource by. Look for it at the provider, and adopt it with `ubx scan --lookup`."
+	}
+	return says + "what the resource is found by, but not its state. Scan it to record that."
 }
 
 // LastState returns ra's most recently recorded transition state, and
@@ -151,7 +180,7 @@ func DeriveLookupFromResult(result json.RawMessage, requiredAttrNames []string) 
 	out := map[string]interface{}{}
 	if idRaw, ok := m["id"]; ok {
 		var id interface{}
-		if err := json.Unmarshal(idRaw, &id); err == nil && id != nil && id != "" {
+		if err := decimal.Unmarshal(idRaw, &id); err == nil && id != nil && id != "" {
 			out["id"] = id
 		}
 	}
@@ -161,7 +190,7 @@ func DeriveLookupFromResult(result json.RawMessage, requiredAttrNames []string) 
 			continue
 		}
 		var v interface{}
-		if err := json.Unmarshal(raw, &v); err != nil {
+		if err := decimal.Unmarshal(raw, &v); err != nil {
 			continue
 		}
 		if v == nil || v == "" {
@@ -210,8 +239,8 @@ func (l *Ledger) shippedCreateFold(proposalID string, addr Address) (result, loo
 				lastState = st
 				hasState = true
 			}
-			if len(ra.ProviderResult) > 0 {
-				result = ra.ProviderResult
+			if known := ra.Known(); len(known) > 0 {
+				result = known
 			}
 			if len(ra.Lookup) > 0 {
 				lookup = ra.Lookup
@@ -683,7 +712,7 @@ func (l *Ledger) writeApplyFile(rec *ApplyRecord) error {
 // unaffected: After is set first and wins.
 func ApplyAfter(state json.RawMessage, mod Modification) (json.RawMessage, error) {
 	var current map[string]interface{}
-	if err := json.Unmarshal(state, &current); err != nil {
+	if err := decimal.Unmarshal(state, &current); err != nil {
 		return nil, fmt.Errorf("apply after: decode state: %w", err)
 	}
 	if err := mod.foldInto(current); err != nil {

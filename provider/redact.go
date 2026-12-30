@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+
+	"github.com/ubiquex/ubiquex/internal/decimal"
 )
 
 // redactedMarkerKey matches core.RedactedMarkerKey (ubiquex-knowledge/docs/engine/schema.md --
@@ -36,7 +38,7 @@ const redactedMarkerKey = "$redacted"
 // changed -> different hash -> drift fires).
 func Redact(source, typeName string, block Block, salt []byte, observed json.RawMessage) (json.RawMessage, error) {
 	var decoded map[string]interface{}
-	if err := json.Unmarshal(observed, &decoded); err != nil {
+	if err := decimal.Unmarshal(observed, &decoded); err != nil {
 		return nil, fmt.Errorf("redact: decode observed state: %w", err)
 	}
 	if err := SensitivityOf(source, typeName, block).Each(decoded, func(holder map[string]any, name, path string) error {

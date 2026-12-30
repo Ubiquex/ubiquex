@@ -487,6 +487,9 @@ func (l *Ledger) disagreements(chain []*Proposal, p *Proposal, t planTarget, sta
 	switch {
 	case t.destroy != nil:
 		paths = differingState(recorded, t.destroy.State)
+		if t.destroy.StateMissing != fold.StateMissing {
+			say("what it says about a missing state differs")
+		}
 	case p.Kind == KindDriftRevert:
 		var after map[string]json.RawMessage
 		if after, err = asRecordedThere(modify.After, fold.Secrets, recorded); err == nil {
@@ -571,13 +574,13 @@ func differingState(recorded, planned json.RawMessage) []string {
 // recorded. other is its other side: an attribute only other has is one
 // the modify claims is not recorded.
 func differingAttributes(recorded json.RawMessage, says, other map[string]json.RawMessage) ([]string, error) {
-	state, err := decodeAsWritten(recorded)
+	state, err := decodePlain(recorded)
 	if err != nil {
 		return nil, err
 	}
 	differ := map[string]json.RawMessage{}
 	for path, raw := range says {
-		v, err := decodeAsWritten(raw)
+		v, err := decodePlain(raw)
 		if held, ok := valueAt(state, path); err != nil || !ok || !reflect.DeepEqual(held, v) {
 			differ[path] = nil
 		}

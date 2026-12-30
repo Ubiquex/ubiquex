@@ -11,6 +11,8 @@ import (
 	"sync"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/ubiquex/ubiquex/internal/decimal"
 )
 
 // Secrets holds the sensitive attribute values that have passed through
@@ -192,6 +194,9 @@ func leaves(v any, out *[]string) {
 		}
 	case json.Number:
 		*out = append(*out, t.String())
+		if s, err := decimal.Canonical(t.String()); err == nil && s != t.String() {
+			*out = append(*out, s)
+		}
 	case map[string]any:
 		for _, el := range t {
 			leaves(el, out)

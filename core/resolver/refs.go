@@ -12,6 +12,7 @@ import (
 
 	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/internal/attrpath"
+	"github.com/ubiquex/ubiquex/internal/decimal"
 )
 
 // Marker keys -- ubiquex-knowledge/docs/engine/schema.md's value-encoding conventions. $ref/$cross
@@ -221,11 +222,11 @@ func recordedAttribute(state json.RawMessage, addr core.Address, path string) (i
 	}
 	if !ok {
 		var decoded map[string]interface{}
-		_ = json.Unmarshal(state, &decoded) // DotGet has
+		_ = decimal.Unmarshal(state, &decoded) // DotGet has
 		return nil, noAttribute(addr.String(), path, decoded)
 	}
 	var v interface{}
-	return v, json.Unmarshal(raw, &v)
+	return v, decimal.Unmarshal(raw, &v)
 }
 
 // scanRefEdges walks a raw (unresolved) config value and returns the
@@ -556,7 +557,7 @@ func resolveRef(inner map[string]interface{}, batch map[string]*batchEntry, dest
 	if !found {
 		return nil, nil, fmt.Errorf("%w: %s", ErrRefNotFound, addr)
 	}
-	decoded, err := recordedAttribute(state, addr, attrPath)
+	decoded, err := recordedIn(l, state, addr, attrPath)
 	if err != nil {
 		return nil, nil, fmt.Errorf("resolve ref %s: %w", to, err)
 	}
@@ -570,7 +571,7 @@ func resolveRef(inner map[string]interface{}, batch map[string]*batchEntry, dest
 // A data source is no resource, so nothing refers to it once it was read.
 func referencesIn(e *batchEntry, batch map[string]*batchEntry) ([]core.Reference, error) {
 	var raw interface{}
-	if err := json.Unmarshal(e.rawValue(), &raw); err != nil {
+	if err := decimal.Unmarshal(e.rawValue(), &raw); err != nil {
 		return nil, err
 	}
 	var out []core.Reference
@@ -682,7 +683,7 @@ func resolveCross(inner map[string]interface{}, from string, l *core.Ledger, sco
 			return nil, nil, fmt.Errorf("resolve cross-stack ref %s: %w", to, err)
 		}
 	}
-	decoded, err := recordedAttribute(state, addr, attrPath)
+	decoded, err := recordedIn(neighbor, state, addr, attrPath)
 	if err != nil {
 		return nil, nil, fmt.Errorf("resolve cross-stack ref %s: %w", to, err)
 	}
@@ -752,4 +753,17 @@ func parseCross(inner map[string]interface{}, l *core.Ledger) (*crossTarget, err
 		return nil, fmt.Errorf("$cross to %s: %w", to, err)
 	}
 	return &crossTarget{to: to, stack: stackName, addr: addr, attrPath: attrPath, ref: ref, name: name}, nil
+}
+
+// recordedIn is recordedAttribute of what l has of addr. It says so if what l has
+// is not all of it.
+func recordedIn(l *core.Ledger, state json.RawMessage, addr core.Address, attrPath string) (interface{}, error) {
+	v, err := recordedAttribute(state, addr, attrPath)
+	if err == nil {
+		return v, nil
+	}
+	if why, missingErr := l.StateMissing(addr); missingErr == nil && why != "" {
+		return nil, core.NoStateError(addr, why)
+	}
+	return nil, err
 }

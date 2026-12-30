@@ -1,7 +1,6 @@
 package resolver
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/internal/attrpath"
+	"github.com/ubiquex/ubiquex/internal/decimal"
 )
 
 // References to the secrets that a stack's settings name (ADR 0013). Nothing
@@ -123,7 +123,7 @@ func checkIntentSecrets(providers []DeclaredProvider, intent *IntentFile, opts r
 			continue
 		}
 		var config interface{}
-		if json.Unmarshal(ri.Config, &config) != nil {
+		if decimal.Unmarshal(ri.Config, &config) != nil {
 			continue
 		}
 		errs = append(errs, checkSecrets(core.Address{Stack: intent.Stack, Type: ri.Type, Name: ri.Name}, ri.Type, config, prov.Schema, opts)...)

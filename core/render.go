@@ -677,7 +677,18 @@ func renderDestroy(r *renderBuf, el interface{}, unchecked bool) {
 	if unchecked {
 		r.line("    " + uncheckedDestroy)
 	}
+	if why, ok := obj["state_missing"].(string); ok {
+		delete(obj, "state_missing")
+		r.line("    " + DestroyWithoutState(renderText(why)))
+	}
 	r.indented(flattenObject(obj))
+}
+
+// DestroyWithoutState is what a person is told before they destroy a resource
+// that the ledger has no state of (DestroyEntry.StateMissing).
+func DestroyWithoutState(why string) string {
+	return "The ledger has no more than this of it. What the provider answered when it was created couldn't be recorded: " + why +
+		". What else the resource is now isn't compared before it is destroyed."
 }
 
 // takeAddress removes and renders a delta element's address: the element's

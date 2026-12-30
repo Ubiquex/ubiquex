@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/ubiquex/ubiquex/core"
+	"github.com/ubiquex/ubiquex/internal/decimal"
 )
 
 // LedgerScope says whether a neighbour stack's resource may be read from
@@ -90,7 +91,7 @@ func checkCrossScope(l *core.Ledger, intent *IntentFile, scope LedgerScope) erro
 			return nil
 		}
 		var v interface{}
-		if err := json.Unmarshal(raw, &v); err != nil {
+		if err := decimal.Unmarshal(raw, &v); err != nil {
 			return nil // resolveOnce reports an undecodable config itself
 		}
 		return walkCross(v, func(inner map[string]interface{}) error {

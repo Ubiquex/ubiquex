@@ -7,8 +7,9 @@ import (
 	"fmt"
 	"io"
 	"sort"
-	"strconv"
 	"strings"
+
+	"github.com/ubiquex/ubiquex/internal/decimal"
 )
 
 // hashDomainPrefix is prepended to canonical bytes before hashing
@@ -19,14 +20,6 @@ const hashDomainPrefix = "ubx:proposal:v1\n"
 // ubiquex-knowledge/docs/engine/schema.md §Canonical hashing (RATIFIED v1). Nothing else is excluded.
 // The acceptance has a hash of its own, which the next entry names (Proposal.ParentAcceptance).
 var excludedHashFields = []string{"id", "acceptance", "status"}
-
-// ErrFloatRejected means a JSON float literal (or an integer literal too
-// large for int64) was found in hashed content. ubiquex-knowledge/docs/engine/schema.md's ratified
-// rule requires every number to be either an int64-representable JSON
-// integer or a decimal value encoded as a JSON string — never a float
-// literal — precisely to avoid needing to canonicalize float formatting
-// (trailing zeros, exponents, -0, NaN/Inf) at all.
-var ErrFloatRejected = errors.New("floating-point number not allowed in hashed content")
 
 // Hash computes a Proposal's content hash per ubiquex-knowledge/docs/engine/schema.md's ratified
 // canonical hashing rules: domain-prefixed SHA-256 over canonical
@@ -103,9 +96,8 @@ func canonicalProposalBytes(p *Proposal) ([]byte, error) {
 // configured with UseNumber, so integers survive as json.Number rather
 // than losing precision through float64 first — see CanonicalJSONBytes,
 // below, for the common case of starting from raw JSON text instead):
-// sorted object keys, numbers restricted to int64/decimal-strings
-// (ErrFloatRejected otherwise, ubiquex-knowledge/docs/engine/schema.md's ratified rule), no HTML
-// escaping, no trailing newline.
+// sorted object keys, each number in its one form (internal/decimal, ADR 0022),
+// no HTML escaping, no trailing newline.
 //
 // This is the exact canonicalization canonicalProposalBytes (above) uses
 // for a Proposal's hashed content, factored out here — ubiquex-knowledge/records/retired/sdk.md's own
@@ -162,12 +154,13 @@ func DecodeEmbedded(s string) (interface{}, error) {
 }
 
 // canonicalizeNumbers walks a generic JSON value (as decoded with
-// json.Decoder.UseNumber) and enforces the number rule everywhere in the
+// json.Decoder.UseNumber) and applies the number rule everywhere in the
 // tree, returning an equivalent tree where every JSON object is a
 // map[string]interface{} (encoding/json.Marshal sorts map keys, at every
 // nesting level, which is what makes this produce RFC 8785/JCS-style
 // sorted-key output with a single top-level Marshal/Encode call) and every
-// number is a plain int64.
+// number is in its one form. An integer has the form that it always had, so a
+// hash from before there were fractions is the same one.
 func canonicalizeNumbers(v interface{}) (interface{}, error) {
 	switch val := v.(type) {
 	case map[string]interface{}:
@@ -191,28 +184,15 @@ func canonicalizeNumbers(v interface{}) (interface{}, error) {
 		}
 		return out, nil
 	case json.Number:
-		return canonicalizeNumber(val)
+		n, err := decimal.Canonical(val.String())
+		return json.Number(n), err
 	case float64:
-		// Only reachable if a caller builds a tree by hand rather than via
-		// UseNumber decoding — guard against it rather than silently
-		// accepting a float that slipped through.
-		return nil, fmt.Errorf("%w: %v", ErrFloatRejected, val)
+		// Only from a caller that decoded without UseNumber. What it had to
+		// begin with is lost, so there is nothing to take the hash of.
+		return nil, fmt.Errorf("the number %v went through a float64", val)
 	default:
 		return v, nil // string, bool, nil pass through unchanged
 	}
-}
-
-func canonicalizeNumber(n json.Number) (interface{}, error) {
-	s := n.String()
-	if strings.ContainsAny(s, ".eE") {
-		return nil, fmt.Errorf("%w: %s (use an int64 value, or an explicit JSON string like %q for a decimal)",
-			ErrFloatRejected, s, s)
-	}
-	i, err := strconv.ParseInt(s, 10, 64)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %s does not fit in int64", ErrFloatRejected, s)
-	}
-	return i, nil
 }
 
 // sortDeltaElements sorts a decoded delta.creates/modifies/destroys array

@@ -194,6 +194,8 @@ var wordMeanings = map[string]string{
 	executor.OutcomeNotShown:                "an earlier attempt asked for the change and never learned the result, and the provider gives no value back for what it changed, so nobody can tell. The detail names it",
 	"provider_reported_success_but_present": "the provider said it had destroyed the resource, and a read still found it",
 
+	wordStateMissing: "the change was made, and what the provider answered couldn't be recorded, so the ledger doesn't have the resource's state. It says why. A scan that a person then records fills it in",
+
 	string(core.ErrorRetryable): "nothing told ubx that applying again would be pointless; it does not mean that it will work",
 	string(core.ErrorTerminal):  "applying again would fail the same way until something else changes",
 
@@ -208,6 +210,9 @@ var wordMeanings = map[string]string{
 	core.ReasonNoAuditLog:      "ubx has no audit log to read for this provider, so nothing was looked up. Who made the change is not known",
 	core.ReasonNotConfigured:   "no audit log was read: the stack's settings do not say where it is",
 }
+
+// wordStateMissing is the field that says so.
+const wordStateMissing = "state_missing"
 
 // words collects the words an answer uses, and explains them.
 type words map[string]string
@@ -230,5 +235,8 @@ func (w words) addRecord(ra *core.ResourceApply) {
 	}
 	for _, e := range ra.Errors {
 		w.add(string(e.Classification))
+	}
+	if ra.StateMissing != "" {
+		w.add(wordStateMissing)
 	}
 }

@@ -22,7 +22,7 @@ func servedSteps(attempts []*core.ApplyRecord, addr *core.Address) []whyServedSt
 			}
 			out = append(out, whyServedSteps{Attempt: attempts[i].Attempt, Address: ra.Address.String(),
 				Steps: ra.Transitions, ReadBacks: ra.Reconciliation, Errors: ra.Errors,
-				SentAgainUnchanged: ra.SentAgainUnchanged, NotKnown: ra.NotKnown})
+				SentAgainUnchanged: ra.SentAgainUnchanged, NotKnown: ra.NotKnown, StateMissing: ra.StateMissing})
 		}
 	}
 	return out
@@ -113,7 +113,7 @@ func whyWords(records []whyServedRecord) words {
 			w.add(run.Outcome)
 		}
 		for _, s := range rec.Applied.Steps {
-			w.addRecord(&core.ResourceApply{Transitions: s.Steps, Reconciliation: s.ReadBacks, Errors: s.Errors})
+			w.addRecord(&core.ResourceApply{Transitions: s.Steps, Reconciliation: s.ReadBacks, Errors: s.Errors, StateMissing: s.StateMissing})
 		}
 	}
 	return w
