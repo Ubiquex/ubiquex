@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -135,7 +137,7 @@ func encodeValueForWire(block Block, in json.RawMessage, priorState bool) ([]byt
 	if err != nil {
 		return nil, fmt.Errorf("encode value: %w", err)
 	}
-	out, err := ctymsgpack.Marshal(val, ty)
+	out, err := ctymsgpack.Marshal(val, wireType(val.Type(), ty))
 	if err != nil {
 		return nil, fmt.Errorf("encode value: msgpack: %w", err)
 	}
@@ -386,15 +388,9 @@ func encodeNestedBlockValue(nb NestedBlock, raw interface{}, present bool, prior
 			vals = append(vals, v)
 		}
 		if nb.Nesting == NestingSet {
-			if len(vals) == 0 {
-				return cty.SetValEmpty(inner), nil
-			}
-			return cty.SetVal(vals), nil
+			return setOf(inner, vals)
 		}
-		if len(vals) == 0 {
-			return cty.ListValEmpty(inner), nil
-		}
-		return cty.ListVal(vals), nil
+		return listOf(inner, vals), nil
 	case NestingMap:
 		if !present || raw == nil {
 			return cty.MapValEmpty(inner), nil
@@ -412,10 +408,7 @@ func encodeNestedBlockValue(nb NestedBlock, raw interface{}, present bool, prior
 			}
 			vals[k] = v
 		}
-		if len(vals) == 0 {
-			return cty.MapValEmpty(inner), nil
-		}
-		return cty.MapVal(vals), nil
+		return mapOf(inner, vals), nil
 	default: // Single, Group
 		if !present || raw == nil {
 			return cty.NullVal(inner), nil
@@ -476,16 +469,13 @@ func encodeGenericValue(ty cty.Type, raw interface{}) (cty.Value, error) {
 			}
 			vals = append(vals, v)
 		}
+		if err := oneType(ety, vals, func(i int) string { return fmt.Sprintf("[%d]", i) }); err != nil {
+			return cty.NilVal, err
+		}
 		if ty.IsSetType() {
-			if len(vals) == 0 {
-				return cty.SetValEmpty(ety), nil
-			}
-			return cty.SetVal(vals), nil
+			return setOf(ety, vals)
 		}
-		if len(vals) == 0 {
-			return cty.ListValEmpty(ety), nil
-		}
-		return cty.ListVal(vals), nil
+		return listOf(ety, vals), nil
 	case ty.IsMapType():
 		m, ok := raw.(map[string]interface{})
 		if !ok {
@@ -493,17 +483,20 @@ func encodeGenericValue(ty cty.Type, raw interface{}) (cty.Value, error) {
 		}
 		ety := ty.ElementType()
 		vals := make(map[string]cty.Value, len(m))
-		for k, v := range m {
-			val, err := encodeGenericValue(ety, v)
+		keys := slices.Sorted(maps.Keys(m))
+		inOrder := make([]cty.Value, 0, len(m))
+		for _, k := range keys {
+			val, err := encodeGenericValue(ety, m[k])
 			if err != nil {
 				return cty.NilVal, fmt.Errorf("%s: %w", k, err)
 			}
 			vals[k] = val
+			inOrder = append(inOrder, val)
 		}
-		if len(vals) == 0 {
-			return cty.MapValEmpty(ety), nil
+		if err := oneType(ety, inOrder, func(i int) string { return keys[i] }); err != nil {
+			return cty.NilVal, err
 		}
-		return cty.MapVal(vals), nil
+		return mapOf(ety, vals), nil
 	case ty.IsObjectType():
 		m, ok := raw.(map[string]interface{})
 		if !ok {
@@ -579,7 +572,7 @@ func decodeDynamicValue(block Block, msgpackBytes, jsonBytes []byte) (json.RawMe
 		if err != nil {
 			return nil, err
 		}
-		val, err := ctymsgpack.Unmarshal(msgpackBytes, ty)
+		val, err := readWire(msgpackBytes, ty)
 		if err != nil {
 			return nil, fmt.Errorf("decode value: msgpack: %w", err)
 		}

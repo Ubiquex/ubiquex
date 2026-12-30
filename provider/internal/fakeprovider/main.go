@@ -237,6 +237,8 @@ func main() {
 		serveV6(&fakeProviderServerV6{})
 	case "vault-v6":
 		serveV6(vaultServerV6{})
+	case "open-v6":
+		serveV6(openServerV6{})
 	case "strict-v6":
 		// UBI-252. Everything else about the v6 server is shared: the
 		// ONLY difference is the schema it serves, so a path that works
