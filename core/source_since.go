@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+
+	"github.com/ubiquex/ubiquex/internal/decimal"
 )
 
 // sourceUse is one thing that a proposal needs of another resource: what is at
@@ -45,12 +47,8 @@ func (p *Proposal) usesInside() []sourceUse {
 		}
 	}
 	for _, raw := range p.Delta.Creates {
-		var node struct {
-			Config any      `json:"config"`
-			After  []string `json:"depends_on"`
-		}
-		if addr, err := createdAddress(raw); err == nil && json.Unmarshal(raw, &node) == nil {
-			add(addr, map[string]any{"": node.Config}, node.After)
+		if addr, config, after, ok := createdWith(raw); ok {
+			add(addr, map[string]any{"": config}, after)
 		}
 	}
 	for i := range p.Delta.Modifies {
@@ -104,7 +102,7 @@ func (s *plannedStates) history(addr Address) ([]event, error) {
 			e.life = life
 			if !fold.Found {
 				life++
-			} else if err := json.Unmarshal(fold.State, &e.state); err != nil {
+			} else if err := decimal.Unmarshal(fold.State, &e.state); err != nil {
 				return nil, err
 			}
 			e.createdBy = fold.CreatedBy
@@ -248,4 +246,18 @@ func (s *plannedStates) same(set, want any) (bool, error) {
 		}
 	}
 	return reflect.DeepEqual(set, want), nil
+}
+
+// createdWith is the resource that raw, an entry of Delta.Creates, makes, with its
+// config and what it waits for.
+func createdWith(raw json.RawMessage) (addr Address, config any, after []string, ok bool) {
+	addr, err := createdAddress(raw)
+	var node struct {
+		Config json.RawMessage `json:"config"`
+		After  []string        `json:"depends_on"`
+	}
+	if err != nil || json.Unmarshal(raw, &node) != nil || len(node.Config) > 0 && decimal.Unmarshal(node.Config, &config) != nil {
+		return Address{}, nil, nil, false
+	}
+	return addr, config, node.After, true
 }

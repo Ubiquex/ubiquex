@@ -1,7 +1,6 @@
 package core
 
 import (
-	"bytes"
 	"encoding/json"
 	"reflect"
 )
@@ -62,21 +61,13 @@ func (p *Proposal) pinsResource(addr Address) bool {
 }
 
 // SameLookup reports whether two recorded lookups are the same JSON,
-// whatever order their attributes are in. Numbers are compared as written.
+// whatever order their attributes are in and however a number is written.
 func SameLookup(a, b json.RawMessage) bool { return sameJSON(a, b) }
 
 func sameJSON(a, b json.RawMessage) bool {
-	x, errX := decodeAsWritten(a)
-	y, errY := decodeAsWritten(b)
+	x, errX := decodePlain(a)
+	y, errY := decodePlain(b)
 	return errX == nil && errY == nil && reflect.DeepEqual(x, y)
-}
-
-// decodeAsWritten decodes raw without making a float64 of its numbers.
-func decodeAsWritten(raw json.RawMessage) (v any, err error) {
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.UseNumber()
-	err = d.Decode(&v)
-	return v, err
 }
 
 // recordsLookup reports whether accepting a proposal of kind k records the

@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/ubiquex/ubiquex/core"
+	"github.com/ubiquex/ubiquex/internal/decimal"
 )
 
 // Applier is core/executor's own minimal view of "something that can read
@@ -923,11 +924,11 @@ func reconcileLoop(ctx context.Context, app Applier, addr core.Address, lookup j
 // asked for in observed.
 func notAsAsked(observed json.RawMessage, mod core.Modification) []string {
 	var state map[string]interface{}
-	_ = json.Unmarshal(observed, &state) // reconciliationVerdict has decoded it
+	_ = decimal.Unmarshal(observed, &state) // reconciliationVerdict has decoded it
 	var out []string
 	for path, raw := range mod.After {
 		var want interface{}
-		if got, ok := core.AttributeAt(state, path); json.Unmarshal(raw, &want) != nil || !ok || !reflect.DeepEqual(got, want) {
+		if got, ok := core.AttributeAt(state, path); decimal.Unmarshal(raw, &want) != nil || !ok || !reflect.DeepEqual(got, want) {
 			out = append(out, path)
 		}
 	}
@@ -949,7 +950,7 @@ func notAsAsked(observed json.RawMessage, mod core.Modification) []string {
 // "inconclusive" otherwise (ubiquex-knowledge/docs/engine/executor.md's reconcile-by-query rule).
 func reconciliationVerdict(observed json.RawMessage, mod core.Modification) (string, error) {
 	var state map[string]interface{}
-	if err := json.Unmarshal(observed, &state); err != nil {
+	if err := decimal.Unmarshal(observed, &state); err != nil {
 		return "", fmt.Errorf("decode observed state: %w", err)
 	}
 
@@ -979,7 +980,7 @@ func matchesRestoreTarget(state map[string]interface{}, mod core.Modification) b
 	}
 	for path, raw := range mod.After {
 		var want interface{}
-		if err := json.Unmarshal(raw, &want); err != nil {
+		if err := decimal.Unmarshal(raw, &want); err != nil {
 			return false
 		}
 		got, ok := core.AttributeAt(state, path)
@@ -1009,7 +1010,7 @@ func matchesOriginalDrift(state map[string]interface{}, mod core.Modification) b
 	}
 	for path, raw := range mod.Before {
 		var want interface{}
-		if err := json.Unmarshal(raw, &want); err != nil {
+		if err := decimal.Unmarshal(raw, &want); err != nil {
 			return false
 		}
 		got, ok := core.AttributeAt(state, path)
@@ -1434,7 +1435,7 @@ func substituteComputed(v interface{}, resultsByAddr map[string]json.RawMessage)
 					return nil, fmt.Errorf("%w: %s", ErrDependencyOutputMissing, from)
 				}
 				var out interface{}
-				if err := json.Unmarshal(val, &out); err != nil {
+				if err := decimal.Unmarshal(val, &out); err != nil {
 					return nil, fmt.Errorf("resolve %s: decode: %w", from, err)
 				}
 				return out, nil
@@ -1493,7 +1494,7 @@ func substituteModificationComputed(m core.Modification, resultsByAddr map[strin
 	out.After = make(map[string]json.RawMessage, len(m.After))
 	for path, raw := range m.After {
 		var v interface{}
-		if err := json.Unmarshal(raw, &v); err != nil {
+		if err := decimal.Unmarshal(raw, &v); err != nil {
 			return core.Modification{}, fmt.Errorf("after[%q]: %w", path, err)
 		}
 		sv, err := substituteComputed(v, resultsByAddr)
@@ -2205,7 +2206,7 @@ func shipCreate(ctx, ready context.Context, app Applier, providerConfig json.Raw
 	}
 
 	var raw interface{}
-	if err := json.Unmarshal(cn.Config, &raw); err != nil {
+	if err := decimal.Unmarshal(cn.Config, &raw); err != nil {
 		return rcd.stopped(ready, ra, hist, fmt.Sprintf("decode config: %v", err), core.ErrorTerminal)
 	}
 	substituted, err := substituteComputed(raw, resultsByAddr)

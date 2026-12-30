@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/core/resolver"
+	"github.com/ubiquex/ubiquex/internal/decimal"
 )
 
 // The kinds of the plan tool (UBI-317, ADR 0005). A kind is the one member of
@@ -31,6 +33,23 @@ type planRestoreInput struct {
 // planKind works out the change of one call to plan. note is for the agent, about
 // how it was worked out.
 type planKind func(ctx context.Context, l *core.Ledger, st *stackInCall, providers []resolver.DeclaredProvider, summary string, opts ...resolver.ResolveOption) (p *core.Proposal, note string, err error)
+
+// numbersFrom takes what is written out in in from raw, the arguments of the
+// call. The MCP library made a float64 of each number in it, which changes an
+// integer of more than 53 bits and a fraction of more than 17 digits.
+func (in *planToolInput) numbersFrom(raw json.RawMessage) error {
+	var args map[string]any
+	if err := decimal.Unmarshal(raw, &args); err != nil {
+		return err
+	}
+	if in.Change != nil {
+		in.Change, _ = args["change"].(map[string]any)
+	}
+	if in.Settings != nil {
+		in.Settings, _ = args["settings"].(map[string]any)
+	}
+	return nil
+}
 
 // kind is the one that in has a member for.
 func (in *planToolInput) kind() (planKind, error) {

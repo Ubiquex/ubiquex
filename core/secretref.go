@@ -1,7 +1,6 @@
 package core
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -15,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/ubiquex/ubiquex/internal/attrpath"
+	"github.com/ubiquex/ubiquex/internal/decimal"
 )
 
 // SecretMarkerKey is the key of a reference to a secret that the stack's
@@ -60,8 +60,8 @@ type SecretUse struct {
 // refers to at any depth. ok is false if something in raw has the $secret
 // key and is no reference.
 func SecretNames(raw json.RawMessage) (names []string, ok bool) {
-	var v any
-	if err := json.Unmarshal(raw, &v); err != nil {
+	v, err := decodeAny(raw)
+	if err != nil {
 		return nil, true
 	}
 	seen := map[string]bool{}
@@ -236,12 +236,10 @@ func (l *Ledger) fingerprintAsRecorded(addr Address, observed json.RawMessage) (
 		return observed, err
 	}
 	var now, was any
-	dec := json.NewDecoder(bytes.NewReader(observed))
-	dec.UseNumber()
-	if err := dec.Decode(&now); err != nil {
+	if err := decimal.Unmarshal(observed, &now); err != nil {
 		return nil, fmt.Errorf("decode observed state: %w", err)
 	}
-	if err := json.Unmarshal(recorded.State, &was); err != nil {
+	if err := decimal.Unmarshal(recorded.State, &was); err != nil {
 		return nil, fmt.Errorf("decode recorded state: %w", err)
 	}
 	for _, v := range slices.Backward(recorded.takenAway) {
@@ -322,7 +320,7 @@ func fingerprintOf(salt []byte, v any) (any, error) {
 		return nil, err
 	}
 	var plain any
-	if err := json.Unmarshal(raw, &plain); err != nil {
+	if err := decimal.Unmarshal(raw, &plain); err != nil {
 		return nil, err
 	}
 	if raw, err = json.Marshal(plain); err != nil {
@@ -405,14 +403,14 @@ func WithoutKeptSecrets(config map[string]any, state json.RawMessage, refs map[s
 		return config, nil
 	}
 	var now any
-	if err := json.Unmarshal(state, &now); err != nil {
+	if err := decimal.Unmarshal(state, &now); err != nil {
 		return nil, fmt.Errorf("decode state: %w", err)
 	}
 	was := make(map[string]any, len(refs))
 	paths := make([]string, 0, len(refs))
 	for p, raw := range refs {
 		var v any
-		if err := json.Unmarshal(raw, &v); err != nil {
+		if err := decimal.Unmarshal(raw, &v); err != nil {
 			return nil, fmt.Errorf("decode reference at %s: %w", p, err)
 		}
 		was[p] = v
@@ -547,7 +545,7 @@ func AsSent(mod Modification, uses map[string]SecretUse, observed json.RawMessag
 		return mod, nil, nil
 	}
 	var state any
-	if err := json.Unmarshal(observed, &state); err != nil {
+	if err := decimal.Unmarshal(observed, &state); err != nil {
 		return mod, nil, fmt.Errorf("decode observed state: %w", err)
 	}
 	sides := [2]map[string]any{}
@@ -555,7 +553,7 @@ func AsSent(mod Modification, uses map[string]SecretUse, observed json.RawMessag
 		sides[i] = make(map[string]any, len(side))
 		for k, raw := range side {
 			var v any
-			if err := json.Unmarshal(raw, &v); err != nil {
+			if err := decimal.Unmarshal(raw, &v); err != nil {
 				return mod, nil, fmt.Errorf("decode %s: %w", k, err)
 			}
 			sides[i][k] = v

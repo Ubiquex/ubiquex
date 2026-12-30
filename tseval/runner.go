@@ -66,13 +66,24 @@ var evaluatorFlags = []string{
 // message verbatim, and turned into a nonzero exit -- stdout stays
 // completely empty in that case, so the Go side never has to guess
 // whether partial output on stdout means anything.
+//
+// A number in TypeScript has 15 digits for sure. An integer above 2^53 with
+// more of them may not be the one that the program has in its text, so it is
+// refused and not guessed at (UBI-414).
 const runnerTemplate = `import { installNondeterminismGuards } from %q;
 installNondeterminismGuards();
 import def from %q;
 
+const exact = (key, v) => {
+  if (Number.isInteger(v) && !Number.isSafeInteger(v) && v.toPrecision(15) != v) {
+    throw new RangeError(` + "`the integer ${v} in ${key} has more digits than a number in TypeScript keeps, so this may not be the one that the program says`" + `);
+  }
+  return v;
+};
+
 try {
   const result = def.evaluate();
-  console.log(JSON.stringify(result));
+  console.log(JSON.stringify(result, exact));
 } catch (e) {
   const message = e instanceof Error ? (e.stack ?? e.message) : String(e);
   console.error(message);

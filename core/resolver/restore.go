@@ -11,6 +11,7 @@ import (
 
 	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/internal/attrpath"
+	"github.com/ubiquex/ubiquex/internal/decimal"
 )
 
 // ErrNotRestorable means a restore would have to set a sensitive attribute
@@ -241,14 +242,14 @@ type old struct {
 // read makes config of the state then: what the provider chose left out, and
 // a reference wherever there is a complete one.
 func (o *old) read() (err error) {
-	if err := json.Unmarshal(o.then, &o.was); err != nil {
+	if err := decimal.Unmarshal(o.then, &o.was); err != nil {
 		return fmt.Errorf("decode the state then: %w", err)
 	}
-	if err := json.Unmarshal(o.then, &o.config); err != nil {
+	if err := decimal.Unmarshal(o.then, &o.config); err != nil {
 		return fmt.Errorf("decode the state then: %w", err)
 	}
 	if len(o.now) > 0 {
-		if err := json.Unmarshal(o.now, &o.is); err != nil {
+		if err := decimal.Unmarshal(o.now, &o.is); err != nil {
 			return fmt.Errorf("decode the state now: %w", err)
 		}
 		if o.nowRefs, err = o.l.SecretReferences(o.addr); err != nil {
@@ -291,7 +292,7 @@ func (o *old) read() (err error) {
 			continue
 		}
 		var ref interface{}
-		if err := json.Unmarshal(o.refs[path], &ref); err != nil {
+		if err := decimal.Unmarshal(o.refs[path], &ref); err != nil {
 			return err
 		}
 		if !core.SetValueAt(o.config, path, ref) {
@@ -511,8 +512,8 @@ func isEmpty(v interface{}) bool {
 		return true
 	case bool:
 		return !t
-	case float64:
-		return t == 0
+	case json.Number:
+		return t == "0"
 	case string:
 		return t == ""
 	case []interface{}:

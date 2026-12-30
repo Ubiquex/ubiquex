@@ -571,13 +571,13 @@ func differingState(recorded, planned json.RawMessage) []string {
 // recorded. other is its other side: an attribute only other has is one
 // the modify claims is not recorded.
 func differingAttributes(recorded json.RawMessage, says, other map[string]json.RawMessage) ([]string, error) {
-	state, err := decodeAsWritten(recorded)
+	state, err := decodePlain(recorded)
 	if err != nil {
 		return nil, err
 	}
 	differ := map[string]json.RawMessage{}
 	for path, raw := range says {
-		v, err := decodeAsWritten(raw)
+		v, err := decodePlain(raw)
 		if held, ok := valueAt(state, path); err != nil || !ok || !reflect.DeepEqual(held, v) {
 			differ[path] = nil
 		}

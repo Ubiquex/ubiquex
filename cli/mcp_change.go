@@ -296,6 +296,9 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 		if channel == nil {
 			return nil, nil, noChannelError
 		}
+		if err := in.numbersFrom(req.Params.Arguments); err != nil {
+			return nil, nil, fmt.Errorf("plan: %w", err)
+		}
 		served, err := served.getForPlan(ctx, in.Stack, in.Settings != nil)
 		if err != nil {
 			return nil, nil, err

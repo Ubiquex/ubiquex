@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/ubiquex/ubiquex/internal/attrpath"
+	"github.com/ubiquex/ubiquex/internal/decimal"
 )
 
 // ComputedMarkerKey is the key of a value that a change takes from another
@@ -162,8 +163,11 @@ func FillComputed(v any, value func(from string) (any, bool)) (filled any, ok bo
 		}
 		return out, true
 	case string:
-		var in any
-		if !strings.Contains(t, ComputedMarkerKey) || json.Unmarshal([]byte(t), &in) != nil || len(ComputedFrom(in)) == 0 {
+		if !strings.Contains(t, ComputedMarkerKey) {
+			return t, true
+		}
+		in, err := DecodeEmbedded(t) // as the executor fills it in
+		if err != nil || len(ComputedFrom(in)) == 0 {
 			return t, true
 		}
 		if in, ok = FillComputed(in, value); !ok {
@@ -227,7 +231,7 @@ func (l *Ledger) appliedValues(proposalID string) (func(from string) (any, bool)
 }
 
 // decodePlain decodes raw as a fold does its states.
-func decodePlain(raw json.RawMessage) (v any, err error) { return v, json.Unmarshal(raw, &v) }
+func decodePlain(raw json.RawMessage) (v any, err error) { return v, decimal.Unmarshal(raw, &v) }
 
 // createdRefs is where the attributes in state, a resource that p just created,
 // came from by node, its entry in p.
@@ -399,9 +403,15 @@ func stillReferred(refs map[string]trackedRef, mod *Modification, had map[string
 func stillInString(marker, had, now any) (marked any, ok bool) {
 	var docs [3]any
 	for i, v := range []any{marker, had, now} {
-		if s, is := v.(string); !is || json.Unmarshal([]byte(s), &docs[i]) != nil {
+		s, is := v.(string)
+		if !is {
 			return nil, false
 		}
+		doc, err := DecodeEmbedded(s)
+		if err != nil {
+			return nil, false
+		}
+		docs[i] = doc
 	}
 	refs, was := map[string]trackedRef{}, map[string]any{}
 	eachComputed(docs[0], "", func(path string, m any) {

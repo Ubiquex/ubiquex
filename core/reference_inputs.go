@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/ubiquex/ubiquex/internal/attrpath"
+	"github.com/ubiquex/ubiquex/internal/decimal"
 )
 
 // inputKindReference is a resolution input that says where a change took a
@@ -310,7 +311,7 @@ func (s *plannedStates) of(addr Address) (map[string]any, error) {
 		return nil, err
 	}
 	if fold.Found {
-		if err := json.Unmarshal(fold.State, &state); err != nil {
+		if err := decimal.Unmarshal(fold.State, &state); err != nil {
 			return nil, err
 		}
 	}
@@ -318,11 +319,11 @@ func (s *plannedStates) of(addr Address) (map[string]any, error) {
 		if at, err := createdAddress(raw); err != nil || at != addr {
 			continue
 		}
-		var node struct{ Config map[string]any }
-		if err := json.Unmarshal(raw, &node); err != nil {
+		var node map[string]any
+		if err := decimal.Unmarshal(raw, &node); err != nil {
 			return nil, err
 		}
-		state = node.Config
+		state, _ = node["config"].(map[string]any)
 	}
 	for _, m := range s.p.Delta.Modifies {
 		if m.Target == addr && state != nil {
@@ -420,7 +421,7 @@ func (l *Ledger) dependentsOver(chain []*Proposal, targets []Address, modifies [
 				continue
 			}
 			var state map[string]any
-			if err := json.Unmarshal(fold.State, &state); err != nil {
+			if err := decimal.Unmarshal(fold.State, &state); err != nil {
 				return nil, fmt.Errorf("dependents: %w", err)
 			}
 			had := map[string]any{}
@@ -461,12 +462,8 @@ func everReferred(chain []*Proposal, targets map[string]int) map[Address]bool {
 		}
 		delta := &p.InFiles().Delta
 		for _, raw := range delta.Creates {
-			var node struct {
-				Config any      `json:"config"`
-				After  []string `json:"depends_on"`
-			}
-			if addr, err := createdAddress(raw); err == nil && json.Unmarshal(raw, &node) == nil {
-				refers(addr, node.After, node.Config)
+			if addr, config, after, ok := createdWith(raw); ok {
+				refers(addr, after, config)
 			}
 		}
 		for i := range delta.Modifies {
@@ -474,7 +471,7 @@ func everReferred(chain []*Proposal, targets map[string]int) map[Address]bool {
 			refers(m.Target, m.DependsOn, nil)
 			for _, raw := range m.After {
 				var v any
-				if json.Unmarshal(raw, &v) == nil {
+				if decimal.Unmarshal(raw, &v) == nil {
 					refers(m.Target, nil, v)
 				}
 			}
@@ -528,7 +525,7 @@ func valueThrough(v any, path string) (any, bool) {
 	}
 	for i := range keys {
 		if s, is := v.(string); is {
-			if json.Unmarshal([]byte(s), &v) != nil {
+			if decimal.Unmarshal([]byte(s), &v) != nil {
 				return nil, false
 			}
 		}
@@ -575,8 +572,8 @@ func setKeysThrough(v any, keys []string, to any) (any, bool) {
 		return to, true
 	}
 	if s, is := v.(string); is {
-		var doc any
-		if json.Unmarshal([]byte(s), &doc) != nil {
+		doc, err := DecodeEmbedded(s)
+		if err != nil {
 			return nil, false
 		}
 		if _, again := doc.(string); again {
@@ -608,8 +605,7 @@ func setKeysThrough(v any, keys []string, to any) (any, bool) {
 func EachReference(v any, at string, visit func(path, from string)) {
 	eachComputed(v, at, func(path string, marker any) {
 		if s, is := marker.(string); is {
-			var doc any
-			if json.Unmarshal([]byte(s), &doc) == nil {
+			if doc, err := DecodeEmbedded(s); err == nil {
 				EachReference(doc, path, visit)
 			}
 			return

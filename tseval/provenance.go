@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+
+	"github.com/ubiquex/ubiquex/internal/decimal"
 )
 
 // stampDocumentSource injects one intent.sources entry into raw
@@ -63,7 +65,7 @@ func stampDocumentSource(raw []byte, entryFile string) ([]byte, error) {
 	}
 
 	var generic map[string]interface{}
-	if err := json.Unmarshal(raw, &generic); err != nil {
+	if err := decimal.Unmarshal(raw, &generic); err != nil {
 		return nil, fmt.Errorf("tseval: stamp source: decode evaluated output: %w", err)
 	}
 	intentObj, ok := generic["intent"].(map[string]interface{})

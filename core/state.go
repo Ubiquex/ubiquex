@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ubiquex/ubiquex/internal/attrpath"
+	"github.com/ubiquex/ubiquex/internal/decimal"
 )
 
 // Chain returns every proposal in l, oldest (genesis) first, by walking
@@ -86,7 +87,7 @@ func (l *Ledger) entriesFrom(headID string) ([]*entry, error) {
 // like a resource node at all, or any of the three fields is empty.
 func createNodeAddress(raw json.RawMessage) (addr Address, ok bool) {
 	var node map[string]interface{}
-	if err := json.Unmarshal(raw, &node); err != nil {
+	if err := decimal.Unmarshal(raw, &node); err != nil {
 		return Address{}, false
 	}
 	s, _ := node["stack"].(string)
@@ -122,7 +123,7 @@ func createNodeProvider(raw json.RawMessage) *ProviderRef {
 // "config" key's presence, never confused with "state".
 func isChangeCreateNode(raw json.RawMessage) bool {
 	var node map[string]interface{}
-	if err := json.Unmarshal(raw, &node); err != nil {
+	if err := decimal.Unmarshal(raw, &node); err != nil {
 		return false
 	}
 	_, ok := node["config"]
@@ -144,7 +145,7 @@ func (p *Proposal) SetsOutToCreate(addr Address) bool {
 // the resource's state and is in effect as soon as it is accepted.
 func isAdoptedNode(raw json.RawMessage) bool {
 	var node map[string]interface{}
-	if err := json.Unmarshal(raw, &node); err != nil {
+	if err := decimal.Unmarshal(raw, &node); err != nil {
 		return false
 	}
 	_, ok := node["state"].(map[string]interface{})
@@ -568,7 +569,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 		delta := &p.InFiles().Delta
 		for _, raw := range delta.Creates {
 			var node map[string]interface{}
-			if err := json.Unmarshal(raw, &node); err != nil {
+			if err := decimal.Unmarshal(raw, &node); err != nil {
 				continue // not shaped like a resource node -- not our concern here
 			}
 			s, _ := node["stack"].(string)
@@ -594,7 +595,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 				}
 				if shipped {
 					var seed map[string]interface{}
-					if err := json.Unmarshal(result, &seed); err != nil {
+					if err := decimal.Unmarshal(result, &seed); err != nil {
 						return foldResult{}, fmt.Errorf("fold state: %s: bad provider_result: %w", addr, err)
 					}
 					current, takenAway = seed, nil
@@ -749,7 +750,7 @@ func (l *Ledger) foldSecrets(p *Proposal, mod *Modification, current, was map[st
 	}
 	var result interface{}
 	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &result); err != nil {
+		if err := decimal.Unmarshal(raw, &result); err != nil {
 			return fmt.Errorf("bad provider_result: %w", err)
 		}
 	}
@@ -776,7 +777,7 @@ func (l *Ledger) foldSecrets(p *Proposal, mod *Modification, current, was map[st
 // core/executor. found is false if any key on the way there is missing.
 func DotGet(state json.RawMessage, path string) (value json.RawMessage, found bool, err error) {
 	var m map[string]interface{}
-	if err := json.Unmarshal(state, &m); err != nil {
+	if err := decimal.Unmarshal(state, &m); err != nil {
 		return nil, false, fmt.Errorf("dot get: decode state: %w", err)
 	}
 	keys, err := attrpath.Split(path)
@@ -829,10 +830,10 @@ func objectValueAt(m map[string]interface{}, keys []string) (interface{}, bool) 
 // diff mechanism, three callers, not three.
 func DiffAttributes(beforeState, afterState json.RawMessage) (before, after map[string]json.RawMessage, err error) {
 	var b, a map[string]interface{}
-	if err := json.Unmarshal(beforeState, &b); err != nil {
+	if err := decimal.Unmarshal(beforeState, &b); err != nil {
 		return nil, nil, fmt.Errorf("diff attributes: decode before: %w", err)
 	}
-	if err := json.Unmarshal(afterState, &a); err != nil {
+	if err := decimal.Unmarshal(afterState, &a); err != nil {
 		return nil, nil, fmt.Errorf("diff attributes: decode after: %w", err)
 	}
 	before = map[string]json.RawMessage{}

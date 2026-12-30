@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+
+	"github.com/ubiquex/ubiquex/internal/decimal"
 )
 
 // applyHashDomainPrefix is prepended to canonical bytes before hashing an
@@ -151,7 +153,7 @@ func DeriveLookupFromResult(result json.RawMessage, requiredAttrNames []string) 
 	out := map[string]interface{}{}
 	if idRaw, ok := m["id"]; ok {
 		var id interface{}
-		if err := json.Unmarshal(idRaw, &id); err == nil && id != nil && id != "" {
+		if err := decimal.Unmarshal(idRaw, &id); err == nil && id != nil && id != "" {
 			out["id"] = id
 		}
 	}
@@ -161,7 +163,7 @@ func DeriveLookupFromResult(result json.RawMessage, requiredAttrNames []string) 
 			continue
 		}
 		var v interface{}
-		if err := json.Unmarshal(raw, &v); err != nil {
+		if err := decimal.Unmarshal(raw, &v); err != nil {
 			continue
 		}
 		if v == nil || v == "" {
@@ -683,7 +685,7 @@ func (l *Ledger) writeApplyFile(rec *ApplyRecord) error {
 // unaffected: After is set first and wins.
 func ApplyAfter(state json.RawMessage, mod Modification) (json.RawMessage, error) {
 	var current map[string]interface{}
-	if err := json.Unmarshal(state, &current); err != nil {
+	if err := decimal.Unmarshal(state, &current); err != nil {
 		return nil, fmt.Errorf("apply after: decode state: %w", err)
 	}
 	if err := mod.foldInto(current); err != nil {

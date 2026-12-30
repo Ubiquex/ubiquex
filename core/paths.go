@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/ubiquex/ubiquex/internal/attrpath"
+	"github.com/ubiquex/ubiquex/internal/decimal"
 )
 
 // The path of an attribute, as Modification.Before and After, an apply record
@@ -137,7 +138,7 @@ func (mod *Modification) foldInto(state map[string]any) error {
 			return err
 		}
 		var v any
-		if err := json.Unmarshal(mod.After[path], &v); err != nil {
+		if err := decimal.Unmarshal(mod.After[path], &v); err != nil {
 			return fmt.Errorf("bad after[%q]: %w", path, err)
 		}
 		putAt(state, keys, v)

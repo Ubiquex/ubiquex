@@ -10,6 +10,7 @@ import (
 	ctyjson "github.com/zclconf/go-cty/cty/json"
 	ctymsgpack "github.com/zclconf/go-cty/cty/msgpack"
 
+	"github.com/ubiquex/ubiquex/internal/decimal"
 	"github.com/ubiquex/ubiquex/provider/tfplugin6"
 )
 
@@ -40,7 +41,7 @@ func recordConfigured(_ context.Context, req *tfplugin6.ConfigureProvider_Reques
 		return nil, err
 	}
 	var sent map[string]any
-	if err := json.Unmarshal(raw, &sent); err != nil {
+	if err := decimal.Unmarshal(raw, &sent); err != nil {
 		return nil, err
 	}
 	for k, v := range sent {

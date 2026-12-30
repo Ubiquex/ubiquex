@@ -18,6 +18,7 @@ import (
 	ctyjson "github.com/zclconf/go-cty/cty/json"
 	ctymsgpack "github.com/zclconf/go-cty/cty/msgpack"
 
+	"github.com/ubiquex/ubiquex/internal/decimal"
 	"github.com/ubiquex/ubiquex/provider/tfplugin6"
 )
 
@@ -274,7 +275,7 @@ func vaultFile(name string) (map[string]any, error) {
 		return nil, err
 	}
 	var held map[string]any
-	return held, json.Unmarshal(raw, &held)
+	return held, decimal.Unmarshal(raw, &held)
 }
 
 func logRead(sent map[string]any) error {
@@ -340,7 +341,7 @@ func decodeVault(raw []byte) (map[string]any, error) {
 		return nil, err
 	}
 	var out map[string]any
-	return out, json.Unmarshal(b, &out)
+	return out, decimal.Unmarshal(b, &out)
 }
 
 func encodeVault(state map[string]any) (*tfplugin6.DynamicValue, error) {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/internal/attrpath"
+	"github.com/ubiquex/ubiquex/internal/decimal"
 )
 
 // Marker keys -- ubiquex-knowledge/docs/engine/schema.md's value-encoding conventions. $ref/$cross
@@ -221,11 +222,11 @@ func recordedAttribute(state json.RawMessage, addr core.Address, path string) (i
 	}
 	if !ok {
 		var decoded map[string]interface{}
-		_ = json.Unmarshal(state, &decoded) // DotGet has
+		_ = decimal.Unmarshal(state, &decoded) // DotGet has
 		return nil, noAttribute(addr.String(), path, decoded)
 	}
 	var v interface{}
-	return v, json.Unmarshal(raw, &v)
+	return v, decimal.Unmarshal(raw, &v)
 }
 
 // scanRefEdges walks a raw (unresolved) config value and returns the
@@ -570,7 +571,7 @@ func resolveRef(inner map[string]interface{}, batch map[string]*batchEntry, dest
 // A data source is no resource, so nothing refers to it once it was read.
 func referencesIn(e *batchEntry, batch map[string]*batchEntry) ([]core.Reference, error) {
 	var raw interface{}
-	if err := json.Unmarshal(e.rawValue(), &raw); err != nil {
+	if err := decimal.Unmarshal(e.rawValue(), &raw); err != nil {
 		return nil, err
 	}
 	var out []core.Reference

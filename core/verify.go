@@ -321,8 +321,8 @@ func malformedRedactedPaths(p *Proposal) []string {
 	if err != nil {
 		return nil
 	}
-	var tree interface{}
-	if err := json.Unmarshal(raw, &tree); err != nil {
+	tree, err := decodeAny(raw)
+	if err != nil {
 		return nil
 	}
 

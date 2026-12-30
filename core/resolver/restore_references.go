@@ -11,6 +11,7 @@ import (
 
 	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/internal/attrpath"
+	"github.com/ubiquex/ubiquex/internal/decimal"
 )
 
 // What a restore does about values that came from another resource (UBI-358).
@@ -108,7 +109,7 @@ func (r *restorer) at(addr core.Address, path string, fold func(string, core.Add
 		return nil, false, err
 	}
 	var state map[string]any
-	if err := json.Unmarshal(raw, &state); err != nil {
+	if err := decimal.Unmarshal(raw, &state); err != nil {
 		return nil, false, err
 	}
 	v, found = core.AttributeAt(state, path)
@@ -121,7 +122,7 @@ func (r *restorer) lookup(addr core.Address) (by map[string]any, err error) {
 	if err != nil || !found {
 		return nil, err
 	}
-	return by, json.Unmarshal(raw, &by)
+	return by, decimal.Unmarshal(raw, &by)
 }
 
 // needs is the resources that this one had to wait for, for a reason that no
@@ -264,7 +265,7 @@ func leaves(v any) map[string][]any {
 			if t != "" {
 				out[path] = append(out[path], t)
 			}
-		case float64:
+		case json.Number:
 			out[path] = append(out[path], t)
 		case map[string]any:
 			if !isAnyMarkerShape(t) {
@@ -293,12 +294,12 @@ func leaves(v any) map[string][]any {
 			}
 		case string:
 			var doc any
-			if strings.ContainsAny(t, "{[") && json.Unmarshal([]byte(t), &doc) == nil {
+			if strings.ContainsAny(t, "{[") && decimal.Unmarshal([]byte(t), &doc) == nil {
 				in(doc, path)
 				return
 			}
 			in(t, path)
-		case float64:
+		case json.Number:
 			in(t, path)
 		}
 	}
