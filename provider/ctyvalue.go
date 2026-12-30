@@ -52,9 +52,9 @@ var ErrRequiredAttributeMissing = errors.New("provider: a required attribute is 
 func blockObjectType(b Block) (cty.Type, error) {
 	atys := make(map[string]cty.Type, len(b.Attributes)+len(b.NestedBlocks))
 	for _, a := range b.Attributes {
-		ty, err := ctyjson.UnmarshalType(a.Type)
+		ty, err := a.CtyType()
 		if err != nil {
-			return cty.NilType, fmt.Errorf("attribute %q: parse type: %w", a.Name, err)
+			return cty.NilType, fmt.Errorf("attribute %q: %w", a.Name, err)
 		}
 		atys[a.Name] = ty
 	}
@@ -285,9 +285,9 @@ func encodeBlockValue(block Block, generic interface{}, priorState bool) (cty.Va
 	}
 
 	for _, a := range block.Attributes {
-		aty, err := ctyjson.UnmarshalType(a.Type)
+		aty, err := a.CtyType()
 		if err != nil {
-			return cty.NilVal, fmt.Errorf("attribute %q: parse type: %w", a.Name, err)
+			return cty.NilVal, fmt.Errorf("attribute %q: %w", a.Name, err)
 		}
 		raw, present := m[a.Name]
 		switch {

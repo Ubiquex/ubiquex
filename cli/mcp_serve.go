@@ -658,12 +658,16 @@ func registerSchemaTool(server *mcp.Server, served *servedStacks) {
 		}
 		m := matches[0]
 		block := m.Schemas.Resources[in.Type].Block
+		described, err := schemaBlockToJSON(provider.SensitivityOf(m.Source, in.Type, block), block)
+		if err != nil {
+			return nil, nil, fmt.Errorf("resource type %q of provider %q: %w", in.Type, m.Source, err)
+		}
 		return nil, schemaTypeJSON{
 			Format:   jsonFormatVersion,
 			Stack:    st.Name,
 			Provider: m.Source,
 			Type:     in.Type,
-			Block:    schemaBlockToJSON(provider.SensitivityOf(m.Source, in.Type, block), block),
+			Block:    described,
 			Secrets:  st.Cfg.Secrets,
 		}, nil
 	})
@@ -678,38 +682,54 @@ func sortedSchemaKeys(m map[string]*provider.Schema) []string {
 	return keys
 }
 
-func schemaBlockToJSON(sensitive provider.Sensitivity, b provider.Block) schemaBlockJSON {
-	out := schemaBlockJSON{Attributes: schemaAttrsToJSON(sensitive, b.Attributes)}
+func schemaBlockToJSON(sensitive provider.Sensitivity, b provider.Block) (schemaBlockJSON, error) {
+	attrs, err := schemaAttrsToJSON(sensitive, b.Attributes)
+	if err != nil {
+		return schemaBlockJSON{}, err
+	}
+	out := schemaBlockJSON{Attributes: attrs}
 	for _, nb := range b.NestedBlocks {
 		inBlock, _, _ := sensitive.In(nb.TypeName)
+		block, err := schemaBlockToJSON(inBlock, nb.Block)
+		if err != nil {
+			return schemaBlockJSON{}, fmt.Errorf("block %q: %w", nb.TypeName, err)
+		}
 		out.Blocks = append(out.Blocks, schemaNestedJSON{
 			Name:     nb.TypeName,
 			Nesting:  nestingName(nb.Nesting),
 			MaxItems: nb.MaxItems,
-			Block:    schemaBlockToJSON(inBlock, nb.Block),
+			Block:    block,
 		})
 	}
-	return out
+	return out, nil
 }
 
-func schemaAttrsToJSON(sensitive provider.Sensitivity, attrs []provider.Attribute) []schemaAttrJSON {
+func schemaAttrsToJSON(sensitive provider.Sensitivity, attrs []provider.Attribute) ([]schemaAttrJSON, error) {
 	out := make([]schemaAttrJSON, 0, len(attrs))
 	for _, a := range attrs {
+		typ, err := a.TypeJSON()
+		if err != nil {
+			return nil, fmt.Errorf("attribute %q: %w", a.Name, err)
+		}
 		inAttr, whole, parts := sensitive.In(a.Name)
+		nested, err := schemaAttrsToJSON(inAttr, a.NestedAttributes)
+		if err != nil {
+			return nil, fmt.Errorf("attribute %q: %w", a.Name, err)
+		}
 		out = append(out, schemaAttrJSON{
 			Name:        a.Name,
-			Type:        a.Type,
+			Type:        typ,
 			Required:    a.Required,
 			Optional:    a.Optional,
 			Computed:    a.Computed,
 			Sensitive:   whole,
 			Description: a.Description,
-			Nested:      schemaAttrsToJSON(inAttr, a.NestedAttributes),
+			Nested:      nested,
 
 			SensitiveParts: parts,
 		})
 	}
-	return out
+	return out, nil
 }
 
 // nestingName is a nested block's nesting mode in the words Terraform's

@@ -195,15 +195,16 @@ func (p *v6Provider) Schema(ctx context.Context) (*Schemas, error) {
 	if err := diagnosticErrorV6(resp.Diagnostics); err != nil {
 		return nil, err
 	}
-	providerSchema, err := schemaFromV6(resp.Provider)
+	r := newReader()
+	providerSchema, err := r.schema(resp.Provider)
 	if err != nil {
 		return nil, fmt.Errorf("provider schema: %w", err)
 	}
-	resources, err := schemaMapFromV6(resp.ResourceSchemas)
+	resources, err := r.schemas(resp.ResourceSchemas)
 	if err != nil {
 		return nil, fmt.Errorf("resource schemas: %w", err)
 	}
-	dataSources, err := schemaMapFromV6(resp.DataSourceSchemas)
+	dataSources, err := r.schemas(resp.DataSourceSchemas)
 	if err != nil {
 		return nil, fmt.Errorf("data source schemas: %w", err)
 	}

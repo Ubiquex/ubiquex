@@ -268,7 +268,7 @@ func TestFromSchema_ObjectTypedAttribute_Defensiveness(t *testing.T) {
 // nesting depth, not just the top one. Confirmed live against
 // Kubernetes' own real kubernetes_apps_deployment.spec.replicas, whose
 // real source description previously vanished at exactly this point
-// (provider.schema.go's own nestedObjectCtyTypeFromV6, which flattens
+// (provider.Attribute.CtyType, which flattens
 // NestedType into a bare cty.Type with no room for it) -- this test
 // exercises the identical real shape with a hermetic fixture, two
 // levels deep (spec.replicas, spec.selector.match_labels).
@@ -277,19 +277,19 @@ func TestFromSchema_NestedAttributeMetadata_Survives(t *testing.T) {
 		Block: provider.Block{
 			Attributes: []provider.Attribute{
 				{
-					Name: "spec",
-					Type: json.RawMessage(`["object",{"replicas":"number","selector":["object",{"match_labels":["map","string"]}]}]`),
+					Name:    "spec",
+					Nesting: provider.NestingSingle,
 					NestedAttributes: []provider.Attribute{
 						{
-							Name: "replicas", Optional: true,
+							Name: "replicas", Type: json.RawMessage(`"number"`), Optional: true,
 							Description: "Number of desired pods. This is a pointer to distinguish between explicit zero and not specified.",
 						},
 						{
-							Name: "selector", Required: true,
+							Name: "selector", Nesting: provider.NestingSingle, Required: true,
 							Description: "A label selector is a label query over a set of resources.",
 							NestedAttributes: []provider.Attribute{
 								{
-									Name: "match_labels", Optional: true,
+									Name: "match_labels", Type: json.RawMessage(`["map","string"]`), Optional: true,
 									Description: "matchLabels is a map of {key,value} pairs.",
 								},
 							},

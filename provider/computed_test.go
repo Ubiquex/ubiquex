@@ -8,8 +8,8 @@ func TestIsComputedAt(t *testing.T) {
 		Attributes: []Attribute{
 			{Name: "password", Optional: true},
 			{Name: "key", Optional: true, Computed: true},
-			{Name: "keyed", Type: []byte(`["map",["object",{}]]`), NestedAttributes: parts},
-			{Name: "all", Computed: true, NestedAttributes: parts},
+			{Name: "keyed", Nesting: NestingMap, NestedAttributes: parts},
+			{Name: "all", Computed: true, Nesting: NestingSingle, NestedAttributes: parts},
 		},
 		NestedBlocks: []NestedBlock{{TypeName: "login", Nesting: NestingList, Block: Block{Attributes: parts}}},
 	}}

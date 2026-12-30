@@ -1,7 +1,6 @@
 package provider
 
 import (
-	"bytes"
 	"slices"
 	"strconv"
 	"strings"
@@ -39,8 +38,7 @@ func (l level) at(name string) (in level, sensitive, keyed bool) {
 		if a.Name == name {
 			sensitive = a.Sensitive
 			in.attrs = a.NestedAttributes
-			// The nesting mode is only in the type.
-			keyed = len(a.NestedAttributes) > 0 && bytes.HasPrefix(bytes.TrimSpace(a.Type), []byte(`["map"`))
+			keyed = a.Nesting == NestingMap
 		}
 	}
 	for _, nb := range l.blocks {

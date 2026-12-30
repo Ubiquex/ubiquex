@@ -3,6 +3,8 @@ package provider
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"reflect"
 	"slices"
 	"strconv"
 
@@ -41,8 +43,10 @@ type Block struct {
 }
 
 // Attribute is one attribute of a schema block. Type is the raw ctyjson
-// type spec (e.g. `"string"`, `["list","string"]`) — byte-identical on the
-// wire in both tfplugin5 and tfplugin6, so it is carried through as-is.
+// type spec (e.g. `"string"`, `["list","string"]`), as the provider sent it. It
+// is byte-identical on the wire in both tfplugin5 and tfplugin6. An attribute
+// that has a Nesting has none, because the provider sent its attributes
+// instead: CtyType and TypeJSON make the type for whoever needs it.
 //
 // Description is the provider's own real, wire-carried prose (UBI-152) —
 // present in both protocols' Schema_Attribute (proto field 3), but
@@ -62,39 +66,16 @@ type Attribute struct {
 	Computed    bool
 	Sensitive   bool
 
-	// NestedAttributes is the real, per-attribute metadata
-	// (Description/Required/Optional/Computed/Sensitive, recursively)
-	// for this attribute's own children, when it's a protocol v6
-	// NestedType attribute -- nil for a plain scalar/list/set/map-of-
-	// scalar attribute, or for a v5 attribute (protocol v5 has no
-	// NestedType concept at all).
+	// Nesting is what the attributes below are in: one object, or a list, a set
+	// or a map of them. It is NestingInvalid for an attribute that has a Type.
+	Nesting NestingMode
+
+	// NestedAttributes is what this attribute's object has, or each object in it,
+	// if the provider sent it as attributes (NestedType, which only protocol v6
+	// has). A type says nothing about who sets a value or what it is for, so this
+	// is the only place that does. All that a type says is in here as well.
 	//
-	// Real, structural finding, checkpoint 11: Type (above) is ALSO
-	// populated for a NestedType attribute (attributeTypeJSONFromV6
-	// flattens NestedType into the equivalent cty.Object/List/Set/Map
-	// type, so every existing consumer of Type -- ctyvalue.go's own
-	// real config-value encoding chief among them -- keeps working
-	// unchanged) -- but cty.Type, by design, carries VALUE SHAPE only,
-	// never per-attribute schema metadata; a nested attribute's own
-	// real Description/Required/Optional/Computed had nowhere to go at
-	// all before this field existed, and was silently discarded the
-	// moment nestedObjectCtyTypeFromV6 built that flattened cty.Type.
-	// Confirmed live, not assumed: Kubernetes' own real, live
-	// kubernetes_apps_deployment.spec.replicas carries a real, rich
-	// source description ("Number of desired pods...") that survived
-	// every layer of ubx-provider-dynamic's own translation and the
-	// real tfplugin6 RPC itself intact, then vanished at exactly this
-	// point -- traced field by field, not inferred. The code that
-	// wrote the original flattening (attributeTypeJSONFromV6's own doc
-	// comment) was correct for what it knew of at the time (the one
-	// real NestedType user found, UBI-112's
-	// kubernetes_validating_admission_policy_v1, a genuine rarity
-	// then) -- it simply predates ubx-provider-dynamic's own later
-	// design decision (internal/schema/translate.go) to build
-	// NestedType for EVERY real nested object in EVERY dynamic
-	// provider, which made what was a rare edge case the DOMINANT real
-	// shape for this whole pipeline's own schemas, without this file
-	// ever being revisited for it.
+	// Equal ones share memory (reader), so nothing may write to one.
 	NestedAttributes []Attribute
 }
 
@@ -229,44 +210,132 @@ func (s *Schema) TakesKey(path, key string) bool {
 	return !at.IsPrimitiveType() && (!at.IsObjectType() || at.HasAttribute(key))
 }
 
-func schemaFromV6(s *tfplugin6.Schema) (*Schema, error) {
+// CtyType is the type of a's value.
+func (a Attribute) CtyType() (cty.Type, error) {
+	if a.Nesting == NestingInvalid {
+		ty, err := ctyjson.UnmarshalType(a.Type)
+		if err != nil {
+			return cty.NilType, fmt.Errorf("parse type: %w", err)
+		}
+		return ty, nil
+	}
+	atys := make(map[string]cty.Type, len(a.NestedAttributes))
+	for _, in := range a.NestedAttributes {
+		ty, err := in.CtyType()
+		if err != nil {
+			return cty.NilType, fmt.Errorf("nested attribute %q: %w", in.Name, err)
+		}
+		atys[in.Name] = ty
+	}
+	obj := cty.Object(atys)
+	switch a.Nesting {
+	case NestingList:
+		return cty.List(obj), nil
+	case NestingSet:
+		return cty.Set(obj), nil
+	case NestingMap:
+		return cty.Map(obj), nil
+	}
+	return obj, nil
+}
+
+// TypeJSON is the type of a's value as ctyjson has it. For an attribute with
+// attributes in it that is as long as everything below it, so it is made when
+// somebody asks and never for a whole schema.
+func (a Attribute) TypeJSON() (json.RawMessage, error) {
+	if a.Nesting == NestingInvalid {
+		return a.Type, nil
+	}
+	return a.appendType(nil, map[string][]byte{})
+}
+
+// appendType is b with a's type behind it, byte for byte what ctyjson.MarshalType
+// makes of CtyType. That one goes through all below an attribute again for each
+// attribute around it. leaves is the types without attributes that were written
+// before.
+func (a Attribute) appendType(b []byte, leaves map[string][]byte) ([]byte, error) {
+	if a.Nesting == NestingInvalid {
+		leaf, ok := leaves[string(a.Type)]
+		if !ok {
+			ty, err := a.CtyType()
+			if err != nil {
+				return nil, err
+			}
+			if leaf, err = ctyjson.MarshalType(ty); err != nil {
+				return nil, err
+			}
+			leaves[string(a.Type)] = leaf
+		}
+		return append(b, leaf...), nil
+	}
+	around := map[NestingMode]string{NestingList: `["list",`, NestingSet: `["set",`, NestingMap: `["map",`}[a.Nesting]
+	b = append(b, around...)
+	b = append(b, `["object",{`...)
+	in := make(map[string]Attribute, len(a.NestedAttributes))
+	for _, n := range a.NestedAttributes {
+		in[cty.NormalizeString(n.Name)] = n
+	}
+	for i, name := range slices.Sorted(maps.Keys(in)) {
+		if i > 0 {
+			b = append(b, ',')
+		}
+		key, err := json.Marshal(name)
+		if err != nil {
+			return nil, err
+		}
+		b = append(append(b, key...), ':')
+		if b, err = in[name].appendType(b, leaves); err != nil {
+			return nil, fmt.Errorf("nested attribute %q: %w", name, err)
+		}
+	}
+	b = append(b, `}]`...)
+	if around != "" {
+		b = append(b, ']')
+	}
+	return b, nil
+}
+
+// reader makes ubx's schemas out of a provider's answer. It looks at each
+// attribute of the answer once.
+type reader struct {
+	types map[string]json.RawMessage // the types that it has read and found good
+
+	// nested is what is in the attributes that it has read, by what all of them
+	// say (key). A schema can have the same object in it in thousands of places,
+	// and here it is one.
+	nested map[string][]Attribute
+	key    []byte
+}
+
+func newReader() *reader {
+	return &reader{types: map[string]json.RawMessage{}, nested: map[string][]Attribute{}}
+}
+
+func (r *reader) schema(s *tfplugin6.Schema) (*Schema, error) {
 	if s == nil {
 		return nil, nil
 	}
-	block, err := blockFromV6(s.Block)
+	block, err := r.block(s.Block)
 	if err != nil {
 		return nil, err
 	}
 	return &Schema{Version: s.Version, Block: block}, nil
 }
 
-func blockFromV6(b *tfplugin6.Schema_Block) (Block, error) {
+func (r *reader) block(b *tfplugin6.Schema_Block) (Block, error) {
 	if b == nil {
 		return Block{}, nil
 	}
 	out := Block{}
 	for _, a := range b.Attributes {
-		typeJSON, err := attributeTypeJSONFromV6(a)
+		at, err := r.attribute(a)
 		if err != nil {
 			return Block{}, fmt.Errorf("attribute %q: %w", a.Name, err)
 		}
-		nested, err := nestedAttributesFromV6(a.NestedType)
-		if err != nil {
-			return Block{}, fmt.Errorf("attribute %q: %w", a.Name, err)
-		}
-		out.Attributes = append(out.Attributes, Attribute{
-			Name:             a.Name,
-			Type:             typeJSON,
-			Description:      a.Description,
-			Required:         a.Required,
-			Optional:         a.Optional,
-			Computed:         a.Computed,
-			Sensitive:        a.Sensitive,
-			NestedAttributes: nested,
-		})
+		out.Attributes = append(out.Attributes, at)
 	}
 	for _, nb := range b.BlockTypes {
-		nested, err := blockFromV6(nb.Block)
+		nested, err := r.block(nb.Block)
 		if err != nil {
 			return Block{}, fmt.Errorf("block %q: %w", nb.TypeName, err)
 		}
@@ -280,141 +349,83 @@ func blockFromV6(b *tfplugin6.Schema_Block) (Block, error) {
 	return out, nil
 }
 
-// attributeTypeJSONFromV6 returns a's ctyjson-encoded type. Most attributes
-// carry it directly on the wire (Type); Terraform Plugin Framework-style
-// "structured"/object attributes (first real instance found: UBI-112,
-// hashicorp/kubernetes@3.2.0's kubernetes_validating_admission_policy_v1 —
-// zero AWS/Google attributes ever hit this) carry NestedType instead, and
-// leave Type empty — the two are mutually exclusive on the wire. NestedType
-// is recursively converted to the equivalent cty object/collection type
-// here, at the translation boundary, so every downstream consumer (IR,
-// codegen, ctyvalue's own config-encoding) keeps working against a single
-// cty.Type shape and never needs to know NestedType existed.
-//
-// UBI-195: this is the one real place a cty.Type genuinely needs to become
-// json.RawMessage (Attribute.Type's own wire shape), marshals exactly
-// once, here, at this public boundary. attributeCtyTypeFromV6/
-// nestedObjectCtyTypeFromV6 below do the actual recursive walk entirely in
-// cty.Type, never touching JSON at intermediate levels.
-func attributeTypeJSONFromV6(a *tfplugin6.Schema_Attribute) (json.RawMessage, error) {
+// attribute is a with everything below it. a has a Type or a NestedType, never
+// both.
+func (r *reader) attribute(a *tfplugin6.Schema_Attribute) (Attribute, error) {
+	out := Attribute{
+		Name:        a.Name,
+		Type:        json.RawMessage(a.Type),
+		Description: a.Description,
+		Required:    a.Required,
+		Optional:    a.Optional,
+		Computed:    a.Computed,
+		Sensitive:   a.Sensitive,
+	}
 	if a.NestedType == nil {
-		return json.RawMessage(a.Type), nil
+		return out, nil
 	}
-	ty, err := nestedObjectCtyTypeFromV6(a.NestedType)
-	if err != nil {
-		return nil, err
-	}
-	marshaled, err := ctyjson.MarshalType(ty)
-	if err != nil {
-		return nil, fmt.Errorf("marshal nested type: %w", err)
-	}
-	return json.RawMessage(marshaled), nil
-}
-
-// attributeCtyTypeFromV6 is attributeTypeJSONFromV6's own real, live-found
-// UBI-195 fix: the recursive path used to go through attributeTypeJSONFromV6
-// itself, which meant every NESTED (non-leaf) attribute got marshaled to
-// JSON by its own call here, then immediately unmarshaled right back into a
-// cty.Type by nestedObjectCtyTypeFromV6's own caller loop below -- a real,
-// pure-waste round trip repeated at every one of a real schema's own
-// nesting levels (confirmed live: Azure's own real, pinned 604-member group
-// response has 39,714 total recursive attribute nodes, max depth 15 -- the
-// deepest attribute's own data got reflection-based JSON-marshaled and
-// unmarshaled again at every level as it propagated to the root). Measured
-// directly, not assumed, before writing this fix: a real, throwaway
-// instrument isolated the raw gRPC GetProviderSchema call at 652ms and this
-// exact conversion step (the old attributeTypeJSONFromV6/
-// nestedObjectCtyTypeFromV6 pair) at 40.9s alone -- confirming the RPC was
-// never the real cost UBI-195's own prior session blamed it for.
-//
-// A genuine leaf attribute (a.NestedType == nil) still needs exactly one
-// real ctyjson.UnmarshalType call -- the wire only ever carries its type as
-// JSON, so this is the one real, unavoidable wire-to-cty.Type conversion,
-// unchanged in cost from before this fix (nestedObjectCtyTypeFromV6's own
-// prior loop already paid this same real cost for a leaf child; nothing new
-// here, just moved to where it's actually needed instead of being
-// duplicated for every nested child too).
-func attributeCtyTypeFromV6(a *tfplugin6.Schema_Attribute) (cty.Type, error) {
-	if a.NestedType == nil {
-		ty, err := ctyjson.UnmarshalType(json.RawMessage(a.Type))
-		if err != nil {
-			return cty.NilType, fmt.Errorf("parse type: %w", err)
-		}
-		return ty, nil
-	}
-	return nestedObjectCtyTypeFromV6(a.NestedType)
-}
-
-// nestedObjectCtyTypeFromV6 converts one Schema_Object (itself recursive —
-// a nested attribute's own NestedType may nest further, exactly the
-// PodSpec-containing-containers-containing-volumeMounts shape UBI-112 named
-// as a real risk, confirmed present here at depth 5:
-// kubernetes_validating_admission_policy_v1.spec.match_constraints
-// .object_selector.label_selector.match_expressions.key) into the
-// equivalent cty.Type. Nesting mirrors NestedBlock's own SINGLE/LIST/SET/MAP
-// handling: SINGLE is a bare object, the others wrap it in the matching cty
-// collection type.
-//
-// UBI-195: calls attributeCtyTypeFromV6 directly, never
-// attributeTypeJSONFromV6 -- see that function's own doc comment for the
-// real, measured reason (the old JSON round trip this replaced).
-func nestedObjectCtyTypeFromV6(o *tfplugin6.Schema_Object) (cty.Type, error) {
-	attrTypes := make(map[string]cty.Type, len(o.Attributes))
-	for _, a := range o.Attributes {
-		ty, err := attributeCtyTypeFromV6(a)
-		if err != nil {
-			return cty.NilType, fmt.Errorf("nested attribute %q: %w", a.Name, err)
-		}
-		attrTypes[a.Name] = ty
-	}
-	obj := cty.Object(attrTypes)
-	switch o.Nesting {
+	out.Type = nil
+	switch a.NestedType.Nesting {
 	case tfplugin6.Schema_Object_LIST:
-		return cty.List(obj), nil
+		out.Nesting = NestingList
 	case tfplugin6.Schema_Object_SET:
-		return cty.Set(obj), nil
+		out.Nesting = NestingSet
 	case tfplugin6.Schema_Object_MAP:
-		return cty.Map(obj), nil
-	default: // SINGLE, or an unrecognized/future mode -- treat as a bare object
-		return obj, nil
+		out.Nesting = NestingMap
+	default: // SINGLE, or one that ubx doesn't know: a bare object
+		out.Nesting = NestingSingle
 	}
+	out.NestedAttributes = make([]Attribute, 0, len(a.NestedType.Attributes))
+	for _, in := range a.NestedType.Attributes {
+		nested, err := r.attribute(in)
+		if err == nil && in.NestedType == nil {
+			nested.Type, err = r.goodType(in.Type)
+		}
+		if err != nil {
+			return Attribute{}, fmt.Errorf("nested attribute %q: %w", in.Name, err)
+		}
+		out.NestedAttributes = append(out.NestedAttributes, nested)
+	}
+	out.NestedAttributes = r.once(out.NestedAttributes)
+	return out, nil
 }
 
-// nestedAttributesFromV6 recursively converts o's own real Attributes
-// into Attribute values, preserving each one's own real
-// Description/Required/Optional/Computed/Sensitive -- the real
-// per-nested-attribute metadata nestedObjectCtyTypeFromV6's own
-// flattened cty.Type has no room for at all (see Attribute.NestedAttributes'
-// own doc comment for the full real finding). Returns nil, nil for a
-// non-nested attribute (o == nil), the common case -- never an empty,
-// allocated slice, so a caller's own nil check (attrsByName, sdk/codegen/ir)
-// stays a simple, cheap length check.
-func nestedAttributesFromV6(o *tfplugin6.Schema_Object) ([]Attribute, error) {
-	if o == nil {
-		return nil, nil
-	}
-	out := make([]Attribute, 0, len(o.Attributes))
-	for _, a := range o.Attributes {
-		typeJSON, err := attributeTypeJSONFromV6(a)
-		if err != nil {
-			return nil, fmt.Errorf("nested attribute %q: %w", a.Name, err)
+// once is attrs, or what it has already that is equal. What is in attrs has been
+// through it, so two of them are equal below if they are the same slice there.
+func (r *reader) once(attrs []Attribute) []Attribute {
+	k := r.key[:0]
+	for _, a := range attrs {
+		for _, text := range []string{a.Name, a.Description, string(a.Type)} {
+			k = strconv.AppendInt(k, int64(len(text)), 10)
+			k = append(append(k, ' '), text...)
 		}
-		nested, err := nestedAttributesFromV6(a.NestedType)
-		if err != nil {
-			return nil, fmt.Errorf("nested attribute %q: %w", a.Name, err)
+		for _, is := range []bool{a.Required, a.Optional, a.Computed, a.Sensitive} {
+			k = strconv.AppendBool(k, is)
 		}
-		out = append(out, Attribute{
-			Name:             a.Name,
-			Type:             typeJSON,
-			Description:      a.Description,
-			Required:         a.Required,
-			Optional:         a.Optional,
-			Computed:         a.Computed,
-			Sensitive:        a.Sensitive,
-			NestedAttributes: nested,
-		})
+		k = strconv.AppendInt(k, int64(a.Nesting), 10)
+		k = append(k, ' ')
+		k = strconv.AppendUint(k, uint64(reflect.ValueOf(a.NestedAttributes).Pointer()), 16)
+		k = append(k, ',')
 	}
-	return out, nil
+	r.key = k
+	if known, ok := r.nested[string(k)]; ok {
+		return known
+	}
+	r.nested[string(k)] = attrs
+	return attrs
+}
+
+// goodType is raw, if it is a type. There are few different ones in a schema, so
+// each is parsed once and kept once.
+func (r *reader) goodType(raw []byte) (json.RawMessage, error) {
+	if known, ok := r.types[string(raw)]; ok {
+		return known, nil
+	}
+	if _, err := ctyjson.UnmarshalType(raw); err != nil {
+		return nil, fmt.Errorf("parse type: %w", err)
+	}
+	r.types[string(raw)] = raw
+	return raw, nil
 }
 
 func nestingModeFromV6(m tfplugin6.Schema_NestedBlock_NestingMode) NestingMode {
@@ -434,13 +445,13 @@ func nestingModeFromV6(m tfplugin6.Schema_NestedBlock_NestingMode) NestingMode {
 	}
 }
 
-func schemaMapFromV6(m map[string]*tfplugin6.Schema) (map[string]*Schema, error) {
+func (r *reader) schemas(m map[string]*tfplugin6.Schema) (map[string]*Schema, error) {
 	if m == nil {
 		return nil, nil
 	}
 	out := make(map[string]*Schema, len(m))
 	for k, v := range m {
-		schema, err := schemaFromV6(v)
+		schema, err := r.schema(v)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", k, err)
 		}
