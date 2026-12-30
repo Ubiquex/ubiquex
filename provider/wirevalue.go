@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"sort"
 
@@ -11,6 +12,8 @@ import (
 	"github.com/vmihailenco/msgpack/v5/msgpcode"
 	"github.com/zclconf/go-cty/cty"
 	ctymsgpack "github.com/zclconf/go-cty/cty/msgpack"
+
+	"github.com/ubiquex/ubiquex/internal/decimal"
 )
 
 // Values whose elements differ in an open attribute, one that the schema calls
@@ -159,6 +162,8 @@ func readValue(dec *msgpack.Decoder, ty cty.Type) (cty.Value, error) {
 		return cty.NullVal(ty), dec.Skip()
 	case ty == cty.DynamicPseudoType:
 		return readOpen(dec)
+	case ty == cty.Number:
+		return readNumber(dec, code)
 	case ty.IsPrimitiveType():
 		raw, err := dec.DecodeRaw()
 		if err != nil {
@@ -198,6 +203,52 @@ func readValue(dec *msgpack.Decoder, ty cty.Type) (cty.Value, error) {
 	default:
 		return cty.TupleVal(vals), nil
 	}
+}
+
+// readNumber reads a number. A provider writes one that is neither an int64 nor a
+// float64 as text, and cty would write 1e999999999 out. JSON has no NaN and no
+// infinity, and cty panics at the first.
+func readNumber(dec *msgpack.Decoder, code byte) (cty.Value, error) {
+	if msgpcode.IsString(code) || msgpcode.IsBin(code) {
+		s, err := dec.DecodeString()
+		if err != nil {
+			return cty.NilVal, fmt.Errorf("a number is required: %w", err)
+		}
+		return numberVal(s)
+	}
+	if code == msgpcode.Float || code == msgpcode.Double {
+		f, err := dec.DecodeFloat64()
+		if err != nil {
+			return cty.NilVal, fmt.Errorf("a number is required: %w", err)
+		}
+		if math.IsNaN(f) || math.IsInf(f, 0) {
+			return cty.NilVal, fmt.Errorf("the provider says %v, which is not a number that can be recorded", f)
+		}
+		return cty.NumberFloatVal(f), nil
+	}
+	raw, err := dec.DecodeRaw()
+	if err != nil {
+		return cty.NilVal, err
+	}
+	return ctymsgpack.Unmarshal(raw, cty.Number)
+}
+
+// numberVal is the number that s is. cty takes numbers that would fill the memory
+// as soon as they are written out, and rounds one with more digits than it holds,
+// which are about 154.
+func numberVal(s string) (cty.Value, error) {
+	s, err := decimal.Canonical(s)
+	if err != nil {
+		return cty.NilVal, err
+	}
+	v, err := cty.ParseNumberVal(s)
+	if err != nil {
+		return cty.NilVal, err
+	}
+	if kept, err := decimal.Canonical(v.AsBigFloat().Text('g', -1)); err != nil || kept != s {
+		return cty.NilVal, decimal.ErrTooLong
+	}
+	return v, nil
 }
 
 func readKeyed(dec *msgpack.Decoder, ty cty.Type) (cty.Value, error) {

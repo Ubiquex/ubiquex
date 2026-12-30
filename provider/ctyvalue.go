@@ -13,6 +13,8 @@ import (
 	"github.com/zclconf/go-cty/cty"
 	ctyjson "github.com/zclconf/go-cty/cty/json"
 	ctymsgpack "github.com/zclconf/go-cty/cty/msgpack"
+
+	"github.com/ubiquex/ubiquex/internal/decimal"
 )
 
 // ErrUnrecognizedConfigKey means a config object carried a key that
@@ -127,9 +129,7 @@ func encodeValueForWire(block Block, in json.RawMessage, priorState bool) ([]byt
 
 	var generic interface{}
 	if len(in) > 0 {
-		dec := json.NewDecoder(bytes.NewReader(in))
-		dec.UseNumber()
-		if err := dec.Decode(&generic); err != nil {
+		if err := decimal.Unmarshal(in, &generic); err != nil {
 			return nil, fmt.Errorf("encode value: decode json: %w", err)
 		}
 	}
@@ -419,7 +419,7 @@ func encodeNestedBlockValue(nb NestedBlock, raw interface{}, present bool, prior
 }
 
 // encodeGenericValue converts a decoded-generic JSON value (json.Number
-// for numbers, since callers decode with UseNumber) into a cty.Value of
+// for numbers, as decimal.Unmarshal has them) into a cty.Value of
 // type ty, recognizing a {"$computed": {...}} marker at ANY position
 // (not just a top-level attribute) -- a marker can sit nested inside a
 // list/map-typed attribute's own value (e.g. a "tags" map whose one entry
@@ -538,13 +538,7 @@ func encodePrimitiveValue(ty cty.Type, raw interface{}) (cty.Value, error) {
 	case cty.Number:
 		switch v := raw.(type) {
 		case json.Number:
-			val, err := cty.ParseNumberVal(string(v))
-			if err != nil {
-				return cty.NilVal, err
-			}
-			return val, nil
-		case float64:
-			return cty.NumberFloatVal(v), nil
+			return numberVal(string(v))
 		default:
 			return cty.NilVal, fmt.Errorf("number required, got %T", raw)
 		}
@@ -597,6 +591,10 @@ func decodeDynamicValue(block Block, msgpackBytes, jsonBytes []byte) (json.RawMe
 		return json.RawMessage(out), nil
 	}
 	if len(jsonBytes) > 0 {
+		var v any
+		if err := decimal.Unmarshal(jsonBytes, &v); err != nil {
+			return nil, fmt.Errorf("decode value: json: %w", err)
+		}
 		return json.RawMessage(jsonBytes), nil
 	}
 	return nil, nil
@@ -621,18 +619,7 @@ func impliedDynamicValue(raw interface{}) (cty.Value, error) {
 	case string:
 		return cty.StringVal(v), nil
 	case json.Number:
-		// Through cty's own parser, not float64: a JSON number decoded
-		// with UseNumber keeps its exact text, and cty.ParseNumberVal
-		// keeps that precision where a float64 round trip would quietly
-		// lose it.
-		n, err := cty.ParseNumberVal(v.String())
-		if err != nil {
-			return cty.NilVal, fmt.Errorf("number %q: %w", v.String(), err)
-		}
-		return n, nil
-	case float64:
-		// Only reachable from a caller that decoded without UseNumber.
-		return cty.NumberFloatVal(v), nil
+		return numberVal(v.String())
 	case []interface{}:
 		if len(v) == 0 {
 			return cty.EmptyTupleVal, nil

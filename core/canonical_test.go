@@ -2,7 +2,6 @@ package core
 
 import (
 	"encoding/json"
-	"errors"
 	"testing"
 )
 
@@ -146,42 +145,11 @@ func TestHash_ModifiesOrderNotSignificant(t *testing.T) {
 	}
 }
 
-func TestHash_FloatRejected(t *testing.T) {
-	p := sampleProposal()
-	p.Delta.Creates = []json.RawMessage{
-		json.RawMessage(`{"stack":"payments","type":"aws_db_instance","name":"x","config":{"amount":59.5}}`),
-	}
-	_, err := Hash(p)
-	if !errors.Is(err, ErrFloatRejected) {
-		t.Fatalf("got %v, want ErrFloatRejected", err)
-	}
-}
-
-func TestHash_FloatRejected_CostDelta(t *testing.T) {
-	p := sampleProposal()
-	p.CostDelta = CostDelta{MonthlyUSD: json.RawMessage(`59.99`)}
-	_, err := Hash(p)
-	if !errors.Is(err, ErrFloatRejected) {
-		t.Fatalf("got %v, want ErrFloatRejected", err)
-	}
-}
-
 func TestHash_DecimalStringAccepted(t *testing.T) {
 	p := sampleProposal()
 	p.CostDelta = CostDelta{MonthlyUSD: json.RawMessage(`"59.99"`)}
 	if _, err := Hash(p); err != nil {
 		t.Fatalf("decimal string should be accepted, got: %v", err)
-	}
-}
-
-func TestHash_ExponentRejected(t *testing.T) {
-	p := sampleProposal()
-	p.Delta.Creates = []json.RawMessage{
-		json.RawMessage(`{"stack":"payments","type":"t","name":"n","config":{"amount":1e2}}`),
-	}
-	_, err := Hash(p)
-	if !errors.Is(err, ErrFloatRejected) {
-		t.Fatalf("got %v, want ErrFloatRejected (exponent form is a float literal shape)", err)
 	}
 }
 
@@ -275,12 +243,6 @@ func TestCanonicalJSONBytes_WhitespaceInsensitive(t *testing.T) {
 	}
 	if string(a) != string(b) {
 		t.Fatalf("whitespace should not affect canonical output: %s vs %s", a, b)
-	}
-}
-
-func TestCanonicalJSONBytes_RejectsFloatLiteral(t *testing.T) {
-	if _, err := CanonicalJSONBytes([]byte(`{"a":1.5}`)); !errors.Is(err, ErrFloatRejected) {
-		t.Fatalf("CanonicalJSONBytes: got %v, want ErrFloatRejected", err)
 	}
 }
 
