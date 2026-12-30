@@ -75,6 +75,13 @@ type StateReader interface {
 	ReadResource(ctx context.Context, resourceSchema any, typeName string, currentState json.RawMessage) (json.RawMessage, error)
 }
 
+// NotOfferedExplainer is an optional StateReader capability: it asks the provider
+// why it doesn't offer a type. The answer is a sentence, or "" if the provider
+// says nothing more than that.
+type NotOfferedExplainer interface {
+	WhyNotOffered(ctx context.Context, typeName string) string
+}
+
 // ResourceIdentityPublisher is an OPTIONAL StateReader capability: a
 // provider that can say which attributes identify one instance of a
 // resource type, rather than leaving a caller to guess.
@@ -466,6 +473,11 @@ func readWith(ctx context.Context, prov StateReader, l *Ledger, addr Address, pr
 	}
 	resourceSchema, ok := resourceSchemas[addr.Type]
 	if !ok {
+		if a, ok := prov.(NotOfferedExplainer); ok {
+			if why := a.WhyNotOffered(ctx, addr.Type); why != "" {
+				return nil, fmt.Errorf("%w: %q. %s", ErrUnknownResourceType, addr.Type, why)
+			}
+		}
 		return nil, fmt.Errorf("%w: %q", ErrUnknownResourceType, addr.Type)
 	}
 	if sp, ok := prov.(SensitivePlacer); ok && l != nil {

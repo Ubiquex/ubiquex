@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/zclconf/go-cty/cty"
-	ctyjson "github.com/zclconf/go-cty/cty/json"
 
 	"github.com/ubiquex/ubiquex/provider/tfplugin6"
 )
@@ -17,8 +16,7 @@ import (
 // carries its shape on Schema_Attribute.NestedType, leaving Type empty on
 // the wire (the two are mutually exclusive), which previously produced a
 // silent empty-JSON parse failure ("EOF") the moment codegen tried to read
-// Type directly. blockFromV6 must synthesize the equivalent cty type from
-// NestedType instead of erroring.
+// Type directly. CtyType must give the equivalent cty type instead.
 func TestBlockFromV6_NestedTypeAttribute(t *testing.T) {
 	block := &tfplugin6.Schema_Block{
 		Attributes: []*tfplugin6.Schema_Attribute{
@@ -35,17 +33,17 @@ func TestBlockFromV6_NestedTypeAttribute(t *testing.T) {
 		},
 	}
 
-	got, err := blockFromV6(block)
+	got, err := newReader().block(block)
 	if err != nil {
-		t.Fatalf("blockFromV6: %v", err)
+		t.Fatalf("block: %v", err)
 	}
 	if len(got.Attributes) != 1 {
 		t.Fatalf("got %d attributes, want 1", len(got.Attributes))
 	}
 
-	ty, err := ctyjson.UnmarshalType(got.Attributes[0].Type)
+	ty, err := got.Attributes[0].CtyType()
 	if err != nil {
-		t.Fatalf("unmarshal synthesized type: %v", err)
+		t.Fatalf("type: %v", err)
 	}
 	want := cty.Object(map[string]cty.Type{
 		"name":   cty.String,
@@ -92,9 +90,9 @@ func TestBlockFromV6_NestedTypeAttribute_MetadataSurvives(t *testing.T) {
 		},
 	}
 
-	got, err := blockFromV6(block)
+	got, err := newReader().block(block)
 	if err != nil {
-		t.Fatalf("blockFromV6: %v", err)
+		t.Fatalf("block: %v", err)
 	}
 	spec := got.Attributes[0]
 	if len(spec.NestedAttributes) != 2 {
@@ -151,13 +149,13 @@ func TestBlockFromV6_NestedTypeAttribute_Nesting(t *testing.T) {
 					},
 				},
 			}
-			got, err := blockFromV6(block)
+			got, err := newReader().block(block)
 			if err != nil {
-				t.Fatalf("blockFromV6: %v", err)
+				t.Fatalf("block: %v", err)
 			}
-			ty, err := ctyjson.UnmarshalType(got.Attributes[0].Type)
+			ty, err := got.Attributes[0].CtyType()
 			if err != nil {
-				t.Fatalf("unmarshal synthesized type: %v", err)
+				t.Fatalf("type: %v", err)
 			}
 			if !ty.Equals(c.want) {
 				t.Fatalf("synthesized type = %#v, want %#v", ty, c.want)
@@ -193,13 +191,13 @@ func TestBlockFromV6_NestedTypeAttribute_Recursive(t *testing.T) {
 		},
 	}
 
-	got, err := blockFromV6(block)
+	got, err := newReader().block(block)
 	if err != nil {
-		t.Fatalf("blockFromV6: %v", err)
+		t.Fatalf("block: %v", err)
 	}
-	ty, err := ctyjson.UnmarshalType(got.Attributes[0].Type)
+	ty, err := got.Attributes[0].CtyType()
 	if err != nil {
-		t.Fatalf("unmarshal synthesized type: %v", err)
+		t.Fatalf("type: %v", err)
 	}
 	want := cty.Object(map[string]cty.Type{
 		"selector": cty.List(cty.Object(map[string]cty.Type{"key": cty.String})),
@@ -224,7 +222,7 @@ func TestBlockFromV6_NestedTypeAttribute_MalformedChildType_Errors(t *testing.T)
 			},
 		},
 	}
-	if _, err := blockFromV6(block); err == nil {
-		t.Fatal("blockFromV6: expected an error for a malformed nested child type, got nil")
+	if _, err := newReader().block(block); err == nil {
+		t.Fatal("block: expected an error for a malformed nested child type, got nil")
 	}
 }

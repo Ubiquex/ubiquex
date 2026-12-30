@@ -15,8 +15,8 @@ func TestSensitivity_Places(t *testing.T) {
 		Attributes: []Attribute{
 			{Name: "password", Type: json.RawMessage(`"string"`), Sensitive: true},
 			{Name: "note", Type: json.RawMessage(`"string"`)},
-			{Name: "one", Type: json.RawMessage(`["object",{"label":"string","token":"string"}]`), NestedAttributes: token},
-			{Name: "keyed", Type: json.RawMessage(`["map",["object",{"label":"string","token":"string"}]]`), NestedAttributes: token},
+			{Name: "one", Nesting: NestingSingle, NestedAttributes: token},
+			{Name: "keyed", Nesting: NestingMap, NestedAttributes: token},
 		},
 		NestedBlocks: []NestedBlock{
 			{TypeName: "login", Nesting: NestingList, Block: Block{Attributes: token}},

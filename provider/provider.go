@@ -89,6 +89,12 @@ type Provider interface {
 	// be threaded, opaque and unmodified, into the matching
 	// ApplyResourceChange call.
 	PlanResourceChange(ctx context.Context, resourceSchema *Schema, typeName string, priorState, proposedNewState json.RawMessage) (plannedState json.RawMessage, plannedPrivate []byte, err error)
+
+	// ValidateResource asks the provider what it thinks of a resource of type
+	// typeName without any config. That is of use only for a type that Schema
+	// doesn't have: one of ubx's own providers can say why (WhyNotOffered). It
+	// is a *DiagnosticError then.
+	ValidateResource(ctx context.Context, typeName string) error
 }
 
 // newProvider builds the protocol-appropriate Provider for a negotiated
@@ -134,6 +140,22 @@ func diagnosticError[D any](diags []D, severity func(D) int32, errorSeverity int
 		return nil
 	}
 	return &DiagnosticError{Messages: msgs}
+}
+
+// noConfig is a null on the wire.
+var noConfig = []byte{0xc0}
+
+// WhyNotOffered is the reason in said, what ValidateResource returned for a type
+// that the provider doesn't offer, or "" if there is none. One of ubx's own
+// providers says `unknown resource type "x": the reason`, and the first half
+// alone if it knows no more than ubx. Every other provider only repeats that it
+// has no such type. The text is the provider's.
+func WhyNotOffered(said error, typeName string) string {
+	if said == nil {
+		return ""
+	}
+	_, reason, _ := strings.Cut(said.Error(), fmt.Sprintf("unknown resource type %q: ", typeName))
+	return reason
 }
 
 // NotSentError is an ApplyResourceChange error from before the request left
@@ -195,15 +217,16 @@ func (p *v6Provider) Schema(ctx context.Context) (*Schemas, error) {
 	if err := diagnosticErrorV6(resp.Diagnostics); err != nil {
 		return nil, err
 	}
-	providerSchema, err := schemaFromV6(resp.Provider)
+	r := newReader()
+	providerSchema, err := r.schema(resp.Provider)
 	if err != nil {
 		return nil, fmt.Errorf("provider schema: %w", err)
 	}
-	resources, err := schemaMapFromV6(resp.ResourceSchemas)
+	resources, err := r.schemas(resp.ResourceSchemas)
 	if err != nil {
 		return nil, fmt.Errorf("resource schemas: %w", err)
 	}
-	dataSources, err := schemaMapFromV6(resp.DataSourceSchemas)
+	dataSources, err := r.schemas(resp.DataSourceSchemas)
 	if err != nil {
 		return nil, fmt.Errorf("data source schemas: %w", err)
 	}
@@ -299,6 +322,17 @@ func (p *v6Provider) PlanResourceChange(ctx context.Context, resourceSchema *Sch
 		return nil, nil, err
 	}
 	return plannedState, resp.PlannedPrivate, nil
+}
+
+func (p *v6Provider) ValidateResource(ctx context.Context, typeName string) error {
+	resp, err := p.client.ValidateResourceConfig(ctx, &tfplugin6.ValidateResourceConfig_Request{
+		TypeName: typeName,
+		Config:   &tfplugin6.DynamicValue{Msgpack: noConfig},
+	})
+	if err != nil {
+		return err
+	}
+	return diagnosticErrorV6(resp.Diagnostics)
 }
 
 func diagnosticErrorV6(diags []*tfplugin6.Diagnostic) error {
@@ -410,6 +444,17 @@ func (p *v5Provider) PlanResourceChange(ctx context.Context, resourceSchema *Sch
 		return nil, nil, err
 	}
 	return plannedState, resp.PlannedPrivate, nil
+}
+
+func (p *v5Provider) ValidateResource(ctx context.Context, typeName string) error {
+	resp, err := p.client.ValidateResourceTypeConfig(ctx, &tfplugin5.ValidateResourceTypeConfig_Request{
+		TypeName: typeName,
+		Config:   &tfplugin5.DynamicValue{Msgpack: noConfig},
+	})
+	if err != nil {
+		return err
+	}
+	return diagnosticErrorV5(resp.Diagnostics)
 }
 
 func diagnosticErrorV5(diags []*tfplugin5.Diagnostic) error {

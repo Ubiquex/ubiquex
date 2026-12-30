@@ -172,7 +172,7 @@ func TestConformance_DynamicProvider_Kubernetes_Pinned_PopulatesCache(t *testing
 		t.Fatalf("clear existing cache at %s: %v", cacheDir, err)
 	}
 
-	schemas, err := loadDynamicProviderSchema(context.Background(), "kubernetes", pinnedKubernetesParams, noSecrets())
+	schemas, err := loadDynamicProviderSchema(context.Background(), "kubernetes", pinnedKubernetesParams, noSecrets(), nil)
 	if err != nil {
 		t.Fatalf("loadDynamicProviderSchema (pinned, kubernetes): %v", err)
 	}
@@ -219,7 +219,7 @@ func TestConformance_DynamicProvider_Kubernetes_Pinned_ZeroNetworkOnCacheHit(t *
 	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:1")
 	t.Setenv("HTTP_PROXY", "http://127.0.0.1:1")
 
-	schemas, err := loadDynamicProviderSchema(context.Background(), "kubernetes", pinnedKubernetesParams, noSecrets())
+	schemas, err := loadDynamicProviderSchema(context.Background(), "kubernetes", pinnedKubernetesParams, noSecrets(), nil)
 	if err != nil {
 		t.Fatalf("loadDynamicProviderSchema (pinned, network poisoned) failed -- this means real network was attempted and blocked, not that resolution is cache-only: %v", err)
 	}

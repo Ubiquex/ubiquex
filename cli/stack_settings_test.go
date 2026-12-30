@@ -702,7 +702,7 @@ func TestGoBy_HasAllOfTheSettings(t *testing.T) {
 
 // TestProviderPool_WhatTheSettingsDoNotHave is said of them.
 func TestProviderPool_WhatTheSettingsDoNotHave(t *testing.T) {
-	pool, err := newProviderPool(nil, noSecrets(), &Config{})
+	pool, err := newProviderPool(nil, noSecrets(), &Config{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

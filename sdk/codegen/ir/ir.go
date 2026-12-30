@@ -18,7 +18,6 @@ import (
 	"strings"
 
 	"github.com/zclconf/go-cty/cty"
-	ctyjson "github.com/zclconf/go-cty/cty/json"
 
 	"github.com/ubiquex/ubiquex/provider"
 )
@@ -538,9 +537,9 @@ func blockFields(b provider.Block, pathPrefix string) ([]Field, []string, error)
 			skipped = append(skipped, dotPath(pathPrefix, a.Name))
 			continue
 		}
-		cty, err := ctyjson.UnmarshalType(a.Type)
+		cty, err := a.CtyType()
 		if err != nil {
-			return nil, nil, fmt.Errorf("attribute %q: parse type: %w", a.Name, err)
+			return nil, nil, fmt.Errorf("attribute %q: %w", a.Name, err)
 		}
 		ref, innerSkipped, err := typeRefFromCty(cty, dotPath(pathPrefix, a.Name), attrsByName(a.NestedAttributes))
 		if err != nil {

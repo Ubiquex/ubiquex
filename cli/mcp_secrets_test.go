@@ -361,7 +361,7 @@ func TestSecrets_ValueIsReadAtApply(t *testing.T) {
 	}
 	ledger := core.Open(h.root)
 	salt, _ := ledger.Salt()
-	pool, err := newShipPool(t.Context(), inCall(t, h.served.byName["payments"]).Cfg, secrets, salt)
+	pool, err := newShipPool(t.Context(), inCall(t, h.served.byName["payments"]).Cfg, secrets, salt, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

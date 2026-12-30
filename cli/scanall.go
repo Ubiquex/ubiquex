@@ -59,7 +59,7 @@ func runScanAll(ctx context.Context, out io.Writer, opts scanAllOptions) error {
 	}
 
 	// Every provider is started now, since most of the walk needs them.
-	readers, err := newStackReaders(opts.Config, salt, newStackSecrets(opts.Config, envSecrets{}))
+	readers, err := newStackReaders(opts.Config, salt, newStackSecrets(opts.Config, envSecrets{}), nil)
 	if err != nil {
 		return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --all: %w", err)}
 	}

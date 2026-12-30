@@ -156,7 +156,7 @@ hash, run "ubx plan --full-hashes" instead: it resolves the same input and print
 			}
 			p, err := resolver.Resolve(ledger, providers, &intent, dependents, append(inferOpIfGenerated(generated), resolver.WithLedgerScope(allowAllLedgers{ledger}), resolveSecrets(cfg))...)
 			if err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("resolve: %w", err)}
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("resolve: %w", withReasons(ctx, err, providers))}
 			}
 			if err := checkPlanned(cfg, ledger, p); err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("resolve: %w", err)}
@@ -230,7 +230,7 @@ func evaluateSDKProgram(ctx context.Context, entryFile string) ([]byte, error) {
 // launching a real provider binary or a real ubx-provider-dynamic
 // checkout. Production always uses the real Acquire/Launch/Schema/Close
 // sequence and the real loadDynamicProviderSchema, respectively.
-var fetchThirdpartySchema = func(ctx context.Context, source, version string, secrets *stackSecrets) (*provider.Schemas, error) {
+var fetchThirdpartySchema = func(ctx context.Context, source, version string, secrets *stackSecrets, kept *schemaCache) (*provider.Schemas, error) {
 	parsed, err := provider.ParseSource(source)
 	if err != nil {
 		return nil, err
@@ -239,19 +239,21 @@ var fetchThirdpartySchema = func(ctx context.Context, source, version string, se
 	if err != nil {
 		return nil, fmt.Errorf("acquire provider %s@%s: %w", source, version, err)
 	}
-	client, err := provider.Launch(ctx, result.Path, secrets)
-	if err != nil {
-		return nil, fmt.Errorf("launch provider %s@%s: %w", source, version, err)
-	}
-	schemas, err := client.Provider.Schema(ctx)
-	closeErr := client.Close()
-	if err != nil {
-		return nil, fmt.Errorf("fetch schema for %s@%s: %w", source, version, err)
-	}
-	if closeErr != nil {
-		return nil, fmt.Errorf("close provider %s@%s: %w", source, version, closeErr)
-	}
-	return schemas, nil
+	return kept.ofRegistry(ctx, source, version, result.Path, func(ctx context.Context) (*provider.Schemas, error) {
+		client, err := provider.Launch(ctx, result.Path, secrets)
+		if err != nil {
+			return nil, fmt.Errorf("launch provider %s@%s: %w", source, version, err)
+		}
+		schemas, err := client.Provider.Schema(ctx)
+		closeErr := client.Close()
+		if err != nil {
+			return nil, fmt.Errorf("fetch schema for %s@%s: %w", source, version, err)
+		}
+		if closeErr != nil {
+			return nil, fmt.Errorf("close provider %s@%s: %w", source, version, closeErr)
+		}
+		return schemas, nil
+	})
 }
 
 var fetchDynamicSchema = loadDynamicProviderSchema
@@ -281,13 +283,13 @@ var fetchDynamicSchema = loadDynamicProviderSchema
 // real precedence rule without launching anything real. The pool
 // declaredProvidersForInference itself uses is not needed here at all.
 func loadResolveProviders(ctx context.Context, cfg *Config) ([]resolver.DeclaredProvider, error) {
-	loaded, err := loadStackSchemas(ctx, cfg, newStackSecrets(cfg, envSecrets{}))
+	loaded, err := loadStackSchemas(ctx, cfg, newStackSecrets(cfg, envSecrets{}), nil)
 	if err != nil {
 		return nil, err
 	}
 	providers := make([]resolver.DeclaredProvider, 0, len(loaded))
 	for _, l := range loaded {
-		providers = append(providers, resolver.DeclaredProvider{Source: l.Source, Version: l.Version, SchemaSource: l.SchemaSource, Schema: newSchemaInspector(l.Source, l.Schemas)})
+		providers = append(providers, l.declared())
 	}
 	return providers, nil
 }
@@ -299,15 +301,21 @@ type stackSchema struct {
 	Version      string
 	SchemaSource string // core.ProviderRef.Schema
 	Schemas      *provider.Schemas
+
+	whyNotOffered func(ctx context.Context, typeName string) string // resolver.DeclaredProvider.WhyNotOffered
+}
+
+func (l stackSchema) declared() resolver.DeclaredProvider {
+	return resolver.DeclaredProvider{Source: l.Source, Version: l.Version, SchemaSource: l.SchemaSource, Schema: newSchemaInspector(l.Source, l.Schemas), WhyNotOffered: l.whyNotOffered}
 }
 
 // loadStackSchemas fetches the full schema of every provider that the settings
-// of a stack have. loadResolveProviders wraps it for the commands. The plan and
-// schema tools of `ubx mcp` call it directly.
+// of a stack have, or takes it from kept. loadResolveProviders wraps it for the
+// commands. The plan and schema tools of `ubx mcp` call it directly.
 //
 // Order is the declared keys sorted, so two calls over the same settings always
 // agree.
-func loadStackSchemas(ctx context.Context, cfg *Config, secrets *stackSecrets) ([]stackSchema, error) {
+func loadStackSchemas(ctx context.Context, cfg *Config, secrets *stackSecrets, kept *schemaCache) ([]stackSchema, error) {
 	if err := cfg.checkHasProvider(); err != nil {
 		return nil, err
 	}
@@ -316,15 +324,18 @@ func loadStackSchemas(ctx context.Context, cfg *Config, secrets *stackSecrets) (
 	for _, key := range slices.Sorted(maps.Keys(resolved)) {
 		r := resolved[key]
 		if r.Dynamic {
-			schemas, err := fetchDynamicSchema(ctx, r.Key, r.Params, secrets)
+			schemas, err := fetchDynamicSchema(ctx, r.Key, r.Params, secrets, kept)
 			if err != nil {
 				return nil, err
 			}
 			ref := ownProvider(r.Key, r.Params)
-			out = append(out, stackSchema{Source: ref.Source, Version: ref.Version, SchemaSource: ref.Schema, Schemas: schemas})
+			out = append(out, stackSchema{Source: ref.Source, Version: ref.Version, SchemaSource: ref.Schema, Schemas: schemas,
+				whyNotOffered: func(ctx context.Context, typeName string) string {
+					return askWhyNotOffered(ctx, r.Key, r.Params, secrets, kept, schemas, typeName)
+				}})
 			continue
 		}
-		schemas, err := fetchThirdpartySchema(ctx, r.Source, r.Version, secrets)
+		schemas, err := fetchThirdpartySchema(ctx, r.Source, r.Version, secrets, kept)
 		if err != nil {
 			return nil, err
 		}

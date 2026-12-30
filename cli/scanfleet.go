@@ -44,7 +44,7 @@ func runScanFleet(ctx context.Context, out io.Writer, st *styler, ledger *core.L
 		unreadableCount++
 		fmt.Fprintf(out, "unreadable: %s: %s\n", addr, reason)
 	}
-	readers, err := newStackReaders(cfg, salt, newStackSecrets(cfg, envSecrets{}))
+	readers, err := newStackReaders(cfg, salt, newStackSecrets(cfg, envSecrets{}), nil)
 	if err != nil {
 		return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan stack %s: %w", stack, err)}
 	}

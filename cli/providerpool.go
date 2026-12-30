@@ -60,8 +60,8 @@ var newDynamicLaunch = newDynamicProviderLaunchFunc
 
 // newProviderPool is the pool of the providers in stack. Nothing is downloaded
 // or started before Get. salt is the ledger's, for what is redacted, and secrets
-// are the stack's.
-func newProviderPool(salt []byte, secrets *stackSecrets, stack *Config) (*providerPool, error) {
+// are the stack's. kept is the schemas that a running server has.
+func newProviderPool(salt []byte, secrets *stackSecrets, stack *Config, kept *schemaCache) (*providerPool, error) {
 	if err := secrets.readyFor(stack.ProviderConfigs); err != nil {
 		return nil, err
 	}
@@ -77,8 +77,8 @@ func newProviderPool(salt []byte, secrets *stackSecrets, stack *Config) (*provid
 		versions:      stack.ThirdpartyProviders,
 		dynamic:       stack.Providers,
 		configs:       resolvedConfigs,
-		launch:        newRealLaunchFunc(salt, secrets),
-		dynamicLaunch: newDynamicLaunch(salt, secrets, stack.Providers),
+		launch:        newRealLaunchFunc(salt, secrets, kept),
+		dynamicLaunch: newDynamicLaunch(salt, secrets, stack.Providers, kept),
 		launched:      map[string]executor.Applier{},
 	}, nil
 }
@@ -88,7 +88,7 @@ func newProviderPool(salt []byte, secrets *stackSecrets, stack *Config) (*provid
 // executor.Applier via newApplier, exactly the single-provider flow
 // cli/ship.go already used before this session, just parameterized by
 // (source, version) instead of hardcoded to the one CLI-flag pair.
-func newRealLaunchFunc(salt []byte, secrets *stackSecrets) launchFunc {
+func newRealLaunchFunc(salt []byte, secrets *stackSecrets, kept *schemaCache) launchFunc {
 	return func(ctx context.Context, source, version string) (executor.Applier, io.Closer, error) {
 		src, err := provider.ParseSource(source)
 		if err != nil {
@@ -102,7 +102,10 @@ func newRealLaunchFunc(salt []byte, secrets *stackSecrets) launchFunc {
 		if err != nil {
 			return nil, nil, fmt.Errorf("launch provider %s@%s: %w", source, version, err)
 		}
-		return newApplier(client.Provider, salt, source, secrets), client, nil
+		prov := &askedOnce{Provider: client.Provider, read: func(ctx context.Context) (*provider.Schemas, error) {
+			return kept.ofRegistry(ctx, source, version, result.Path, func(ctx context.Context) (*provider.Schemas, error) { return client.Provider.Schema(ctx) })
+		}}
+		return newApplier(prov, salt, source, secrets), client, nil
 	}
 }
 
@@ -221,11 +224,16 @@ func declaredProvidersForInference(ctx context.Context, pool *providerPool, stac
 		if err != nil {
 			return nil, fmt.Errorf("declared providers: %s: schema: %w", name, err)
 		}
+		var why func(ctx context.Context, typeName string) string
+		if e, ok := app.(core.NotOfferedExplainer); ok {
+			why = e.WhyNotOffered
+		}
 		declared = append(declared, resolver.DeclaredProvider{
-			Source:       name,
-			Version:      ref.Version,
-			SchemaSource: ref.Schema,
-			Schema:       resourceTypeSchemaInspector{resourceSchemas: resourceSchemas},
+			WhyNotOffered: why,
+			Source:        name,
+			Version:       ref.Version,
+			SchemaSource:  ref.Schema,
+			Schema:        resourceTypeSchemaInspector{resourceSchemas: resourceSchemas},
 		})
 	}
 	return declared, nil

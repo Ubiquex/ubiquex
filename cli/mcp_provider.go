@@ -43,11 +43,11 @@ type stackProvider struct {
 	RecordedVersion string
 }
 
-func newStackReaders(cfg *Config, salt []byte, secrets *stackSecrets) (*stackReaders, error) {
+func newStackReaders(cfg *Config, salt []byte, secrets *stackSecrets, kept *schemaCache) (*stackReaders, error) {
 	if err := cfg.checkHasProvider(); err != nil {
 		return nil, err
 	}
-	pool, err := newProviderPool(salt, secrets, cfg)
+	pool, err := newProviderPool(salt, secrets, cfg, kept)
 	if err != nil {
 		return nil, err
 	}
@@ -99,7 +99,7 @@ func (r *stackReaders) forResource(ctx context.Context, addr core.Address, recor
 		}
 		winner, err := resolver.InferProvider(r.declared, addr.Type, nil)
 		if err != nil {
-			return nil, err
+			return nil, withReasons(ctx, err, r.declared)
 		}
 		source, version = winner.Source, winner.Version
 	}

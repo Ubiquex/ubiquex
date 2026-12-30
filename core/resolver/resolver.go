@@ -121,6 +121,12 @@ type DeclaredProvider struct {
 	// SchemaSource is core.ProviderRef.Schema.
 	SchemaSource string
 
+	// WhyNotOffered asks the provider why it doesn't offer a type, and is a
+	// sentence, or "" if it says nothing more than that. It is nil if the
+	// provider can't be asked. It can take as long as the provider needs to
+	// start, so nothing here calls it: whoever shows an UnknownTypeError does.
+	WhyNotOffered func(ctx context.Context, typeName string) string
+
 	// Reader and ProviderConfig were added 2026-08-25 (ubiquex-knowledge/docs/engine/schema.md's
 	// own "Amendment: data sources", UBI-178) -- both nil for every
 	// DeclaredProvider before this and for the overwhelming majority
@@ -188,6 +194,19 @@ type ProviderHint struct {
 	Source string `json:"source"`
 }
 
+// UnknownTypeError is ErrUnknownType for one type, which none of the providers in
+// Checked has.
+type UnknownTypeError struct {
+	Type    string
+	Checked []string
+}
+
+func (e *UnknownTypeError) Error() string {
+	return fmt.Sprintf("%v: %q -- checked: %s", ErrUnknownType, e.Type, strings.Join(e.Checked, ", "))
+}
+
+func (e *UnknownTypeError) Unwrap() error { return ErrUnknownType }
+
 // InferProvider implements ubiquex-knowledge/docs/engine/resolver.md's own type→provider inference:
 // ask every declared provider's own schema whether it owns typeName.
 // Exactly one match wins outright, no friction. Zero matches is
@@ -220,7 +239,7 @@ func InferProvider(providers []DeclaredProvider, typeName string, hint *Provider
 		for _, p := range providers {
 			checked = append(checked, p.Source)
 		}
-		return DeclaredProvider{}, fmt.Errorf("%w: %q -- checked: %s", ErrUnknownType, typeName, strings.Join(checked, ", "))
+		return DeclaredProvider{}, &UnknownTypeError{Type: typeName, Checked: checked}
 	case 1:
 		return owners[0], nil
 	default:

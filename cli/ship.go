@@ -336,7 +336,7 @@ consistency shows its own work instead of sitting silent.`,
 			}
 
 			secrets := newStackSecrets(cfg, envSecrets{})
-			pool, err := newShipPool(ctx, cfg, secrets, salt)
+			pool, err := newShipPool(ctx, cfg, secrets, salt, nil)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: %w", err)}
 			}
@@ -403,13 +403,13 @@ consistency shows its own work instead of sitting silent.`,
 // that a proposal needs. Shared by `ubx ship` and the MCP apply tool, so the two
 // cannot come to apply differently. executor.Ship has to be given the option of
 // secrets.
-func newShipPool(ctx context.Context, cfg *Config, secrets *stackSecrets, salt []byte) (*providerPool, error) {
+func newShipPool(ctx context.Context, cfg *Config, secrets *stackSecrets, salt []byte, kept *schemaCache) (*providerPool, error) {
 	// What a provider returns from an apply has to be recorded, and by then it
 	// is too late to find out that the secrets in it can't be looked for.
 	if _, unread := secrets.all(ctx); unread != nil {
 		return nil, fmt.Errorf("nothing was applied: %w", unread)
 	}
-	return newProviderPool(salt, secrets, cfg)
+	return newProviderPool(salt, secrets, cfg, kept)
 }
 
 // resolveAndValidatePlan is acceptPlanInline's own pre-UBI-62 body, minus

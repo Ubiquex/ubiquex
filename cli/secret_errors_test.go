@@ -54,6 +54,8 @@ func (p quotingProvider) ReadResource(_ context.Context, _ *provider.Schema, _ s
 	return state, p.quote("read", state)
 }
 
+func (p quotingProvider) ValidateResource(context.Context, string) error { return nil }
+
 func (p quotingProvider) PlanResourceChange(_ context.Context, _ *provider.Schema, _ string, prior, proposed json.RawMessage) (json.RawMessage, []byte, error) {
 	return proposed, nil, p.quote("plan", prior, proposed)
 }
@@ -122,18 +124,20 @@ func (readsSecret) ReadResource(context.Context, *provider.Schema, string, json.
 func TestMCP_AFailedApplysErrorsHoldNoSensitiveValue(t *testing.T) {
 	orig := newDynamicLaunch
 	t.Cleanup(func() { newDynamicLaunch = orig })
-	newDynamicLaunch = func(salt []byte, secrets *stackSecrets, _ map[string]map[string]any) launchFunc {
+	newDynamicLaunch = func(salt []byte, secrets *stackSecrets, _ map[string]map[string]any, _ *schemaCache) launchFunc {
 		return func(_ context.Context, key, _ string) (executor.Applier, io.Closer, error) {
 			return newApplier(quotingProvider{fails: "apply", diagnostic: true}, salt, key, secrets), io.NopCloser(nil), nil
 		}
+	}
+	origFetch := fetchDynamicSchema
+	t.Cleanup(func() { fetchDynamicSchema = origFetch })
+	fetchDynamicSchema = func(ctx context.Context, _ string, _ map[string]any, _ *stackSecrets, _ *schemaCache) (*provider.Schemas, error) {
+		return quotingProvider{}.Schema(ctx)
 	}
 	root := t.TempDir()
 	withSettings(t, root, "payments", with(own("one")), secrets("pw"))
 	t.Setenv("UBX_SECRET_PW", "hunter2")
 	h := newChangeHarnessForRoots(t, root)
-	schemas, _ := quotingProvider{}.Schema(context.Background())
-	st := h.served.byName["payments"]
-	st.schemas, st.schemasOf = []stackSchema{{Source: "one", Version: "1.0.0", SchemaSource: "ubiquex/one", Schemas: schemas}}, inCall(t, st).Cfg
 	id := h.planApproved(t, map[string]any{"intent": map[string]any{"summary": "add b"}, "resources": []any{
 		map[string]any{"type": "fake_widget", "name": "b", "op": "create", "config": map[string]any{"name": "orders", "secret": ref("pw")}}}})
 	h.apply(t, id)

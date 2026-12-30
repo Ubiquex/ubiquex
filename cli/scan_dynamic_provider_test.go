@@ -22,7 +22,7 @@ func withFakeDynamicLaunch(t *testing.T) {
 	t.Helper()
 	orig := newDynamicLaunch
 	t.Cleanup(func() { newDynamicLaunch = orig })
-	newDynamicLaunch = func(salt []byte, secrets *stackSecrets, dynamic map[string]map[string]any) launchFunc {
+	newDynamicLaunch = func(salt []byte, secrets *stackSecrets, dynamic map[string]map[string]any, _ *schemaCache) launchFunc {
 		return func(ctx context.Context, key, version string) (executor.Applier, io.Closer, error) {
 			client, err := provider.Launch(ctx, fakeProviderBinary, secrets)
 			if err != nil {

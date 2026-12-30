@@ -91,7 +91,7 @@ func (f *fakeDiscoveryStateReaderImpl) ReadResource(_ context.Context, _ any, ty
 func withDiscoveryStateReader(t *testing.T, r *fakeDiscoveryStateReaderImpl) {
 	t.Helper()
 	orig := newDynamicLaunch
-	newDynamicLaunch = func([]byte, *stackSecrets, map[string]map[string]any) launchFunc {
+	newDynamicLaunch = func([]byte, *stackSecrets, map[string]map[string]any, *schemaCache) launchFunc {
 		return func(context.Context, string, string) (executor.Applier, io.Closer, error) {
 			return r, io.NopCloser(nil), nil
 		}

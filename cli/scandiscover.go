@@ -87,7 +87,7 @@ func runScanDiscover(ctx context.Context, out io.Writer, opts scanDiscoverOption
 	// adoptable") never launches a provider, matching this command's own "identity only,
 	// no read unless there's something to read" posture.
 	if adoptableCount > 0 {
-		readers, err = newStackReaders(opts.Config, salt, newStackSecrets(opts.Config, envSecrets{}))
+		readers, err = newStackReaders(opts.Config, salt, newStackSecrets(opts.Config, envSecrets{}), nil)
 		if err != nil {
 			return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan --discover: %w", err)}
 		}
