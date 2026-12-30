@@ -99,7 +99,7 @@ func (r *stackReaders) forResource(ctx context.Context, addr core.Address, recor
 		}
 		winner, err := resolver.InferProvider(r.declared, addr.Type, nil)
 		if err != nil {
-			return nil, err
+			return nil, withReasons(ctx, err, r.declared)
 		}
 		source, version = winner.Source, winner.Version
 	}

@@ -156,7 +156,7 @@ hash, run "ubx plan --full-hashes" instead: it resolves the same input and print
 			}
 			p, err := resolver.Resolve(ledger, providers, &intent, dependents, append(inferOpIfGenerated(generated), resolver.WithLedgerScope(allowAllLedgers{ledger}), resolveSecrets(cfg))...)
 			if err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("resolve: %w", err)}
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("resolve: %w", withReasons(ctx, err, providers))}
 			}
 			if err := checkPlanned(cfg, ledger, p); err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("resolve: %w", err)}
@@ -289,7 +289,7 @@ func loadResolveProviders(ctx context.Context, cfg *Config) ([]resolver.Declared
 	}
 	providers := make([]resolver.DeclaredProvider, 0, len(loaded))
 	for _, l := range loaded {
-		providers = append(providers, resolver.DeclaredProvider{Source: l.Source, Version: l.Version, SchemaSource: l.SchemaSource, Schema: newSchemaInspector(l.Source, l.Schemas)})
+		providers = append(providers, l.declared())
 	}
 	return providers, nil
 }
@@ -301,6 +301,12 @@ type stackSchema struct {
 	Version      string
 	SchemaSource string // core.ProviderRef.Schema
 	Schemas      *provider.Schemas
+
+	whyNotOffered func(ctx context.Context, typeName string) string // resolver.DeclaredProvider.WhyNotOffered
+}
+
+func (l stackSchema) declared() resolver.DeclaredProvider {
+	return resolver.DeclaredProvider{Source: l.Source, Version: l.Version, SchemaSource: l.SchemaSource, Schema: newSchemaInspector(l.Source, l.Schemas), WhyNotOffered: l.whyNotOffered}
 }
 
 // loadStackSchemas fetches the full schema of every provider that the settings
@@ -323,7 +329,10 @@ func loadStackSchemas(ctx context.Context, cfg *Config, secrets *stackSecrets, k
 				return nil, err
 			}
 			ref := ownProvider(r.Key, r.Params)
-			out = append(out, stackSchema{Source: ref.Source, Version: ref.Version, SchemaSource: ref.Schema, Schemas: schemas})
+			out = append(out, stackSchema{Source: ref.Source, Version: ref.Version, SchemaSource: ref.Schema, Schemas: schemas,
+				whyNotOffered: func(ctx context.Context, typeName string) string {
+					return askWhyNotOffered(ctx, r.Key, r.Params, secrets, kept, schemas, typeName)
+				}})
 			continue
 		}
 		schemas, err := fetchThirdpartySchema(ctx, r.Source, r.Version, secrets, kept)

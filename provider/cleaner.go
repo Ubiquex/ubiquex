@@ -111,6 +111,10 @@ func (c cleanProvider) PlanResourceChange(ctx context.Context, resourceSchema *S
 	return planned, private, cleaned(ctx, c.secrets, err)
 }
 
+func (c cleanProvider) ValidateResource(ctx context.Context, typeName string) error {
+	return cleaned(ctx, c.secrets, c.p.ValidateResource(ctx, typeName))
+}
+
 // Dump runs the provider binary at path once with flag, one that makes it
 // print JSON and exit, and decodes that into out. Of opts it takes WithEnv
 // and WithDir.

@@ -328,7 +328,7 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 		}
 		providers := make([]resolver.DeclaredProvider, 0, len(loaded))
 		for _, l := range loaded {
-			providers = append(providers, resolver.DeclaredProvider{Source: l.Source, Version: l.Version, SchemaSource: l.SchemaSource, Schema: newSchemaInspector(l.Source, l.Schemas)})
+			providers = append(providers, l.declared())
 		}
 
 		p, note, err := workOut(ctx, ledger, st, providers, in.Summary, resolver.WithLedgerScope(st.set.ledgerScope()), resolveSecrets(st.Cfg))
@@ -337,7 +337,7 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 			return nil, planNothingJSON{Format: jsonFormatVersion, Stack: st.Name, NothingToPlan: true, Next: nothing.next}, nil
 		}
 		if err != nil {
-			return nil, nil, fmt.Errorf("plan: %w", err)
+			return nil, nil, fmt.Errorf("plan: %w", withReasons(ctx, err, providers))
 		}
 		if err := checkPlanned(st.Cfg, ledger, p); err != nil {
 			return nil, nil, fmt.Errorf("plan: %w", err)

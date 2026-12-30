@@ -180,7 +180,7 @@ directory for plans, so --out says where the plan goes.`,
 			}
 			np, err := resolver.Resolve(targetLedger, providers, intent, dependents, resolver.WithInferredOp(), resolver.WithLedgerScope(allowAllLedgers{targetLedger}), resolveSecrets(targetCfg))
 			if err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", withReasons(ctx, err, providers))}
 			}
 			if err := checkPlanned(targetCfg, targetLedger, np); err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}

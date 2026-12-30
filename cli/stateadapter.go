@@ -276,6 +276,16 @@ func (a stateReaderAdapter) SensitivePlaces(resourceSchema any, typeName string)
 	return provider.SensitivityOf(a.source, typeName, rs.Block).Places(), true
 }
 
+// WhyNotOffered satisfies core.NotOfferedExplainer. Only ubx's own providers are
+// asked, see provider.WhyNotOffered.
+func (a stateReaderAdapter) WhyNotOffered(ctx context.Context, typeName string) string {
+	name, own := strings.CutPrefix(a.source, ownSourcePrefix)
+	if !own {
+		return ""
+	}
+	return providerSays(name, provider.WhyNotOffered(a.secrets.Clean(a.p.ValidateResource(ctx, typeName)), typeName))
+}
+
 // FitState satisfies core.StateFitter.
 func (a stateReaderAdapter) FitState(resourceSchema any, state json.RawMessage) json.RawMessage {
 	rs, ok := resourceSchema.(*provider.Schema)

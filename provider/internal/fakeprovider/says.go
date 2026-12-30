@@ -28,6 +28,14 @@ import (
 //	FAKEPROVIDER_RUNS      a file that gets a line for each process
 //	FAKEPROVIDER_ASKED     a file that gets a line for each time that the schema
 //	                       is asked for
+//
+//	FAKEPROVIDER_NOT_OFFERED  "type=reason": a type that isn't offered, and why.
+//	                       It isn't in the schema, whoever has it otherwise.
+//	                       Asked to validate a type, the provider answers as
+//	                       ubx-provider-dynamic does, with the reason if it is
+//	                       that one. With FAKEPROVIDER_SAYS=validate the
+//	                       reason has the text of that in it too. Without
+//	                       this variable it can't be asked.
 func says(when string) (string, bool) {
 	if os.Getenv("FAKEPROVIDER_SAYS") != when {
 		return "", false
@@ -83,12 +91,20 @@ func sayInCall(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler
 	if call == "schema" {
 		line("FAKEPROVIDER_ASKED", call)
 	}
+	if req, v6 := req.(*tfplugin6.ValidateResourceConfig_Request); v6 && os.Getenv("FAKEPROVIDER_NOT_OFFERED") != "" {
+		return notOffered(req.TypeName), nil
+	}
 	if text, ok := says(call); ok {
 		fmt.Fprintln(os.Stderr, "log:", text)
 		return nil, errors.New(text)
 	}
 	if call != "read" {
-		return handler(ctx, req)
+		resp, err := handler(ctx, req)
+		if schema, v6 := resp.(*tfplugin6.GetProviderSchema_Response); v6 && err == nil {
+			name, _, _ := strings.Cut(os.Getenv("FAKEPROVIDER_NOT_OFFERED"), "=")
+			delete(schema.ResourceSchemas, name)
+		}
+		return resp, err
 	}
 	if text, ok := says("read-diagnostic"); ok {
 		if _, v5 := req.(*tfplugin5.ReadResource_Request); v5 {
@@ -103,4 +119,16 @@ func sayInCall(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler
 		}
 	}
 	return resp, err
+}
+
+func notOffered(typeName string) *tfplugin6.ValidateResourceConfig_Response {
+	line("FAKEPROVIDER_ASKED", "validate "+typeName)
+	detail := fmt.Sprintf("unknown resource type %q", typeName)
+	if name, reason, _ := strings.Cut(os.Getenv("FAKEPROVIDER_NOT_OFFERED"), "="); name == typeName {
+		if text, ok := says("validate"); ok {
+			reason += text
+		}
+		detail += ": " + reason
+	}
+	return &tfplugin6.ValidateResourceConfig_Response{Diagnostics: []*tfplugin6.Diagnostic{{Severity: tfplugin6.Diagnostic_ERROR, Summary: "unknown resource type", Detail: detail}}}
 }

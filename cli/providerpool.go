@@ -224,11 +224,16 @@ func declaredProvidersForInference(ctx context.Context, pool *providerPool, stac
 		if err != nil {
 			return nil, fmt.Errorf("declared providers: %s: schema: %w", name, err)
 		}
+		var why func(ctx context.Context, typeName string) string
+		if e, ok := app.(core.NotOfferedExplainer); ok {
+			why = e.WhyNotOffered
+		}
 		declared = append(declared, resolver.DeclaredProvider{
-			Source:       name,
-			Version:      ref.Version,
-			SchemaSource: ref.Schema,
-			Schema:       resourceTypeSchemaInspector{resourceSchemas: resourceSchemas},
+			WhyNotOffered: why,
+			Source:        name,
+			Version:       ref.Version,
+			SchemaSource:  ref.Schema,
+			Schema:        resourceTypeSchemaInspector{resourceSchemas: resourceSchemas},
 		})
 	}
 	return declared, nil

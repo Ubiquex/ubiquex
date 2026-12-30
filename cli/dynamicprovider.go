@@ -865,7 +865,7 @@ func newDynamicProviderLaunchFunc(salt []byte, secrets *stackSecrets, dynamic ma
 				return schemas, program, err
 			})
 		}}
-		return newApplierWithIdentity(prov, salt, "ubiquex/dynamic/"+key, secrets, identity, &pinned.program), client, nil
+		return newApplierWithIdentity(prov, salt, ownSourcePrefix+key, secrets, identity, &pinned.program), client, nil
 	}
 }
 

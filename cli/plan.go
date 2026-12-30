@@ -224,7 +224,7 @@ record the approval on its own and "ubx ship <hash>" later.`,
 			}
 			p, err := resolver.Resolve(ledger, providers, &intent, dependents, append(inferOpIfGenerated(generated), resolver.WithLedgerScope(allowAllLedgers{ledger}), resolveSecrets(cfg))...)
 			if err != nil {
-				return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: %w", err)}
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: %w", withReasons(ctx, err, providers))}
 			}
 			if err := checkPlanned(cfg, ledger, p); err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: %w", err)}

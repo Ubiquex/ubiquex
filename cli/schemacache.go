@@ -2,7 +2,9 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"runtime"
 	"runtime/debug"
@@ -26,7 +28,18 @@ type schemaCache struct {
 	mu   sync.Mutex
 	kept map[schemaKey]*keptSchema
 	uses int // of get, for which was used last
+
+	reasons map[typeOf]string // see reason
 }
+
+// typeOf is a type that a provider doesn't offer.
+type typeOf struct {
+	schemaKey
+	typeName string
+}
+
+// maxKeptReasons is how many reasons are kept, before it begins anew.
+const maxKeptReasons = 500
 
 // maxKeptSchemas is how many schemas are kept. The largest that ubx has, of AWS,
 // takes 19 MB. When there are more, the one that wasn't used for the longest time
@@ -53,7 +66,7 @@ type keptSchema struct {
 type readSchema func(ctx context.Context) (schemas *provider.Schemas, program string, err error)
 
 func newSchemaCache() *schemaCache {
-	return &schemaCache{kept: map[schemaKey]*keptSchema{}}
+	return &schemaCache{kept: map[schemaKey]*keptSchema{}, reasons: map[typeOf]string{}}
 }
 
 // get is the schema of what, or what read says if it isn't there. digest makes
@@ -90,6 +103,10 @@ func (c *schemaCache) get(ctx context.Context, what schemaKey, digest func() (st
 	// The provider may have read a snapshot that was replaced after the digest.
 	if after, err := digest(); err == nil && after == what.digest {
 		k.schemas, k.program = schemas, from
+		c.mu.Lock()
+		// Another program can have other reasons.
+		maps.DeleteFunc(c.reasons, func(t typeOf, _ string) bool { return t.schemaKey == what })
+		c.mu.Unlock()
 	}
 	// The provider's answer can take a GB, and what is kept of it a hundredth. The
 	// server may do nothing for hours now. It takes two rounds, because a buffer in
@@ -97,6 +114,35 @@ func (c *schemaCache) get(ctx context.Context, what schemaKey, digest func() (st
 	runtime.GC()
 	debug.FreeOSMemory()
 	return schemas, nil
+}
+
+// reason is why the provider that what is the schema of doesn't offer typeName, or
+// what ask says if nobody has asked yet. That can be "", which is kept too.
+func (c *schemaCache) reason(ctx context.Context, what schemaKey, digest func() (string, error), typeName string, ask func(ctx context.Context) (string, error)) (string, error) {
+	if c == nil {
+		return ask(ctx)
+	}
+	var err error
+	if what.digest, err = digest(); err != nil {
+		return "", err
+	}
+	key := typeOf{what, typeName}
+	c.mu.Lock()
+	said, ok := c.reasons[key]
+	c.mu.Unlock()
+	if ok {
+		return said, nil
+	}
+	if said, err = ask(ctx); err != nil {
+		return "", err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.reasons) >= maxKeptReasons {
+		clear(c.reasons)
+	}
+	c.reasons[key] = said
+	return said, nil
 }
 
 // entry is the place of what, which is empty if it is new.
@@ -144,13 +190,31 @@ func fileMark(path string) (string, error) {
 
 // askedOnce is a provider that runs and is asked for its schema once. Whoever
 // reads or changes a resource through it needs the schema first, for each
-// resource.
+// resource. It is also asked once about a type that it doesn't offer, which takes
+// it seconds.
 type askedOnce struct {
 	provider.Provider
 	read func(ctx context.Context) (*provider.Schemas, error)
 
-	mu   sync.Mutex
-	said *provider.Schemas
+	mu    sync.Mutex
+	said  *provider.Schemas
+	about map[string]error // what ValidateResource says, by type
+}
+
+func (p *askedOnce) ValidateResource(ctx context.Context, typeName string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if said, ok := p.about[typeName]; ok {
+		return said
+	}
+	said := p.Provider.ValidateResource(ctx, typeName)
+	if said == nil || errors.As(said, new(*provider.DiagnosticError)) { // it was asked
+		if p.about == nil {
+			p.about = map[string]error{}
+		}
+		p.about[typeName] = said
+	}
+	return said
 }
 
 func (p *askedOnce) Schema(ctx context.Context) (*provider.Schemas, error) {

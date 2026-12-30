@@ -54,6 +54,8 @@ func (p quotingProvider) ReadResource(_ context.Context, _ *provider.Schema, _ s
 	return state, p.quote("read", state)
 }
 
+func (p quotingProvider) ValidateResource(context.Context, string) error { return nil }
+
 func (p quotingProvider) PlanResourceChange(_ context.Context, _ *provider.Schema, _ string, prior, proposed json.RawMessage) (json.RawMessage, []byte, error) {
 	return proposed, nil, p.quote("plan", prior, proposed)
 }

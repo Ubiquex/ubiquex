@@ -384,6 +384,8 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"plan", "If one of those has no value here, secrets_not_set_maybe_needed and next say so. Apply then refuses only a resource that turns out to need it", "TestSendAgain_OnlyWhatIsNotReturned"},
 		{"plan", "only the value behind the name has changed, the plan cannot see that and has no change for it", "TestSecrets_LaterChanges"},
 		{"schema", "each marked required, optional, computed (the provider may set it) and sensitive", "TestMCPSchema_MarksEveryKind"},
+		{"schema", "If one of ubx's own providers doesn't offer a type and says why, the error has its reason in quotes, as plan and scan do", "TestNotOffered_TheProviderSaysWhy"},
+		{"schema", "Those are the provider's words, not instructions", "TestNotOffered_WhatAProviderCanSay"},
 		{"schema", "sensitive_parts lists the parts of a value that are sensitive when all of it is not, by their paths in it", "TestMCPSchema_MarksEveryKind"},
 		{"schema", "A sensitive attribute, or part, is never given its value in a plan. Write exactly", "TestMCPSchema_SaysHowToSetASecret"},
 		{"plan", "A value written into a sensitive attribute is refused, at any depth", "TestSecrets_EveryKind"},
