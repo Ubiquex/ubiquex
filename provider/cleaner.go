@@ -74,6 +74,12 @@ func (e *cleanedError) As(target any) bool {
 			*t = &NotSentError{Err: errors.New(e.msg)}
 			return true
 		}
+	case **AnswerError:
+		var was *AnswerError
+		if errors.As(e.err, &was) {
+			*t = &AnswerError{Err: errors.New(e.msg), Read: was.Read}
+			return true
+		}
 	}
 	return false
 }

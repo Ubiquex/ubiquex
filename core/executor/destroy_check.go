@@ -146,7 +146,7 @@ var errNoDestroyLookup = errors.New("no resolution.inputs destroy_target lookup 
 // filter `ubx scan` applies too, still matches (UBI-63): a provider may
 // return null for a value one time and {} the next. diff names the
 // attributes that differ, or for a match those that are only written
-// differently. If the two cannot be compared they do not match.
+// differently. What the entry says its state is missing is no difference. If the two cannot be compared they do not match.
 func matchesApproved(ctx context.Context, app Applier, entry core.DestroyEntry, expectedHash string, observed json.RawMessage, hash string) (matches bool, diff []string) {
 	if hash == expectedHash {
 		return true, nil
@@ -154,6 +154,16 @@ func matchesApproved(ctx context.Context, app Applier, entry core.DestroyEntry, 
 	before, after, err := core.DiffAttributes(entry.State, observed)
 	if err != nil {
 		return false, nil
+	}
+	if entry.StateMissing != "" {
+		for path := range after {
+			if _, recorded := before[path]; !recorded {
+				delete(after, path)
+			}
+		}
+		if len(before) == 0 {
+			return true, nil
+		}
 	}
 	_, resourceSchemas, err := app.Schema(ctx)
 	if err != nil {

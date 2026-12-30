@@ -487,6 +487,9 @@ func (l *Ledger) disagreements(chain []*Proposal, p *Proposal, t planTarget, sta
 	switch {
 	case t.destroy != nil:
 		paths = differingState(recorded, t.destroy.State)
+		if t.destroy.StateMissing != fold.StateMissing {
+			say("what it says about a missing state differs")
+		}
 	case p.Kind == KindDriftRevert:
 		var after map[string]json.RawMessage
 		if after, err = asRecordedThere(modify.After, fold.Secrets, recorded); err == nil {

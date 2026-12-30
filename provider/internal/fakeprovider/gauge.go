@@ -25,8 +25,9 @@ import (
 //	FAKEPROVIDER_READING        what it answers for "reading", which only it can
 //	                            set, instead of 1.5: a number as text, NaN, Inf,
 //	                            or unknown. "null" is null for the whole state
-//	FAKEPROVIDER_PIN            the "pin", which is sensitive, if nobody set one
 //	FAKEPROVIDER_READING_AFTER  the same, for the answer to an apply alone
+//	FAKEPROVIDER_ID             the "id" that every answer has
+//	FAKEPROVIDER_PIN            the "pin", which is sensitive, if nobody set one
 type gaugeServerV6 struct {
 	tfplugin6.UnimplementedProviderServer
 }
@@ -36,6 +37,8 @@ type gauge map[string]msgpack.RawMessage
 func (gaugeServerV6) GetProviderSchema(context.Context, *tfplugin6.GetProviderSchema_Request) (*tfplugin6.GetProviderSchema_Response, error) {
 	pin := attr("pin", `"number"`, false)
 	pin.Sensitive, pin.Computed = true, true
+	token := attr("token", `"string"`, false)
+	token.Sensitive = true
 	return &tfplugin6.GetProviderSchema_Response{
 		Provider: &tfplugin6.Schema{Block: &tfplugin6.Schema_Block{}},
 		ResourceSchemas: map[string]*tfplugin6.Schema{"fake_gauge": {Version: 1, Block: &tfplugin6.Schema_Block{Attributes: []*tfplugin6.Schema_Attribute{
@@ -49,6 +52,7 @@ func (gaugeServerV6) GetProviderSchema(context.Context, *tfplugin6.GetProviderSc
 			attr("steps", `["list","number"]`, false),
 			attr("open", `"dynamic"`, false),
 			pin,
+			token,
 		}}}},
 	}, nil
 }
@@ -154,6 +158,11 @@ func (g gauge) answer(reading string) (*tfplugin6.DynamicValue, error) {
 		}
 	}
 	var err error
+	if id := os.Getenv("FAKEPROVIDER_ID"); id != "" {
+		if out["id"], err = msgpack.Marshal(id); err != nil {
+			return nil, err
+		}
+	}
 	if pin := os.Getenv("FAKEPROVIDER_PIN"); pin != "" {
 		if out["pin"], err = msgpack.Marshal(pin); err != nil {
 			return nil, err

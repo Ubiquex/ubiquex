@@ -344,6 +344,11 @@ type DestroyEntry struct {
 	DependsOn []string        `json:"depends_on,omitempty"`
 	Provider  *ProviderRef    `json:"provider,omitempty"`
 
+	// StateMissing is why State is not all that there is
+	// (Ledger.StateMissing). What the provider has besides is then no
+	// difference that stops the destroy.
+	StateMissing string `json:"state_missing,omitempty"`
+
 	// Sources is what declared the resource being destroyed (UBI-284),
 	// completing the provenance creates have carried since 2026-08-05 and
 	// modifies since UBI-281. A destroy was the last delta shape with no

@@ -210,8 +210,8 @@ func (l *Ledger) appliedValues(proposalID string) (func(from string) (any, bool)
 	results := map[string]json.RawMessage{}
 	for _, a := range attempts {
 		for _, ra := range a.Resources {
-			if len(ra.ProviderResult) > 0 {
-				results[ra.Address.String()] = ra.ProviderResult
+			if known := ra.Known(); len(known) > 0 {
+				results[ra.Address.String()] = known
 			}
 		}
 	}

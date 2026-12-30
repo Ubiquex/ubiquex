@@ -383,8 +383,48 @@ type foldResult struct {
 	// it, each in the objects it was in.
 	takenAway []map[string]any
 
+	// StateMissing is why State has no more than what the resource is found by
+	// and the secrets it was created with, "" if State is all of it.
+	StateMissing string
+
 	// refs is what References is made of.
 	refs trackedRefs
+}
+
+// StateMissing is why the ledger has no state of the resource at addr, which a
+// create made and nothing recorded since (ADR 0022). It is "" if there is one.
+func (l *Ledger) StateMissing(addr Address) (string, error) {
+	head, err := l.Head()
+	if err != nil {
+		return "", fmt.Errorf("state missing: %w", err)
+	}
+	return l.StateMissingAt(head, addr)
+}
+
+// StateMissingAt is StateMissing as of headID.
+func (l *Ledger) StateMissingAt(headID string, addr Address) (string, error) {
+	chain, err := l.ChainFrom(headID)
+	if err != nil {
+		return "", fmt.Errorf("state missing: %w", err)
+	}
+	r, err := l.foldStateOverChain(chain, addr)
+	return r.StateMissing, err
+}
+
+// createdWithoutState is ResourceApply.StateMissing of the last apply of a create.
+func (l *Ledger) createdWithoutState(proposalID string, addr Address) (why string, err error) {
+	attempts, err := l.applyAttempts(proposalID)
+	if err != nil {
+		return "", err
+	}
+	for _, a := range attempts {
+		for _, ra := range a.Resources {
+			if ra.Address == addr && len(ra.Known()) > 0 {
+				why = ra.StateMissing
+			}
+		}
+	}
+	return why, nil
 }
 
 // ProviderSource is the provider source the ledger recorded for the live
@@ -562,6 +602,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 		secrets   map[string]SecretUse
 		takenAway []map[string]interface{}
 		refs      trackedRefs
+		missing   string
 	)
 	for _, p := range chain {
 		// The changes are folded as the files have them, and the result is
@@ -579,7 +620,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 				continue
 			}
 			if st, ok := node["state"].(map[string]interface{}); ok {
-				current, takenAway = st, nil
+				current, takenAway, missing = st, nil, ""
 				secrets, refs = nil, trackedRefs{}
 				provider = ""
 				sources = createNodeSources(raw)
@@ -603,9 +644,15 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 					if uerr != nil {
 						return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, uerr)
 					}
+					if missing, ferr = l.createdWithoutState(p.ID, addr); ferr != nil {
+						return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, ferr)
+					}
 					secrets = nil
 					for from, at := range placeUses(current, uses) {
 						secrets = withSecret(secrets, at, uses[from])
+						if missing != "" { // what was sent is known all the same
+							setValueAt(current, at, redactedAs(uses[from].SHA256))
+						}
 					}
 					if refs, ferr = l.createdRefs(p, addr, node, current); ferr != nil {
 						return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, ferr)
@@ -681,6 +728,9 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 			if restatesDeclaration(&mod) {
 				sources = mod.Sources
 			}
+			if !p.Kind.NeedsApply() {
+				missing = "" // a scan recorded all of it
+			}
 			last = p
 			found = true
 		}
@@ -694,7 +744,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 				return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, ferr)
 			}
 			if shipped {
-				current, takenAway = nil, nil
+				current, takenAway, missing = nil, nil, ""
 				secrets, refs = nil, trackedRefs{}
 				provider = ""
 				sources = nil
@@ -718,7 +768,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 	if err != nil {
 		return foldResult{}, fmt.Errorf("fold state: %w", err)
 	}
-	return foldResult{State: b, Sources: sources, LastContributor: last, CreatedBy: createdBy, Found: true, ProviderSource: provider, Secrets: secrets, takenAway: takenAway, refs: refs}, nil
+	return foldResult{State: b, Sources: sources, LastContributor: last, CreatedBy: createdBy, Found: true, ProviderSource: provider, Secrets: secrets, StateMissing: missing, takenAway: takenAway, refs: refs}, nil
 }
 
 func withSecret(secrets map[string]SecretUse, path string, use SecretUse) map[string]SecretUse {

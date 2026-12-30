@@ -1554,6 +1554,12 @@ func planModifies(l *core.Ledger, batch map[string]*batchEntry, topoOrder []stri
 		if err != nil {
 			return nil, fmt.Errorf("resolve %s: %w", e.addr, err)
 		}
+		// Against what there is of it, everything would look like a change.
+		if missing, err := l.StateMissing(e.addr); err != nil {
+			return nil, fmt.Errorf("resolve %s: %w", e.addr, err)
+		} else if missing != "" {
+			return nil, fmt.Errorf("resolve %s: %w", e.addr, core.NoStateError(e.addr, missing))
+		}
 		for k, v := range currentAttrs(current) {
 			if _, present := e.resolvedConfig[k]; present {
 				continue
@@ -1738,7 +1744,7 @@ func resolveDroppedComputed(l *core.Ledger, v interface{}, dropped map[string]bo
 			if !found {
 				return nil, fmt.Errorf("%w: %s", ErrRefNotFound, addr)
 			}
-			return recordedAttribute(state, addr, attrPath)
+			return recordedIn(l, state, addr, attrPath)
 		}
 		out := make(map[string]interface{}, len(t))
 		for k, sub := range t {

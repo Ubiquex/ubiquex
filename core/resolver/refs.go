@@ -557,7 +557,7 @@ func resolveRef(inner map[string]interface{}, batch map[string]*batchEntry, dest
 	if !found {
 		return nil, nil, fmt.Errorf("%w: %s", ErrRefNotFound, addr)
 	}
-	decoded, err := recordedAttribute(state, addr, attrPath)
+	decoded, err := recordedIn(l, state, addr, attrPath)
 	if err != nil {
 		return nil, nil, fmt.Errorf("resolve ref %s: %w", to, err)
 	}
@@ -683,7 +683,7 @@ func resolveCross(inner map[string]interface{}, from string, l *core.Ledger, sco
 			return nil, nil, fmt.Errorf("resolve cross-stack ref %s: %w", to, err)
 		}
 	}
-	decoded, err := recordedAttribute(state, addr, attrPath)
+	decoded, err := recordedIn(neighbor, state, addr, attrPath)
 	if err != nil {
 		return nil, nil, fmt.Errorf("resolve cross-stack ref %s: %w", to, err)
 	}
@@ -753,4 +753,17 @@ func parseCross(inner map[string]interface{}, l *core.Ledger) (*crossTarget, err
 		return nil, fmt.Errorf("$cross to %s: %w", to, err)
 	}
 	return &crossTarget{to: to, stack: stackName, addr: addr, attrPath: attrPath, ref: ref, name: name}, nil
+}
+
+// recordedIn is recordedAttribute of what l has of addr. It says so if what l has
+// is not all of it.
+func recordedIn(l *core.Ledger, state json.RawMessage, addr core.Address, attrPath string) (interface{}, error) {
+	v, err := recordedAttribute(state, addr, attrPath)
+	if err == nil {
+		return v, nil
+	}
+	if why, missingErr := l.StateMissing(addr); missingErr == nil && why != "" {
+		return nil, core.NoStateError(addr, why)
+	}
+	return nil, err
 }

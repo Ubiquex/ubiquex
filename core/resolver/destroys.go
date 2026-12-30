@@ -196,6 +196,10 @@ func resolveDestroys(
 		if ferr != nil {
 			return nil, nil, fmt.Errorf("resolve destroy %s: %w", addr, ferr)
 		}
+		missing, ferr := l.StateMissing(addr)
+		if ferr != nil {
+			return nil, nil, fmt.Errorf("resolve destroy %s: %w", addr, ferr)
+		}
 		prov, perr := InferProvider(providers, addr.Type, nil) // no per-entry hint for destroys -- ubiquex-knowledge/docs/engine/schema.md's own amendment
 		if perr != nil {
 			return nil, nil, perr
@@ -213,11 +217,12 @@ func resolveDestroys(
 			return nil, nil, fmt.Errorf("resolve destroy %s: %w", addr, serr)
 		}
 		entries = append(entries, core.DestroyEntry{
-			Address:   addr,
-			State:     state,
-			DependsOn: dependsOn[key],
-			Provider:  prov.Ref(),
-			Sources:   sources,
+			Address:      addr,
+			State:        state,
+			StateMissing: missing,
+			DependsOn:    dependsOn[key],
+			Provider:     prov.Ref(),
+			Sources:      sources,
 		})
 
 		observedHash, herr := core.ObservedHash(state)

@@ -187,6 +187,18 @@ func (r *restorer) workOut(addr core.Address) (*old, *ResourceIntent, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	if why, err := r.l.StateMissingAt(r.head, addr); err != nil {
+		return nil, nil, err
+	} else if why != "" {
+		return nil, nil, fmt.Errorf("%w at %s: it was created, and what the provider answered couldn't be recorded: %s. So what to put back is not known. Restore to a proposal after the one that recorded it", core.ErrStateMissing, r.head, why)
+	}
+	if live {
+		if why, err := r.l.StateMissing(addr); err != nil {
+			return nil, nil, err
+		} else if why != "" {
+			return nil, nil, core.NoStateError(addr, why)
+		}
+	}
 	provider, err := InferProvider(r.providers, addr.Type, nil)
 	if err != nil {
 		return nil, nil, err

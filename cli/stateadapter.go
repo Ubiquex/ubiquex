@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -160,6 +161,9 @@ func (a stateReaderAdapter) ReadResource(ctx context.Context, resourceSchema any
 // error (a dropped connection, a context deadline, ...) is returned as-is,
 // since core/executor already treats "anything that isn't a TerminalError"
 // as retryable.
+//
+// A state that can't be recorded is an executor.UnrecordedError, with what the
+// resource is found by beside it.
 func (a stateReaderAdapter) ApplyResourceChange(ctx context.Context, resourceSchema any, typeName string, priorState, plannedState json.RawMessage, plannedPrivate []byte) (json.RawMessage, json.RawMessage, error) {
 	rs, ok := resourceSchema.(*provider.Schema)
 	if !ok {
@@ -176,24 +180,25 @@ func (a stateReaderAdapter) ApplyResourceChange(ctx context.Context, resourceSch
 	}
 	result, err := a.p.ApplyResourceChange(ctx, rs, typeName, prior, planned, planned, plannedPrivate)
 	if err != nil {
+		var answer *provider.AnswerError
+		if errors.As(err, &answer) {
+			return nil, a.foundBy(ctx, typeName, rs, answer.Read, plannedState), &executor.UnrecordedError{Err: a.secrets.Clean(answer)}
+		}
 		err = a.secrets.Clean(err)
 		return nil, nil, applyError(err)
 	}
-	if len(result) == 0 {
-		return result, nil, nil
+	if isNull(result) {
+		if isNull(plannedState) {
+			return result, nil, nil
+		}
+		return nil, a.foundBy(ctx, typeName, rs, nil, plannedState), &executor.UnrecordedError{Err: errors.New("the provider gave no state back")}
 	}
 	a.learn(typeName, rs, result)
-	redacted, err := provider.Redact(a.source, typeName, rs.Block, a.salt, result)
+	redacted, err := a.hidden(ctx, typeName, rs, result, plannedState)
 	if err != nil {
-		return nil, nil, a.secrets.Clean(err)
-	}
-	if redacted, err = a.secrets.Hide(a.salt, redacted, plannedState); err != nil {
-		return nil, nil, a.secrets.Clean(err)
-	}
-	// The change may use none of the stack's secrets, and the provider can
-	// return one all the same.
-	if redacted, err = a.stack.hide(ctx, a.salt, redacted, plannedState); err != nil {
-		return nil, nil, a.secrets.Clean(err)
+		var read map[string]json.RawMessage
+		_ = json.Unmarshal(result, &read) // without it, what was planned is left to find it by
+		return nil, a.foundBy(ctx, typeName, rs, read, plannedState), &executor.UnrecordedError{Err: a.secrets.Clean(err)}
 	}
 	// UBI-63 session 2: this is the one place a concrete schema is
 	// actually in scope for a fresh create's own ApplyResourceChange
@@ -223,9 +228,73 @@ func (a stateReaderAdapter) ApplyResourceChange(ctx context.Context, resourceSch
 	// verbatim rather than re-derived. Absent falls through unchanged,
 	// which is every registry provider and every snapshot published
 	// before identity.json existed.
+	return redacted, a.lookupIn(typeName, rs, redacted), nil
+}
+
+// hidden is state, what a provider returned, without a sensitive value in it. sent
+// is what it was sent.
+func (a stateReaderAdapter) hidden(ctx context.Context, typeName string, rs *provider.Schema, state, sent json.RawMessage) (json.RawMessage, error) {
+	redacted, err := provider.Redact(a.source, typeName, rs.Block, a.salt, state)
+	if err != nil {
+		return nil, err
+	}
+	if redacted, err = a.secrets.Hide(a.salt, redacted, sent); err != nil {
+		return nil, err
+	}
+	// The change may use none of the stack's secrets, and the provider can
+	// return one all the same.
+	return a.stack.hide(ctx, a.salt, redacted, sent)
+}
+
+// foundBy is the lookup of a resource whose state can't be recorded. It is from
+// the attributes that could be read, and else from what was planned, which was
+// approved. An attribute whose secrets can't be looked for is in neither.
+func (a stateReaderAdapter) foundBy(ctx context.Context, typeName string, rs *provider.Schema, read map[string]json.RawMessage, planned json.RawMessage) json.RawMessage {
+	names := append([]string{"id"}, a.identity[typeName]...)
+	for _, attr := range rs.Block.Attributes {
+		if attr.Required {
+			names = append(names, attr.Name)
+		}
+	}
+	known := map[string]json.RawMessage{}
+	if raw, err := json.Marshal(read); err == nil && len(read) > 0 {
+		a.learn(typeName, rs, raw)
+	}
+	var was map[string]json.RawMessage
+	_ = json.Unmarshal(planned, &was) // it has none for a destroy
+	for _, name := range names {
+		if raw, ok := read[name]; ok {
+			one, err := json.Marshal(map[string]json.RawMessage{name: raw})
+			if err == nil {
+				one, err = a.hidden(ctx, typeName, rs, one, planned)
+			}
+			var hidden map[string]json.RawMessage
+			if err == nil && json.Unmarshal(one, &hidden) == nil && hidden[name] != nil {
+				known[name] = hidden[name]
+				continue
+			}
+		}
+		if raw := bytes.TrimSpace(was[name]); len(raw) > 0 && raw[0] != '{' && raw[0] != '[' { // no reference to a secret
+			known[name] = json.RawMessage(raw)
+		}
+	}
+	state, err := json.Marshal(known)
+	if err != nil {
+		return nil
+	}
+	return a.lookupIn(typeName, rs, state)
+}
+
+func isNull(raw json.RawMessage) bool {
+	raw = bytes.TrimSpace(raw)
+	return len(raw) == 0 || string(raw) == "null"
+}
+
+// lookupIn is what the resource with state is found by.
+func (a stateReaderAdapter) lookupIn(typeName string, rs *provider.Schema, state json.RawMessage) json.RawMessage {
 	if ident := a.identity[typeName]; len(ident) > 0 {
-		if lookup := core.DeriveLookupFromResult(redacted, ident); len(lookup) > 0 {
-			return redacted, lookup, nil
+		if lookup := core.DeriveLookupFromResult(state, ident); len(lookup) > 0 {
+			return lookup
 		}
 		// Declared identity that produced nothing means the observed
 		// result did not carry the attributes the provider named. Falling
@@ -239,8 +308,7 @@ func (a stateReaderAdapter) ApplyResourceChange(ctx context.Context, resourceSch
 			requiredAttrs = append(requiredAttrs, attr.Name)
 		}
 	}
-	lookup := core.DeriveLookupFromResult(redacted, requiredAttrs)
-	return redacted, lookup, nil
+	return core.DeriveLookupFromResult(state, requiredAttrs)
 }
 
 // CheckApply satisfies executor.Applier (UBI-350): what ApplyResourceChange

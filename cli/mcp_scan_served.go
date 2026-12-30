@@ -58,7 +58,12 @@ type scanServedResource struct {
 	Attribution *scanAttribution   `json:"attribution,omitempty"` // drifted: who, best effort
 	State       json.RawMessage    `json:"state,omitempty"`       // unmanaged: the live state
 	NotKnown    []string           `json:"not_known,omitempty"`   // clean, drifted: what the status says nothing about
-	unsalted    []string           // those of NotKnown that only the ledger's missing salt keeps from being compared
+
+	// StateMissing is set for a drifted one of which the ledger never had the
+	// state, and says why (core.Ledger.StateMissing).
+	StateMissing string `json:"state_missing,omitempty"`
+
+	unsalted []string // those of NotKnown that only the ledger's missing salt keeps from being compared
 
 	// ManagedAs is set for what comes back unmanaged, a destroyed address
 	// or a lookup from the call: the stack's live resources of the same
@@ -100,6 +105,8 @@ const scanToolDescription = "Compare a served stack with live infrastructure. Wi
 	"(the provider failed, the scan ran out of time, or the ledger recorded no lookup). " +
 	"clean covers only what the provider returned. not_known names the sensitive attributes that the ledger holds and the provider returned no value for: nothing says whether one of those changed, so say so when you report clean. " +
 	"A read of a live resource sends the provider the recorded state, without its sensitive values, and an ordinary attribute that the provider does not return can come back just as it was sent. A change to one of those is not seen, and nothing here tells which they are. " +
+	"state_missing, on a drifted one, says why the ledger never had its state: ubx created it, and what the provider answered then couldn't be recorded. diff is all that is there now, and nobody has to have changed anything, so nothing is looked up about who did. " +
+	"Reconcile it with keep, which records the state; undo is refused. " +
 	"attribution.result is found (with events: who, what and when, from the provider's audit log), nothing_found (that log was read and holds nothing about the resource), " +
 	"not_read (it could not be read, and detail says why), or no_audit_log (ubx has none to read for this provider, so nothing was looked up). " +
 	"Only nothing_found means that a log was read and came back empty: do not say so for not_read or no_audit_log. " +
@@ -307,7 +314,7 @@ func (s *stackScan) run(ctx context.Context, targets []scanTarget, out *scanServ
 			r.Status, r.Reason = scanUnreadable, fmt.Sprintf("not read: the scan reached its %s limit. %s", s.limit, s.tooLate)
 		case err != nil:
 			r.Status, r.Reason = scanUnreadable, err.Error()
-		case r.Status == scanDrifted && s.attribute:
+		case r.Status == scanDrifted && s.attribute && r.StateMissing == "":
 			i, target := len(out.Resources), target
 			attribute = append(attribute, func() {
 				out.Resources[i].Attribution = driftAttribution(limited, s.ledger, target.addr, res.Observed, prov, s.cfg)
@@ -390,7 +397,7 @@ func readTarget(ctx context.Context, ledger *core.Ledger, readers *stackReaders,
 		return nil, nil, err
 	}
 
-	r.NotKnown = res.NotKnown
+	r.NotKnown, r.StateMissing = res.NotKnown, res.StateMissing
 	switch {
 	case !target.live:
 		r.Status, r.State = scanUnmanaged, res.Observed
@@ -407,7 +414,7 @@ func readTarget(ctx context.Context, ledger *core.Ledger, readers *stackReaders,
 			r.NotKnown = slices.Sorted(slices.Values(slices.Concat(r.NotKnown, r.unsalted)))
 		}
 		r.Status = scanDrifted
-		if len(r.Diff) == 0 {
+		if len(r.Diff) == 0 && r.StateMissing == "" {
 			r.Status = scanClean
 		}
 	}
@@ -453,11 +460,10 @@ func (r *stackReaders) driftDiff(prov *stackProvider, res *core.ScanResult) ([]s
 	if err != nil {
 		return nil, err
 	}
-	before, after, err := core.DiffAttributes(recorded, res.Observed)
+	before, after, err := res.Diff(recorded)
 	if err != nil {
 		return nil, err
 	}
-	before, after = core.FilterNormalizationNoise(before, after, res.ResourceSchema)
 	var diff []scanServedChange
 	for _, path := range sortedAttributePaths(before, after) {
 		diff = append(diff, scanServedChange{Path: path, Before: before[path], After: after[path]})

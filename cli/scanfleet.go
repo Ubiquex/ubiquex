@@ -167,7 +167,7 @@ func generateProposeSaveAndRender(ctx context.Context, out io.Writer, st *styler
 			adoptProposal = p
 		}
 	}
-	if adoptProposal != nil && !noAttribution {
+	if adoptProposal != nil && !noAttribution && res.StateMissing == "" {
 		attributeDrift(ctx, ledger, addr, res, adoptProposal, providerConfig, source, k8sAudit)
 	}
 
@@ -180,6 +180,9 @@ func generateProposeSaveAndRender(ctx context.Context, out io.Writer, st *styler
 		header = st.Green("New resource found")
 	}
 	fmt.Fprintf(out, "%s  %s\n\n", header, addr)
+	if res.StateMissing != "" {
+		fmt.Fprintf(out, "%s\n\n", neverRecorded(addr, res.StateMissing))
+	}
 
 	hashes := make([]string, 0, len(proposals))
 	needsConfirm := false

@@ -342,12 +342,15 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 					adoptProposal = p
 				}
 			}
-			if adoptProposal != nil && !noAttribution {
+			if adoptProposal != nil && !noAttribution && res.StateMissing == "" {
 				attributeDrift(ctx, ledger, addr, res, adoptProposal, prov.Config, declaredSource(cfg, prov.Source), cfg.K8sAudit)
 			}
 			kindLabel := "new"
 			if res.Outcome == core.ScanDrifted {
 				kindLabel = "drifted"
+			}
+			if res.StateMissing != "" && !jsonOut {
+				fmt.Fprintln(out2, neverRecorded(addr, res.StateMissing))
 			}
 
 			if jsonOut {
@@ -368,6 +371,7 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 					Outcome:      kindLabel,
 					ObservedHash: res.ObservedHash,
 					NotKnown:     res.NotKnown,
+					StateMissing: res.StateMissing,
 					Proposals:    proposals,
 				}
 				if err := writeJSON(out2, payload); err != nil {
@@ -455,7 +459,7 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 // cannotRevert reports whether err says that the resource can only be adopted
 // as it is, so that asking for both proposals gives that one.
 func cannotRevert(err error) bool {
-	return errors.Is(err, core.ErrNoSecretToUndo) || errors.Is(err, core.ErrOnlyProviderSets)
+	return errors.Is(err, core.ErrNoSecretToUndo) || errors.Is(err, core.ErrOnlyProviderSets) || errors.Is(err, core.ErrStateMissing)
 }
 
 // scanJSON is `ubx scan --json`'s single-resource payload (UBI-20
@@ -470,7 +474,13 @@ type scanJSON struct {
 	Outcome      string           `json:"outcome"` // "new" | "drifted" | "unchanged"
 	ObservedHash string           `json:"observed_hash"`
 	Proposals    []*core.Proposal `json:"proposals,omitempty"`
-	NotKnown     []string         `json:"not_known,omitempty"` // sensitive attributes that Outcome says nothing about
+	NotKnown     []string         `json:"not_known,omitempty"`     // sensitive attributes that Outcome says nothing about
+	StateMissing string           `json:"state_missing,omitempty"` // core.ScanResult.StateMissing
+}
+
+// neverRecorded says why a scan calls addr drifted when nobody changed it.
+func neverRecorded(addr core.Address, why string) string {
+	return fmt.Sprintf("%s: the ledger never had its state, so nobody has to have changed it. What the provider answered when ubx created it couldn't be recorded: %s", addr, why)
 }
 
 // renderScanCard prints one generated proposal's own card entry --

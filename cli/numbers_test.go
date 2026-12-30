@@ -93,7 +93,7 @@ func TestPlanTool_NumbersThereAndBack(t *testing.T) {
 				t.Fatalf("%+v", out)
 			}
 
-			want := numbersIn(t, `{"id":"gauge-b","name":"b","reading":1.5,"pin":null,`+gaugeConfig+`}`)
+			want := numbersIn(t, `{"id":"gauge-b","name":"b","reading":1.5,"pin":null,"token":null,`+gaugeConfig+`}`)
 			if got := stateOf(t, h, gaugeAddr); !reflect.DeepEqual(got, want) {
 				t.Errorf("the state has\n%v, not\n%v", got, want)
 			}
@@ -337,7 +337,7 @@ func TestPlan_NumbersOfAProgram(t *testing.T) {
 			if err != nil || !found {
 				t.Fatal(found, err)
 			}
-			want := numbersIn(t, fmt.Sprintf(`{"id":"gauge-b","name":"b","reading":1.5,"pin":null,"open":null,"level":0.5,"low":-2.25,"tiny":1.5e-9,"huge":%s,"steps":[0.1,5]}`, huge))
+			want := numbersIn(t, fmt.Sprintf(`{"id":"gauge-b","name":"b","reading":1.5,"pin":null,"token":null,"open":null,"level":0.5,"low":-2.25,"tiny":1.5e-9,"huge":%s,"steps":[0.1,5]}`, huge))
 			if got := numbersIn(t, string(state)); !reflect.DeepEqual(got, want) {
 				t.Errorf("the state has\n%v, not\n%v", got, want)
 			}

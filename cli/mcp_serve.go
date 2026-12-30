@@ -455,6 +455,8 @@ type stateJSON struct {
 	Address  string            `json:"address,omitempty"`
 	Provider *core.ProviderRef `json:"provider,omitempty"`
 	State    json.RawMessage   `json:"state,omitempty"`
+	// StateMissing is why State is not all of it (core.Ledger.StateMissing).
+	StateMissing string `json:"state_missing,omitempty"`
 	// Settings are the stack's, unless an address is asked for or the ledger has
 	// none.
 	Settings *settingsJSON `json:"settings,omitempty"`
@@ -471,7 +473,7 @@ func registerStateTool(server *mcp.Server, served *servedStacks) {
 			"One of ubx's own has the name that the stack gives it as its source, and schema says where its schema is from. " +
 			"It can be another version than the one in the stack's settings now, which is what schema answers from. An adopted resource has none until a change to it is approved. summary.proposals_total counts every proposal the stack has recorded, so a stack with no live " +
 			"resources can still have a history: if it has proposals and no resources, call history to see what happened. Reads the ledger only; it never contacts a provider, so it cannot say whether live " +
-			"infrastructure still matches. For that, call scan. The state is what ubx last recorded. An attribute that the provider does not return is there as ubx sent it, and nothing has checked it since. " +
+			"infrastructure still matches. For that, call scan. The state is what ubx last recorded. state_missing beside it says why it is no more than what the resource is found by, and the secrets it was given: ubx created it, and what the provider answered couldn't be recorded. An attribute that the provider does not return is there as ubx sent it, and nothing has checked it since. " +
 			"A sensitive value is returned as a fingerprint. That includes one that the ledger holds in the clear, because somebody typed it into a plan file, or the provider's schema did not call the attribute sensitive then, once a scan or plan of this stack has found it; until then it is returned as stored.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in stateToolInput) (*mcp.CallToolResult, any, error) {
 		st, err := served.get(ctx, in.Stack)
@@ -514,6 +516,9 @@ func registerStateTool(server *mcp.Server, served *servedStacks) {
 			if e.Address == addr {
 				out.Provider = e.Provider
 			}
+		}
+		if out.StateMissing, err = ledger.StateMissing(addr); err != nil {
+			return nil, nil, err
 		}
 		out.Address = addr.String()
 		out.State = folded

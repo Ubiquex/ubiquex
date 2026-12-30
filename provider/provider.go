@@ -68,6 +68,9 @@ type Provider interface {
 	// RPC-level failure — which core/executor's caller (see
 	// cli/stateadapter.go) uses to classify "terminal" (ubiquex-knowledge/docs/engine/executor.md's
 	// error taxonomy) rather than blindly retrying.
+	//
+	// An *AnswerError means that the provider made the change, and answered with
+	// a state that can't be read.
 	ApplyResourceChange(ctx context.Context, resourceSchema *Schema, typeName string, priorState, plannedState, config json.RawMessage, plannedPrivate []byte) (json.RawMessage, error)
 
 	// PlanResourceChange asks the provider to compute a real plan moving a
@@ -288,7 +291,7 @@ func (p *v6Provider) ApplyResourceChange(ctx context.Context, resourceSchema *Sc
 	if err := diagnosticErrorV6(resp.Diagnostics); err != nil {
 		return nil, err
 	}
-	return decodeDynamicValue(resourceSchema.Block, resp.NewState.GetMsgpack(), resp.NewState.GetJson())
+	return decodeAnswer(resourceSchema.Block, resp.NewState.GetMsgpack(), resp.NewState.GetJson())
 }
 
 func (p *v6Provider) PlanResourceChange(ctx context.Context, resourceSchema *Schema, typeName string, priorState, proposedNewState json.RawMessage) (json.RawMessage, []byte, error) {
@@ -415,7 +418,7 @@ func (p *v5Provider) ApplyResourceChange(ctx context.Context, resourceSchema *Sc
 	if err := diagnosticErrorV5(resp.Diagnostics); err != nil {
 		return nil, err
 	}
-	return decodeDynamicValue(resourceSchema.Block, resp.NewState.GetMsgpack(), resp.NewState.GetJson())
+	return decodeAnswer(resourceSchema.Block, resp.NewState.GetMsgpack(), resp.NewState.GetJson())
 }
 
 func (p *v5Provider) PlanResourceChange(ctx context.Context, resourceSchema *Schema, typeName string, priorState, proposedNewState json.RawMessage) (json.RawMessage, []byte, error) {
