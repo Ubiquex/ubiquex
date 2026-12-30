@@ -223,7 +223,7 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan %s: %w", addr, err)}
 			}
 
-			readers, err := newStackReaders(cfg, salt, newStackSecrets(cfg, envSecrets{}))
+			readers, err := newStackReaders(cfg, salt, newStackSecrets(cfg, envSecrets{}), nil)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan %s: %w", addr, err)}
 			}

@@ -43,11 +43,11 @@ type stackProvider struct {
 	RecordedVersion string
 }
 
-func newStackReaders(cfg *Config, salt []byte, secrets *stackSecrets) (*stackReaders, error) {
+func newStackReaders(cfg *Config, salt []byte, secrets *stackSecrets, kept *schemaCache) (*stackReaders, error) {
 	if err := cfg.checkHasProvider(); err != nil {
 		return nil, err
 	}
-	pool, err := newProviderPool(salt, secrets, cfg)
+	pool, err := newProviderPool(salt, secrets, cfg, kept)
 	if err != nil {
 		return nil, err
 	}

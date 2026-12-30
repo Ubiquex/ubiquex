@@ -1,8 +1,11 @@
 package provider
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 )
@@ -55,4 +58,47 @@ func ReadSnapshotIdentity(schemaDir string) (map[string][]string, error) {
 		return nil, fmt.Errorf("parse %s in %s: %w", identityFilename, schemaDir, err)
 	}
 	return out, nil
+}
+
+// SnapshotDigest is the SHA-256 of what is in the snapshot directory schemaDir:
+// every file's path and content, with symlinks followed.
+// AcquireSchemaResult.SHA256 is that of a download, and there is none for a
+// snapshot from the cache or a mirror.
+func SnapshotDigest(schemaDir string) (string, error) {
+	h := sha256.New()
+	if err := digestDir(h, schemaDir, ""); err != nil {
+		return "", fmt.Errorf("digest of the snapshot in %s: %w", schemaDir, err)
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func digestDir(h io.Writer, dir, in string) error {
+	entries, err := os.ReadDir(dir) // sorted by name
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		path, name := filepath.Join(dir, e.Name()), filepath.Join(in, e.Name())
+		info, err := os.Stat(path)
+		if err != nil {
+			return err
+		}
+		if info.IsDir() {
+			if err := digestDir(h, path, name); err != nil {
+				return err
+			}
+			continue
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(h, "%q %d\n", name, info.Size())
+		_, err = io.Copy(h, f)
+		f.Close()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }

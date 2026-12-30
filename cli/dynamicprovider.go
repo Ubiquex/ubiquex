@@ -17,6 +17,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -461,6 +462,20 @@ func acquireSchemaResult(ctx context.Context, name, src, version string) (*provi
 // resolve/ubx plan path) share this one function so binary resolution
 // can never drift between them.
 func acquirePinnedSchemaAndBinary(ctx context.Context, name string, params map[string]any) (*pinnedProvider, error) {
+	snapshot, err := acquirePinnedSnapshot(ctx, name, params)
+	if err != nil {
+		return nil, err
+	}
+	return snapshot.withBinary(ctx)
+}
+
+// pinnedSnapshot is the snapshot that one of ubx's own providers is started with.
+type pinnedSnapshot struct {
+	schemaKey // without the digest, see makeDigest
+	dir       string
+}
+
+func acquirePinnedSnapshot(ctx context.Context, name string, params map[string]any) (*pinnedSnapshot, error) {
 	src, version, pinned, err := pinnedSchemaFields(params)
 	if err != nil {
 		return nil, fmt.Errorf("provider %s: %w", name, err)
@@ -468,18 +483,27 @@ func acquirePinnedSchemaAndBinary(ctx context.Context, name string, params map[s
 	if !pinned {
 		return nil, fmt.Errorf("provider %s must be pinned: it needs a source and a version", name)
 	}
-
 	schemaResult, err := acquireSchemaResult(ctx, name, src, version)
 	if err != nil {
 		return nil, err
 	}
+	return &pinnedSnapshot{schemaKey{name: name, source: src, version: version}, schemaResult.Path}, nil
+}
+
+func (s *pinnedSnapshot) makeDigest() (string, error) { return provider.SnapshotDigest(s.dir) }
+
+// withBinary is what the provider is started with: s, and the program that it
+// needs.
+func (s *pinnedSnapshot) withBinary(ctx context.Context) (*pinnedProvider, error) {
+	name := s.name
 	p := &pinnedProvider{
-		env:         []string{"UBX_DYNAMIC_PROVIDER_NAME=" + name, "UBX_SNAPSHOT_PATH=" + schemaResult.Path},
-		snapshotDir: schemaResult.Path,
+		env:         []string{"UBX_DYNAMIC_PROVIDER_NAME=" + name, "UBX_SNAPSHOT_PATH=" + s.dir},
+		snapshotDir: s.dir,
 		program:     core.ProviderProgram{Program: "ubx-provider-dynamic"},
 	}
 
 	if repo := os.Getenv("UBX_PROVIDER_DYNAMIC_REPO"); repo != "" {
+		var err error
 		if p.binPath, err = resolveAmbientDynamicProviderBinary(); err != nil {
 			return nil, err
 		}
@@ -487,7 +511,7 @@ func acquirePinnedSchemaAndBinary(ctx context.Context, name string, params map[s
 		return p, nil
 	}
 
-	binFloor, err := provider.ResolveDynamicProviderBinaryVersion(schemaResult.Path)
+	binFloor, err := provider.ResolveDynamicProviderBinaryVersion(s.dir)
 	if err != nil {
 		return nil, fmt.Errorf("resolve ubx-provider-dynamic version for %q: %w", name, err)
 	}
@@ -670,13 +694,25 @@ func resolveAmbientDynamicProviderBinary() (string, error) {
 // real launch/fetch/observability-note mechanics with
 // dynamicProviderSchema (schema-fetch-then-close, the identical real
 // shape resolve's own thirdparty branch already has for a real
-// Terraform-registry provider).
-func loadDynamicProviderSchema(ctx context.Context, name string, params map[string]any, secrets *stackSecrets) (*provider.Schemas, error) {
-	pinned, err := acquirePinnedSchemaAndBinary(ctx, name, params)
+// Terraform-registry provider). If kept has the snapshot's schema, no
+// program is looked for or started.
+func loadDynamicProviderSchema(ctx context.Context, name string, params map[string]any, secrets *stackSecrets, kept *schemaCache) (*provider.Schemas, error) {
+	snapshot, err := acquirePinnedSnapshot(ctx, name, params)
 	if err != nil {
 		return nil, err
 	}
-	return launchAndFetchSchema(ctx, pinned.binPath, name, "", pinned.env, secrets)
+	return kept.get(ctx, snapshot.schemaKey, snapshot.makeDigest, "", func(ctx context.Context) (*provider.Schemas, string, error) {
+		pinned, err := snapshot.withBinary(ctx)
+		if err != nil {
+			return nil, "", err
+		}
+		program, err := fileMark(pinned.binPath)
+		if err != nil {
+			return nil, "", err
+		}
+		schemas, err := launchAndFetchSchema(ctx, pinned.binPath, name, "", pinned.env, secrets)
+		return schemas, program, err
+	})
 }
 
 // dynamicProviderSignals runs the SAME ubx-provider-dynamic binary a
@@ -774,7 +810,7 @@ func dynamicProviderNamespaces(ctx context.Context, binPath, name string, params
 // threaded through every real command this touches, `ubx sdk gen`'s own
 // only current caller) -- extending that flag to ubx resolve/ubx ship/
 // etc. is real, separate, not-yet-done work.
-func newDynamicProviderLaunchFunc(salt []byte, secrets *stackSecrets, dynamic map[string]map[string]any) launchFunc {
+func newDynamicProviderLaunchFunc(salt []byte, secrets *stackSecrets, dynamic map[string]map[string]any, kept *schemaCache) launchFunc {
 	return func(ctx context.Context, key, _ string) (executor.Applier, io.Closer, error) {
 		params, ok := dynamic[key]
 		if !ok {
@@ -787,7 +823,11 @@ func newDynamicProviderLaunchFunc(salt []byte, secrets *stackSecrets, dynamic ma
 		// checkout dependency, and no workDir at all (a pinned launch
 		// is fully self-sufficient via UBX_SNAPSHOT_PATH, per
 		// acquirePinnedSchemaAndBinary's own doc comment).
-		pinned, err := acquirePinnedSchemaAndBinary(ctx, key, params)
+		snapshot, err := acquirePinnedSnapshot(ctx, key, params)
+		if err != nil {
+			return nil, nil, err
+		}
+		pinned, err := snapshot.withBinary(ctx)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -815,7 +855,17 @@ func newDynamicProviderLaunchFunc(salt []byte, secrets *stackSecrets, dynamic ma
 		if err != nil {
 			return nil, nil, fmt.Errorf("launch ubx-provider-dynamic for %q: %w", key, err)
 		}
-		return newApplierWithIdentity(client.Provider, salt, "ubiquex/dynamic/"+key, secrets, identity, &pinned.program), client, nil
+		program, err := fileMark(pinned.binPath)
+		if err != nil {
+			return nil, nil, errors.Join(err, client.Close())
+		}
+		prov := &askedOnce{Provider: client.Provider, read: func(ctx context.Context) (*provider.Schemas, error) {
+			return kept.get(ctx, snapshot.schemaKey, snapshot.makeDigest, program, func(ctx context.Context) (*provider.Schemas, string, error) {
+				schemas, err := client.Provider.Schema(ctx)
+				return schemas, program, err
+			})
+		}}
+		return newApplierWithIdentity(prov, salt, "ubiquex/dynamic/"+key, secrets, identity, &pinned.program), client, nil
 	}
 }
 

@@ -178,7 +178,7 @@ func TestMCPSettings_ApprovedWhileTheServerRuns(t *testing.T) {
 	if got := h.versions(t); got != "acme/widgets 1.5.0, vault 1.4.0" {
 		t.Errorf("schema answers from %s", got)
 	}
-	if got := s.started(t); got != "vault/1.4.0 widgets/1.5.0" {
+	if got := s.started(t); got != "widgets/1.5.0" { // and not the one that is as it was
 		t.Errorf("schema started %s", got)
 	}
 	h.applied(t, widgetAs("modify", "a", "test"))
@@ -379,6 +379,7 @@ func TestMCPSettings_ApprovedDuringACall(t *testing.T) {
 
 	before := snapshot(t, filepath.Join(s.root, ".ubx", "plans"))
 	modify := planArgs("payments", change("a change", widgetAs("modify", "a", "test")))
+	h.served.schemas = newSchemaCache() // so that the plan has to wait for a provider
 	res := s.during(t, h, region("three"), "plan", modify)
 	if !res.IsError || !strings.Contains(toolTextContent(t, res), errSettingsChanged.Error()) {
 		t.Errorf("a plan was made: %s", toolTextContent(t, res))

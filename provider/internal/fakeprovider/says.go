@@ -26,6 +26,8 @@ import (
 //	                       "returned" is a tag in what an apply returns.
 //	FAKEPROVIDER_SAYS_VAR  the variable whose value it repeats
 //	FAKEPROVIDER_RUNS      a file that gets a line for each process
+//	FAKEPROVIDER_ASKED     a file that gets a line for each time that the schema
+//	                       is asked for
 func says(when string) (string, bool) {
 	if os.Getenv("FAKEPROVIDER_SAYS") != when {
 		return "", false
@@ -35,17 +37,7 @@ func says(when string) (string, bool) {
 
 // sayAndExit is for before there is a server.
 func sayAndExit() {
-	if path := os.Getenv("FAKEPROVIDER_RUNS"); path != "" {
-		f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-		if err == nil {
-			_, err = fmt.Fprintln(f, strings.Join(os.Args[1:], " "))
-			f.Close()
-		}
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "fakeprovider:", err)
-			os.Exit(1)
-		}
-	}
+	line("FAKEPROVIDER_RUNS", strings.Join(os.Args[1:], " "))
 	dump := len(os.Args) > 1 && strings.HasPrefix(os.Args[1], "--dump-")
 	text, ok := says("start")
 	if !ok && dump {
@@ -64,6 +56,23 @@ func sayAndExit() {
 	}
 }
 
+// line adds text to the file that the variable env names, if it does.
+func line(env, text string) {
+	path := os.Getenv(env)
+	if path == "" {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err == nil {
+		_, err = fmt.Fprintln(f, text)
+		f.Close()
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "fakeprovider:", err)
+		os.Exit(1)
+	}
+}
+
 func sayInCall(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 	method := info.FullMethod[strings.LastIndex(info.FullMethod, "/")+1:]
 	call := map[string]string{
@@ -71,6 +80,9 @@ func sayInCall(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler
 		"ConfigureProvider": "configure", "Configure": "configure",
 		"ReadResource": "read", "PlanResourceChange": "plan", "ApplyResourceChange": "apply",
 	}[method]
+	if call == "schema" {
+		line("FAKEPROVIDER_ASKED", call)
+	}
 	if text, ok := says(call); ok {
 		fmt.Fprintln(os.Stderr, "log:", text)
 		return nil, errors.New(text)

@@ -115,7 +115,7 @@ func (l scanLook) report(ctx context.Context, ledger *core.Ledger) (report *scan
 	if err != nil {
 		return nil, false, err
 	}
-	readers, err := newStackReaders(l.cfg, salt, newStackSecrets(l.cfg, envSecrets{}))
+	readers, err := newStackReaders(l.cfg, salt, newStackSecrets(l.cfg, envSecrets{}), nil)
 	if err != nil {
 		return nil, false, err
 	}

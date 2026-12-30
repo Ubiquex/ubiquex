@@ -161,7 +161,7 @@ func toolUses(s *outputStack) map[string][]used {
 		"why":     {none(obj{"stack": "payments", "subject": s.addr}), none(obj{"stack": "payments", "subject": s.revert})},
 		"history": {none(obj{"stack": "payments"})},
 		"schema":  {{tool: obj{"stack": "payments"}, remembers: true}, {tool: obj{"stack": "payments", "type": "fake_widget"}, remembers: true}},
-		"plan":    {{tool: planArgs("payments", createWidget("c"))}, {tool: reconcileArgs(s.addr, "undo")}},
+		"plan":    {{tool: planArgs("payments", createWidget("c")), remembers: true}, {tool: reconcileArgs(s.addr, "undo")}},
 		"scan":    {{tool: obj{"stack": "payments"}}, {tool: obj{"stack": "payments", "address": s.addr}}, {tool: obj{"stack": "payments", "type": "fake_widget", "name": "another", "lookup": `{"name":"another"}`}}},
 		"apply": {{tool: obj{"stack": "payments"}, before: func(t *testing.T) string {
 			return s.other.planApproved(t, change("tag it", map[string]any{"type": "fake_widget", "name": "mcp-fixture", "op": "modify",

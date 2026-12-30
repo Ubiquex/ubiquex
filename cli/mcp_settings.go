@@ -2,7 +2,6 @@ package cli
 
 import (
 	"errors"
-	"reflect"
 
 	"github.com/ubiquex/ubiquex/core"
 )
@@ -10,8 +9,7 @@ import (
 // stackInCall is a served stack with the settings that one call goes by, from
 // its beginning to its end (UBI-390). Another call can have other ones: an
 // approval of settings counts from the next call on. So nothing that comes from
-// the settings is in servedStack, except what says which it was made from
-// (providerSchemas).
+// the settings is in servedStack.
 type stackInCall struct {
 	*servedStack
 	Cfg *Config
@@ -24,14 +22,6 @@ func (st *servedStack) inCall(ledger *core.Ledger) (*stackInCall, error) {
 		return nil, err
 	}
 	return &stackInCall{servedStack: st, Cfg: cfg}, nil
-}
-
-// sameProviders reports whether what one says about the providers of a stack is
-// what other says, so that what was read from them holds for both.
-func sameProviders(one, other *Config) bool {
-	return reflect.DeepEqual(one.Providers, other.Providers) &&
-		reflect.DeepEqual(one.ThirdpartyProviders, other.ThirdpartyProviders) &&
-		reflect.DeepEqual(one.ProviderConfigs, other.ProviderConfigs)
 }
 
 // errSettingsChanged refuses a plan that was made while other settings were

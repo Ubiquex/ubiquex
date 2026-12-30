@@ -54,10 +54,6 @@ type servedStack struct {
 
 	applies applies
 
-	schemaMu  sync.Mutex
-	schemas   []stackSchema
-	schemasOf *Config // whose providers they are
-
 	// Of a new stack (mcp_new_stack.go): gotName is that a plan gave it its name,
 	// and begun that it isn't new any more.
 	gotName bool
@@ -75,6 +71,8 @@ type servedStacks struct {
 	unnamed *unnamedRoot // nil if every stack has a name
 
 	parts serverParts
+
+	schemas *schemaCache
 
 	// stopping is closed when the client has gone or the server is told to
 	// stop (serveMCP). It is nil, and so never closed, where nobody would
@@ -94,7 +92,7 @@ type servedStacks struct {
 }
 
 func newServedStacks(parts serverParts) *servedStacks {
-	return &servedStacks{byName: map[string]*servedStack{}, parts: parts, startTimer: startTimer, askVersionsFor: askVersionsFor}
+	return &servedStacks{byName: map[string]*servedStack{}, parts: parts, schemas: newSchemaCache(), startTimer: startTimer, askVersionsFor: askVersionsFor}
 }
 
 // servedPlaces is where the served set comes from (UBI-302, decided
@@ -311,24 +309,17 @@ func (st *stackInCall) providers() core.StackProviders {
 	return declaredProviders(st.Cfg)
 }
 
-// providerSchemas fetches every declared provider's schema and keeps it for as
-// long as the stack has these providers: launching a provider per call is the
-// slowest thing these tools do, and the schema of one version does not change.
-// No provider is kept. Each is stopped before the call that started it ends.
+// providerSchemas is the schema of every declared provider, from what the server
+// has kept if it is there. No provider is kept running. Each one that is started
+// for this is stopped before the call ends.
 func (st *stackInCall) providerSchemas(ctx context.Context) ([]stackSchema, error) {
 	if err := st.Cfg.checkHasProvider(); err != nil {
 		return nil, err
 	}
-	st.schemaMu.Lock()
-	defer st.schemaMu.Unlock()
-	if st.schemas != nil && sameProviders(st.schemasOf, st.Cfg) {
-		return st.schemas, nil
-	}
-	loaded, err := loadStackSchemas(ctx, st.Cfg, st.secrets())
+	loaded, err := loadStackSchemas(ctx, st.Cfg, st.secrets(), st.set.schemas)
 	if err != nil {
 		return nil, fmt.Errorf("stack %s: load provider schema: %w", st.Name, err)
 	}
-	st.schemas, st.schemasOf = loaded, st.Cfg
 	return loaded, nil
 }
 

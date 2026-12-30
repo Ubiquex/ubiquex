@@ -169,7 +169,7 @@ func reverify(ctx context.Context, ledger *core.Ledger, cfg *Config, p *core.Pro
 			if err != nil {
 				return false, err
 			}
-			if readers, err = newStackReaders(cfg, salt, newStackSecrets(cfg, envSecrets{})); err != nil {
+			if readers, err = newStackReaders(cfg, salt, newStackSecrets(cfg, envSecrets{}), nil); err != nil {
 				return false, err
 			}
 			defer readers.Close()

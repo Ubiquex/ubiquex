@@ -93,7 +93,7 @@ func TestConformance_DynamicProvider_Azure_Pinned_PopulatesCache(t *testing.T) {
 	}
 
 	start := time.Now()
-	schemas, err := loadDynamicProviderSchema(context.Background(), "azure", pinnedAzureParams, noSecrets())
+	schemas, err := loadDynamicProviderSchema(context.Background(), "azure", pinnedAzureParams, noSecrets(), nil)
 	elapsed := time.Since(start)
 	if err != nil {
 		t.Fatalf("loadDynamicProviderSchema (pinned, azure): %v", err)
@@ -164,7 +164,7 @@ func TestConformance_DynamicProvider_Azure_Pinned_ZeroNetworkOnCacheHit(t *testi
 	t.Setenv("HTTP_PROXY", "http://127.0.0.1:1")
 
 	start := time.Now()
-	schemas, err := loadDynamicProviderSchema(context.Background(), "azure", pinnedAzureParams, noSecrets())
+	schemas, err := loadDynamicProviderSchema(context.Background(), "azure", pinnedAzureParams, noSecrets(), nil)
 	elapsed := time.Since(start)
 	if err != nil {
 		t.Fatalf("loadDynamicProviderSchema (pinned, network poisoned) failed -- this means real network was attempted and blocked, not that resolution is cache-only: %v", err)

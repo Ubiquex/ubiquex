@@ -50,7 +50,7 @@ func scanDrift(ctx context.Context, ledger *core.Ledger, cfg *Config, fleet []co
 		return nil, err
 	}
 
-	readers, err := newStackReaders(cfg, salt, newStackSecrets(cfg, envSecrets{}))
+	readers, err := newStackReaders(cfg, salt, newStackSecrets(cfg, envSecrets{}), nil)
 	if err != nil {
 		return nil, err
 	}

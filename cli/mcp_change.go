@@ -722,7 +722,7 @@ func applyProposal(ctx context.Context, served *servedStack, ledger *core.Ledger
 		return nil, err
 	}
 	secrets := st.secrets()
-	pool, err := newShipPool(ctx, st.Cfg, secrets, salt)
+	pool, err := newShipPool(ctx, st.Cfg, secrets, salt, st.set.schemas)
 	if err != nil {
 		return nil, fmt.Errorf("apply: %w", err)
 	}

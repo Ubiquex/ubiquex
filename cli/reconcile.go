@@ -49,7 +49,7 @@ func readLive(ctx context.Context, l *core.Ledger, cfg *Config, secrets *stackSe
 		if err != nil {
 			return err
 		}
-		readers, err := newStackReaders(cfg, salt, secrets)
+		readers, err := newStackReaders(cfg, salt, secrets, nil)
 		if err != nil {
 			return err
 		}
