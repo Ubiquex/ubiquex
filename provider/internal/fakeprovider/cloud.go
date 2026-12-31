@@ -187,6 +187,86 @@ var cloudTypes = map[string]cloudType{
 		},
 		defaults: tree{"active": true, "events": []any{"push"}, "config": tree{"content_type": "form", "insecure_ssl": "0"}},
 	},
+	// v1 Namespace
+	"fake_namespace": {
+		block: cloudBlock(objectMeta(), either("spec", "object", either("finalizers", strs)), only("status", "object", only("phase", str))),
+		made: func(name string, n int) map[string]any {
+			m := madeMeta(name, n)
+			m["status"] = tree{"phase": "Active"}
+			return m
+		},
+		defaults: tree{"metadata": tree{"namespace": "default", "labels": tree{"kubernetes.io/metadata.name": "b"}}, "spec": tree{"finalizers": []any{"kubernetes"}}},
+	},
+	// Compute Engine's instance
+	"fake_instance": {
+		block: cloudBlock(only("id", str), only("status", str), only("fingerprint", str), needed("name", str), needed("machineType", str), either("description", str), either("labels", strMap),
+			either("disks", "list", either("boot", boolean), either("source", str), either("deviceName", str), either("mode", str), only("index", num)),
+			either("networkInterfaces", "list", either("network", str), either("networkIP", str), either("stackType", str), only("fingerprint", str),
+				either("accessConfigs", "list", either("name", str), either("type", str), only("kind", str))),
+			either("scheduling", "object", either("onHostMaintenance", str), either("automaticRestart", boolean))),
+		made: func(name string, n int) map[string]any {
+			return tree{"id": "9001", "status": "RUNNING", "fingerprint": fmt.Sprint("f", n), "disks": tree{"*": tree{"index": 0}},
+				"networkInterfaces": tree{"*": tree{"fingerprint": "nic", "accessConfigs": tree{"*": tree{"kind": "compute#accessConfig"}}}}}
+		},
+		defaults: tree{"disks.*": tree{"deviceName": "persistent-disk-0", "mode": "READ_WRITE"}, "networkInterfaces.*": tree{"networkIP": "10.0.0.2", "stackType": "IPV4_ONLY",
+			"accessConfigs.*": tree{"name": "external-nat", "type": "ONE_TO_ONE_NAT"}}, "scheduling": tree{"onHostMaintenance": "MIGRATE", "automaticRestart": true}},
+	},
+	// A bucket of Cloud Storage, and of S3
+	"fake_bucket": {
+		block: cloudBlock(only("id", str), only("metageneration", num), needed("name", str), either("location", str), either("storageClass", str), either("tags", "list", needed("key", str), needed("value", str)),
+			either("versioning", "object", either("status", str)),
+			either("encryption", "object", either("rules", "list", either("algorithm", str), either("bucketKeyEnabled", boolean)))),
+		made: func(name string, n int) map[string]any { return tree{"id": "bucket-" + name, "metageneration": n} },
+		defaults: tree{"location": "US", "storageClass": "STANDARD",
+			"encryption": tree{"rules": []any{tree{"algorithm": "AES256", "bucketKeyEnabled": false}}}},
+	},
+	// AWS::SQS::Queue
+	"fake_queue": {
+		block: cloudBlock(only("arn", str), only("url", str), needed("name", str), either("visibilityTimeout", num), either("messageRetentionPeriod", num), either("delaySeconds", num),
+			either("sqsManagedSseEnabled", boolean), either("redrivePolicy", "object", either("deadLetterTargetArn", str), either("maxReceiveCount", num))),
+		made: func(name string, n int) map[string]any {
+			return tree{"arn": "arn-" + name, "url": "https://" + name + ".example"}
+		},
+		defaults: tree{"visibilityTimeout": 30, "messageRetentionPeriod": 345600, "delaySeconds": 0, "sqsManagedSseEnabled": true},
+	},
+	// Cloudflare's DNS record
+	"fake_record": {
+		block: cloudBlock(only("id", str), only("modified_on", str), only("proxiable", boolean), only("meta", "object", only("source", str)), needed("name", str), needed("type", str), needed("content", str),
+			either("ttl", num), either("proxied", boolean), either("tags", strs), either("settings", "object", either("ipv4_only", boolean), either("ipv6_only", boolean))),
+		made: func(name string, n int) map[string]any {
+			return tree{"id": "r1", "modified_on": fmt.Sprintf("2027-01-01T00:00:%02dZ", n), "proxiable": true, "meta": tree{"source": "primary"}}
+		},
+		defaults: tree{"ttl": 1, "proxied": false, "tags": []any{}, "settings": tree{"ipv4_only": false, "ipv6_only": false}},
+	},
+	// GitHub's repository
+	"fake_repository": {
+		block: cloudBlock(only("id", num), only("updated_at", str), only("full_name", str), only("owner", "object", only("login", str), only("id", num)), needed("name", str), either("description", str), either("private", boolean),
+			either("has_issues", boolean), either("default_branch", str), either("topics", strs),
+			either("security_and_analysis", "object", either("secret_scanning", "object", either("status", str)))),
+		made: func(name string, n int) map[string]any {
+			return tree{"id": 7, "updated_at": fmt.Sprintf("2027-01-01T00:00:%02dZ", n), "full_name": "acme/" + name, "owner": tree{"login": "acme", "id": 1}}
+		},
+		defaults: tree{"private": false, "has_issues": true, "default_branch": "main", "topics": []any{}, "security_and_analysis": tree{"secret_scanning": tree{"status": "disabled"}}},
+	},
+	// Datadog's monitor
+	"fake_monitor": {
+		block: cloudBlock(only("id", num), only("modified", str), only("creator", "object", only("handle", str)), needed("name", str), needed("type", str), needed("query", str), either("message", str), either("tags", strs), either("priority", num),
+			either("options", "object", either("include_tags", boolean), either("new_host_delay", num), either("notify_audit", boolean), either("thresholds", "object", either("critical", num), either("warning", num)))),
+		made: func(name string, n int) map[string]any {
+			return tree{"id": 11, "modified": fmt.Sprintf("2027-01-01T00:00:%02dZ", n), "creator": tree{"handle": "me"}}
+		},
+		defaults: tree{"message": "", "tags": []any{}, "options": tree{"include_tags": true, "new_host_delay": 300, "notify_audit": false, "thresholds": tree{"critical": 90}}},
+	},
+	// DigitalOcean's droplet. It has no request to change one, so a test says with
+	// FAKEPROVIDER_FIXED that all of it is fixed.
+	"fake_droplet": {
+		block: cloudBlock(only("id", num), only("status", str), only("networks", "object", only("v4", "list", only("ip_address", str), only("type", str))), needed("name", str), needed("size", str), needed("image", str),
+			either("region", str), either("vpc_uuid", str), either("tags", strs), authors("user_data", str)),
+		made: func(name string, n int) map[string]any {
+			return tree{"id": 3, "status": "active", "networks": tree{"v4": []any{tree{"ip_address": "192.0.2.9", "type": "public"}}}}
+		},
+		defaults: tree{"region": "nyc3", "vpc_uuid": "0d", "tags": []any{}},
+	},
 	"fake_mixed": {
 		block: cloudBlock(only("id", str), needed("name", str), authors("note", str), either("zone", str),
 			either("options", "object", authors("note", str), either("size", num), either("on", boolean), authors("token", str), only("arn", str)),

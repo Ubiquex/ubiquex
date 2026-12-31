@@ -39,7 +39,7 @@ func settingsIn(t *testing.T, s *recordedStack) *core.StackSettings {
 	return &got.Settings.After
 }
 
-var initArgs = []string{"init", "--name", "payments", "--provider", "ubiquex/vault", "--provider", "acme/widgets@1.4.0", "--region", "eu-west-1"}
+var initArgs = []string{"init", "--name", "payments", "--provider", "ubiquex/vault", "--provider", "acme/widgets@1.4.0", "--set", "region=eu-west-1"}
 
 // TestInit_InATerminal: it shows the settings, asks, and a stack begins. No program
 // but ubx's own is downloaded or started before that, or by it.
@@ -186,8 +186,11 @@ func TestInit_Refuses(t *testing.T) {
 		"a provider without source": {[]string{"--name", "payments", "--provider", "@1.4.0"}, []string{`--provider "@1.4.0"`}},
 		"an empty version":          {[]string{"--name", "payments", "--provider", "ubiquex/vault@"}, []string{"<source>@<version>"}},
 		"a provider twice":          {[]string{"--name", "payments", "--provider", "ubiquex/vault", "--provider", "ubiquex/vault@1.4.0"}, []string{"names ubiquex/vault twice"}},
-		"a region for ubx's own":    {[]string{"--name", "payments", "--provider", "ubiquex/vault", "--region", "eu-west-1"}, []string{"--region", "none of the providers has a setting region"}},
-		"a region for two":          {[]string{"--name", "payments", "--provider", "acme/a", "--provider", "acme/b", "--region", "eu-west-1"}, []string{"--region is for one provider of Terraform's", "ubx mcp"}},
+		"a region for ubx's own":    {[]string{"--name", "payments", "--provider", "ubiquex/vault", "--set", "region=eu-west-1"}, []string{"--set region", "none of the providers has a setting region"}},
+		"a setting with no value":   {[]string{"--name", "payments", "--provider", "acme/a", "--set", "region"}, []string{"without a setting and a value", "region=eu-central-1"}},
+		"a setting with nothing":    {[]string{"--name", "payments", "--provider", "acme/a", "--set", "region="}, []string{"--set region has no value"}},
+		"a setting of nobody":       {[]string{"--name", "payments", "--provider", "acme/a", "--set", "b.region=eu-west-1"}, []string{`--provider names no "b"`, "acme/a"}},
+		"a setting twice":           {[]string{"--name", "payments", "--provider", "acme/a", "--set", "region=a", "--set", "region=b"}, []string{"--set region is there twice"}},
 		"a range":                   {[]string{"--name", "payments", "--provider", "acme/widgets@~> 1.4"}, []string{`no version "~> 1.4"`}},
 		"a directory not there":     {[]string{"--name", "payments", "--provider", "ubiquex/vault", "--ledger", missing}, []string{missing, "does not exist"}},
 	} {

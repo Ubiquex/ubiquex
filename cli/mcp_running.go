@@ -20,7 +20,8 @@ import (
 type applies struct {
 	mu      sync.Mutex
 	running *runningApply
-	count   int // of calls and applies, which numbers them in the order they began
+	last    *runningApply // the one that ended last
+	count   int           // of calls and applies, which numbers them in the order they began
 }
 
 // runningApply is one apply, from before it takes the apply lock.
@@ -61,6 +62,22 @@ func (a *applies) arrive() int {
 func (a *applies) begin(p *core.Proposal, clock executor.Clock) (r *runningApply, mine bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	return a.beginLocked(p, clock)
+}
+
+// beginFor is begin for a call. If an apply of p that answers the call has ended
+// already, it returns that one: it can begin and end before the call gets here, and
+// then nothing is running that says so.
+func (a *applies) beginFor(call int, p *core.Proposal, clock executor.Clock) (r *runningApply, mine bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.last != nil && a.last.hash == p.ID && a.last.answers(call) {
+		return a.last, false
+	}
+	return a.beginLocked(p, clock)
+}
+
+func (a *applies) beginLocked(p *core.Proposal, clock executor.Clock) (r *runningApply, mine bool) {
 	if a.running != nil {
 		return a.running, false
 	}
@@ -76,9 +93,12 @@ func (a *applies) end(r *runningApply, out any, err error, cancelled bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	r.out, r.err, r.cancelled = out, err, cancelled
-	a.running = nil
+	a.running, a.last = nil, r
 	close(r.ended)
 }
+
+// answers reports whether what r returned is the answer to call too. r has ended.
+func (r *runningApply) answers(call int) bool { return r.number > call && !r.cancelled }
 
 // turn is the caller's to apply p, or what an apply of p returned that began
 // after the caller's call did: two calls that wait for the same apply to end
@@ -87,7 +107,7 @@ func (a *applies) end(r *runningApply, out any, err error, cancelled bool) {
 // another proposal refuses the call at once.
 func (st *servedStack) turn(ctx context.Context, p *core.Proposal, call int, wait *callWait) (mine, other *runningApply, err error) {
 	for {
-		r, free := st.applies.begin(p, executor.ClockOf(ctx))
+		r, free := st.applies.beginFor(call, p, executor.ClockOf(ctx))
 		if free {
 			return r, nil, nil
 		}
@@ -116,7 +136,7 @@ func (st *servedStack) turn(ctx context.Context, p *core.Proposal, call int, wai
 			return nil, nil, fmt.Errorf("not applied by this call, which changed nothing: an earlier apply of this proposal is still running. Nothing is wrong, some resources take long. %s. "+
 				"Call apply again %s, with the same proposal_hash: that goes on with what is left, or says that the change is applied", r.progress(), r.callAgain())
 		}
-		if r.number > call && !r.cancelled {
+		if r.answers(call) {
 			return nil, r, nil
 		}
 	}

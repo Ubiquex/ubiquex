@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -22,10 +21,10 @@ import (
 type ownSettings struct {
 	secrets *stackSecrets
 	kept    *schemaCache
-	// region is what `ubx init --region` says. Each provider that has such a
-	// setting gets it, and one has to have it, unless one of Terraform's took it.
-	region string
-	taken  bool
+	// flags is set for `ubx init`, which has flags for the settings, and said is what
+	// they say.
+	flags bool
+	said  []saidSetting
 }
 
 // maxSettingDescription is how much is shown of what a provider says of one of its
@@ -33,10 +32,10 @@ type ownSettings struct {
 const maxSettingDescription = 200
 
 // check completes those of providers that named has, and refuses them if their
-// provider would not take their settings.
+// provider would not take their settings. What the flags say it gives to the provider
+// that it is for, also to one of Terraform's.
 func (o *ownSettings) check(ctx context.Context, providers []core.SettingsProvider, named []int) error {
-	var wrong []string
-	took := o.region == "" || o.taken
+	blocks := map[int]provider.Block{}
 	for _, i := range named {
 		p := &providers[i]
 		// Nobody has approved what it declares, so it gets none of that.
@@ -49,22 +48,18 @@ func (o *ownSettings) check(ctx context.Context, providers []core.SettingsProvid
 			return fmt.Errorf("nothing was planned: the settings of the provider %s can't be checked, because its schema can't be read: %w", p.Name, err)
 		}
 		p.Needs = snapshot.needs
-		var block provider.Block
+		blocks[i] = provider.Block{}
 		if schemas.Provider != nil {
-			block = schemas.Provider.Block
+			blocks[i] = schemas.Provider.Block
 		}
-		if o.region != "" && slices.ContainsFunc(block.Attributes, func(a provider.Attribute) bool { return a.Name == "region" }) {
-			took = true
-			p.Config = core.ProviderSettings{"region": o.region}
-		}
-		if says, err := wrongSettings(*p, block); err != nil {
+	}
+	wrong := o.give(providers, blocks)
+	for _, i := range named {
+		if says, err := o.wrongSettings(providers[i], blocks[i], len(providers) > 1); err != nil {
 			return err
 		} else if says != "" {
 			wrong = append(wrong, says)
 		}
-	}
-	if !took {
-		return errors.New("--region: none of the providers has a setting region" + map[bool]string{true: ". " + strings.Join(wrong, ". ")}[len(wrong) > 0])
 	}
 	if len(wrong) > 0 {
 		return fmt.Errorf("nothing was planned: %s", strings.Join(wrong, ". "))
@@ -108,8 +103,9 @@ func otherNeeds(approved, now *core.ProviderNeeds) string {
 }
 
 // wrongSettings says what the provider p, whose settings have the schema block,
-// would not take of what it is given, or "".
-func wrongSettings(p core.SettingsProvider, block provider.Block) (string, error) {
+// would not take of what it is given, or "". others is that the stack has more
+// providers.
+func (o *ownSettings) wrongSettings(p core.SettingsProvider, block provider.Block, others bool) (string, error) {
 	raw, err := json.Marshal(p.Config)
 	if err != nil {
 		return "", err
@@ -120,14 +116,26 @@ func wrongSettings(p core.SettingsProvider, block provider.Block) (string, error
 	}
 	var each []string
 	for _, issue := range provider.CheckSettings(block, config) {
-		each = append(each, settingIssue(issue))
+		says := settingIssue(issue)
+		if o.flags && issue.Missing {
+			name := ""
+			if others {
+				name = p.RecordedName()
+			}
+			says += ". Say it with --set " + inProvider(name, oneLine(issue.Path, maxSettingDescription)) + "=<value>"
+		}
+		each = append(each, says)
 	}
 	written, err := provider.WrittenOut(ownSourcePrefix+p.Name, block, raw)
 	if err != nil {
 		return "", err
 	}
 	for _, path := range written {
-		each = append(each, oneLine(path, maxSettingDescription)+` is written out, and the provider's schema says that it is sensitive. The ledger would keep it for good, so name a secret of the stack there, as {"$secret": {"name": "..."}}`)
+		says := oneLine(path, maxSettingDescription) + ` is written out, and the provider's schema says that it is sensitive. The ledger would keep it for good, so name a secret of the stack there, as {"$secret": {"name": "..."}}`
+		if o.flags {
+			says += ". --set can't name one. " + beginWithAnAgent
+		}
+		each = append(each, says)
 	}
 	if len(each) == 0 {
 		return "", nil

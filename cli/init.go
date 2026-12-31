@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -31,7 +32,7 @@ func newInitCmd() *cobra.Command {
 		ledgerFlag  string
 		name        string
 		providers   []string
-		region      string
+		set         []string
 		out         string
 		resetLedger bool
 		force       bool
@@ -46,16 +47,22 @@ stack goes by them from then on. The ledger is a directory, or in a remote store
 
 A provider without a version gets the newest one that there is. For one of ubx's own its schema is
 downloaded, and the settings are checked against that. Nothing of anybody else's is downloaded or
-started before the settings are approved. --region is the only setting that this can say. If a provider
-needs another one, begin the stack with an agent, through the plan tool of "ubx mcp".
+started before the settings are approved.
+
+--set says a setting of a provider, such as the region or the account that it works in. If one has to be
+said and isn't, the error names it. The value is text, a number, or true and false, as the provider's
+schema has it. For one of Terraform's, whose schema isn't there yet, it is text. A secret can't be written
+out, and a setting with more in it can't be said: for those, begin the stack with an agent, through the
+plan tool of "ubx mcp".
 
 In a terminal this shows the settings and asks for a "yes". Without one it approves nothing: it writes
 the proposal for "ubx accept", and says where.
 
 Settings that a stack has already are changed with an agent, through the plan tool of "ubx mcp".`,
-		Example: `  ubx init --name payments --provider ubiquex/aws --region eu-central-1
-  ubx init --name payments --provider hashicorp/aws@6.60.0 --region eu-west-1
-  ubx init --ledger s3://acme-ledger/prod/payments/ --name payments --provider ubiquex/aws`,
+		Example: `  ubx init --name payments --provider ubiquex/aws --set region=eu-central-1
+  ubx init --name payments --provider hashicorp/aws@6.60.0 --set region=eu-west-1
+  ubx init --name payments --provider ubiquex/aws --provider ubiquex/github --set aws.region=eu-central-1 --set owner=acme
+  ubx init --ledger s3://acme-ledger/prod/payments/ --name payments --provider ubiquex/aws --set region=eu-central-1`,
 		Args: cobra.NoArgs,
 		// init has no "finding" concept -- it either proposes settings or it
 		// doesn't (UBI-20 exit-code contract): 0 or 2 only.
@@ -72,7 +79,7 @@ Settings that a stack has already are changed with an agent, through the plan to
 				}
 				return runResetLedger(cmd, at.dir, force)
 			}
-			if err := proposeFirstSettings(cmd, at, name, providers, region, out); err != nil {
+			if err := proposeFirstSettings(cmd, at, name, providers, set, out); err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("init: %w", err)}
 			}
 			return nil
@@ -84,7 +91,8 @@ Settings that a stack has already are changed with an agent, through the plan to
 	cmd.Flags().StringVar(&name, "name", "", "what the stack is called. It keeps this name for good (required)")
 	cmd.Flags().StringArrayVar(&providers, "provider", nil, "a provider that the stack has, as <source> or <source>@<version> (repeatable, required). "+
 		"ubiquex/<name> is one of ubx's own, such as ubiquex/aws, and any other is one of Terraform's, such as hashicorp/aws")
-	cmd.Flags().StringVar(&region, "region", "", "the region that the providers work in: each of ubx's own that has a setting region, and the one of Terraform's, if --provider names one")
+	cmd.Flags().StringArrayVar(&set, "set", nil, "a setting of a provider, as <setting>=<value>, such as region=eu-central-1 (repeatable). "+
+		"If more than one provider can have it, as <provider>.<setting>=<value>, such as aws.region=eu-central-1")
 	cmd.Flags().StringVar(&out, "out", "", "without a terminal, write the proposal here too (required then for a ledger in a remote store, which has no directory for plans)")
 	cmd.Flags().BoolVar(&resetLedger, "reset-ledger", false, "do nothing but the documented reset of a broken ledger in a directory: clears its ledger head and stale plan drafts, preserves the salt. Refuses without --force if the ledger still looks healthy")
 	cmd.Flags().BoolVar(&force, "force", false, "with --reset-ledger, reset even a ledger that looks healthy")
@@ -110,14 +118,14 @@ func ledgerForNew(cmd *cobra.Command, v string) (ledgerPlace, error) {
 	return at, nil
 }
 
-func proposeFirstSettings(cmd *cobra.Command, at ledgerPlace, name string, sources []string, region, outFile string) error {
+func proposeFirstSettings(cmd *cobra.Command, at ledgerPlace, name string, sources, set []string, outFile string) error {
 	if name == "" {
 		return errors.New("--name is required: what the stack is called. It keeps that name for good")
 	}
 	if err := checkNewStackName(name); err != nil {
 		return fmt.Errorf("--name: %w", err)
 	}
-	settings, err := settingsFromFlags(sources, region)
+	settings, said, err := settingsFromFlags(sources, set)
 	if err != nil {
 		return err
 	}
@@ -144,7 +152,7 @@ func proposeFirstSettings(cmd *cobra.Command, at ledgerPlace, name string, sourc
 	}
 
 	p, notes, err := planSettings(ctx, ledger, name, askVersionsFor, settings, "The first settings of "+name+".",
-		&ownSettings{secrets: newStackSecrets(&Config{Stack: name}, envSecrets{}), region: region, taken: slices.ContainsFunc(sources, ofTerraform)})
+		&ownSettings{secrets: newStackSecrets(&Config{Stack: name}, envSecrets{}), flags: true, said: said})
 	if err != nil {
 		return err
 	}
@@ -208,49 +216,32 @@ func leaveForAccept(cmd *cobra.Command, at ledgerPlace, p *core.Proposal, hash, 
 	return nil
 }
 
-// ofTerraform reports whether the --provider given is one of Terraform's.
-func ofTerraform(given string) bool {
-	return strings.Contains(strings.TrimPrefix(given, ownPublisher+"/"), "/")
-}
-
-// settingsFromFlags is what the plan tool takes as settings, from the flags
-// --provider and --region. Which of ubx's own have a region, only their schemas
-// say (ownSettings).
-func settingsFromFlags(sources []string, region string) (map[string]any, error) {
+// settingsFromFlags is what the plan tool takes as settings, from the flag
+// --provider, and what --set says. Which provider has a setting, and of what type it
+// is, only the schemas say (ownSettings).
+func settingsFromFlags(sources, set []string) (map[string]any, []saidSetting, error) {
 	if len(sources) == 0 {
-		return nil, errors.New("--provider is required, for example --provider ubiquex/aws. The settings of a stack say which providers it has")
+		return nil, nil, errors.New("--provider is required, for example --provider ubiquex/aws. The settings of a stack say which providers it has")
 	}
 	providers := map[string]any{}
-	var terraforms []map[string]any
 	for _, given := range sources {
 		source, version, pinned := strings.Cut(given, "@")
 		if source == "" || pinned && version == "" {
-			return nil, fmt.Errorf("--provider %q: it takes <source> or <source>@<version>, such as ubiquex/aws or hashicorp/aws@6.60.0", given)
+			return nil, nil, fmt.Errorf("--provider %q: it takes <source> or <source>@<version>, such as ubiquex/aws or hashicorp/aws@6.60.0", given)
 		}
 		// The plan tool calls ubx's own by their name alone.
 		name := strings.TrimPrefix(source, ownPublisher+"/")
 		if _, twice := providers[name]; twice {
-			return nil, fmt.Errorf("--provider names %s twice", source)
+			return nil, nil, fmt.Errorf("--provider names %s twice", source)
 		}
 		p := map[string]any{}
 		if pinned {
 			p["version"] = version
 		}
-		if ofTerraform(source) {
-			terraforms = append(terraforms, p)
-		}
 		providers[name] = p
 	}
-	if region != "" {
-		switch len(terraforms) {
-		case 0:
-		case 1:
-			terraforms[0]["config"] = map[string]any{"region": region}
-		default:
-			return nil, errors.New("--region is for one provider of Terraform's, and --provider names several. Have an agent plan the settings, with a config for each: `ubx mcp`")
-		}
-	}
-	return map[string]any{"providers": providers}, nil
+	said, err := saidSettings(set, slices.Sorted(maps.Keys(providers)))
+	return map[string]any{"providers": providers}, said, err
 }
 
 // runResetLedger is UBI-64's own sanctioned fresh-start path: the founder-
