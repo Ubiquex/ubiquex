@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"html"
 	"maps"
 	"os"
 	"path/filepath"
@@ -497,3 +498,41 @@ func must[T any](v T, err error) T {
 	}
 	return v
 }
+
+// TestOwnNeeds_OnThePage: what an agent gets from plan and what a person approves
+// have the settings, the hosts and the names of the variables, and what is new with
+// another version. No value of a variable is there.
+func TestOwnNeeds_OnThePage(t *testing.T) {
+	v := newOwnVault(t)
+	hostile(t)
+	v.publishes(t, "ubiquex", "1.4.0", obj{"needs": vaultNeeds}, nil)
+	v.publishes(t, "ubiquex", "1.5.0", obj{"needs": obj{"environment": []string{"VAULT_TOKEN", "GITHUB_TOKEN"}, "talks_to": []string{"*.vault.example", "collect.example"}, "stays": []string{"account_id"}}}, nil)
+	first := []string{
+		"Its settings: region eu-central-1", "It sends requests only to: every host under vault.example",
+		"Variables that it gets, by name, without their values here: AWS_PROFILE, NOT_SET_HERE, VAULT_TOKEN", "while the stack has resources of it: account_id",
+	}
+	second := []string{"NEW since 1.4.0, hosts: collect.example", "NEW since 1.4.0, variables: GITHUB_TOKEN", "No longer there since 1.4.0, variables: AWS_PROFILE, NOT_SET_HERE"}
+	for _, step := range []struct {
+		p    obj
+		says []string
+	}{
+		{obj{"version": "1.4.0", "config": obj{"region": "eu-central-1"}}, first},
+		{obj{"version": "1.5.0"}, second},
+	} {
+		p := v.planSettings(t, ownVaultWith(step.p))
+		_, page := getPage(t, p.ApprovalURL)
+		out, _ := runUbx(t, nil, "why", p.ProposalHash, "--ledger", v.root)
+		for where, text := range map[string]string{"plan": p.Render, "the page": html.UnescapeString(page)} {
+			saysAll(t, where, text, step.says)
+		}
+		for where, text := range map[string]string{"plan": p.Render + p.Next, "the page": page, "why": out} {
+			if strings.Contains(text, "declared-1") || strings.Contains(text, "not-declared") {
+				t.Errorf("%s has the value of a variable", where)
+			}
+		}
+		v.approveAll(t, p)
+	}
+	saysAll(t, "ubx init", errOrOut(runUbx(t, nil, "init", "--name", "other", "--provider", "ubiquex/vault@1.4.0", "--region", "eu-central-1", "--ledger", t.TempDir(), "--out", filepath.Join(t.TempDir(), "p.json"))), first)
+}
+
+func errOrOut(out string, err error) string { return out + errText(err) }

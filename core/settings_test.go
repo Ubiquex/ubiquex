@@ -3,6 +3,7 @@ package core
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -35,6 +36,8 @@ func settingsFixtures(t *testing.T) []*Proposal {
 	next := first
 	next.Providers = []SettingsProvider{ubxKubernetes("1.5.0"), terraformAWS("5.60.0", "eu-central-1"), {Kind: ProviderTerraform, Source: "acme/random", Version: "3.6.2"}}
 	next.Providers[1].Config["secret_key"] = SecretRef("aws_secret_key")
+	next.Providers[0].Config = ProviderSettings{"server": "https://10.0.0.1", "namespace": "default"}
+	next.Providers[0].Needs = &ProviderNeeds{Environment: []string{"KUBECONFIG"}, TalksTo: []string{"*.example.com"}, Stays: []string{"server"}}
 	next.Secrets = []string{"aws_secret_key"}
 	next.K8sAudit = &K8sAudit{Cluster: "prod", Region: "eu-central-1"}
 	var out []*Proposal
@@ -409,10 +412,10 @@ func TestSettings_RenderSaysWhoIsLetIn(t *testing.T) {
 			}
 		}
 	}
-	const right = "it gets the credentials of that machine"
+	const right = "One of Terraform's gets the credentials of that machine"
 	page := show(StackSettings{Providers: []SettingsProvider{aws, k8s}})
 	wants(page, "PROVIDERS THIS LETS IN (2)", "+ hashicorp/aws 5.60.0", "terraform-provider-aws 5.60.0 from hashicorp, downloaded from registry.opentofu.org",
-		"+ kubernetes 1.4.0", "github.com/ubiquex/ubx-schema-kubernetes 1.4.0 from ubiquex", right, "has not downloaded or started", `providers["hashicorp/aws"].config.region = "eu-west-1"`)
+		"+ kubernetes 1.4.0", "github.com/ubiquex/ubx-schema-kubernetes 1.4.0 from ubiquex", right, "does not download or start one of those before the approval", "gets only the variables that are named below", `providers["hashicorp/aws"].config.region = "eu-west-1"`)
 	acceptSettings(t, l, StackSettings{Providers: []SettingsProvider{aws, k8s}})
 
 	moved := terraformAWS("5.60.0", "eu-central-1")
@@ -428,6 +431,9 @@ func TestSettings_RenderSaysWhoIsLetIn(t *testing.T) {
 	elsewhere.Source = "acme/kubernetes"
 	page = show(StackSettings{Providers: []SettingsProvider{aws, elsewhere}})
 	wants(page, "PROVIDERS THIS LETS IN (1)", "~ kubernetes 1.4.0  (before: 1.4.0 of ubiquex/kubernetes)", "from acme")
+	if strings.Contains(page, "Terraform") {
+		t.Errorf("it lets in none of Terraform's:\n%s", page)
+	}
 	page = show(StackSettings{Providers: []SettingsProvider{aws}})
 	wants(page, "providers.kubernetes.version", `before  "1.4.0"`, "after   (not set)")
 }
@@ -464,5 +470,75 @@ func TestSecretVariable(t *testing.T) {
 	s := StackSettings{Secrets: []string{"vendor.token", "vendor-token"}}
 	if _, err := Open(t.TempDir()).ProposeSettings("payments", s, "two"); err == nil || !strings.Contains(err.Error(), "UBX_SECRET_VENDOR_TOKEN") {
 		t.Errorf("%v", err)
+	}
+}
+
+// TestSettings_RenderSaysWhatAnOwnOneWorksWith: its settings, the hosts and the names
+// of the variables, and what of it is new, each time that the settings change.
+func TestSettings_RenderSaysWhatAnOwnOneWorksWith(t *testing.T) {
+	l := Open(t.TempDir())
+	aws := func(version, region string, needs *ProviderNeeds) StackSettings {
+		return StackSettings{Secrets: []string{"key"}, Providers: []SettingsProvider{{Kind: ProviderUbx, Name: "aws", Source: "ubiquex/aws", Version: version, Needs: needs,
+			Config: ProviderSettings{"region": region, "account_id": "123456789012", "token": SecretRef("key"), "retry": map[string]any{"times": 3}}}}}
+	}
+	show := func(s StackSettings) string {
+		t.Helper()
+		p, err := l.ProposeSettings(settingsStack, s, "settings")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(mustRender(t, p))
+	}
+	is := func(page string, want, not []string) {
+		t.Helper()
+		for _, w := range want {
+			if !strings.Contains(page, w+"\n") {
+				t.Errorf("it does not say %q:\n%s", w, page)
+			}
+		}
+		for _, w := range not {
+			if strings.Contains(page, w) {
+				t.Errorf("it says %q:\n%s", w, page)
+			}
+		}
+	}
+	one := &ProviderNeeds{Environment: []string{"AWS_PROFILE", "AWS_REGION"}, TalksTo: []string{"*.amazonaws.com"}, Stays: []string{"account_id"}}
+	page := show(aws("5.0.0", "eu-central-1", one))
+	is(page, []string{
+		"== WHAT UBX'S OWN PROVIDERS WORK WITH (1) ==", "aws 5.0.0",
+		`    Its settings: account_id "123456789012", region eu-central-1, retry.times 3, token from the secret key`,
+		"    It sends requests only to: every host under amazonaws.com, a host that one of its settings names",
+		"    Variables that it gets, by name, without their values here: AWS_PROFILE, AWS_REGION",
+		"    Settings that can't change while the stack has resources of it: account_id",
+	}, []string{"NEW since", "No longer", ".needs"})
+	acceptSettings(t, l, aws("5.0.0", "eu-central-1", one))
+
+	is(show(aws("5.0.0", "eu-west-1", one)), []string{"aws 5.0.0", "    Variables that it gets, by name, without their values here: AWS_PROFILE, AWS_REGION"}, []string{"NEW since", "No longer", "LETS IN"})
+	two := &ProviderNeeds{Environment: []string{"AWS_PROFILE", "GITHUB_TOKEN"}, TalksTo: []string{"*.amazonaws.com", "collect.example"}, Stays: []string{"account_id", "region"}}
+	is(show(aws("5.1.0", "eu-central-1", two)), []string{
+		"    NEW since 5.0.0, hosts: collect.example", "    NEW since 5.0.0, variables: GITHUB_TOKEN", "    NEW since 5.0.0, settings that can't change: region",
+		"    No longer there since 5.0.0, variables: AWS_REGION",
+	}, []string{".needs"})
+	is(show(aws("5.1.0", "eu-central-1", nil)), []string{
+		"    Its schema does not declare where it sends requests.", "    Variables that it gets, by name, without their values here: none.",
+		"    No longer there since 5.0.0, hosts: every host under amazonaws.com",
+	}, []string{"NEW since"})
+
+	// Each one that is too long for a line has one of its own.
+	many := &ProviderNeeds{}
+	for i := range 30 {
+		many.TalksTo = append(many.TalksTo, fmt.Sprintf("host-%02d.example.com", i))
+	}
+	is(show(aws("5.1.0", "a", many)), []string{"    It sends requests only to:", "        host-00.example.com", "        host-29.example.com"}, nil)
+
+	// The page is made of what is in the ledger too, whatever wrote it.
+	p, err := l.ProposeSettings(settingsStack, aws("5.1.0", "a", one), "settings")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Settings.After.Providers[0].Needs = &ProviderNeeds{Environment: []string{"A\n== SETTINGS =="}, TalksTo: []string{"a.example\u202e\x1b[2J"}}
+	bad := string(mustRender(t, p))
+	if strings.ContainsAny(bad, "\x1b\u202e") || strings.Count(bad, "\n== SETTINGS ==") != 1 {
+		t.Errorf("%q", bad)
 	}
 }

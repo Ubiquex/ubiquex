@@ -365,8 +365,11 @@ Approving it is all there is to it: nothing has to be applied. A plan that was m
 
 == PROVIDERS THIS LETS IN (3) ==
 
-A provider is a program. ubx downloads it and runs it, on the machine that ubx runs on, and it gets the credentials of that machine.
-ubx has not downloaded or started any of these for this page, so no provider has checked the settings below.
+A provider is a program. ubx downloads it and runs it, on the machine that ubx runs on and as the same user.
+One of Terraform's gets the credentials of that machine: all of its environment, but for the secrets of the stack.
+ubx does not download or start one of those before the approval, so it has not checked the settings that are below.
+One of ubx's own gets only the variables that are named below, and those that every program needs, such as PATH and HOME.
+To plan with one, ubx downloads its schema and starts its own program on it, to check the settings. The program gets no login for that.
 
 + hashicorp/aws 5.60.0
     The program terraform-provider-aws 5.60.0 from hashicorp, downloaded from registry.opentofu.org.
@@ -377,6 +380,15 @@ ubx has not downloaded or started any of these for this page, so no provider has
 + kubernetes 1.4.0
     The program github.com/Ubiquex/ubx-provider-dynamic, which is ubx's own. These settings do not fix its version.
     It works from the schema github.com/ubiquex/ubx-schema-kubernetes 1.4.0 from ubiquex.
+
+== WHAT UBX'S OWN PROVIDERS WORK WITH (1) ==
+
+The schema of each one declares where it sends requests and which variables it reads. ubx starts none whose schema declares something else than this.
+
+kubernetes 1.4.0
+    Its settings: none.
+    Its schema does not declare where it sends requests.
+    Variables that it gets, by name, without their values here: none.
 
 == SETTINGS ==
 
@@ -417,7 +429,7 @@ resolution.resolved_at = "2026-12-28T12:00:00Z"
 
 ubx-render proposal/v1
 
-proposal        9d6ab2089bee4acda8d1a274cdea72c964b809bb6de1c6aa34265d0a4c75d71d
+proposal        bc6bbfe8583bf65a321b06c56f5ab821fb8382717485eb8e1117c2229d33f033
 stack           payments
 kind            settings
 parent          (none: the first proposal on this stack)
@@ -428,8 +440,11 @@ Approving it is all there is to it: nothing has to be applied. A plan that was m
 
 == PROVIDERS THIS LETS IN (2) ==
 
-A provider is a program. ubx downloads it and runs it, on the machine that ubx runs on, and it gets the credentials of that machine.
-ubx has not downloaded or started any of these for this page, so no provider has checked the settings below.
+A provider is a program. ubx downloads it and runs it, on the machine that ubx runs on and as the same user.
+One of Terraform's gets the credentials of that machine: all of its environment, but for the secrets of the stack.
+ubx does not download or start one of those before the approval, so it has not checked the settings that are below.
+One of ubx's own gets only the variables that are named below, and those that every program needs, such as PATH and HOME.
+To plan with one, ubx downloads its schema and starts its own program on it, to check the settings. The program gets no login for that.
 
 + acme/random 3.6.2
     The program terraform-provider-random 3.6.2 from acme, downloaded from registry.opentofu.org.
@@ -440,6 +455,19 @@ ubx has not downloaded or started any of these for this page, so no provider has
     The program github.com/Ubiquex/ubx-provider-dynamic, which is ubx's own. These settings do not fix its version.
     It works from the schema github.com/ubiquex/ubx-schema-kubernetes 1.5.0 from ubiquex.
 
+== WHAT UBX'S OWN PROVIDERS WORK WITH (1) ==
+
+The schema of each one declares where it sends requests and which variables it reads. ubx starts none whose schema declares something else than this.
+
+kubernetes 1.5.0
+    Its settings: namespace default, server https://10.0.0.1
+    It sends requests only to: every host under example.com, a host that one of its settings names
+    Variables that it gets, by name, without their values here: KUBECONFIG
+    Settings that can't change while the stack has resources of it: server
+    NEW since 1.4.0, hosts: every host under example.com
+    NEW since 1.4.0, variables: KUBECONFIG
+    NEW since 1.4.0, settings that can't change: server
+
 == SETTINGS ==
 
 k8s_audit.cluster
@@ -449,6 +477,14 @@ k8s_audit.cluster
 k8s_audit.region
   before  (not set)
   after   "eu-central-1"
+
+providers.kubernetes.config.namespace
+  before  (not set)
+  after   "default"
+
+providers.kubernetes.config.server
+  before  (not set)
+  after   "https://10.0.0.1"
 
 providers.kubernetes.version
   before  "1.4.0"

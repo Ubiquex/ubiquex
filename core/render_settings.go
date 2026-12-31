@@ -1,7 +1,10 @@
 package core
 
 import (
+	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 )
 
@@ -9,7 +12,14 @@ import (
 type settingsPage struct {
 	first bool
 	letIn []letIn
+	own   []ownProvider
 	diffs []SettingDiff
+}
+
+// ownProvider is one of ubx's own among the settings after the change.
+type ownProvider struct {
+	SettingsProvider
+	was *SettingsProvider // nil if there was none
 }
 
 // letIn is a provider that the change adds, or takes from somewhere else or in
@@ -26,7 +36,12 @@ func newSettingsPage(c *SettingsChange) (*settingsPage, error) {
 	if err != nil {
 		return nil, err
 	}
-	page := &settingsPage{first: c.Before == nil, diffs: diffs}
+	page := &settingsPage{first: c.Before == nil}
+	for _, d := range diffs {
+		if !needsSetting(c, d.Setting) { // which renderOwn shows
+			page.diffs = append(page.diffs, d)
+		}
+	}
 	for _, p := range c.After.Providers {
 		in := letIn{SettingsProvider: p}
 		if c.Before != nil {
@@ -41,8 +56,19 @@ func newSettingsPage(c *SettingsChange) (*settingsPage, error) {
 		if in.was == nil || in.was.Kind != p.Kind || in.was.Source != p.Source || in.was.Version != p.Version {
 			page.letIn = append(page.letIn, in)
 		}
+		if p.Kind == ProviderUbx {
+			page.own = append(page.own, ownProvider{p, in.was})
+		}
 	}
 	return page, nil
+}
+
+// needsSetting is whether a setting is one of what an own provider that is there
+// after c declares.
+func needsSetting(c *SettingsChange, setting string) bool {
+	return slices.ContainsFunc(c.After.Providers, func(p SettingsProvider) bool {
+		return p.Kind == ProviderUbx && strings.HasPrefix(setting, pathSegment(pathSegment("providers", p.RecordedName()), "needs")+".")
+	})
 }
 
 // takeSettings takes the settings out of doc, which is p.
@@ -71,14 +97,22 @@ func (s *settingsPage) render(r *renderBuf) {
 		r.blank()
 		r.line(fmt.Sprintf("== PROVIDERS THIS LETS IN (%d) ==", len(s.letIn)))
 		r.blank()
-		r.line("A provider is a program. ubx downloads it and runs it, on the machine that ubx runs on, and it gets the credentials of that machine.")
-		r.line("ubx has not downloaded or started any of these for this page, so no provider has checked the settings below.")
+		r.line("A provider is a program. ubx downloads it and runs it, on the machine that ubx runs on and as the same user.")
+		if s.letsIn(ProviderTerraform) {
+			r.line("One of Terraform's gets the credentials of that machine: all of its environment, but for the secrets of the stack.")
+			r.line("ubx does not download or start one of those before the approval, so it has not checked the settings that are below.")
+		}
+		if s.letsIn(ProviderUbx) {
+			r.line("One of ubx's own gets only the variables that are named below, and those that every program needs, such as PATH and HOME.")
+			r.line("To plan with one, ubx downloads its schema and starts its own program on it, to check the settings. The program gets no login for that.")
+		}
 		for _, p := range s.letIn {
 			r.blank()
 			p.render(r)
 			p.renderPublisher(r)
 		}
 	}
+	s.renderOwn(r)
 	var stay []SettingDiff
 	r.blank()
 	r.line("== SETTINGS ==")
@@ -115,6 +149,132 @@ func (s *settingsPage) render(r *renderBuf) {
 			r.line("A secret is only a name here. Its value is not on this page and not in the ledger.")
 		}
 	}
+}
+
+func (s *settingsPage) letsIn(kind string) bool {
+	return slices.ContainsFunc(s.letIn, func(p letIn) bool { return p.Kind == kind })
+}
+
+// renderOwn is what each of ubx's own providers works with. All of it is in the
+// settings, where a plan recorded what the schema declares.
+func (s *settingsPage) renderOwn(r *renderBuf) {
+	if len(s.own) == 0 {
+		return
+	}
+	r.blank()
+	r.line(fmt.Sprintf("== WHAT UBX'S OWN PROVIDERS WORK WITH (%d) ==", len(s.own)))
+	r.blank()
+	r.line("The schema of each one declares where it sends requests and which variables it reads. ubx starts none whose schema declares something else than this.")
+	for _, p := range s.own {
+		r.blank()
+		r.line(renderHeaderValue(p.RecordedName()) + " " + renderHeaderValue(p.Version))
+		if len(p.Config) == 0 {
+			r.line("    Its settings: none.")
+		} else {
+			renderNames(r, "Its settings", settingsInWords(p.Config))
+		}
+		needs, was := p.Needs, (*ProviderNeeds)(nil)
+		if needs == nil {
+			needs = &ProviderNeeds{}
+		}
+		if len(needs.TalksTo) == 0 {
+			r.line("    Its schema does not declare where it sends requests.")
+		} else {
+			renderNames(r, "It sends requests only to", append(hostsInWords(needs.TalksTo), "a host that one of its settings names"))
+		}
+		renderNames(r, "Variables that it gets, by name, without their values here", plainNames(needs.Environment))
+		if len(needs.Stays) > 0 {
+			renderNames(r, "Settings that can't change while the stack has resources of it", plainNames(needs.Stays))
+		}
+		if p.was == nil || p.was.Kind != ProviderUbx {
+			continue
+		}
+		if was = p.was.Needs; was == nil {
+			was = &ProviderNeeds{}
+		}
+		for _, side := range []struct {
+			what string
+			a, b *ProviderNeeds
+		}{{"NEW since " + renderHeaderValue(p.was.Version), was, needs}, {"No longer there since " + renderHeaderValue(p.was.Version), needs, was}} {
+			renderAdded(r, side.what+", hosts", hostsInWords(side.a.TalksTo), hostsInWords(side.b.TalksTo))
+			renderAdded(r, side.what+", variables", plainNames(side.a.Environment), plainNames(side.b.Environment))
+			renderAdded(r, side.what+", settings that can't change", plainNames(side.a.Stays), plainNames(side.b.Stays))
+		}
+	}
+}
+
+func renderAdded(r *renderBuf, what string, was, now []string) {
+	added := slices.DeleteFunc(slices.Clone(now), func(name string) bool { return slices.Contains(was, name) })
+	if len(added) > 0 {
+		renderNames(r, what, added)
+	}
+}
+
+// renderNames is names on the line of what, or below it if they are too long.
+func renderNames(r *renderBuf, what string, names []string) {
+	line := "    " + what + ": "
+	switch all := strings.Join(names, ", "); {
+	case len(names) == 0:
+		r.line(line + "none.")
+	case len(line)+len(all) <= 120:
+		r.line(line + all)
+	default:
+		r.line(strings.TrimSuffix(line, " "))
+		for _, name := range names {
+			r.line("        " + name)
+		}
+	}
+}
+
+func plainNames(names []string) []string {
+	out := make([]string, len(names))
+	for i, name := range names {
+		out[i] = renderHeaderValue(name)
+	}
+	return out
+}
+
+func hostsInWords(hosts []string) []string {
+	out := []string{}
+	for _, host := range hosts {
+		if domain, any := strings.CutPrefix(host, "*."); any {
+			out = append(out, "every host under "+renderHeaderValue(domain))
+		} else {
+			out = append(out, renderHeaderValue(host))
+		}
+	}
+	return out
+}
+
+// settingsInWords is each setting of config with its value, sorted, such as
+// "region eu-central-1". A string that could be something else has quotes.
+func settingsInWords(config ProviderSettings) (out []string) {
+	var add func(name string, v any)
+	add = func(name string, v any) {
+		switch v := v.(type) {
+		case map[string]any:
+			if secret, ok := SecretName(v); ok {
+				out = append(out, name+" from the secret "+renderHeaderValue(secret))
+				return
+			}
+			if len(v) > 0 && !isValueMarker(v) {
+				for _, k := range slices.Sorted(maps.Keys(v)) {
+					add(pathSegment(name, k), v[k])
+				}
+				return
+			}
+		case string:
+			if !json.Valid([]byte(v)) {
+				out = append(out, name+" "+renderHeaderValue(v))
+				return
+			}
+		}
+		out = append(out, name+" "+renderValue(v))
+	}
+	for _, name := range slices.Sorted(maps.Keys(config)) {
+		add(pathSegment("", name), config[name])
+	}
+	return out
 }
 
 func (p letIn) render(r *renderBuf) {
