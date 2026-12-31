@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -534,5 +535,29 @@ func TestStore_RenderedRoundTripAndCreateOnly(t *testing.T) {
 	}
 	if _, err := s.bucket.ReadAll(ctx, "rendered/"+h+".render"); err != nil {
 		t.Fatalf("render not at rendered/%s.render: %v", h, err)
+	}
+}
+
+// TestStore_ListsAllApplyAttempts as it lists those of each proposal.
+func TestStore_ListsAllApplyAttempts(t *testing.T) {
+	s, ctx := newTestStore(t), context.Background()
+	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	for _, w := range []struct {
+		id      string
+		attempt int64
+	}{{a, 1}, {a, 2}, {a, 11}, {b, 1}} {
+		if err := s.WriteApply(ctx, w.id, w.attempt, []byte("{}")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all, err := s.ListAllApplyAttempts(ctx)
+	if err != nil || len(all) != 2 {
+		t.Fatalf("%v, %v", all, err)
+	}
+	for id, n := range map[string]int{a: 3, b: 1, strings.Repeat("c", 64): 0} {
+		one, err := s.ListApplyAttempts(ctx, id)
+		if err != nil || len(one) != n || !slices.Equal(one, all[id]) {
+			t.Errorf("%s: %v alone, %v in all, %v", id[:1], one, all[id], err)
+		}
 	}
 }

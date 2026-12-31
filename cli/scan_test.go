@@ -21,6 +21,9 @@ import (
 var fakeProviderBinary string
 
 func TestMain(m *testing.M) {
+	if dir := os.Getenv(otherProcessVariable); dir != "" {
+		os.Exit(writeAsOtherProcess(dir))
+	}
 	dir, err := os.MkdirTemp("", "ubx-cli-test")
 	if err != nil {
 		panic(err)
@@ -29,7 +32,9 @@ func TestMain(m *testing.M) {
 
 	fakeProviderBinary = inMirror(filepath.Join(dir, "mirror"))
 	os.Setenv("UBX_PROVIDER_MIRROR", filepath.Join(dir, "mirror"))
-	build := exec.Command("go", "build", "-o", fakeProviderBinary, "../provider/internal/fakeprovider")
+	// Without symbols it is a third smaller. ubx hashes a provider before each start,
+	// and that is most of what many tests here do.
+	build := exec.Command("go", "build", "-ldflags=-s -w", "-o", fakeProviderBinary, "../provider/internal/fakeprovider")
 	build.Stdout = os.Stdout
 	build.Stderr = os.Stderr
 	build.Env = append(os.Environ(), "FAKEPROVIDER_MODE=") // unused at build time, just documenting the knob

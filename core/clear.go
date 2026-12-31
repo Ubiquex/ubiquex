@@ -43,6 +43,17 @@ type clearPlaces struct {
 	learned map[string]bool     // what LearnSensitive has looked for
 	salt    []byte
 	unsaved []byte // SaltToLook's, if the store has none
+	changes int    // how often types has got more
+}
+
+// count is c.changes.
+func (c *clearPlaces) count() int {
+	if c == nil {
+		return 0
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.changes
 }
 
 // clearPlacesFile is what is kept beside the ledger. It has names only.
@@ -168,6 +179,7 @@ func (l *Ledger) LearnSensitive(byType map[string][]string) error {
 	if !changed {
 		return nil
 	}
+	l.clear.changes++
 	raw, err := json.MarshalIndent(clearPlacesFile{Comment: clearPlacesComment, Types: l.clear.types}, "", "  ")
 	if err != nil {
 		return err
@@ -189,7 +201,12 @@ func (l *Ledger) HideSensitive(typeName string, places []string) error {
 	if err := l.loadClearPlaces(); err != nil {
 		return err
 	}
-	l.clear.types[typeName] = append(slices.Clone(l.clear.types[typeName]), places...)
+	for _, p := range places {
+		if !slices.Contains(l.clear.types[typeName], p) {
+			l.clear.types[typeName] = append(slices.Clone(l.clear.types[typeName]), p)
+			l.clear.changes++
+		}
+	}
 	return nil
 }
 

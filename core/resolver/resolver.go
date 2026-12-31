@@ -986,7 +986,10 @@ func Resolve(l *core.Ledger, providers []DeclaredProvider, intent *IntentFile, k
 		return nil, err
 	}
 	if o.scope != nil {
-		o.scope = hidingScope{o.scope, providers}
+		plain, hidden := openOnce(o.scope), openOnce(o.scope)
+		defer plain.close()
+		defer hidden.close()
+		o.scope = hidingScope{plain, hidden, providers}
 	}
 	_, err := core.DoubleRun(func() ([]byte, error) {
 		p, err := resolveOnce(l, providers, intent, knownDependents, resolvedAt, dsCache, o)

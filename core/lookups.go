@@ -84,7 +84,8 @@ func (k ProposalKind) recordsLookup() bool {
 func (l *Ledger) lookupOver(chain []*Proposal, addr Address) (json.RawMessage, error) {
 	var lookup json.RawMessage
 	target := addr.String()
-	for _, p := range chain {
+	for _, i := range l.about(chain, addr) {
+		p := chain[i]
 		if p.Kind.recordsLookup() {
 			for _, in := range p.Resolution.Inputs {
 				if in.Resource == target && in.AboutResource() && len(in.Lookup) > 0 {
@@ -108,7 +109,7 @@ func (l *Ledger) lookupOver(chain []*Proposal, addr Address) (json.RawMessage, e
 				lookup = applied
 			}
 		}
-		for _, raw := range p.Delta.Creates {
+		for _, raw := range l.createsOf(p, &p.Delta, addr) {
 			if a, ok := createNodeAddress(raw); !ok || a != addr || !isChangeCreateNode(raw) {
 				continue
 			}

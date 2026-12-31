@@ -232,6 +232,12 @@ func (g *gitLedgerStore) WriteApply(ctx context.Context, proposalID string, atte
 }
 
 func (g *gitLedgerStore) ListApplyAttempts(ctx context.Context, proposalID string) ([]int64, error) {
+	all, err := g.ListAllApplyAttempts(ctx)
+	return all[proposalID], err
+}
+
+// ListAllApplyAttempts implements ApplyLister.
+func (g *gitLedgerStore) ListAllApplyAttempts(ctx context.Context) (map[string][]int64, error) {
 	entries, err := os.ReadDir(g.appliesDir())
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -239,17 +245,17 @@ func (g *gitLedgerStore) ListApplyAttempts(ctx context.Context, proposalID strin
 	if err != nil {
 		return nil, err
 	}
-	var attempts []int64
+	attempts := map[string][]int64{}
 	for _, e := range entries {
 		m := applyFilenamePattern.FindStringSubmatch(e.Name())
-		if m == nil || m[1] != proposalID {
+		if m == nil {
 			continue
 		}
 		n, err := strconv.ParseInt(m[2], 10, 64)
 		if err != nil {
 			continue
 		}
-		attempts = append(attempts, n)
+		attempts[m[1]] = append(attempts[m[1]], n)
 	}
 	return attempts, nil
 }

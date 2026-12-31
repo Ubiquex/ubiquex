@@ -64,12 +64,12 @@ func reasonFor(r scanServedResource) string {
 	return strings.TrimPrefix(r.Reason, "scan "+r.Address+": ")
 }
 
-func (l scanLook) run(cmd *cobra.Command, st *styler, opened *core.Ledger) error {
-	report, unsalted, err := l.report(cmd.Context(), opened.Operation())
+func (l scanLook) run(cmd *cobra.Command, st *styler, ledger *core.Ledger) error {
+	report, unsalted, err := l.report(cmd.Context(), ledger)
 	if err != nil {
 		return &ExitCodeError{Code: 2, Err: fmt.Errorf("%s: %w", l.what(), err)}
 	}
-	warnRecordedInClear(cmd.ErrOrStderr(), opened)
+	warnRecordedInClear(cmd.ErrOrStderr(), ledger)
 	if unsalted {
 		fmt.Fprintln(cmd.ErrOrStderr(), "warning: this ledger's salt is not here, so ubx can't tell whether a sensitive attribute changed. "+
 			"The salt is .ubx/salt, which is not in version control. Copy it from the checkout that the stack is applied from")

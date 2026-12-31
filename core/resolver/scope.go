@@ -38,6 +38,37 @@ type LedgerScope interface {
 	OpenNeighbour(ctx context.Context, stack, ref string) (*core.Ledger, func() error, error)
 }
 
+// openedOnce is scope for one Resolve, which opens each ledger once, however many
+// references there are to it, and reads it once (core.Ledger.Operation). What it
+// returned is open until close, and is not to be closed by who asked for it.
+type openedOnce struct {
+	LedgerScope
+	opened map[[2]string]*core.Ledger
+	closes []func() error
+}
+
+func openOnce(scope LedgerScope) *openedOnce {
+	return &openedOnce{LedgerScope: scope, opened: map[[2]string]*core.Ledger{}}
+}
+
+func (o *openedOnce) OpenNeighbour(ctx context.Context, stack, ref string) (*core.Ledger, func() error, error) {
+	key := [2]string{stack, ref}
+	if o.opened[key] == nil {
+		ledger, closeLedger, err := o.LedgerScope.OpenNeighbour(ctx, stack, ref)
+		if err != nil {
+			return nil, nil, err
+		}
+		o.opened[key], o.closes = ledger.Operation(), append(o.closes, closeLedger)
+	}
+	return o.opened[key], func() error { return nil }, nil
+}
+
+func (o *openedOnce) close() {
+	for _, c := range o.closes {
+		c()
+	}
+}
+
 // ErrCrossOutsideScope wraps a LedgerScope refusal of a $cross target or a
 // recorded cross-stack pin.
 var ErrCrossOutsideScope = errors.New("cross-stack reference is outside this server's scope")

@@ -251,14 +251,11 @@ func computeServedScan(ctx context.Context, served *servedStack, in scanServedIn
 	if err != nil {
 		return nil, err
 	}
-	opened, closeLedger, err := served.openLedger(ctx)
+	ledger, closeLedger, err := served.openLedger(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer closeLedger()
-	// One scan is one operation: each resource folds the chain again, and
-	// this way an entry is hashed once per call (UBI-325).
-	ledger := opened.Operation()
 
 	// The fold comes before anything else, the salt above all: it is what
 	// refuses a ledger that holds another stack (ErrMisplacedEntry).

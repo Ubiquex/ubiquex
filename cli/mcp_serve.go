@@ -480,7 +480,12 @@ func registerStateTool(server *mcp.Server, served *servedStacks) {
 		if err != nil {
 			return nil, err
 		}
-		status, settings, err := computeStatusJSON(ctx, st)
+		ledger, closeLedger, err := st.openLedger(ctx)
+		if err != nil {
+			return nil, err
+		}
+		defer closeLedger()
+		status, settings, err := computeStatusJSON(ledger)
 		if err != nil {
 			return nil, err
 		}
@@ -496,11 +501,6 @@ func registerStateTool(server *mcp.Server, served *servedStacks) {
 		if addr.Stack != st.Name {
 			return nil, fmt.Errorf("address %s belongs to stack %q, not %q", in.Address, addr.Stack, st.Name)
 		}
-		ledger, closeLedger, err := st.openLedger(ctx)
-		if err != nil {
-			return nil, err
-		}
-		defer closeLedger()
 		folded, found, err := ledger.FoldState(addr)
 		if err != nil {
 			return nil, err

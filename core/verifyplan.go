@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -331,8 +332,9 @@ func (l *Ledger) madeLiveSince(chain []*Proposal, id, parent string, addr Addres
 	if fold.Found {
 		return fold.CreatedBy, true, nil
 	}
-	later, since := parent == "", false
-	for _, q := range chain {
+	after, since := placeAfter(chain, parent), false
+	for _, i := range l.about(chain, addr) {
+		q, later := chain[i], i >= after
 		if q.ID != id {
 			made, err := l.foldStateOverChain([]*Proposal{q}, addr)
 			if err != nil {
@@ -352,12 +354,22 @@ func (l *Ledger) madeLiveSince(chain []*Proposal, id, parent string, addr Addres
 				since = since || later && destroyed
 			}
 		}
-		later = later || q.ID == parent
 	}
 	if !since {
 		return nil, false, nil
 	}
 	return by, false, nil
+}
+
+// placeAfter is where in chain the entries after id begin. Those after "" are all.
+func placeAfter(chain []*Proposal, id string) int {
+	if id == "" {
+		return 0
+	}
+	if i := slices.IndexFunc(chain, func(p *Proposal) bool { return p.ID == id }); i >= 0 {
+		return i + 1
+	}
+	return len(chain)
 }
 
 // changedSince is the last proposal that changed addr since the one with
@@ -368,9 +380,9 @@ func (l *Ledger) madeLiveSince(chain []*Proposal, id, parent string, addr Addres
 // One whose call to the provider has no known result may have changed it.
 // It counts, unless another has for certain.
 func (l *Ledger) changedSince(chain []*Proposal, id, parent string, addr Address) (by *Proposal, how string, err error) {
-	since, certain := parent == "", false
-	for _, q := range chain {
-		if since && q.ID != id {
+	after, certain := placeAfter(chain, parent), false
+	for _, i := range l.about(chain, addr) {
+		if q := chain[i]; i >= after && q.ID != id {
 			did, sure, err := l.changeTo(q, addr)
 			if err != nil {
 				return nil, "", err
@@ -379,7 +391,6 @@ func (l *Ledger) changedSince(chain []*Proposal, id, parent string, addr Address
 				by, how, certain = q, did, sure
 			}
 		}
-		since = since || q.ID == parent
 	}
 	return by, how, nil
 }

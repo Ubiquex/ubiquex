@@ -81,16 +81,17 @@ func shellWord(s string) string {
 // memory that outlives one command.
 var openRemoteLedgerStore = ledgerstore.Open
 
-// open opens the ledger at at. The function it returns closes it.
+// open opens the ledger at at. The function it returns closes it. One command is one
+// operation, which reads the ledger once (UBI-418).
 func (at ledgerPlace) open(ctx context.Context) (*core.Ledger, func() error, error) {
 	if !at.remote() {
-		return core.Open(at.dir), func() error { return nil }, nil
+		return core.Open(at.dir).Operation(), func() error { return nil }, nil
 	}
 	store, closeStore, err := openRemoteLedgerStore(ctx, at.address)
 	if err != nil {
 		return nil, nil, fmt.Errorf("ledger store: open %s: %w", at, err)
 	}
-	return core.OpenStoreAt(store, at.address), closeStore, nil
+	return core.OpenStoreAt(store, at.address).Operation(), closeStore, nil
 }
 
 const ledgerFlagUsage = "the stack's ledger: a directory, or the address of a remote store, as the stacks tool of ubx mcp returns it. " +
@@ -210,7 +211,14 @@ type allowAllLedgers struct{ own *core.Ledger }
 func (allowAllLedgers) Allow(stack, ref string) error { return nil }
 
 func (c allowAllLedgers) OpenNeighbour(ctx context.Context, stack, ref string) (*core.Ledger, func() error, error) {
-	return core.OpenRef(ctx, c.own.WithLogin(ref))
+	return operationOn(core.OpenRef(ctx, c.own.WithLogin(ref)))
+}
+
+func operationOn(ledger *core.Ledger, closeLedger func() error, err error) (*core.Ledger, func() error, error) {
+	if err != nil {
+		return nil, nil, err
+	}
+	return ledger.Operation(), closeLedger, nil
 }
 
 // sameLedgerAddress reports whether a and b, two store URIs, name one

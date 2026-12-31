@@ -76,6 +76,7 @@ func TestStore_EveryErrorIsHidden(t *testing.T) {
 		"ReadApply":             func() error { _, err := s.ReadApply(ctx, id, 1); return err },
 		"WriteApply":            func() error { return s.WriteApply(ctx, id, 1, nil) },
 		"ListApplyAttempts":     func() error { _, err := s.ListApplyAttempts(ctx, id); return err },
+		"ListAllApplyAttempts":  func() error { _, err := s.ListAllApplyAttempts(ctx); return err },
 		"Lock":                  func() error { _, err := s.Lock(ctx, time.Second); return err },
 		"ReadSalt":              func() error { _, _, err := s.ReadSalt(ctx); return err },
 		"WriteSaltIfAbsent":     func() error { return s.WriteSaltIfAbsent(ctx, nil) },

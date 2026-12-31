@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -272,5 +273,93 @@ func TestHash_WritePathDoubleRuns_VerificationPathRunsOnce(t *testing.T) {
 	}
 	if _, err := l.Read(ids[0]); !errors.Is(err, ErrLedgerEntryAltered) {
 		t.Fatalf("Read under a nondeterministic canonicalization: %v, want a refusal (ErrLedgerEntryAltered)", err)
+	}
+}
+
+// applyModifyForTest records in l that p, a modify of addr, was applied.
+func applyModifyForTest(t *testing.T, l *Ledger, p *Proposal, addr Address) {
+	t.Helper()
+	rec, err := l.BeginApply(p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const at = "2026-12-20T00:00:00Z"
+	rec.Resources = append(rec.Resources, &ResourceApply{Address: addr, Transitions: []Transition{
+		{State: ResourcePending, At: at}, {State: ResourceInFlight, At: at}, {State: ResourceApplied, At: at}}})
+	if _, err := l.SealApply(rec, ApplySummary{Outcome: "applied", StartedAt: at, FinishedAt: at, ResourcesApplied: 1}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// whileRead calls then before it returns what it has read.
+type whileRead struct {
+	fakeProvider
+	then func()
+}
+
+func (r *whileRead) ReadResource(ctx context.Context, schema any, typeName string, state json.RawMessage) (json.RawMessage, error) {
+	r.then()
+	return r.fakeProvider.ReadResource(ctx, schema, typeName, state)
+}
+
+// TestOperation_ScanDuringAnApply: another process applies a change to the resource
+// after the operation has read the ledger, and before it reads the resource. What the
+// provider returns is what the ledger has by then, so that is no drift. One that
+// nothing explains is.
+func TestOperation_ScanDuringAnApply(t *testing.T) {
+	addr := Address{Stack: "payments", Type: "aws_s3_bucket", Name: "main"}
+	for name, tt := range map[string]struct {
+		live string
+		want ScanOutcome
+	}{
+		"as the apply left it": {`{"id":"b","acl":"private"}`, ScanUnchanged},
+		"as nobody left it":    {`{"id":"b","acl":"other"}`, ScanDrifted},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			shipChangeCreateWithProviderForTest(t, Open(dir), addr, json.RawMessage(`{"id":"b","acl":"public"}`), &ProviderRef{Source: "hashicorp/aws", Version: "6.60.0"})
+			p := shipChangeModifyForTest(t, Open(dir), addr, map[string]json.RawMessage{"acl": json.RawMessage(`"public"`)}, map[string]json.RawMessage{"acl": json.RawMessage(`"private"`)}, false, false)
+
+			op := Open(dir).Operation()
+			if state, found, err := op.FoldState(addr); err != nil || !found || !strings.Contains(string(state), "public") {
+				t.Fatalf("%s %v %v", state, found, err)
+			}
+			prov := &whileRead{fakeProvider{state: json.RawMessage(tt.live)}, func() { applyModifyForTest(t, Open(dir), p, addr) }}
+			done := prov.then
+			prov.then = func() { done(); prov.then = func() {} }
+			res, err := RunScan(context.Background(), prov, op, ScanRequest{Address: addr, CurrentState: json.RawMessage(`{"id":"b"}`)})
+			if err != nil || res.Outcome != tt.want {
+				t.Errorf("%+v, %v, want %v", res, err, tt.want)
+			}
+			if !strings.Contains(string(res.PreviousState), "private") {
+				t.Errorf("it compares with what was there before the apply: %s", res.PreviousState)
+			}
+		})
+	}
+}
+
+// TestOperation_SeesWhatAnotherViewWrites: a view that has read an apply record reads
+// it again once another view of the same Ledger has written one, as LockApply's does.
+func TestOperation_SeesWhatAnotherViewWrites(t *testing.T) {
+	l, addr := Open(t.TempDir()), Address{Stack: "payments", Type: "aws_s3_bucket", Name: "main"}
+	shipChangeCreateWithProviderForTest(t, l, addr, json.RawMessage(`{"id":"b","acl":"public"}`), &ProviderRef{Source: "hashicorp/aws", Version: "6.60.0"})
+	p := shipChangeModifyForTest(t, l, addr, map[string]json.RawMessage{"acl": json.RawMessage(`"public"`)}, map[string]json.RawMessage{"acl": json.RawMessage(`"private"`)}, false, false)
+	op := l.Operation()
+	if state, _, err := op.FoldState(addr); err != nil || !strings.Contains(string(state), "public") {
+		t.Fatalf("%s %v", state, err)
+	}
+	locked, release, err := op.LockApply()
+	if err != nil {
+		t.Fatal(err)
+	}
+	applyModifyForTest(t, locked, p, addr)
+	release()
+	for what, view := range map[string]*Ledger{"that wrote": locked, "before it": op} {
+		if state, _, err := view.FoldState(addr); err != nil || !strings.Contains(string(state), "private") {
+			t.Errorf("the view %s has %s, %v", what, state, err)
+		}
+		if attempts, err := view.ApplyAttempts(p.ID); err != nil || len(attempts) != 1 {
+			t.Errorf("the view %s has %d attempts, %v", what, len(attempts), err)
+		}
 	}
 }

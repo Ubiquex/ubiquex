@@ -213,7 +213,24 @@ type ScanRequest struct {
 // observed state for that address. Each step is wrapped with which step
 // failed ("provider errors mid-scan" should be diagnosable, not just a bare
 // error).
+//
+// An operation has read the ledger before the resource, and an apply can have
+// finished in between. So what isn't unchanged is compared again if the ledger has
+// something new about the resource (UBI-418).
 func RunScan(ctx context.Context, prov StateReader, l *Ledger, req ScanRequest) (*ScanResult, error) {
+	res, err := runScan(ctx, prov, l, req)
+	if err != nil || res.Outcome == ScanUnchanged {
+		return res, err
+	}
+	if since, err := l.recordedSince(req.Address); err != nil {
+		return nil, fmt.Errorf("scan %s: %w", req.Address, err)
+	} else if !since {
+		return res, nil
+	}
+	return runScan(ctx, prov, l, req)
+}
+
+func runScan(ctx context.Context, prov StateReader, l *Ledger, req ScanRequest) (*ScanResult, error) {
 	read, err := ReadAndFingerprint(ctx, prov, l, req.Address, req.ProviderSource, req.ProviderConfig, req.CurrentState)
 	if err != nil {
 		return nil, fmt.Errorf("scan %s: %w", req.Address, err)

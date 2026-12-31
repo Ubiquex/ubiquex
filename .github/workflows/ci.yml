@@ -23,18 +23,35 @@ on:
 permissions:
   contents: read
 
+# `build-test` is the check that a merge needs. It is green only if every
+# other job here is, so a job can be added or split without a change to
+# branch protection (UBI-418). cli alone takes longer than all the rest,
+# because its tests set the environment and so run one at a time. It is
+# split over several jobs, and `test` runs each test in exactly one.
 jobs:
   build-test:
+    if: always()
+    needs: [checks, test]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every other job is green
+        # always() above, because a job that is skipped since another one
+        # failed counts as green for branch protection.
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "checks and test: $RESULTS"
+          [ "$RESULTS" = "success success" ]
+
+  checks:
     runs-on: ubuntu-latest
     steps:
       # First step, before checkout, because it needs nothing from the
       # repo and should fail in seconds rather than after a full build.
       #
-      # This lives inside `build-test` rather than in a workflow of its
-      # own so that it lands in the job branch protection already
-      # requires on main. A separate job would need a
-      # branch-protection change to become enforcing, and an advisory
-      # check is exactly the thing that has already failed here.
+      # This is a step of a job that `build-test` needs rather than a
+      # workflow of its own, so that branch protection enforces it. An
+      # advisory check is exactly the thing that has already failed here.
       - name: The base branch is main
         if: github.event_name == 'pull_request'
         env:
@@ -110,6 +127,40 @@ jobs:
             exit 1
           fi
           echo "go.mod and go.sum are tidy"
+
+      - name: go build
+        run: go build ./...
+
+      - name: Provider pins agree with what is committed and released
+        # A snapshot travels through three places that can each move
+        # alone: a schema repo's committed manifest, its latest release,
+        # and the pin here. Nothing watched the gaps. UBI-249, found
+        # during UBI-241: five of eight were stranded, three of them a
+        # full major version merged but never published, for over a week.
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 sdk/providers/check_pins.py
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        # As many parts of cli as PARTS says.
+        part: [cli 1, cli 2, cli 3, rest]
+    env:
+      PARTS: 3
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          # See the same step of `checks`.
+          submodules: true
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
 
       - name: Install bubblewrap, wasmtime and Deno
         # goeval's own real Linux sandbox is bubblewrap (ubiquex-knowledge/records/retired/sdk.md's
@@ -275,9 +326,6 @@ jobs:
             exit 1
           fi
 
-      - name: go build
-        run: go build ./...
-
       - name: go test
         # -v so a skipped suite is visible in the log. Every evaluator
         # test skips rather than fails when its binary is absent (a
@@ -292,14 +340,27 @@ jobs:
         # check here, and the whole suite is already race-clean, so this
         # gate starts green rather than asking anyone to fix a backlog.
         #
-        # Measured before adding rather than assumed: a full uncached
-        # -race run is about 66s locally against roughly 40s without,
-        # which is noise beside this job's own provider and evaluator
-        # setup steps.
+        # It is most of the time that cli takes: its tests add up to 553s
+        # with it and 196s without, on the same machine (UBI-418). That is
+        # why cli is in parts, and not a reason to leave it out.
         #
-        # A package gets 10 minutes from go test if nothing says otherwise,
-        # and cli needs more than 8 here.
-        run: go test -race -v -timeout 20m ./... 2>&1 | tee /tmp/test.log; exit "${PIPESTATUS[0]}"
+        # A package gets 10 minutes from go test if nothing says otherwise.
+        # A part of cli needs about half of that here. If one gets near it,
+        # add a part, and don't raise the limit.
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          set -euo pipefail
+          if [ "$PART" = rest ]; then
+            go test -race -v $(go list ./... | grep -v '/cli$') 2>&1 | tee /tmp/test.log
+            exit
+          fi
+          # Every PARTS-th test of the list, beginning with this part's.
+          go test -race -c -o /tmp/cli.test ./cli
+          (cd cli && /tmp/cli.test -test.list .) | awk -v n="$PARTS" -v k="${PART#cli }" 'NR % n == k % n' > /tmp/tests
+          echo "$(wc -l < /tmp/tests) tests of cli are in this part"
+          test -s /tmp/tests
+          go test -race -v -run "^($(paste -sd'|' /tmp/tests))\$" ./cli 2>&1 | tee /tmp/test.log
 
       - name: Report skipped tests
         # Never fails the build: skipping is legitimate for a test gated
@@ -310,13 +371,3 @@ jobs:
         run: |
           echo "Skipped tests in this run:"
           grep -E "^(---|    ---) SKIP" /tmp/test.log || echo "  none"
-
-      - name: Provider pins agree with what is committed and released
-        # A snapshot travels through three places that can each move
-        # alone: a schema repo's committed manifest, its latest release,
-        # and the pin here. Nothing watched the gaps. UBI-249, found
-        # during UBI-241: five of eight were stranded, three of them a
-        # full major version merged but never published, for over a week.
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: python3 sdk/providers/check_pins.py

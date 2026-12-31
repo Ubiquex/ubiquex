@@ -101,6 +101,7 @@ func resolveDestroys(
 	knownDependents []string,
 	providers []DeclaredProvider,
 ) ([]core.DestroyEntry, []core.ResolutionInput, error) {
+	chains := map[string][]*core.Proposal{}
 	if len(order) == 0 {
 		return nil, nil, nil
 	}
@@ -243,7 +244,7 @@ func resolveDestroys(
 			Lookup:       lookup,
 		})
 
-		crossInput, cerr := crossStackOrphanCheck(l, addr, knownDependents)
+		crossInput, cerr := crossStackOrphanCheck(l, addr, knownDependents, chains)
 		if cerr != nil {
 			return nil, nil, cerr
 		}
@@ -286,7 +287,9 @@ func reaches(after map[string][]string, from, to string) bool {
 // or a store URI, either fine, via core.OpenRef -- the same "explicit
 // path over a fancy registry" instinct this whole mechanism already
 // used, extended rather than reinvented.
-func crossStackOrphanCheck(l *core.Ledger, addr core.Address, knownDependents []string) (core.ResolutionInput, error) {
+//
+// chains keeps the chain of each dependent for the next destroy.
+func crossStackOrphanCheck(l *core.Ledger, addr core.Address, knownDependents []string, chains map[string][]*core.Proposal) (core.ResolutionInput, error) {
 	target := addr.String()
 	if len(knownDependents) == 0 {
 		return core.ResolutionInput{
@@ -302,18 +305,22 @@ func crossStackOrphanCheck(l *core.Ledger, addr core.Address, knownDependents []
 			return core.ResolutionInput{}, fmt.Errorf("resolve destroy %s: known_dependents: %w", addr, err)
 		}
 		checked = append(checked, name)
-		neighbor, closeNeighbor, err := core.OpenRef(context.Background(), l.WithLogin(dir))
-		if err != nil {
-			return core.ResolutionInput{}, fmt.Errorf("resolve destroy %s: known_dependents %s: %w", addr, name, err)
-		}
-		if !neighbor.Exists() {
+		chain, read := chains[dir]
+		if !read {
+			neighbor, closeNeighbor, err := core.OpenRef(context.Background(), l.WithLogin(dir))
+			if err != nil {
+				return core.ResolutionInput{}, fmt.Errorf("resolve destroy %s: known_dependents %s: %w", addr, name, err)
+			}
+			if !neighbor.Exists() {
+				closeNeighbor()
+				return core.ResolutionInput{}, fmt.Errorf("%w: %s", ErrDependentLedgerMissing, name)
+			}
+			chain, err = neighbor.Chain()
 			closeNeighbor()
-			return core.ResolutionInput{}, fmt.Errorf("%w: %s", ErrDependentLedgerMissing, name)
-		}
-		chain, err := neighbor.Chain()
-		closeNeighbor()
-		if err != nil {
-			return core.ResolutionInput{}, fmt.Errorf("resolve destroy %s: known_dependents %s: %w", addr, name, err)
+			if err != nil {
+				return core.ResolutionInput{}, fmt.Errorf("resolve destroy %s: known_dependents %s: %w", addr, name, err)
+			}
+			chains[dir] = chain
 		}
 		for _, p := range chain {
 			for _, in := range p.Resolution.Inputs {

@@ -84,7 +84,8 @@ func (s *plannedStates) history(addr Address) ([]event, error) {
 	var h []event
 	life := 0
 	var touched []*Proposal // no other one makes a difference to the fold
-	for i, q := range s.now {
+	for _, i := range s.l.about(s.now, addr) {
+		q := s.now[i]
 		did, sure, err := s.l.changeTo(q, addr)
 		if err != nil {
 			return nil, err

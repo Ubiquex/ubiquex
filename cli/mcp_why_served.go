@@ -254,10 +254,12 @@ func computeServedWhy(ctx context.Context, st *servedStack, channel approval.Cha
 	}
 	defer closeLedger()
 
+	// In this order what the first has read is there for the second. A ledger that
+	// this ubx can't read is said first all the same.
+	verify, err := core.VerifyChain(ledger)
 	if err := ledger.CheckVersion(); err != nil {
 		return nil, fmt.Errorf("why: %w", err)
 	}
-	verify, err := core.VerifyChain(ledger)
 	if err != nil {
 		return nil, fmt.Errorf("why: %w", err)
 	}

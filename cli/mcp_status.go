@@ -1,8 +1,6 @@
 package cli
 
-import (
-	"context"
-)
+import "github.com/ubiquex/ubiquex/core"
 
 // statusJSON is what the state tool says of a whole stack. Comparing with
 // live state is scan's job, so DriftChecked is always false, and Drifted and
@@ -37,15 +35,9 @@ type statusSummaryJSON struct {
 	ProposalsTotal int `json:"proposals_total"`
 }
 
-// computeStatusJSON is what st holds: its fold, from the ledger only, and
+// computeStatusJSON is what a stack holds: its fold, from the ledger only, and
 // its settings if the ledger has any.
-func computeStatusJSON(ctx context.Context, st *servedStack) (*statusJSON, *settingsJSON, error) {
-	ledger, closeLedger, err := st.openLedger(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer closeLedger()
-
+func computeStatusJSON(ledger *core.Ledger) (*statusJSON, *settingsJSON, error) {
 	fleet, err := ledger.Fleet()
 	if err != nil {
 		return nil, nil, err
