@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 )
 
 // Which element of a list is which. An element of a new list takes values from
@@ -23,6 +24,9 @@ var identities = []string{"name", "id"}
 //   - if all that is written in it is the same as in exactly one of was. What is
 //     null in it isn't written. Some of was that are equal in everything count as
 //     one, because it makes no difference which of them it is.
+//   - in order, if several of now are the same, as many of was have all that is
+//     written in them, and nothing else of now fits those. The provider gave
+//     each a value of its own then, and nobody wrote which one has which.
 //   - if one is left in each list after that.
 func sameElements(now, was []any) []int {
 	out := make([]int, len(now))
@@ -89,6 +93,8 @@ func sameElements(now, was []any) []int {
 		}
 	}
 
+	pairInOrder(now, was, out, taken)
+
 	left, over := -1, -1
 	for i := range out {
 		if out[i] < 0 {
@@ -110,6 +116,38 @@ func sameElements(now, was []any) []int {
 		out[left] = over
 	}
 	return out
+}
+
+// pairInOrder completes out for the elements of now that are the same, see
+// sameElements. taken is what of was is another one's already.
+func pairInOrder(now, was []any, out []int, taken []bool) {
+	fits := make([][]int, len(now))
+	wanted := make([]int, len(was)) // by how many of now
+	for i, el := range now {
+		for j := range was {
+			if writtenIn(el, was[j]) {
+				fits[i] = append(fits[i], j)
+				wanted[j]++
+			}
+		}
+	}
+	for i := range now {
+		if out[i] >= 0 || len(fits[i]) < 2 {
+			continue
+		}
+		var same []int
+		for k := range now {
+			if reflect.DeepEqual(now[k], now[i]) {
+				same = append(same, k)
+			}
+		}
+		if len(same) != len(fits[i]) || slices.ContainsFunc(fits[i], func(j int) bool { return taken[j] || wanted[j] != len(same) }) {
+			continue
+		}
+		for n, k := range same {
+			out[k], taken[fits[i][n]] = fits[i][n], true
+		}
+	}
 }
 
 // byIdentity is where each element of list is, by its value of attr, or nil if

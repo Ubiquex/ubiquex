@@ -391,14 +391,17 @@ func TestLeftOut_Lists(t *testing.T) {
 		"one changed":            {"named", []obj{el("name", "x", "note", "1"), el("name", "y")}, []obj{el("name", "x", "note", "2"), el("name", "y")}, []string{"m0", "m1"}, nil},
 		"another name is another": {"named", []obj{el("name", "x"), el("name", "y")}, []obj{el("name", "x"), el("name", "w")}, []string{"m0", ""},
 			[]string{`named.1 = the whole element with name "y"`}},
-		"no name, a new one at the front": {"plain", []obj{el("text", "x"), el("text", "y")}, []obj{el("text", "new"), el("text", "x"), el("text", "y")}, []string{"", "m0", "m1"}, nil},
-		"no name, one from the middle":    {"plain", []obj{el("text", "x"), el("text", "y"), el("text", "z")}, []obj{el("text", "x"), el("text", "z")}, []string{"m0", "m2"}, []string{`plain.1 = {`}},
-		"no name, two in another order":   {"plain", []obj{el("text", "x"), el("text", "y")}, []obj{el("text", "y"), el("text", "x")}, []string{"m1", "m0"}, nil},
-		"no name, one changed":            {"plain", []obj{el("text", "x"), el("text", "y")}, []obj{el("text", "x"), el("text", "y2")}, []string{"m0", "m1"}, nil},
-		"no name, two changed":            {"plain", []obj{el("text", "x"), el("text", "y"), el("text", "z")}, []obj{el("text", "x2"), el("text", "y2"), el("text", "z")}, []string{"", "", "m2"}, []string{"plain.0 = {", "plain.1 = {"}},
-		"two that are the same, one more": {"plain", []obj{el("text", "x"), el("text", "x")}, []obj{el("text", "x"), el("text", "x"), el("text", "y")}, []string{"", "", ""}, []string{"plain.0 = {", "plain.1 = {"}},
-		"a set, a new one":                {"bag", []obj{el("text", "k"), el("text", "m")}, []obj{el("text", "a"), el("text", "k"), el("text", "m")}, []string{"m0", "m1", ""}, nil},
-		"a set, one taken out":            {"bag", []obj{el("text", "k"), el("text", "m")}, []obj{el("text", "m")}, []string{"m1"}, []string{"bag.0 = {"}},
+		"no name, a new one at the front":        {"plain", []obj{el("text", "x"), el("text", "y")}, []obj{el("text", "new"), el("text", "x"), el("text", "y")}, []string{"", "m0", "m1"}, nil},
+		"no name, one from the middle":           {"plain", []obj{el("text", "x"), el("text", "y"), el("text", "z")}, []obj{el("text", "x"), el("text", "z")}, []string{"m0", "m2"}, []string{`plain.1 = {`}},
+		"no name, two in another order":          {"plain", []obj{el("text", "x"), el("text", "y")}, []obj{el("text", "y"), el("text", "x")}, []string{"m1", "m0"}, nil},
+		"no name, one changed":                   {"plain", []obj{el("text", "x"), el("text", "y")}, []obj{el("text", "x"), el("text", "y2")}, []string{"m0", "m1"}, nil},
+		"no name, two changed":                   {"plain", []obj{el("text", "x"), el("text", "y"), el("text", "z")}, []obj{el("text", "x2"), el("text", "y2"), el("text", "z")}, []string{"", "", "m2"}, []string{"plain.0 = {", "plain.1 = {"}},
+		"two that are the same":                  {"plain", []obj{el("text", "x"), el("text", "x")}, []obj{el("text", "x"), el("text", "x")}, []string{"m0", "m1"}, nil},
+		"two that are the same, and a new one":   {"plain", []obj{el("text", "x"), el("text", "x")}, []obj{el("text", "y"), el("text", "x"), el("text", "x")}, []string{"", "m0", "m1"}, nil},
+		"two that are the same, and a third":     {"plain", []obj{el("text", "x"), el("text", "x")}, []obj{el("text", "x"), el("text", "x"), el("text", "x")}, []string{"", "", ""}, []string{"plain.0 = {", "plain.1 = {"}},
+		"two that are the same, and one is gone": {"plain", []obj{el("text", "x"), el("text", "x")}, []obj{el("text", "x")}, []string{""}, []string{"plain.0 = {", "plain.1 = {"}},
+		"a set, a new one":                       {"bag", []obj{el("text", "k"), el("text", "m")}, []obj{el("text", "a"), el("text", "k"), el("text", "m")}, []string{"m0", "m1", ""}, nil},
+		"a set, one taken out":                   {"bag", []obj{el("text", "k"), el("text", "m")}, []obj{el("text", "m")}, []string{"m1"}, []string{"bag.0 = {"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := cloudStack(t, "fake_mixed")
@@ -415,6 +418,9 @@ func TestLeftOut_Lists(t *testing.T) {
 			config := obj{"name": "b", "note": "too", tc.attr: tc.second}
 			p, mod := c.modify(t, config)
 			var after []map[string]any
+			if mod.After[tc.attr] == nil { // then nothing in it changes
+				mod.After[tc.attr] = json.RawMessage(jsonOf(t, held[tc.attr]))
+			}
 			if err := json.Unmarshal(mod.After[tc.attr], &after); err != nil {
 				t.Fatalf("%v: %s", err, jsonOf(t, mod))
 			}
@@ -435,9 +441,7 @@ func TestLeftOut_Lists(t *testing.T) {
 			if got := c.scanB(t); got.Status != scanClean {
 				t.Errorf("scan: %+v", got)
 			}
-			if !strings.HasPrefix(name, "two that") {
-				c.settled(t, config)
-			}
+			c.settled(t, config)
 		})
 	}
 }
