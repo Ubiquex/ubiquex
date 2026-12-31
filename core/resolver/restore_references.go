@@ -180,7 +180,7 @@ func (r *restorer) oldValues() error {
 			}
 			maps.Copy(after, o.config)
 		}
-		maps.DeleteFunc(after, func(k string, _ any) bool { return o.schema.IsProviderOwned(addr.Type, k) })
+		maps.DeleteFunc(after, func(k string, _ any) bool { return o.schema.Place(addr.Type, attrpath.Of(k)).Owned })
 		has := leaves(after)
 		for _, path := range slices.Sorted(maps.Keys(has)) {
 			now, _ := core.ValueAt(o.is, path)

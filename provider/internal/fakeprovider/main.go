@@ -23,6 +23,8 @@
 //	                    would be a large change for something that is not ubx's code.
 //	vault-v6            a resource type with sensitive attributes of every kind, whose reads
 //	                    leave what the API never returns as it was sent. See vault.go.
+//	cloud-v6            types in the shape of a virtual network, a deployment and others, where
+//	                    the API decides what is left out of an object or a list. See cloud.go.
 //	ok-v5               valid v5 handshake, serves a real schema + ReadResource over gRPC
 //	conformance-v6      valid v6 handshake, serves a schema/ReadResource shaped by the
 //	                    FAKEPROVIDER_RESOURCE_TYPE/FAKEPROVIDER_ATTRS env vars below —
@@ -237,6 +239,8 @@ func main() {
 		serveV6(&fakeProviderServerV6{})
 	case "vault-v6":
 		serveV6(vaultServerV6{})
+	case "cloud-v6":
+		serveV6(cloudServerV6{})
 	case "open-v6":
 		serveV6(openServerV6{})
 	case "gauge-v6":

@@ -186,6 +186,8 @@ var planToolDescription = "Propose a change to a served stack. This is the one p
 	fmt.Sprintf("At most %d plans of a stack wait at once: one more drops the oldest from the approval page, and dropped_plans and next name it. ", maxWaitingPlans) +
 	"If a change that was approved and not applied yet creates, modifies or destroys a resource this plan touches too, unapplied_changes and next name that proposal and what it does. The plan is made all the same, and once one of the two is applied the other is refused. " +
 	"If an earlier create of an address this plan creates may have gone through, next and the approval page say so and name that proposal, because the human has to look for the resource before approving. " +
+	"In a modify, an attribute that you leave out stays as it is if schema marks it computed, at every depth, and is taken out if not. null takes out either. " +
+	"A key of a map that a change has set is taken out if you leave it out. A list has the elements you write, and one you leave out is gone. render shows all that is taken out. If something that a change had set stays, render and next name it. " +
 	"A sensitive attribute is set by naming a secret that the stack's settings declare: {\"$secret\": {\"name\": \"...\"}}. The schema tool lists the names. To have another one, propose it with settings; its value comes from the environment of this server, from UBX_SECRET_<NAME>, and only a person can put it there. " +
 	"A value written into a sensitive attribute is refused, at any depth and also inside a JSON string, and the refusal names the attribute and does not repeat the value. So is a name the stack does not declare. " +
 	"This tool does not return or keep a secret's value, only its name. If one has no value in this server's environment, secrets_not_set and next say so: apply would refuse the plan. That includes a secret that the settings of one of the stack's providers refer to. " +
@@ -276,7 +278,7 @@ func planNext(st *stackInCall, p *core.Proposal, approvalURL string, pruned int,
 	if p.FirstSettings() {
 		saved = "Nothing is written to the stack's ledger before that. "
 	}
-	return "The plan is waiting for approval in this server, and is lost if the server stops before then. " + saved + noRoom + changed + earlierCreatesNext(inputs) + notRestoredNext(inputs) + reconcileNext(p) + note + "No infrastructure has been changed and nothing has been approved. Ask the human to open " + approvalURL + " " + whereToOpen + ", " +
+	return "The plan is waiting for approval in this server, and is lost if the server stops before then. " + saved + noRoom + changed + earlierCreatesNext(inputs) + notRestoredNext(inputs) + leftOutNext(inputs) + reconcileNext(p) + note + "No infrastructure has been changed and nothing has been approved. Ask the human to open " + approvalURL + " " + whereToOpen + ", " +
 		"read " + what + ", and approve it there if it is right, or decline it. You cannot approve it yourself. " + after +
 		" " + applyOpens + " If they declined it, apply says so and gives their reason."
 }

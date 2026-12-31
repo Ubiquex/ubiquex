@@ -244,6 +244,8 @@ type old struct {
 	// ledger has neither a value nor a complete reference for: the provider
 	// returned nothing.
 	noValue []string
+	// chose is where the provider had decided something then that config leaves out.
+	chose []string
 	// cameFrom is where the attributes came from, then.
 	cameFrom core.References
 	// set and setNow report whether a change set what is at a path, then and
@@ -255,9 +257,6 @@ type old struct {
 // a reference wherever there is a complete one.
 func (o *old) read() (err error) {
 	if err := decimal.Unmarshal(o.then, &o.was); err != nil {
-		return fmt.Errorf("decode the state then: %w", err)
-	}
-	if err := decimal.Unmarshal(o.then, &o.config); err != nil {
 		return fmt.Errorf("decode the state then: %w", err)
 	}
 	if len(o.now) > 0 {
@@ -281,24 +280,11 @@ func (o *old) read() (err error) {
 	if o.setNow, err = o.l.SetByChangeAt(head, o.addr); err != nil {
 		return err
 	}
-	for k := range o.config {
-		if !o.schema.IsComputed(o.addr.Type, k) {
-			continue
-		}
-		keep, err := o.set(attrpath.Of(k))
-		if err != nil {
-			return err
-		}
-		if !keep && o.is != nil && o.was[k] != nil && !o.schema.IsProviderOwned(o.addr.Type, k) && len(redactedIn(k, o.was[k])) == 0 {
-			// A change has set it since. What it was before is known.
-			if keep, err = o.setNow(attrpath.Of(k)); err != nil {
-				return err
-			}
-		}
-		if !keep {
-			delete(o.config, k)
-		}
+	then, err := o.l.SetThen(o.head, o.addr, o.place())
+	if err != nil {
+		return err
 	}
+	o.config, o.chose = then.Config, then.Left
 	for _, path := range slices.Sorted(maps.Keys(o.refs)) {
 		if !core.CompleteReference(o.refs[path]) {
 			continue
@@ -342,16 +328,14 @@ func (o *old) read() (err error) {
 }
 
 func (o *old) create() error {
-	for _, k := range slices.Sorted(maps.Keys(o.was)) {
-		if _, kept := o.config[k]; kept {
-			continue
+	for _, at := range o.chose {
+		was, _ := core.ValueAt(o.was, at)
+		hidden := redactedIn(was)
+		for _, in := range hidden {
+			o.notRestored(attrpath.Concat(at, in), core.NotRestoredNewValue)
 		}
-		hidden := redactedIn(k, o.was[k])
-		for _, path := range hidden {
-			o.notRestored(path, core.NotRestoredNewValue)
-		}
-		if len(hidden) == 0 && !o.schema.IsProviderOwned(o.addr.Type, k) && !isEmpty(o.was[k]) {
-			o.notRestored(attrpath.Of(k), core.NotRestoredNewValue)
+		if len(hidden) == 0 && !o.schema.Place(o.addr.Type, at).Owned && !isEmpty(was) {
+			o.notRestored(at, core.NotRestoredNewValue)
 		}
 	}
 	for _, path := range slices.Sorted(maps.Keys(o.provider)) {
@@ -426,38 +410,35 @@ func (o *old) modify() (changes bool, err error) {
 	return changes, o.leftAsItIs()
 }
 
+// diff is what Resolve makes of o.config.
 func (o *old) diff() (before, after map[string]json.RawMessage, kept map[string]interface{}, err error) {
-	// Resolve does the same with what a modify leaves out.
-	config := maps.Clone(o.config)
-	for k, v := range o.is {
-		if _, present := config[k]; !present && o.schema.IsComputed(o.addr.Type, k) {
-			config[k] = v
-		}
+	filled, err := o.l.FillIn(o.addr, o.place(), o.config, false)
+	if err != nil {
+		return nil, nil, nil, err
 	}
-	return diffModify(o.schema, o.addr.Type, o.now, config, o.nowRefs)
+	return diffModify(o.place(), o.now, filled, o.nowRefs)
 }
+
+func (o *old) place() placer { return placer{schema: o.schema, typeName: o.addr.Type} }
 
 // leftAsItIs notes what a modify can't put back, or can't see.
 func (o *old) leftAsItIs() error {
-	owner := schemaOwnershipAdapter{schema: o.schema, typeName: o.addr.Type}
-	for _, k := range slices.Sorted(maps.Keys(o.was)) {
-		if _, kept := o.config[k]; kept || o.schema.IsProviderOwned(o.addr.Type, k) {
+	for _, at := range o.chose {
+		if o.schema.Place(o.addr.Type, at).Owned {
 			continue
 		}
-		was, err := json.Marshal(map[string]interface{}{k: o.was[k]})
-		if err != nil {
-			return err
+		var sides [2]json.RawMessage
+		for i, state := range []map[string]interface{}{o.is, o.was} {
+			v, _ := core.ValueAt(state, at)
+			raw, err := json.Marshal(v)
+			if err != nil {
+				return err
+			}
+			sides[i] = raw
 		}
-		is, err := json.Marshal(map[string]interface{}{k: o.is[k]})
-		if err != nil {
-			return err
-		}
-		before, after, err := core.DiffAttributes(is, was)
-		if err != nil {
-			return err
-		}
-		if before, after = core.FilterNormalizationNoise(before, after, owner); len(before)+len(after) > 0 {
-			o.notRestored(attrpath.Of(k), core.NotRestoredProviderSets)
+		before, after := core.FilterNormalizationNoise(map[string]json.RawMessage{at: sides[0]}, map[string]json.RawMessage{at: sides[1]}, o.place())
+		if len(before)+len(after) > 0 {
+			o.notRestored(at, core.NotRestoredProviderSets)
 		}
 	}
 	for _, path := range sensitiveNulls(o.schema, o.addr.Type, o.is) {
@@ -509,9 +490,9 @@ func (o *old) needsNames(refs map[string]json.RawMessage) {
 	}
 }
 
-// redactedIn is where v, the attribute k, has a fingerprint.
-func redactedIn(k string, v interface{}) []string {
-	raw, err := json.Marshal(map[string]interface{}{k: v})
+// redactedIn is where v has a fingerprint, which is "" if it is one itself.
+func redactedIn(v interface{}) []string {
+	raw, err := json.Marshal(v)
 	if err != nil {
 		return nil
 	}

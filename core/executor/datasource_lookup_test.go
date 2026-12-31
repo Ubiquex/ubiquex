@@ -9,6 +9,7 @@ import (
 
 	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/core/resolver"
+	"github.com/ubiquex/ubiquex/internal/attrplace"
 	"github.com/ubiquex/ubiquex/internal/ledgertest"
 )
 
@@ -19,10 +20,12 @@ import (
 // widgetSchema accepts every type and knows only that id is the provider's.
 type widgetSchema struct{}
 
-func (widgetSchema) HasType(string) bool                 { return true }
-func (widgetSchema) IsComputed(_, attr string) bool      { return attr == "id" }
-func (widgetSchema) IsProviderOwned(_, attr string) bool { return attr == "id" }
-func (widgetSchema) IsSensitive(string, string) bool     { return false }
+func (widgetSchema) HasType(string) bool            { return true }
+func (widgetSchema) IsComputed(_, attr string) bool { return attr == "id" }
+func (widgetSchema) Place(_, path string) attrplace.Place {
+	return attrplace.Place{Named: true, Computed: path == "id", Owned: path == "id"}
+}
+func (widgetSchema) IsSensitive(string, string) bool { return false }
 func (widgetSchema) UnknownConfigKeys(string, map[string]interface{}) []resolver.ConfigKeyIssue {
 	return nil
 }

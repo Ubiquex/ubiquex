@@ -151,6 +151,8 @@ func renderProposalOnce(p *Proposal, hash string) ([]byte, error) {
 		}
 	}
 
+	renderLeftOutElsewhere(&r, doc, modifies)
+
 	from := sourcesOfValues(doc)
 	on := inputsFrom(doc, inputKindDependsOn)
 	if len(creates) > 0 {
@@ -176,7 +178,9 @@ func renderProposalOnce(p *Proposal, hash string) ([]byte, error) {
 			if keeps || undoes {
 				renderSettled(&r, doc, el, undoes)
 			} else {
+				at := modifyTarget(el)
 				renderModify(&r, el, on, from)
+				renderLeftOut(&r, doc, at)
 			}
 		}
 	}
@@ -508,6 +512,12 @@ func renderDependsOn(r *renderBuf, on []string) {
 	}
 }
 
+func modifyTarget(el interface{}) string {
+	obj, _ := el.(map[string]interface{})
+	target, _ := obj["target"].(map[string]interface{})
+	return addressOf(target)
+}
+
 func renderModify(r *renderBuf, el interface{}, on map[string][]string, from map[string]map[string]string) {
 	obj, ok := el.(map[string]interface{})
 	if !ok {
@@ -555,6 +565,14 @@ func renderModify(r *renderBuf, el interface{}, on map[string][]string, from map
 			r.line("      after   " + renderSide(after, k) + it)
 			for _, s := range in {
 				r.line("              " + s)
+			}
+			if list, ok := before[k].([]interface{}); ok && after[k] != nil {
+				if gone := goneFromList(k, list, after[k]); len(gone) > 0 {
+					r.line("      taken out of what was there before:")
+					for _, s := range gone {
+						r.line("        " + s)
+					}
+				}
 			}
 		}
 		for _, path := range slices.Sorted(maps.Keys(references)) {

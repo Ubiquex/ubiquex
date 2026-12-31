@@ -297,7 +297,7 @@ record the approval on its own and "ubx ship <hash>" later.`,
 					writeDivergenceNote(w, st, diverged)
 					writeUnappliedNote(w, st, unapplied)
 				},
-				omittedAttributesNote(generated, len(p.Delta.Modifies)), maybeSecretsNote(ctx, cfg, p))
+				omittedAttributesNote(generated, len(p.Delta.Modifies)), leftOutNote(p), maybeSecretsNote(ctx, cfg, p))
 			// UBI-49 polish: the hash IS the reference (
 			// ubiquex-knowledge/records/retired/cli-output-spec.md principle 3) -- the plan file's own path on disk is
 			// an implementation detail nothing downstream ever needs (not
@@ -847,21 +847,27 @@ func sdkEntryFile(path string) bool {
 	return false
 }
 
-// omittedAttributesNote says what a change line does NOT mean, for a
-// plan built from a program rather than an authored document.
-//
-// A program states what it sets and nothing about the rest, so an
-// attribute it never mentions is left as recorded rather than removed
-// (UBI-267, core/resolver's own backfill). That is the safe reading and
-// not the obvious one: every other modify in this tool comes from a
-// document whose author supplied a full desired end-state, where an
-// omission really does mean remove. Without the line, a reader has to
-// infer the difference from an absence.
+// omittedAttributesNote says what becomes of what a program leaves out. At the top
+// of a resource that is not what a change that is written out does (ADR 0023).
 func omittedAttributesNote(generated bool, modifies int) string {
 	if !generated || modifies == 0 {
 		return ""
 	}
-	return "attributes this program does not set are preserved, not removed: a change line shows only what it names"
+	return "a program that leaves out an attribute of a resource leaves it as it is. Inside an object only what the provider can decide stays, and the rest is removed. null removes an attribute anywhere"
+}
+
+// leftOutNote names what a change had set, that this one leaves out, and that stays.
+func leftOutNote(p *core.Proposal) string {
+	var each []string
+	for _, in := range p.Resolution.Inputs {
+		if in.IsLeftOutKept() {
+			each = append(each, in.Resource+": "+in.From)
+		}
+	}
+	if len(each) == 0 {
+		return ""
+	}
+	return core.WhyLeftOutKept + ": " + strings.Join(each, "; ")
 }
 
 // resolveShowDefaults is what --show-defaults and --hide-defaults ask for. Without

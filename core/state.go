@@ -389,6 +389,9 @@ type foldResult struct {
 
 	// refs is what References is made of.
 	refs trackedRefs
+
+	// given is what changes have set of State (given.go).
+	given map[string]any
 }
 
 // StateMissing is why the ledger has no state of the resource at addr, which a
@@ -603,6 +606,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 		takenAway []map[string]interface{}
 		refs      trackedRefs
 		missing   string
+		given     map[string]any
 	)
 	for _, p := range chain {
 		// The changes are folded as the files have them, and the result is
@@ -621,6 +625,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 			}
 			if st, ok := node["state"].(map[string]interface{}); ok {
 				current, takenAway, missing = st, nil, ""
+				given = map[string]any{}
 				secrets, refs = nil, trackedRefs{}
 				provider = ""
 				sources = createNodeSources(raw)
@@ -655,6 +660,9 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 						}
 					}
 					if refs, ferr = l.createdRefs(p, addr, node, current); ferr != nil {
+						return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, ferr)
+					}
+					if given, ferr = l.createGiven(p, addr, node["config"], current); ferr != nil {
 						return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, ferr)
 					}
 					provider = ""
@@ -709,6 +717,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 				}
 				takenAway = append(takenAway, mod.takesFingerprints(current)...)
 			}
+			stateWas, _ := cloneValue(current).(map[string]interface{})
 			if err := mod.foldInto(current); err != nil {
 				return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, err)
 			}
@@ -716,6 +725,9 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 				return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, err)
 			}
 			if refs, err = l.modifiedRefs(refs, p, &mod, referred, markers, current); err != nil {
+				return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, err)
+			}
+			if current, given, err = l.foldAnswer(p, &mod, current, stateWas, given); err != nil {
 				return foldResult{}, fmt.Errorf("fold state: %s: %w", addr, err)
 			}
 			if p.Kind == KindChange && mod.Provider != nil {
@@ -768,7 +780,7 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 	if err != nil {
 		return foldResult{}, fmt.Errorf("fold state: %w", err)
 	}
-	return foldResult{State: b, Sources: sources, LastContributor: last, CreatedBy: createdBy, Found: true, ProviderSource: provider, Secrets: secrets, StateMissing: missing, takenAway: takenAway, refs: refs}, nil
+	return foldResult{State: b, Sources: sources, LastContributor: last, CreatedBy: createdBy, Found: true, ProviderSource: provider, Secrets: secrets, StateMissing: missing, takenAway: takenAway, refs: refs, given: given}, nil
 }
 
 func withSecret(secrets map[string]SecretUse, path string, use SecretUse) map[string]SecretUse {

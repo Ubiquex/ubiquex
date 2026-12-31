@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ubiquex/ubiquex/internal/attrplace"
 )
 
 // fakeProvider is an in-memory test double for core.StateReader — no
@@ -658,11 +660,13 @@ func TestRunScan_UnreadableResource_TeachesTheRealLookup(t *testing.T) {
 	}
 }
 
-// ownershipFake answers core.AttrOwnership for a fixed set of
+// ownershipFake is a schema that has a fixed set of
 // provider-owned attribute names.
 type ownershipFake struct{ owned map[string]bool }
 
-func (f ownershipFake) IsAttrProviderOwned(attrName string) bool { return f.owned[attrName] }
+func (f ownershipFake) Place(path string) attrplace.Place {
+	return attrplace.Place{Named: true, Computed: true, Owned: f.owned[path]}
+}
 
 // TestFilterNormalizationNoise_OptionalComputedStillReportsDrift is
 // UBI-268's reason for splitting one predicate into two.

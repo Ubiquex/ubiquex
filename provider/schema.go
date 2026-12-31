@@ -12,6 +12,7 @@ import (
 	ctyjson "github.com/zclconf/go-cty/cty/json"
 
 	"github.com/ubiquex/ubiquex/internal/attrpath"
+	"github.com/ubiquex/ubiquex/internal/attrplace"
 	"github.com/ubiquex/ubiquex/provider/tfplugin5"
 	"github.com/ubiquex/ubiquex/provider/tfplugin6"
 )
@@ -116,27 +117,70 @@ type NestedBlock struct {
 	MaxItems int64
 }
 
-// IsAttrProviderOwned reports whether attrName is a top-level attribute of
-// s's own Block whose value the provider decides outright: Computed and
-// NOT Optional. An Optional+Computed attribute answers false, because a
-// user could have set it -- see core.AttrOwnership for why that
-// distinction is load-bearing (UBI-268). Satisfies core.AttrOwnership
-// (UBI-63 session 3) through plain structural typing: core.RunScan already
-// threads this same *Schema through as an opaque `any` (core deliberately
-// never imports this package, see core/scan.go's own StateReader doc
-// comment), so adding this method lets that opaque handle answer core's
-// one real question -- "is this attribute the provider's to decide, not
-// mine?" -- without core ever needing to know Schema's concrete shape.
-func (s *Schema) IsAttrProviderOwned(attrName string) bool {
+// Place is what s says about the place at path, which has the index of a list
+// element or the key of a map as a segment. It satisfies attrplace.Placer.
+func (s *Schema) Place(path string) attrplace.Place {
 	if s == nil {
-		return false
+		return attrplace.Place{}
 	}
-	for _, a := range s.Block.Attributes {
-		if a.Name == attrName {
-			return a.Computed && !a.Optional
+	keys, err := attrpath.Split(path)
+	if err != nil {
+		return attrplace.Place{}
+	}
+	var at attrplace.Place
+	in := level{attrs: s.Block.Attributes, blocks: s.Block.NestedBlocks} // what the schema names here
+	named, nesting := true, NestingInvalid                               // nesting is what is around it, if that comes first
+	ty := cty.NilType                                                    // of a value that the schema has only a type for
+	for _, k := range keys {
+		if !named {
+			at.Named, at.Many, at.Set = false, false, false
+			switch {
+			case ty == cty.NilType:
+			case ty.IsListType(), ty.IsSetType(), ty.IsMapType():
+				ty = ty.ElementType()
+			case ty.IsObjectType() && ty.HasAttribute(k):
+				ty = ty.AttributeType(k)
+			default:
+				ty = cty.NilType
+			}
+			if ty != cty.NilType {
+				at.Many, at.Set = ty.IsListType() || ty.IsSetType(), ty.IsSetType()
+			}
+			continue
 		}
+		if nesting == NestingMap || (nesting == NestingList || nesting == NestingSet) && isIndex(k) {
+			nesting = NestingInvalid
+			at.Named, at.Many, at.Set = false, false, false
+			continue
+		}
+		nesting = NestingInvalid // one block can stand without the list around it
+		if i := slices.IndexFunc(in.attrs, func(a Attribute) bool { return a.Name == k }); i >= 0 {
+			a := in.attrs[i]
+			at = attrplace.Place{Named: true, Computed: a.Computed, Required: a.Required, Owned: at.Owned || a.Computed && !a.Optional && !a.Required}
+			if nesting = a.Nesting; nesting == NestingInvalid {
+				named = false
+				if ty, err = a.CtyType(); err != nil {
+					ty = cty.NilType
+				}
+				at.Many, at.Set = ty != cty.NilType && (ty.IsListType() || ty.IsSetType()), ty != cty.NilType && ty.IsSetType()
+				continue
+			}
+			in = level{attrs: a.NestedAttributes}
+		} else if i := slices.IndexFunc(in.blocks, func(nb NestedBlock) bool { return nb.TypeName == k }); i >= 0 {
+			nb := in.blocks[i]
+			at = attrplace.Place{Named: true, Owned: at.Owned}
+			nesting, in = nb.Nesting, level{attrs: nb.Block.Attributes, blocks: nb.Block.NestedBlocks}
+		} else {
+			return attrplace.Place{}
+		}
+		at.Many, at.Set = nesting == NestingList || nesting == NestingSet, nesting == NestingSet
 	}
-	return false
+	return at
+}
+
+func isIndex(k string) bool {
+	_, err := strconv.Atoi(k)
+	return err == nil
 }
 
 // IsComputedAt reports whether the provider can decide the value at path, or of

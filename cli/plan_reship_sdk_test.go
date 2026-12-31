@@ -222,7 +222,7 @@ func TestPlan_SDKProgram_ReceiptSaysOmittedAttributesArePreserved(t *testing.T) 
 	}
 	// Nothing exists yet, so this plan is all creates and the note would
 	// be answering a question nobody asked.
-	if strings.Contains(planOut, "preserved, not removed") {
+	if strings.Contains(planOut, "a program that leaves out an attribute of a resource leaves it as it is") {
 		t.Errorf("a create-only plan carries the modify note:\n%s", planOut)
 	}
 
@@ -245,7 +245,7 @@ func TestPlan_SDKProgram_ReceiptSaysOmittedAttributesArePreserved(t *testing.T) 
 	if !strings.Contains(replanOut, "~1") {
 		t.Fatalf("test setup is wrong, this plan has no modify to annotate:\n%s", replanOut)
 	}
-	if !strings.Contains(replanOut, "preserved, not removed") {
+	if !strings.Contains(replanOut, "a program that leaves out an attribute of a resource leaves it as it is") {
 		t.Errorf("a plan containing an inferred modify does not say omitted attributes are preserved:\n%s", replanOut)
 	}
 }
@@ -289,7 +289,7 @@ func TestPlan_HandWrittenIntent_HasNoPreservedNote(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ubx plan (hand-written modify): %v\noutput: %s", err, out)
 	}
-	if strings.Contains(out, "preserved, not removed") {
+	if strings.Contains(out, "a program that leaves out an attribute of a resource leaves it as it is") {
 		t.Errorf("a hand-written modify carries the generated-document note:\n%s", out)
 	}
 }

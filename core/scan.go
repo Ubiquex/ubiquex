@@ -11,7 +11,7 @@ import (
 
 	"github.com/ubiquex/ubiquex/core/lookuphints"
 
-	"github.com/ubiquex/ubiquex/internal/attrpath"
+	"github.com/ubiquex/ubiquex/internal/attrplace"
 )
 
 var (
@@ -113,48 +113,6 @@ type ResourceIdentityPublisher interface {
 	IdentityAttributes(resourceType string) ([]string, bool)
 }
 
-// AttrOwnership is an OPTIONAL capability a StateReader's own opaque
-// resourceSchema handle (the same `any` Schema() returns and ReadResource
-// receives back) may additionally satisfy, so RunScan's drift verdict can
-// tell a provider-owned attribute's null<->materialized-value transition
-// (the provider filling in something ubx never told it to be -- e.g. a
-// region only known after real creation) apart from an ordinary attribute
-// simply changing (UBI-63 session 3: the founder's own live repro against
-// a real AWS role reads region back as null immediately after create,
-// then a real value on the very next scan -- never a divergence from what
-// ubx told the world to be, since ubx was never in a position to know it).
-// core still never inspects the schema's concrete type -- it only ever
-// asks this one yes/no question through a type assertion on the same
-// `any` it already treated as opaque. A StateReader whose handle doesn't
-// implement this (the assertion fails) simply gets no normalization,
-// identical to before this existed.
-//
-// UBI-268: this asks "does the provider own this value outright", NOT
-// "is it Computed". Those were the same predicate until this change, and
-// they are about to stop being the same thing.
-//
-// Computed alone has two meanings in tfplugin. Computed-and-not-Optional
-// is a value the provider decides and a user cannot set. Optional-and-
-// Computed is a value a user MAY set and the provider fills in when they
-// do not. Only the first makes a null-to-value transition uninteresting:
-// nobody could have set it, so the value appearing is the provider
-// materializing its own. For the second, a value appearing where the
-// ledger recorded none is exactly the drift a user would want reported,
-// because someone could have set it, and someone may have.
-//
-// The distinction has been invisible because the CloudFormation source
-// emits no Optional+Computed attributes at all (zero of 15,967). Fixing
-// that lands ~8,000 AWS attributes in the second category at once, and
-// without this split they would all silently stop reporting drift. Two
-// consumers were asking different questions through one predicate; this
-// is the one that wanted the narrow answer.
-type AttrOwnership interface {
-	// IsAttrProviderOwned reports whether the provider alone decides
-	// attrName's value: Computed and NOT Optional. An Optional+Computed
-	// attribute answers false here, because a user could have set it.
-	IsAttrProviderOwned(attrName string) bool
-}
-
 // ScanOutcome classifies what a scan found for one resource address.
 type ScanOutcome int
 
@@ -198,7 +156,7 @@ type ScanResult struct {
 	// RunScan's own verdict already applies, instead of recomputing a raw,
 	// unfiltered DiffAttributes that re-surfaces noise RunScan already
 	// determined wasn't real drift. core never inspects it beyond that one
-	// type assertion (AttrOwnership) -- still opaque, still no import
+	// type assertion (attrplace.Placer) -- still opaque, still no import
 	// of package provider.
 	ResourceSchema any
 
@@ -352,10 +310,10 @@ func RunScan(ctx context.Context, prov StateReader, l *Ledger, req ScanRequest) 
 //
 // resourceSchema is the same opaque handle ScanResult.ResourceSchema
 // carries; a StateReader whose handle doesn't implement
-// AttrOwnership simply never satisfies the Computed-wildcard half,
+// attrplace.Placer simply never satisfies the Computed-wildcard half,
 // leaving the zero-value equivalence as the only normalization applied.
 func FilterNormalizationNoise(before, after map[string]json.RawMessage, resourceSchema any) (filteredBefore, filteredAfter map[string]json.RawMessage) {
-	owned, _ := resourceSchema.(AttrOwnership)
+	schema, _ := resourceSchema.(attrplace.Placer)
 	keys := make(map[string]struct{}, len(before)+len(after))
 	for k := range before {
 		keys[k] = struct{}{}
@@ -366,7 +324,7 @@ func FilterNormalizationNoise(before, after map[string]json.RawMessage, resource
 	filteredBefore = make(map[string]json.RawMessage, len(before))
 	filteredAfter = make(map[string]json.RawMessage, len(after))
 	for key := range keys {
-		if isNormalizationExplained(key, before, after, owned) {
+		if isNormalizationExplained(key, before, after, schema) {
 			continue
 		}
 		if v, ok := before[key]; ok {
@@ -379,71 +337,31 @@ func FilterNormalizationNoise(before, after map[string]json.RawMessage, resource
 	return filteredBefore, filteredAfter
 }
 
-func isNormalizationExplained(key string, before, after map[string]json.RawMessage, owned AttrOwnership) bool {
-	bRaw, bHas := before[key]
-	aRaw, aHas := after[key]
-	topAttr := key
-	if keys, err := attrpath.Split(key); err == nil {
-		topAttr = keys[0]
-	}
-	if bHas != aHas {
-		// UBI-88: a key entirely missing on one side is the SAME "no
-		// value" state as an explicit null OR the type's own zero value on
-		// the other -- confirmed live, not assumed: a real SDKv2-style
-		// null<->zero-value round-trip quirk (fakeprovider's own
-		// decodeWidgetState, modeling a real map-typed attribute) produces
-		// current="tags: {}" for an attribute a modify's own drafted
-		// config simply never mentions (bHas=true/"{}", aHas=false), the
-		// exact same equivalence class as the null<->zero-value case
-		// below, just with the "no value" side spelled as a missing key
-		// instead of an explicit literal. A full-state object (this
-		// function's usual before/after) always carries every schema key;
-		// a partial document (e.g. core/resolver's modify diff, comparing
-		// full ledger state against a drafted config that legitimately
-		// omits an attribute it never touched) omits the key outright
-		// instead. Only a REAL, non-null, non-zero value on the present
-		// side still counts as a genuine add/remove.
-		present := bRaw
-		if aHas {
-			present = aRaw
+// isNormalizationExplained reports whether the difference at key says nothing:
+//
+//   - one side has no value, and the other has a zero value. A key that is missing
+//     is the same as an explicit null (UBI-88).
+//   - one side has no value, and the other has what only the provider can set. That
+//     is asked of the attribute that key leads to, and of all that is in the value,
+//     so it holds inside an object too. An attribute that is computed and optional
+//     is another matter: somebody could have set it, and it is drift (UBI-268).
+//
+// A list is one value, so what differs in it is looked at element by element.
+func isNormalizationExplained(key string, before, after map[string]json.RawMessage, schema attrplace.Placer) bool {
+	return differsOnlyIn(schema, key, decodeSide(before, key), decodeSide(after, key), func(path string, a, b any) bool {
+		if a != nil && b != nil {
+			return false
 		}
-		if owned != nil && owned.IsAttrProviderOwned(topAttr) {
-			return true // materialization: a Computed attribute's null baseline resolving is expected
+		present := a
+		if a == nil {
+			present = b
 		}
-		return isJSONNull(present) || isZeroishLiteral(present)
-	}
-	bNull := isJSONNull(bRaw)
-	aNull := isJSONNull(aRaw)
-	if !bNull && !aNull {
-		return false // both sides hold a real, differing value
-	}
-	if owned != nil && owned.IsAttrProviderOwned(topAttr) {
-		return true // materialization: a Computed attribute's null baseline resolving is expected
-	}
-	nonNull := aRaw
-	if aNull {
-		nonNull = bRaw
-	}
-	return isZeroishLiteral(nonNull)
+		return isZero(present) || schema != nil && ownedOnly(schema, path, present)
+	})
 }
 
 func isJSONNull(raw json.RawMessage) bool {
 	return strings.TrimSpace(string(raw)) == "null"
-}
-
-// isZeroishLiteral reports whether raw is one of the handful of JSON
-// literals every scalar/collection type's own "no value" naturally
-// canonicalizes to -- DiffAttributes' own values always come from
-// json.Marshal of a decoded generic (via diffObjects), so exact string
-// comparison against these canonical forms is safe; there's no
-// whitespace or key-ordering variance to account for.
-func isZeroishLiteral(raw json.RawMessage) bool {
-	switch strings.TrimSpace(string(raw)) {
-	case "false", "0", `""`, "[]", "{}":
-		return true
-	default:
-		return false
-	}
 }
 
 // ReadAndFingerprint reads addr's live state: it fetches the provider's
