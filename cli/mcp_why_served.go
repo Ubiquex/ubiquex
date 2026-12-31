@@ -46,9 +46,10 @@ const (
 
 type whyServedInput struct {
 	Stack     string `json:"stack" jsonschema:"a stack name, as the stacks tool lists it"`
-	Subject   string `json:"subject" jsonschema:"what to explain: a resource address (<stack>.<type>.<name>), or a proposal id or a unique prefix of one (at least 4 hex characters)"`
-	Attribute string `json:"attribute,omitempty" jsonschema:"address subjects only: one attribute path, as attributes lists it (for example tags.env, or tags[\"app.kubernetes.io/name\"] for a key with a dot in it). A leading config. is accepted. The verdict is then for the record that set this attribute"`
-	Address   string `json:"address,omitempty" jsonschema:"proposal id subjects only: one resource address the proposal changes. The record then holds only that resource's changes and apply steps, with every value, step and error however long. Use it for a change that came back with attributes_omitted, or an apply with steps_omitted"`
+	Subject   string `json:"subject" jsonschema:"a resource address (<stack>.<type>.<name>), or a proposal id or a unique prefix of one"`
+	Attribute string `json:"attribute,omitempty" jsonschema:"address subjects only: one attribute path, as attributes lists it (tags.env, or tags[\"app.kubernetes.io/name\"] for a key with a dot in it). The verdict is then for the record that set this attribute"`
+	Address   string `json:"address,omitempty" jsonschema:"proposal id subjects only: one resource address the proposal changes. The record then has only its changes and apply steps, with every value, step and error. For a change that came back with attributes_omitted, or an apply with steps_omitted"`
+	placeInput
 }
 
 type whyServedSubject struct {
@@ -74,6 +75,8 @@ type whyServedJSON struct {
 	RecordsOmitted []string             `json:"records_omitted,omitempty"`
 	Attributes     []whyServedAttribute `json:"attributes,omitempty"`
 	DestroyedBy    *int                 `json:"destroyed_by,omitempty"`
+
+	oneResource bool // of one proposal, which has nothing left out by how much it is
 }
 
 // whyServedPin is one ledger a proposal read a value from through a
@@ -198,7 +201,7 @@ const whyServedToolDescription = "Answer \"is this what someone approved, and wh
 	"failed if the provider was asked and it was not done, and unknown if ubx cannot tell whether it was done. For one that did not take effect, error is the last error recorded for it. " +
 	"recorded is for an adoption or adopted drift: the infrastructure was already so, and a create there made nothing. It is for settings too, a change of the stack's own settings, which touches no resource: " +
 	"settings on such a record has each one that it changes, before and after, where one that is missing was not set. " +
-	"applied is about the whole proposal: its outcome, the outcome of each attempt (runs), and steps, what each attempt recorded for each resource: the states it went through, what ubx read back, and every error in full. " +
+	"applied is about the whole proposal: its outcome, the outcome of each attempt (runs), and steps, what each attempt recorded for each resource: the states it went through, what ubx read back, and every error. " +
 	"words explains each word in the answer that is not plain, such as unknown_post_timeout, which does not mean that anything timed out. " +
 	"In an error the provider returned, a sensitive value that ubx had sent it or read from it is replaced by " + provider.SecretMark + ". One the provider changed, shortened or made up itself can remain, and so can any in an error recorded before ubx did this. " +
 	"A create lists what was asked for, not what the provider computed; a value taken from a resource created in the same proposal is a $computed reference. " +
@@ -213,19 +216,19 @@ const whyServedToolDescription = "Answer \"is this what someone approved, and wh
 	"It never contacts a provider and writes nothing."
 
 func registerServedWhyTool(server *mcp.Server, served *servedStacks, channel approval.Channel) {
-	mcp.AddTool(server, &mcp.Tool{
+	addTool(server, &mcp.Tool{
 		Name:        "why",
 		Description: whyServedToolDescription,
-	}, func(ctx context.Context, req *mcp.CallToolRequest, in whyServedInput) (*mcp.CallToolResult, any, error) {
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in whyServedInput) (any, error) {
 		st, err := served.get(ctx, in.Stack)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		out, err := computeServedWhy(ctx, st, channel, in)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		return nil, out, nil
+		return out, nil
 	})
 }
 
@@ -357,6 +360,7 @@ func computeServedWhy(ctx context.Context, st *servedStack, channel approval.Cha
 	if only != nil && len(rec.Changes) == 0 {
 		return nil, fmt.Errorf("proposal %s changes nothing on %s. Ask without address to get every resource it changes", id, only)
 	}
+	out.oneResource = only != nil
 	if only == nil {
 		rec.Pins, rec.PinsUnread = servedPins(ctx, st, p)
 	}

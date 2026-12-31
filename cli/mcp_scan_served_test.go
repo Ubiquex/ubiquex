@@ -294,7 +294,7 @@ func TestMCPScan_SchemaIsReadOnly(t *testing.T) {
 			fields = append(fields, f)
 		}
 		sort.Strings(fields)
-		if got := strings.Join(fields, " "); got != "address lookup name stack type" || string(schema.AdditionalProperties) != "false" {
+		if got := strings.Join(fields, " "); got != "address after lookup name path stack type" || string(schema.AdditionalProperties) != "false" {
 			t.Errorf("scan takes %s, additionalProperties %s", got, schema.AdditionalProperties)
 		}
 	}

@@ -46,31 +46,31 @@ const historyServedToolDescription = "List what has happened in a served stack: 
 	"Reads the stack's ledger only; it never contacts a provider and writes nothing."
 
 func registerServedHistoryTool(server *mcp.Server, served *servedStacks) {
-	mcp.AddTool(server, &mcp.Tool{
+	addTool(server, &mcp.Tool{
 		Name:        "history",
 		Description: historyServedToolDescription,
-	}, func(ctx context.Context, req *mcp.CallToolRequest, in historyServedInput) (*mcp.CallToolResult, any, error) {
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in historyServedInput) (any, error) {
 		st, err := served.get(ctx, in.Stack)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		if in.Before != "" && !core.IsHash(in.Before) {
-			return nil, nil, fmt.Errorf("before must be a full 64-character proposal id, as history returns it, got %q", in.Before)
+			return nil, fmt.Errorf("before must be a full 64-character proposal id, as history returns it, got %q", in.Before)
 		}
 		ledger, closeLedger, err := st.openLedger(ctx)
 		if err != nil {
-			return nil, nil, fmt.Errorf("history: %w", err)
+			return nil, fmt.Errorf("history: %w", err)
 		}
 		defer closeLedger()
 		chain, err := ledger.Chain()
 		if err != nil {
-			return nil, nil, fmt.Errorf("history: %w", err)
+			return nil, fmt.Errorf("history: %w", err)
 		}
 		out, err := servedHistory(ledger, chain, st.Name, in.Before, historyToolLimit(in.Limit))
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		return nil, out, nil
+		return out, nil
 	})
 }
 
@@ -97,7 +97,7 @@ func servedHistory(ledger *core.Ledger, chain []*core.Proposal, stack, before st
 const (
 	// historyMaxResourceBytes is how much of one answer the entries'
 	// resources may take, as JSON.
-	historyMaxResourceBytes = 48 << 10
+	historyMaxResourceBytes = maxAnswer
 	// historyMaxErrorBytes is how much of an error an entry repeats.
 	historyMaxErrorBytes = 300
 )
@@ -196,6 +196,8 @@ type historyResourceJSON struct {
 
 type historyJSON struct {
 	Format int `json:"format"`
+	// Shortened says what did not fit in the answer.
+	Shortened string `json:"shortened,omitempty"`
 	// Words explains the outcomes that are not plain on their own.
 	Words   words              `json:"words,omitempty"`
 	Entries []historyEntryJSON `json:"entries"`

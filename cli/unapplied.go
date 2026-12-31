@@ -3,7 +3,6 @@ package cli
 import (
 	"fmt"
 	"io"
-	"strings"
 
 	"github.com/ubiquex/ubiquex/core"
 )
@@ -40,7 +39,7 @@ func unappliedNext(unapplied []core.UnappliedChange) string {
 		}
 		each = append(each, fmt.Sprintf("proposal %s is to %s %s%s", u.ProposalID, u.Op, u.Address, tried))
 	}
-	return "Tell the human that approved changes that have not been applied yet touch some of the same resources: " + strings.Join(each, "; ") +
+	return "Tell the human that approved changes that have not been applied yet touch some of the same resources: " + shortList(each, "; ", "history has") +
 		". Whichever is applied first, the other is then refused. "
 }
 
@@ -66,6 +65,6 @@ func earlierCreatesNext(inputs []core.ResolutionInput) string {
 	if len(each) == 0 {
 		return ""
 	}
-	return "An earlier create of this may have gone through, and nobody knows: " + strings.Join(each, "; ") +
+	return "An earlier create of this may have gone through, and nobody knows: " + shortList(each, "; ", "the approval page has") +
 		". Tell the human to look for it at the provider before they approve. If it is there, approving this plan makes a second one, and it has to be adopted instead, with `ubx scan --lookup` and `ubx accept`. "
 }

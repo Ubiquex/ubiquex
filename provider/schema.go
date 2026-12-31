@@ -41,6 +41,7 @@ type Schema struct {
 type Block struct {
 	Attributes   []Attribute
 	NestedBlocks []NestedBlock
+	Description  string // the provider's own words, "" if it has none
 }
 
 // Attribute is one attribute of a schema block. Type is the raw ctyjson
@@ -370,7 +371,7 @@ func (r *reader) block(b *tfplugin6.Schema_Block) (Block, error) {
 	if b == nil {
 		return Block{}, nil
 	}
-	out := Block{}
+	out := Block{Description: b.Description}
 	for _, a := range b.Attributes {
 		at, err := r.attribute(a)
 		if err != nil {
@@ -515,7 +516,7 @@ func blockFromV5(b *tfplugin5.Schema_Block) Block {
 	if b == nil {
 		return Block{}
 	}
-	out := Block{}
+	out := Block{Description: b.Description}
 	for _, a := range b.Attributes {
 		out.Attributes = append(out.Attributes, Attribute{
 			Name:        a.Name,

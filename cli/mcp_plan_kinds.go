@@ -42,6 +42,9 @@ func (in *planToolInput) numbersFrom(raw json.RawMessage) error {
 	if err := decimal.Unmarshal(raw, &args); err != nil {
 		return err
 	}
+	if err := checkNothingOmitted(args, ""); err != nil {
+		return err
+	}
 	if in.Change != nil {
 		in.Change, _ = args["change"].(map[string]any)
 	}
@@ -202,7 +205,7 @@ func notRestoredNext(inputs []core.ResolutionInput) string {
 	}
 	next := ""
 	if len(each) > 0 {
-		next = "Tell the human that these attributes are not put back to what they were: " + strings.Join(each, "; ") + ". "
+		next = "Tell the human that these attributes are not put back to what they were: " + shortList(each, "; ", "the approval page has") + ". "
 	}
 	for _, in := range inputs {
 		if says, ok := in.SettingsKeptSays(); ok {
@@ -210,7 +213,7 @@ func notRestoredNext(inputs []core.ResolutionInput) string {
 		}
 	}
 	if old := oldValues(inputs); len(old) > 0 {
-		next += "Tell the human before they approve: " + strings.Join(old, "; ") + ". " + core.WhyOldValue + ". "
+		next += "Tell the human before they approve: " + shortList(old, "; ", "the approval page has") + ". " + core.WhyOldValue + ". "
 	}
 	return next
 }
@@ -227,7 +230,7 @@ func leftOutNext(inputs []core.ResolutionInput) string {
 	if len(each) == 0 {
 		return ""
 	}
-	return "An earlier change set these, this one leaves them out, and they stay as they are: " + strings.Join(each, "; ") + ". Tell the human. If they are to go, plan again with null in place of each. "
+	return "An earlier change set these, this one leaves them out, and they stay as they are: " + shortList(each, "; ", "the approval page has") + ". Tell the human. If they are to go, plan again with null in place of each. "
 }
 
 // oldValues is what a person reads about each value that a restore takes from

@@ -232,13 +232,13 @@ func reconcileNext(p *core.Proposal) string {
 	case core.ReconcileUndo:
 		next = "This plan puts back what the ledger recorded. Tell the human that it overwrites what somebody changed outside ubx, and that nothing has happened until apply succeeds. "
 		if left := p.NotUndone(addr); len(left) > 0 {
-			next += "These differ too and are not put back, because only the provider can set them: " + strings.Join(left, ", ") + ". "
+			next += "These differ too and are not put back, because only the provider can set them: " + shortList(left, ", ", "the approval page has") + ". "
 		}
 	case core.ReconcileGone:
 		next = "The provider has nothing at the lookup that the ledger recorded for " + addr.String() + ", so this plan records it as gone. Nothing is destroyed, but this one does need apply after the approval: that looks again, and records it. "
 	}
 	if unknown := p.NotKnownThen(addr); len(unknown) > 0 {
-		next += "Tell the human that the provider returned no value for these sensitive attributes, so nobody knows whether they changed too, and this plan does not cover them: " + strings.Join(unknown, ", ") + ". "
+		next += "Tell the human that the provider returned no value for these sensitive attributes, so nobody knows whether they changed too, and this plan does not cover them: " + shortList(unknown, ", ", "the approval page has") + ". "
 	}
 	return next
 }

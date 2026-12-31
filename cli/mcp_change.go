@@ -167,6 +167,14 @@ type planJSON struct {
 	DroppedPlans []string `json:"dropped_plans,omitempty"`
 	Next         string   `json:"next"`
 	Render       string   `json:"render"`
+	// RenderOmitted says that Render isn't there because it is too long, and
+	// Resources is what the plan changes then, as far as that fits.
+	RenderOmitted string   `json:"render_omitted,omitempty"`
+	Resources     []string `json:"resources,omitempty"`
+	// UnappliedOmitted is how many of UnappliedChanges did not fit.
+	UnappliedOmitted int `json:"unapplied_changes_omitted,omitempty"`
+
+	sets []proposalTarget
 }
 
 // planToolDescription is what the model knows about what plan does. Its
@@ -292,23 +300,23 @@ func renamedNext(renamed []string) string {
 }
 
 func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval.Channel) {
-	mcp.AddTool(server, &mcp.Tool{
+	addTool(server, &mcp.Tool{
 		Name:        "plan",
 		Description: planToolDescription,
-	}, func(ctx context.Context, req *mcp.CallToolRequest, in planToolInput) (*mcp.CallToolResult, any, error) {
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in planToolInput) (any, error) {
 		if channel == nil {
-			return nil, nil, noChannelError
+			return nil, noChannelError
 		}
 		if err := in.numbersFrom(req.Params.Arguments); err != nil {
-			return nil, nil, fmt.Errorf("plan: %w", err)
+			return nil, fmt.Errorf("plan: %w", err)
 		}
 		served, err := served.getForPlan(ctx, in.Stack, in.Settings != nil)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		workOut, err := in.kind()
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
@@ -317,19 +325,19 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 		// refused starts nothing.
 		ledger, closeLedger, err := served.openLedger(ctx)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		defer closeLedger()
 		st, err := served.inCall(ledger)
 		if err != nil {
-			return nil, nil, fmt.Errorf("plan: %w", err)
+			return nil, fmt.Errorf("plan: %w", err)
 		}
 		// Settings are planned without one: nobody has approved the providers in
 		// them, and those that the stack has are not needed for it.
 		var loaded []stackSchema
 		if in.Settings == nil {
 			if loaded, err = st.providerSchemas(ctx); err != nil {
-				return nil, nil, err
+				return nil, err
 			}
 		}
 		providers := make([]resolver.DeclaredProvider, 0, len(loaded))
@@ -340,28 +348,28 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 		p, note, err := workOut(ctx, ledger, st, providers, in.Summary, resolver.WithLedgerScope(st.set.ledgerScope()), resolveSecrets(st.Cfg))
 		var nothing *errNothingToPlan
 		if errors.As(err, &nothing) {
-			return nil, planNothingJSON{Format: jsonFormatVersion, Stack: st.Name, NothingToPlan: true, Next: nothing.next}, nil
+			return planNothingJSON{Format: jsonFormatVersion, Stack: st.Name, NothingToPlan: true, Next: nothing.next}, nil
 		}
 		if err != nil {
-			return nil, nil, fmt.Errorf("plan: %w", withReasons(ctx, err, providers))
+			return nil, fmt.Errorf("plan: %w", withReasons(ctx, err, providers))
 		}
 		if err := checkPlanned(st.Cfg, ledger, p); err != nil {
-			return nil, nil, fmt.Errorf("plan: %w", err)
+			return nil, fmt.Errorf("plan: %w", err)
 		}
 		hash, err := core.Hash(p)
 		if err != nil {
-			return nil, nil, fmt.Errorf("plan: %w", err)
+			return nil, fmt.Errorf("plan: %w", err)
 		}
 		if err := executor.ValidateChangeGraph(p); err != nil {
-			return nil, nil, fmt.Errorf("plan: %w", err)
+			return nil, fmt.Errorf("plan: %w", err)
 		}
 		names, err := secretsIn(p)
 		if err != nil {
-			return nil, nil, fmt.Errorf("plan: %w", err)
+			return nil, fmt.Errorf("plan: %w", err)
 		}
 		ofProviders, err := secretsOfProviders(st.Cfg)
 		if err != nil {
-			return nil, nil, fmt.Errorf("plan: %w", err)
+			return nil, fmt.Errorf("plan: %w", err)
 		}
 		if p.Kind.NeedsApply() {
 			names = append(names, ofProviders...)
@@ -376,26 +384,26 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 		// Before the plan waits, so that none does whose secrets can't be read.
 		notSet, err := secretsWithoutValue(ctx, after, st.set.parts.Secrets, names)
 		if err != nil {
-			return nil, nil, fmt.Errorf("plan: nothing was planned: %w", err)
+			return nil, fmt.Errorf("plan: nothing was planned: %w", err)
 		}
 		maybe, err := secretsWithoutValue(ctx, st.Cfg, st.set.parts.Secrets, secretsMaybeIn(p, names))
 		if err != nil {
-			return nil, nil, fmt.Errorf("plan: nothing was planned: %w", err)
+			return nil, fmt.Errorf("plan: nothing was planned: %w", err)
 		}
 		data, err := json.MarshalIndent(p, "", "  ")
 		if err != nil {
-			return nil, nil, fmt.Errorf("plan: marshal proposal: %w", err)
+			return nil, fmt.Errorf("plan: marshal proposal: %w", err)
 		}
 		if !p.FirstSettings() { // then nothing is written there yet
 			if _, err := writePlanFile(st.at, hash, data); err != nil {
-				return nil, nil, fmt.Errorf("plan: %w", err)
+				return nil, fmt.Errorf("plan: %w", err)
 			}
 		}
 		// This is the one place a plan is put where the page looks.
 		declinedBefore, dropped, renamed, err := st.set.keepAs(ctx, st, ledger, hash, p, data)
 		if err != nil {
 			st.removePlanFile(hash)
-			return nil, nil, fmt.Errorf("plan: %w", err)
+			return nil, fmt.Errorf("plan: %w", err)
 		}
 		// The same tidy-up `ubx plan` does: a plan the ledger has moved
 		// past can never be approved, so it goes. Never fatal.
@@ -406,17 +414,18 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 			unapplied, err = ledger.StoppedChanges(st.providers(), declaredProviders(after))
 		}
 		if err != nil {
-			return nil, nil, fmt.Errorf("plan: %w", err)
+			return nil, fmt.Errorf("plan: %w", err)
 		}
 		render, err := core.RenderProposal(p)
 		if err != nil {
-			return nil, nil, fmt.Errorf("plan: %w", err)
+			return nil, fmt.Errorf("plan: %w", err)
 		}
 		handle, err := channel.Request(st.Name, hash)
 		if err != nil {
-			return nil, nil, fmt.Errorf("plan: %w", err)
+			return nil, fmt.Errorf("plan: %w", err)
 		}
-		return nil, planJSON{
+		return planJSON{
+			sets:             proposalTargets(p),
 			Format:           jsonFormatVersion,
 			Stack:            st.Name,
 			ProposalHash:     hash,
@@ -496,7 +505,9 @@ type applyJSON struct {
 	Acceptance   *core.Acceptance    `json:"acceptance"`
 	ApplyRecord  *core.ApplyRecord   `json:"apply_record,omitempty"`
 	Applies      []*core.ApplyRecord `json:"applies,omitempty"`
-	Note         string              `json:"note,omitempty"`
+	// Shortened says what of the apply records did not fit.
+	Shortened string `json:"shortened,omitempty"`
+	Note      string `json:"note,omitempty"`
 	// Words explains the recorded words above that are not plain.
 	Words words `json:"words,omitempty"`
 }
@@ -586,33 +597,33 @@ const applyToolDescription = "Apply a planned change once a human has approved i
 
 func registerApplyTool(server *mcp.Server, served *servedStacks, channel approval.Channel) {
 	open := newOpener(server)
-	mcp.AddTool(server, &mcp.Tool{
+	addTool(server, &mcp.Tool{
 		Name:        "apply",
 		Description: applyToolDescription,
-	}, func(ctx context.Context, req *mcp.CallToolRequest, in applyToolInput) (*mcp.CallToolResult, any, error) {
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in applyToolInput) (any, error) {
 		if channel == nil {
-			return nil, nil, noChannelError
+			return nil, noChannelError
 		}
 		st, err := served.getForApply(ctx, in.Stack, in.ProposalHash)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		if !core.IsHash(in.ProposalHash) {
-			return nil, nil, fmt.Errorf("proposal_hash must be the full 64-character hash plan returned, got %q", in.ProposalHash)
+			return nil, fmt.Errorf("proposal_hash must be the full 64-character hash plan returned, got %q", in.ProposalHash)
 		}
 		ctx = executor.WithClock(ctx, st.set.clock)
 		call, wait := st.applies.arrive(), &callWait{set: st.set}
 		defer wait.done()
 		// Whatever this reads from the ledger, it reads after the wait.
 		if err := awaitAnswer(ctx, st, in.ProposalHash, wait, asker{open, req.Session, channel}); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		// Not with ctx: some remote stores go on using the context they were
 		// opened with, for new credentials, and what a cancelled apply
 		// finishes has to be recorded.
 		opened, closeLedger, err := st.openLedger(context.WithoutCancel(ctx))
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		defer closeLedger()
 		// One apply is one operation (UBI-325): the gate below, executor.Ship's
@@ -623,20 +634,20 @@ func registerApplyTool(server *mcp.Server, served *servedStacks, channel approva
 
 		p, err := ledger.Read(in.ProposalHash)
 		if errors.Is(err, core.ErrProposalNotFound) {
-			return nil, nil, notApprovedError(ctx, st, channel, in.ProposalHash)
+			return nil, notApprovedError(ctx, st, channel, in.ProposalHash)
 		}
 		if err != nil {
-			return nil, nil, fmt.Errorf("not applied: %w", err)
+			return nil, fmt.Errorf("not applied: %w", err)
 		}
 		if p.Acceptance == nil {
-			return nil, nil, fmt.Errorf("proposal %s is in the ledger without an acceptance, which should not happen; nothing was applied", p.ID)
+			return nil, fmt.Errorf("proposal %s is in the ledger without an acceptance, which should not happen; nothing was applied", p.ID)
 		}
 
 		out := applyJSON{Format: jsonFormatVersion, Stack: st.Name, ProposalHash: p.ID, Acceptance: p.Acceptance}
 		if p.Kind.OnlyRecords() {
 			// Nothing is applied, but the answer has the acceptance in it.
 			if _, err := ledger.Chain(); err != nil {
-				return nil, nil, err
+				return nil, err
 			}
 			out.Outcome = outcomeRecorded
 			out.Words = words{}
@@ -646,31 +657,31 @@ func registerApplyTool(server *mcp.Server, served *servedStacks, channel approva
 				out.Note = "apply isn't needed, and did nothing: this proposal only records the settings of the stack, and the approval did that. No resource was touched."
 				effect, err := settingsInEffect(ledger, p)
 				if err != nil {
-					return nil, nil, err
+					return nil, err
 				}
 				out.Note += " " + effect
 			}
-			return nil, out, nil
+			return out, nil
 		}
 		if p.Kind != core.KindChange && p.Kind != core.KindDriftRevert {
-			return nil, nil, fmt.Errorf("proposal %s is kind %q, which apply does not execute", p.ID, p.Kind)
+			return nil, fmt.Errorf("proposal %s is kind %q, which apply does not execute", p.ID, p.Kind)
 		}
 		// The page refuses such a plan, but this one may have been accepted
 		// before it did, or with `ubx accept` (UBI-331).
 		if err := p.CheckOwnStack(); err != nil {
-			return nil, nil, fmt.Errorf("not applied: proposal %s cannot be applied: %w", p.ID, err)
+			return nil, fmt.Errorf("not applied: proposal %s cannot be applied: %w", p.ID, err)
 		}
 		mine, other, err := st.turn(ctx, p, call, wait)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		if other != nil {
-			return nil, other.out, other.err
+			return other.out, other.err
 		}
 		var applied any
 		defer func() { st.applies.end(mine, applied, err, ctx.Err() != nil) }()
 		applied, err = applyProposal(ctx, st, ledger, p, out, mine)
-		return nil, applied, err
+		return applied, err
 	})
 }
 
@@ -766,11 +777,11 @@ func applyProposal(ctx context.Context, served *servedStack, ledger *core.Ledger
 		if drifted := driftedDestroys(sealed); len(drifted) > 0 {
 			out.Note = fmt.Sprintf("the change did not fully apply: %s changed after the destroy was planned, so ubx did not destroy it. "+
 				"Calling apply again does not help while it differs, and neither does planning the destroy again until the ledger has recorded what is there now. To do that, call plan with reconcile and action keep for it, and have the human approve that. Then plan the destroy again, if it should still go. "+
-				"The apply record says what differs and what was applied", strings.Join(drifted, ", "))
+				"The apply record says what differs and what was applied", shortList(drifted, ", ", inWhy))
 		}
 		if neither := neitherModifies(sealed); len(neither) > 0 {
 			out.Note += fmt.Sprintf(". Calling apply again does not help %s: it is neither as it was nor as this change asked for. "+
-				"A human has to look at it. To have the ledger record what is there now, call plan with reconcile and action keep for it. Once that is approved, plan the change again if it is still wanted", strings.Join(neither, ", "))
+				"A human has to look at it. To have the ledger record what is there now, call plan with reconcile and action keep for it. Once that is approved, plan the change again if it is still wanted", shortList(neither, ", ", inWhy))
 		}
 		if len(unknown) > 0 {
 			out.Note += ". Do not call apply again, it is refused. " + unknownCreateAdvice(p, attempts, unknown)
@@ -803,12 +814,15 @@ func unknownCreateAdvice(p *core.Proposal, attempts []*core.ApplyRecord, unknown
 		"Ask the human to look at the provider and find out whether it is there. "+
 		"If it is not there, call plan with the create again, and have the human approve that plan. "+
 		"If it is there, a human adopts it with %s, then `ubx accept` on the proposal that writes. ",
-		strings.Join(names, ", "), strings.Join(adopt, " and "))
+		shortList(names, ", ", inWhy), shortList(adopt, " and ", "go the same way"))
 	if len(rest) > 0 {
-		return advice + fmt.Sprintf("The rest of this change that was not applied is not applied by this proposal any more: put %s into the new plan too, or into one of its own. What was applied stays applied", strings.Join(rest, ", "))
+		return advice + fmt.Sprintf("The rest of this change that was not applied is not applied by this proposal any more: put %s into the new plan too, or into one of its own. What was applied stays applied", shortList(rest, ", ", inWhy))
 	}
 	return advice + "Everything else in this change was applied, and stays so"
 }
+
+// inWhy is where the rest is of a list that is too long for a note of apply.
+const inWhy = "why has, with this proposal as its subject"
 
 // notKnownIn lists what rec sent no value for, because the provider made the
 // value itself and does not return it.
@@ -826,7 +840,7 @@ func notKnownNote(left []string) string {
 	if len(left) == 0 {
 		return ""
 	}
-	return "The provider made a value itself and does not return it: " + strings.Join(left, "; ") +
+	return "The provider made a value itself and does not return it: " + shortList(left, "; ", inWhy) +
 		". ubx could not send it with the change, and does not know whether it is still what it was"
 }
 
@@ -842,7 +856,7 @@ func stateMissingIn(rec *core.ApplyRecord) string {
 	if len(each) == 0 {
 		return ""
 	}
-	return "The provider made the change and gave an answer that can't be recorded: " + strings.Join(each, "; ") +
+	return "The provider made the change and gave an answer that can't be recorded: " + shortList(each, "; ", inWhy) +
 		". So the ledger has the change, and not what the resource is now. Tell the person, and call plan with reconcile and action keep for each address, which records what is there once they approve it. Until then nothing that needs that state can be planned"
 }
 
