@@ -187,6 +187,9 @@ func (a stateReaderAdapter) ApplyResourceChange(ctx context.Context, resourceSch
 			return nil, a.foundBy(ctx, typeName, rs, answer.Read, plannedState), &executor.UnrecordedError{Err: a.secrets.Clean(answer)}
 		}
 		err = a.secrets.Clean(err)
+		if diag := new(provider.DiagnosticError); errors.As(err, &diag) && diag.NothingSent && strings.HasPrefix(a.source, ownSourcePrefix) {
+			return nil, nil, &executor.NotSentError{Err: err}
+		}
 		return nil, nil, applyError(err)
 	}
 	if isNull(result) {

@@ -180,11 +180,12 @@ type TerminalError struct{ Err error }
 func (e *TerminalError) Error() string { return e.Err.Error() }
 func (e *TerminalError) Unwrap() error { return e.Err }
 
-// NotSentError is an ApplyResourceChange error from before the provider was
-// asked for anything, so the change was not made (UBI-350). An Applier may
+// NotSentError is an ApplyResourceChange error from before a request that makes or
+// changes something left (UBI-350), either because the provider was not asked, or
+// because it is one of ubx's own and says so (UBI-406). An Applier may
 // return it only when that is certain: it is recorded as failed, a failed
 // create is created again, and if the first one did go through there are
-// then two. Any error from the call itself is something else.
+// then two. Any other error from the call itself is something else.
 type NotSentError struct{ Err error }
 
 func (e *NotSentError) Error() string { return e.Err.Error() }

@@ -27,7 +27,8 @@ import (
 // file in FAKEPROVIDER_STATE_DIR, which a test can change. sent.jsonl there has
 // what each apply was sent, without what is null or unknown, and asked.jsonl has
 // the prior and the planned state of each as they came, with "(unknown)" for what
-// is unknown. With FAKEPROVIDER_APPLY_MODE=fail nothing is done. With
+// is unknown. With FAKEPROVIDER_APPLY_MODE=fail nothing is done, and
+// with fail-marked the answer says so as one of ubx's own providers does. With
 // FAKEPROVIDER_MAKES_KEY the API makes a key for each element of named in a
 // fake_mixed that was sent without one.
 //
@@ -280,19 +281,25 @@ func (cloudServerV6) ApplyResourceChange(_ context.Context, req *tfplugin6.Apply
 	if err != nil {
 		return nil, err
 	}
+	if planned != nil {
+		if err := appendAsked("asked.jsonl", t, req.PriorState.GetMsgpack(), req.PlannedState.GetMsgpack()); err != nil {
+			return nil, err
+		}
+	}
+	if mode := os.Getenv("FAKEPROVIDER_APPLY_MODE"); mode == "fail" || mode == "fail-marked" {
+		out := &tfplugin6.ApplyResourceChange_Response{Diagnostics: []*tfplugin6.Diagnostic{{
+			Severity: tfplugin6.Diagnostic_ERROR, Summary: "the request was refused", Detail: "fakeprovider: nothing was done"}}}
+		if mode == "fail-marked" {
+			out.Private = []byte(`{"ubx":{"sent":false}}`)
+		}
+		return out, nil
+	}
 	if planned == nil {
 		prior, err := decodeCloud(t, req.PriorState.GetMsgpack())
 		if err != nil {
 			return nil, err
 		}
 		return &tfplugin6.ApplyResourceChange_Response{}, os.Remove(cloudPath(req.TypeName, cloudName(prior)))
-	}
-	if err := appendAsked("asked.jsonl", t, req.PriorState.GetMsgpack(), req.PlannedState.GetMsgpack()); err != nil {
-		return nil, err
-	}
-	if os.Getenv("FAKEPROVIDER_APPLY_MODE") == "fail" {
-		return &tfplugin6.ApplyResourceChange_Response{Diagnostics: []*tfplugin6.Diagnostic{{
-			Severity: tfplugin6.Diagnostic_ERROR, Summary: "the request was refused", Detail: "fakeprovider: nothing was done"}}}, nil
 	}
 	held, _ := withoutNulls(planned).(map[string]any)
 	line, err := json.Marshal(held)

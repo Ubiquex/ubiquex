@@ -65,8 +65,9 @@ func (e *cleanedError) Is(target error) bool { return errors.Is(e.err, target) }
 func (e *cleanedError) As(target any) bool {
 	switch t := target.(type) {
 	case **DiagnosticError:
-		if errors.As(e.err, new(*DiagnosticError)) {
-			*t = &DiagnosticError{Messages: []string{e.msg}}
+		var was *DiagnosticError
+		if errors.As(e.err, &was) {
+			*t = &DiagnosticError{Messages: []string{e.msg}, NothingSent: was.NothingSent}
 			return true
 		}
 	case **NotSentError:

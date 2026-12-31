@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -117,6 +118,12 @@ func newProvider(version int, conn *grpc.ClientConn) (Provider, error) {
 // exactly this signal.
 type DiagnosticError struct {
 	Messages []string
+
+	// NothingSent is that the answer to an ApplyResourceChange had ubx's mark for
+	// it in Private, {"ubx":{"sent":false}}: no request that makes or changes
+	// something has left the provider. It means something only from one of ubx's own
+	// providers. Another one can put there what it wants.
+	NothingSent bool
 }
 
 func (e *DiagnosticError) Error() string {
@@ -137,6 +144,21 @@ func diagnosticError[D any](diags []D, severity func(D) int32, errorSeverity int
 		return nil
 	}
 	return &DiagnosticError{Messages: msgs}
+}
+
+// withMark is err, a *DiagnosticError or nil, with what private says about it.
+func withMark(err error, private []byte) error {
+	var diag *DiagnosticError
+	if !errors.As(err, &diag) {
+		return err
+	}
+	var mark struct {
+		Ubx struct {
+			Sent *bool `json:"sent"`
+		} `json:"ubx"`
+	}
+	diag.NothingSent = json.Unmarshal(private, &mark) == nil && mark.Ubx.Sent != nil && !*mark.Ubx.Sent
+	return err
 }
 
 // noConfig is a null on the wire.
@@ -282,7 +304,7 @@ func (p *v6Provider) ApplyResourceChange(ctx context.Context, resourceSchema *Sc
 	if err != nil {
 		return nil, err
 	}
-	if err := diagnosticErrorV6(resp.Diagnostics); err != nil {
+	if err := withMark(diagnosticErrorV6(resp.Diagnostics), resp.Private); err != nil {
 		return nil, err
 	}
 	return decodeAnswer(resourceSchema.Block, resp.NewState.GetMsgpack(), resp.NewState.GetJson())
@@ -409,7 +431,7 @@ func (p *v5Provider) ApplyResourceChange(ctx context.Context, resourceSchema *Sc
 	if err != nil {
 		return nil, err
 	}
-	if err := diagnosticErrorV5(resp.Diagnostics); err != nil {
+	if err := withMark(diagnosticErrorV5(resp.Diagnostics), resp.Private); err != nil {
 		return nil, err
 	}
 	return decodeAnswer(resourceSchema.Block, resp.NewState.GetMsgpack(), resp.NewState.GetJson())
