@@ -74,11 +74,17 @@ func (v *ownVault) publishes(t *testing.T, publisher, version string, manifest o
 	if settings == nil {
 		settings = vaultSettings
 	}
-	at := filepath.Join(v.schemas, publisher, "vault", version)
+	v.publishesAs(t, "vault", publisher, version, manifest, settings)
+}
+
+// publishesAs is publishes for a provider that is called name.
+func (v *ownVault) publishesAs(t *testing.T, name, publisher, version string, manifest obj, settings []obj) {
+	t.Helper()
+	at := filepath.Join(v.schemas, publisher, name, version)
 	if err := os.MkdirAll(at, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	m := obj{"provider": "vault", "version": version, "schema_format": 3, "generated_by_binary_version": pinnedProgram}
+	m := obj{"provider": name, "version": version, "schema_format": 3, "generated_by_binary_version": pinnedProgram}
 	maps.Copy(m, manifest)
 	writeFile(t, filepath.Join(at, "manifest.json"), jsonOf(t, m))
 	writeFile(t, filepath.Join(at, "fakeprovider.json"), jsonOf(t, map[string]string{
@@ -130,7 +136,7 @@ func TestOwnSettings_FromThePlanToTheProvider(t *testing.T) {
 			v.settled(t, ownVaultWith(obj{"version": "1.4.0", "config": obj{"region": "eu-central-1"}}))
 		},
 		"ubx init": func(t *testing.T, v *ownVault) {
-			out, err := runUbxTTY(t, "yes\n", nil, "init", "--name", "payments", "--provider", "ubiquex/vault@1.4.0", "--region", "eu-central-1", "--ledger", v.root)
+			out, err := runUbxTTY(t, "yes\n", nil, "init", "--name", "payments", "--provider", "ubiquex/vault@1.4.0", "--set", "region=eu-central-1", "--ledger", v.root)
 			if err != nil {
 				t.Fatalf("%v\n%s", err, out)
 			}
@@ -221,9 +227,9 @@ func TestOwnSettings_Refused(t *testing.T) {
 		}
 		return errText(err)
 	}
-	saysAll(t, "ubx init without the region", init("--provider", "ubiquex/vault@1.4.0"), []string{"region has to be said", regionSays})
+	saysAll(t, "ubx init without the region", init("--provider", "ubiquex/vault@1.4.0"), []string{"region has to be said", regionSays, "--set region=<value>"})
 	v.publishes(t, "ubiquex", "1.5.0", nil, []obj{{"name": "site", "type": "string", "required": true, "description": "Its address."}})
-	saysAll(t, "ubx init with one too many", init("--provider", "ubiquex/vault@1.5.0", "--region", "eu-central-1"), []string{"--region", "none of the providers has a setting region", "site has to be said", "Its address."})
+	saysAll(t, "ubx init with one too many", init("--provider", "ubiquex/vault@1.5.0", "--set", "region=eu-central-1"), []string{"--set region", "none of the providers has a setting region", "site has to be said", "Its address.", "--set site=<value>"})
 }
 
 // TestOwnSettings_ASecret of the stack goes to the provider with its value, and is
@@ -532,7 +538,7 @@ func TestOwnNeeds_OnThePage(t *testing.T) {
 		}
 		v.approveAll(t, p)
 	}
-	saysAll(t, "ubx init", errOrOut(runUbx(t, nil, "init", "--name", "other", "--provider", "ubiquex/vault@1.4.0", "--region", "eu-central-1", "--ledger", t.TempDir(), "--out", filepath.Join(t.TempDir(), "p.json"))), first)
+	saysAll(t, "ubx init", errOrOut(runUbx(t, nil, "init", "--name", "other", "--provider", "ubiquex/vault@1.4.0", "--set", "region=eu-central-1", "--ledger", t.TempDir(), "--out", filepath.Join(t.TempDir(), "p.json"))), first)
 }
 
 func errOrOut(out string, err error) string { return out + errText(err) }

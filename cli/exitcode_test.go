@@ -43,7 +43,7 @@ func TestExitCode_Accept_InvalidInput_ExitsTwo(t *testing.T) {
 
 // TestExitCode_Init_ConflictingFlags_ExitsTwo: same story for init.
 func TestExitCode_Init_ConflictingFlags_ExitsTwo(t *testing.T) {
-	_, err := runUbx(t, nil, "init", "--ledger", t.TempDir(), "--name", "payments", "--provider", "ubiquex/aws", "--region", "eu-west-1")
+	_, err := runUbx(t, nil, "init", "--ledger", t.TempDir(), "--name", "payments", "--provider", "ubiquex/aws", "--set", "region=eu-west-1")
 	requireExitCode(t, err, 2, "")
 }
 

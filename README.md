@@ -71,8 +71,9 @@ agent start `ubx mcp --serve <directory>`, and tell it what the stack is
 for. It proposes the stack's settings, which are its providers and the
 names of its secrets, and you approve them in your browser. They are in
 the stack's ledger from then on, and there is no config file. Without an
-agent, `ubx init --name <stack> --provider <source> --region <region>` does
-the same in a terminal.
+agent, `ubx init --name <stack> --provider <source> --set <setting>=<value>`
+does the same in a terminal, with one `--set` for each setting that the
+provider needs, such as `--set region=eu-central-1`.
 
 The commands that work on a stack take `--ledger`, or the variable
 `UBX_LEDGER`: the directory of the stack's ledger, or its address in a
