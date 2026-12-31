@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -107,6 +109,143 @@ func TestNothingSent_AModifyAndADestroy(t *testing.T) {
 		out := c.apply(t, c.planApproved(t, args))
 		if state, _ := entryOf(t, out, c.addr).LastState(); state != core.ResourceFailed {
 			t.Errorf("a %s is %s: %s", op, state, jsonOf(t, out))
+		}
+	}
+}
+
+const (
+	byPath  = `{"fake_deployment":["metadata.name","metadata.namespace"]}`
+	byWhole = `{"fake_deployment":["metadata"]}`
+	inPaths = `{"metadata":{"name":"b","namespace":"default"}}`
+)
+
+func deployment(name string, replicas int) obj {
+	return obj{"metadata": obj{"name": name}, "spec": obj{"replicas": replicas, "selector": obj{"matchLabels": obj{"app": name}},
+		"template": obj{"metadata": obj{"labels": obj{"app": name}}, "spec": obj{"containers": []any{obj{"name": "web", "image": "web:1"}}}}}}
+}
+
+func (c cloud) lookup(t *testing.T, addr string) string {
+	t.Helper()
+	a, ok := core.ParseAddress(addr)
+	lookup, has, err := core.Open(c.root).LastLookup(a)
+	if err != nil || !ok || !has {
+		t.Fatalf("no lookup of %s: %v", addr, err)
+	}
+	var out bytes.Buffer
+	if err := json.Compact(&out, lookup); err != nil {
+		t.Fatal(err)
+	}
+	return out.String()
+}
+
+// readBy fails unless the last read was sent want and nothing else.
+func (c cloud) readBy(t *testing.T, want string) {
+	t.Helper()
+	reads := linesOf(t, "read.jsonl")
+	if len(reads) == 0 || reads[len(reads)-1] != want {
+		t.Errorf("the reads were sent %v, and the last one has to be %s", reads, want)
+	}
+}
+
+func (c cloud) destroyed(t *testing.T) {
+	t.Helper()
+	c.applied(t, c.plan(t, obj{"intent": obj{"summary": "destroy it"}, "destroys": []any{c.addr}}))
+	if _, err := os.Stat(c.file()); !os.IsNotExist(err) {
+		t.Errorf("it is still there: %v", err)
+	}
+}
+
+// TestIdentityPath: identity.json can name metadata.name, and the lookup is then an
+// object with only that (UBI-406). It is recorded, read by, scanned and destroyed.
+func TestIdentityPath(t *testing.T) {
+	c := ownCloudStack(t, "fake_deployment", byPath)
+	c.create(t, deployment("b", 1))
+	if got := c.lookup(t, c.addr); got != inPaths {
+		t.Errorf("the lookup is %s", got)
+	}
+	if got := c.scanB(t); got.Status != scanClean {
+		t.Errorf("a scan says %+v", got)
+	}
+	// The rest of metadata is sent too, as it is recorded: a provider can rely on it.
+	reads := linesOf(t, "read.jsonl")
+	if got := reads[len(reads)-1]; !strings.Contains(got, `"uid":"uid-b"`) || !strings.Contains(got, `"resourceVersion":"1001"`) {
+		t.Errorf("the read was sent %s", got)
+	}
+	p, _ := c.modify(t, deployment("b", 2))
+	c.applied(t, p)
+	if got := c.lookup(t, c.addr); got != inPaths {
+		t.Errorf("the lookup after a modify is %s", got)
+	}
+
+	// One that is at the provider already. The hint has the form that --lookup takes.
+	raw, err := os.ReadFile(c.file())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, strings.TrimSuffix(c.file(), "b.json")+"c.json", strings.ReplaceAll(string(raw), `"name":"b"`, `"name":"c"`))
+	scan := func(lookup string) (string, error) {
+		return runUbx(t, nil, "scan", "--type", c.typ, "--name", "c", "--lookup", lookup, "--ledger", c.root, "--no-attribution")
+	}
+	out, err := scan(`{"metadata":{"name":"nobody"}}`)
+	if said := out + errText(err); !strings.Contains(said, `"metadata.name" and "metadata.namespace"`) ||
+		!strings.Contains(said, `--lookup '{"metadata":{"name":"<name>","namespace":"<namespace>"}}'`) {
+		t.Errorf("the hint: %s", said)
+	}
+	if out, err := scan(`{"metadata":{"name":"c"}}`); err != nil && exitCode(err) != 1 {
+		t.Errorf("%v\n%s", err, out)
+	}
+	c.readBy(t, `{"metadata":{"name":"c"}}`)
+
+	c.destroyed(t)
+}
+
+// TestIdentityPath_AnOldLookup: one that was recorded with the whole object still
+// finds it, and the next change records the paths.
+func TestIdentityPath_AnOldLookup(t *testing.T) {
+	c := ownCloudStack(t, "fake_deployment", byWhole)
+	c.create(t, deployment("b", 1))
+	old := c.lookup(t, c.addr)
+	if !strings.Contains(old, `"uid"`) {
+		t.Fatalf("the lookup is %s", old)
+	}
+	ownIdentity(t, os.Getenv("UBX_SCHEMA_MIRROR"), byPath)
+	if got := c.scanB(t); got.Status != scanClean {
+		t.Errorf("a scan says %+v", got)
+	}
+	if got := c.lookup(t, c.addr); got != old {
+		t.Errorf("a scan changed the lookup to %s", got)
+	}
+	p, _ := c.modify(t, deployment("b", 2))
+	c.applied(t, p)
+	if got := c.lookup(t, c.addr); got != inPaths {
+		t.Errorf("the lookup after a modify is %s", got)
+	}
+	ownIdentity(t, os.Getenv("UBX_SCHEMA_MIRROR"), byWhole)
+	p, _ = c.modify(t, deployment("b", 3))
+	c.applied(t, p)
+	ownIdentity(t, os.Getenv("UBX_SCHEMA_MIRROR"), byPath)
+	c.destroyed(t)
+}
+
+// TestPlanToFind: what a resource is found by if its state can't be recorded.
+func TestPlanToFind(t *testing.T) {
+	planned := json.RawMessage(`{"name":"b","n":1.5,"list":["x"],"metadata":{"name":"b","labels":{"a":"b"},"token":{"$secret":"pw"}}}`)
+	for want, names := range map[string][]string{
+		`"b"`:          {"name", "name"},
+		`1.5`:          {"n", "n"},
+		`{"name":"b"}`: {"metadata", "metadata.name", "metadata.gone", "metadata.token", "metadata.labels", "metadata"},
+	} {
+		if got := string(planToFind(planned, names[0], names[1:])); got != want {
+			t.Errorf("%v: %s, not %s", names, got, want)
+		}
+	}
+	if got := planToFind(json.RawMessage("null"), "metadata", []string{"metadata.name"}); got != nil {
+		t.Errorf("a destroy: %s", got)
+	}
+	for _, name := range []string{"metadata", "list", "metadata.token"} {
+		top, _, _ := strings.Cut(name, ".")
+		if got := planToFind(planned, top, []string{name}); got != nil {
+			t.Errorf("%s: %s", name, got)
 		}
 	}
 }

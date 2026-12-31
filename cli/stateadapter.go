@@ -12,6 +12,7 @@ import (
 	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/core/executor"
 	"github.com/ubiquex/ubiquex/internal/attrpath"
+	"github.com/ubiquex/ubiquex/internal/decimal"
 	"github.com/ubiquex/ubiquex/provider"
 )
 
@@ -265,9 +266,8 @@ func (a stateReaderAdapter) foundBy(ctx context.Context, typeName string, rs *pr
 	if raw, err := json.Marshal(read); err == nil && len(read) > 0 {
 		a.learn(typeName, rs, raw)
 	}
-	var was map[string]json.RawMessage
-	_ = json.Unmarshal(planned, &was) // it has none for a destroy
 	for _, name := range names {
+		name, _, _ = strings.Cut(name, ".")
 		if raw, ok := read[name]; ok {
 			one, err := json.Marshal(map[string]json.RawMessage{name: raw})
 			if err == nil {
@@ -279,8 +279,8 @@ func (a stateReaderAdapter) foundBy(ctx context.Context, typeName string, rs *pr
 				continue
 			}
 		}
-		if raw := bytes.TrimSpace(was[name]); len(raw) > 0 && raw[0] != '{' && raw[0] != '[' { // no reference to a secret
-			known[name] = json.RawMessage(raw)
+		if raw := planToFind(planned, name, names); raw != nil {
+			known[name] = raw
 		}
 	}
 	state, err := json.Marshal(known)
@@ -288,6 +288,36 @@ func (a stateReaderAdapter) foundBy(ctx context.Context, typeName string, rs *pr
 		return nil
 	}
 	return a.lookupIn(typeName, rs, state)
+}
+
+// planToFind is what planned has of the attribute name for a lookup with names: a
+// plain value, or an object with the plain values that names has a path to. An
+// object that is wanted whole is left out, and so is a reference to a secret.
+func planToFind(planned json.RawMessage, name string, names []string) json.RawMessage {
+	var was map[string]any
+	_ = decimal.Unmarshal(planned, &was) // a destroy plans nothing
+	var paths []string
+	for _, path := range names {
+		if path != name && !strings.HasPrefix(path, name+".") {
+			continue
+		}
+		v := any(was)
+		for _, step := range strings.Split(path, ".") {
+			in, _ := v.(map[string]any)
+			v = in[step]
+		}
+		switch v.(type) {
+		case nil, map[string]any, []any:
+		default:
+			paths = append(paths, path)
+		}
+	}
+	if len(paths) == 0 {
+		return nil
+	}
+	var found map[string]json.RawMessage
+	_ = json.Unmarshal(core.DeriveLookupFromResult(planned, paths), &found)
+	return found[name]
 }
 
 func isNull(raw json.RawMessage) bool {

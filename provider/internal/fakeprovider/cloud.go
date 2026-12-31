@@ -27,7 +27,7 @@ import (
 // file in FAKEPROVIDER_STATE_DIR, which a test can change. sent.jsonl there has
 // what each apply was sent, without what is null or unknown, and asked.jsonl has
 // the prior and the planned state of each as they came, with "(unknown)" for what
-// is unknown. With FAKEPROVIDER_APPLY_MODE=fail nothing is done, and
+// is unknown. read.jsonl has what each read was sent, without what is null. With FAKEPROVIDER_APPLY_MODE=fail nothing is done, and
 // with fail-marked the answer says so as one of ubx's own providers does. With
 // FAKEPROVIDER_MAKES_KEY the API makes a key for each element of named in a
 // fake_mixed that was sent without one.
@@ -256,6 +256,13 @@ func (cloudServerV6) ReadResource(_ context.Context, req *tfplugin6.ReadResource
 	t := cloudTypes[req.TypeName]
 	sent, err := decodeCloud(t, req.CurrentState.GetMsgpack())
 	if err != nil {
+		return nil, err
+	}
+	line, err := json.Marshal(withoutNulls(sent))
+	if err != nil {
+		return nil, err
+	}
+	if err := appendLine("read.jsonl", string(line)); err != nil {
 		return nil, err
 	}
 	raw, err := os.ReadFile(cloudPath(req.TypeName, cloudName(sent)))

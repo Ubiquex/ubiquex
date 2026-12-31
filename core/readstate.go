@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/ubiquex/ubiquex/internal/attrpath"
+	"github.com/ubiquex/ubiquex/internal/decimal"
 )
 
 // What a provider doesn't return on a read (UBI-355). A provider is asked for
@@ -130,14 +131,24 @@ func sendable(prov StateReader, resourceSchema any, state, lookup json.RawMessag
 	if f, ok := prov.(StateFitter); ok {
 		raw = f.FitState(resourceSchema, raw)
 	}
-	var sent, keys map[string]json.RawMessage
-	if json.Unmarshal(raw, &sent) != nil || json.Unmarshal(lookup, &keys) != nil || sent == nil {
+	var sent, keys map[string]any
+	if decimal.Unmarshal(raw, &sent) != nil || decimal.Unmarshal(lookup, &keys) != nil || sent == nil {
 		return lookup, nil
 	}
-	for k, v := range keys {
-		sent[k] = v
+	return json.Marshal(over(sent, keys))
+}
+
+// over is state with the values of lookup. Of an object that both have, what lookup
+// doesn't name stays: it can have only metadata.name of it (UBI-406).
+func over(state, lookup map[string]any) map[string]any {
+	for k, v := range lookup {
+		in, ok := state[k].(map[string]any)
+		if keys, both := v.(map[string]any); ok && both {
+			v = over(in, keys)
+		}
+		state[k] = v
 	}
-	return json.Marshal(sent)
+	return state
 }
 
 // withoutMarkers is v without anything that stands for a value: a fingerprint
