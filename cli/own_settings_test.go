@@ -565,3 +565,49 @@ func TestOwnNeeds_WhatStays(t *testing.T) {
 	v.settled(t, with(obj{"region": "b", "account_id": "2"}))
 	v.settled(t, with(obj{"region": "b"}))
 }
+
+// TestWhereItHappens: the page of a change says which providers it goes through and
+// what their settings are. It is applied with those, or not at all.
+func TestWhereItHappens(t *testing.T) {
+	v := newOwnVault(t)
+	with := func(config obj) obj { return ownVaultWith(obj{"version": "1.4.0", "config": config}) }
+	v.settled(t, with(obj{"region": "eu-central-1", "account_id": "a-1"}))
+	p := v.plan(t, change("one", vaultAs("b", "create", obj{"note": "one"})))
+	_, page := getPage(t, p.ApprovalURL)
+	for where, text := range map[string]string{"plan": p.Render, "the page": html.UnescapeString(page)} {
+		saysAll(t, where, text, []string{"== WHERE THIS HAPPENS (1) ==", "\nubiquex/vault 1.4.0, account_id a-1, region eu-central-1\n"})
+	}
+	v.approveAll(t, p)
+
+	// Other settings are approved before it is applied.
+	elsewhere := v.planSettings(t, with(obj{"region": "us-east-1", "account_id": "a-1", "retries": 2}))
+	if len(elsewhere.UnappliedChanges) != 1 || elsewhere.UnappliedChanges[0].ProposalID != p.ProposalHash {
+		t.Errorf("plan doesn't say what it stops: %+v", elsewhere.UnappliedChanges)
+	}
+	saysAll(t, "next", elsewhere.Next, []string{"other settings for it"})
+	v.approveAll(t, elsewhere)
+	v.setUpWith(t)
+	refused := []string{core.ErrOtherProviderSettings.Error(), `region, retries of provider "vault" are not what`, "or set it back"}
+	saysAll(t, "apply", v.applyError(t, p.ProposalHash), refused)
+	out, err := runUbx(t, nil, "ship", p.ProposalHash, "--yes", "--ledger", v.root)
+	saysAll(t, "ubx ship", out+errText(err), refused)
+	if got := v.setUpWith(t); len(got) > 0 {
+		t.Errorf("the provider was set up with %v", got)
+	}
+	v.settled(t, with(obj{"region": "eu-central-1", "account_id": "a-1"}))
+	v.apply(t, p.ProposalHash)
+	if note := inAPIAs(t, "b")["note"]; note != "one" {
+		t.Errorf("the note is %v", note)
+	}
+
+	// What was applied stays applied, and an undo says it too.
+	v.settled(t, with(obj{"region": "us-east-1", "account_id": "a-1"}))
+	if out, err := runUbx(t, nil, "verify", "--ledger", v.root); err != nil {
+		t.Errorf("%v\n%s", err, out)
+	}
+	setInAPI(t, "note", "by hand")
+	saysAll(t, "reconcile", v.reconcile(t, core.ReconcileUndo).Render, []string{"ubiquex/vault 1.4.0, account_id a-1, region us-east-1"})
+	if keep := v.reconcile(t, core.ReconcileKeep).Render; strings.Contains(keep, "WHERE THIS HAPPENS") {
+		t.Errorf("it changes nothing:\n%s", keep)
+	}
+}

@@ -89,7 +89,8 @@ var ErrDisagreesWithLedger = errors.New("this proposal disagrees with the ledger
 //
 // stack is what the stack declares now. If it does not declare the recorded
 // provider, another may take the resource over. If it has another version of a
-// provider than p was made with, p is refused (StackProviders.Check). Only an
+// provider than p was made with, or other settings for it, p is refused
+// (StackProviders.Check, and checkWhere for what p says about them). Only an
 // apply sends anything, so a proposal that needs none is not.
 //
 // The rest reads the ledger up to p's parent, which is what p was planned on.
@@ -110,6 +111,9 @@ func (l *Ledger) VerifyPlan(p *Proposal, stack StackProviders) error {
 		return err
 	}
 	if err := l.checkParentAcceptance(p); err != nil && !errors.Is(err, ErrProposalNotFound) {
+		return err
+	}
+	if err := l.checkWhere(p); err != nil {
 		return err
 	}
 	if err := l.checkRestore(p); err != nil {
@@ -161,12 +165,15 @@ func (l *Ledger) checkAgainstLedger(p *Proposal, stack StackProviders) error {
 	}
 
 	var wrong []string
-	var otherVersion error // said last: what disagrees with the ledger has to be planned again anyway
-	sameVersion := func(planned *ProviderRef) error {
+	var otherProvider error // said last: what disagrees with the ledger has to be planned again anyway
+	sameProvider := func(planned *ProviderRef) error {
 		if !p.Kind.NeedsApply() {
 			return nil
 		}
-		return stack.Check(planned)
+		if err := stack.Check(planned); err != nil {
+			return err
+		}
+		return stack.checkSettings(p, planned)
 	}
 	check := func(t planTarget, applied func() (bool, error)) error {
 		says, err := l.disagreements(chain, p, t, stack)
@@ -189,7 +196,7 @@ func (l *Ledger) checkAgainstLedger(p *Proposal, stack StackProviders) error {
 		if planned == nil {
 			planned = p.ReadWith(t.addr) // a revert, which is applied with that
 		}
-		other := sameVersion(planned)
+		other := sameProvider(planned)
 		if len(says) == 0 && other == nil {
 			return nil
 		}
@@ -203,8 +210,8 @@ func (l *Ledger) checkAgainstLedger(p *Proposal, stack StackProviders) error {
 		if len(says) > 0 {
 			wrong = append(wrong, t.addr.String()+": "+strings.Join(says, ", "))
 		}
-		if otherVersion == nil {
-			otherVersion = other
+		if otherProvider == nil {
+			otherProvider = other
 		}
 		return nil
 	}
@@ -225,8 +232,8 @@ func (l *Ledger) checkAgainstLedger(p *Proposal, stack StackProviders) error {
 		if len(says) > 0 {
 			wrong = append(wrong, addr.String()+": "+strings.Join(says, ", "))
 		}
-		if otherVersion == nil {
-			otherVersion = sameVersion(createNodeProvider(raw))
+		if otherProvider == nil {
+			otherProvider = sameProvider(createNodeProvider(raw))
 		}
 	}
 	for i := range p.Delta.Modifies {
@@ -248,7 +255,7 @@ func (l *Ledger) checkAgainstLedger(p *Proposal, stack StackProviders) error {
 		}
 	}
 	if len(wrong) == 0 {
-		return otherVersion
+		return otherProvider
 	}
 	again := "Plan the change again"
 	if _, _, ok := p.Reconciles(); ok {

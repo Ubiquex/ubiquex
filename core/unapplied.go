@@ -77,7 +77,8 @@ func (l *Ledger) UnappliedChanges(p *Proposal, stack StackProviders) ([]Unapplie
 
 // StoppedChanges lists what approved changes of the stack would still do, and no
 // apply will any more once the stack has the providers after instead of before:
-// they were planned with one that it then has in another version, or not at all.
+// they were planned with one that it then has in another version, with other settings,
+// or not at all.
 // They are oldest first.
 func (l *Ledger) StoppedChanges(before, after StackProviders) ([]UnappliedChange, error) {
 	chain, err := l.Chain()
@@ -101,7 +102,7 @@ func (l *Ledger) StoppedChanges(before, after StackProviders) ([]UnappliedChange
 		gone := slices.ContainsFunc(p.providers(), func(r *ProviderRef) bool {
 			return r != nil && before.Declares(r.Source) && !after.Declares(r.Source)
 		})
-		if !errors.Is(err, ErrOtherProviderVersion) && !gone {
+		if !errors.Is(err, ErrOtherProviderVersion) && !errors.Is(err, ErrOtherProviderSettings) && !gone {
 			continue
 		}
 		attempts, err := l.ApplyAttempts(p.ID)
@@ -135,7 +136,7 @@ func (p *Proposal) providers() []*ProviderRef {
 // refusesPlan tells what VerifyPlan says of a proposal from a ledger it
 // could not read.
 func refusesPlan(err error) bool {
-	for _, refusal := range []error{ErrDisagreesWithLedger, ErrAlreadyManaged, ErrOutsideStack, ErrTwoEntries, ErrAmbiguousKeys, ErrMisspelledKey, ErrOtherProviderVersion, ErrNoProviderNamed} {
+	for _, refusal := range []error{ErrDisagreesWithLedger, ErrAlreadyManaged, ErrOutsideStack, ErrTwoEntries, ErrAmbiguousKeys, ErrMisspelledKey, ErrOtherProviderVersion, ErrOtherProviderSettings, ErrNoProviderNamed} {
 		if errors.Is(err, refusal) {
 			return true
 		}

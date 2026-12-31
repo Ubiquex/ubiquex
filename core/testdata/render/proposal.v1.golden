@@ -1,6 +1,6 @@
 ubx-render proposal/v1
 
-proposal        48ea430a066381acd0f052ef855c1a167044a2e88417edb673cb0b67c933f8f9
+proposal        a51d9d3779edfad0ca593fc8ca8b706e3a0c052057bcd1503a2a417a352da8b1
 stack           payments
 kind            change
 parent          7f3c1a9e0b2d4c6e8f1a3b5c7d9e0f2a4b6c8d0e1f3a5b7c9d1e3f5a7b9c1d3e
@@ -8,6 +8,20 @@ parent approval 2b4d6f8091a3c5e7f9b1d3e5f708192a3b4c5d6e7f8091a2b3c4d5e6f7081920
 schema_version  1
 
 This change creates 1, modifies 1 and destroys 1 resource(s).
+
+== WHERE THIS HAPPENS (3) ==
+
+These are the providers that it goes through, with what the stack's settings are for each. ubx does not apply it with other ones.
+A resource can say something else for itself, such as another region. That is one of its attributes below.
+
+ubiquex/aws 5.0.0, account_id "123456789012", region eu-central-1
+hashicorp/random 3.6.2, which has no settings
+acme/kubernetes (called prod here) 1.4.0
+    login.mfa true
+    login.user ubx
+    namespace "a name with spaces"
+    server https://prod.example.com/a/very/long/path/to/it
+    token from the secret k8s
 
 It is a restore: it takes the stack back to what the ledger had at proposal abababababababababababababababababababababababababababababababab.
 That proposal took effect at 2026-11-01T09:30:00Z.

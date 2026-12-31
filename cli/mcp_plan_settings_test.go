@@ -453,8 +453,12 @@ func TestPlanSettings_SaysWhatFollows(t *testing.T) {
 	if p := h.planSettings(t, obj{"providers": obj{"acme/widgets": nil}}); len(p.UnappliedChanges) != 1 || p.UnappliedChanges[0].ProposalID != waits {
 		t.Errorf("%+v", p.UnappliedChanges)
 	}
-	if p := h.planSettings(t, obj{"providers": obj{"acme/widgets": obj{"config": obj{"region": "eu-central-1"}}}}); len(p.UnappliedChanges) != 0 {
-		t.Errorf("another region stops %+v", p.UnappliedChanges)
+	// And so with other settings, since somebody approved it for the region it said.
+	if p := h.planSettings(t, obj{"providers": obj{"acme/widgets": obj{"config": obj{"region": "eu-central-1"}}}}); len(p.UnappliedChanges) != 1 || p.UnappliedChanges[0].ProposalID != waits {
+		t.Errorf("%+v", p.UnappliedChanges)
+	}
+	if p := h.planSettings(t, obj{"secrets": obj{"add": []string{"api.key"}}}); len(p.UnappliedChanges) != 0 {
+		t.Errorf("%+v", p.UnappliedChanges)
 	}
 
 	h.approveAll(t, h.planSettings(t, obj{"providers": obj{"acme/widgets": obj{"version": "1.5.0"}}}))

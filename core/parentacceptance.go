@@ -53,9 +53,10 @@ func decodeEntry(raw []byte) (*entry, error) {
 }
 
 // SetParent makes p the proposal that comes after the entry id of l. That is ""
-// for the first one.
+// for the first one. p has its entries by then, and says where they happen from what
+// the settings are at that entry.
 func (l *Ledger) SetParent(p *Proposal, id string) error {
-	p.Parent, p.ParentAcceptance = id, ""
+	p.Parent, p.ParentAcceptance, p.Resolution.Providers = id, "", nil
 	if id == "" {
 		return nil
 	}
@@ -64,6 +65,17 @@ func (l *Ledger) SetParent(p *Proposal, id string) error {
 		return err
 	}
 	p.ParentAcceptance = parent.acceptanceHash
+	if !p.Kind.NeedsApply() {
+		return nil
+	}
+	chain, err := l.ChainFrom(id)
+	if errors.Is(err, ErrAcceptanceAltered) || errors.Is(err, ErrMisplacedEntry) {
+		return nil // which VerifyPlan refuses p for
+	}
+	if err != nil {
+		return err
+	}
+	p.Resolution.Providers = p.where(chain)
 	return nil
 }
 

@@ -141,6 +141,7 @@ func renderProposalOnce(p *Proposal, hash string) ([]byte, error) {
 		r.line(fmt.Sprintf("This change creates %d, modifies %d and destroys %d resource(s).",
 			len(creates), len(modifies), len(destroys)))
 	}
+	renderWhere(&r, doc, p)
 	restores := renderRestore(&r, doc, creates, destroys)
 	if names := secretsSet(creates, modifies); len(names) > 0 {
 		r.blank()

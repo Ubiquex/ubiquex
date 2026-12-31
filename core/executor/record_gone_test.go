@@ -73,7 +73,7 @@ func (p namedPool) Get(_ context.Context, source, _ string) (Applier, json.RawMe
 func (p namedPool) Providers() core.StackProviders {
 	stack := core.StackProviders{}
 	for source := range p {
-		stack[source] = core.ProviderRef{Source: source, Version: "1.0.0"}
+		stack[source] = core.StackProvider{Source: source, Version: "1.0.0"}
 	}
 	return stack
 }

@@ -144,6 +144,11 @@ func TestRenderProposal_Golden(t *testing.T) {
 		now.Resolution.Inputs = append(now.Resolution.Inputs, Dependency{Resource: resource, On: Address{Stack: "payments", Type: "aws_vpc", Name: "main"}}.input())
 	}
 	now.Resolution.Inputs = append(now.Resolution.Inputs, ResolutionInput{Kind: inputKindSettingsKept, From: strings.Repeat("cd", 32)})
+	now.Resolution.Providers = []StackProvider{
+		{Source: "aws", Version: "5.0.0", Schema: "ubiquex/aws", Config: ProviderSettings{"region": "eu-central-1", "account_id": "123456789012"}},
+		{Source: "hashicorp/random", Version: "3.6.2"},
+		{Source: "prod", Version: "1.4.0", Schema: "acme/kubernetes", Config: ProviderSettings{"server": "https://prod.example.com/a/very/long/path/to/it", "namespace": "a name with spaces", "token": SecretRef("k8s"), "login": map[string]any{"user": "ubx", "mfa": true}}},
+	}
 
 	notConfigured := keepFixture()
 	notConfigured.Intent.Sources = []IntentSource{{Kind: "audit_unattributed", Reason: ReasonNotConfigured, Backend: "kubernetes"}}

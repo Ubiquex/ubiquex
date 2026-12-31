@@ -346,8 +346,8 @@ func loadStackSchemas(ctx context.Context, cfg *Config, secrets *stackSecrets, k
 					return nil, err
 				}
 			}
-			ref := ownProvider(r.Key, r.Params)
-			out = append(out, stackSchema{Source: ref.Source, Version: ref.Version, SchemaSource: ref.Schema, Schemas: schemas,
+			schema, version := pinnedSchema(r.Params)
+			out = append(out, stackSchema{Source: r.Key, Version: version, SchemaSource: schema, Schemas: schemas,
 				whyNotOffered: func(ctx context.Context, typeName string) string {
 					return askWhyNotOffered(ctx, r.Key, r.Params, secrets, kept, schemas, typeName)
 				}})

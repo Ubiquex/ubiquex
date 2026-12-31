@@ -461,7 +461,8 @@ func (r *stackReaders) atPinnedVersion(recorded *core.ProviderRef) (*core.Provid
 	if recorded.Schema != "" && now.Schema != "" && recorded.Schema != now.Schema {
 		return nil, fmt.Errorf("the ledger recorded %s as provider %s for this resource, and the stack has %s under that name now", recorded.Schema, recorded.Source, now.Schema)
 	}
-	return &now, nil
+	ref := now.Ref()
+	return &ref, nil
 }
 
 // driftDiff is what differs between the ledger and the live state, with
