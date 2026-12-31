@@ -9,7 +9,8 @@ import (
 	"github.com/ubiquex/ubiquex/core"
 )
 
-// UBI-420. What the API filled in stays, with little written each time.
+// UBI-420. What the API filled in stays, for the types that people use most, with
+// little written each time.
 
 // little is the least that somebody writes for each type, and one thing that they
 // change.
@@ -31,12 +32,21 @@ func little() map[string]struct {
 		"fake_namespace": {obj{"metadata": meta()}, "metadata.labels", obj{"team": "a"}, "metadata.labels.team"},
 		"fake_deployment": {obj{"metadata": meta(), "spec": obj{"selector": obj{"matchLabels": labels()}, "replicas": 1,
 			"template": obj{"metadata": obj{"labels": labels()}, "spec": obj{"containers": []any{obj{"name": "web", "image": "web:1"}}}}}}, "spec.replicas", 2, ""},
-		"fake_service": {obj{"metadata": meta(), "spec": obj{"selector": labels(), "ports": []any{obj{"port": 80}}}}, "spec.selector.app", "api", ""},
+		"fake_service":    {obj{"metadata": meta(), "spec": obj{"selector": labels(), "ports": []any{obj{"port": 80}}}}, "spec.selector.app", "api", ""},
+		"fake_network":    {obj{"name": "b", "properties": obj{"addressSpace": obj{"addressPrefixes": []any{"10.0.0.0/16"}}}}, "tags", obj{"team": "a"}, ""},
+		"fake_storage":    {obj{"name": "b", "kind": "StorageV2", "sku": obj{"name": "Standard_LRS"}}, "properties", obj{"minimumTlsVersion": "TLS1_2"}, "properties.minimumTlsVersion"},
+		"fake_instance":   {obj{"name": "b", "machineType": "e2-micro", "disks": []any{obj{"boot": true, "source": "disks/a"}}, "networkInterfaces": []any{obj{"network": "default", "accessConfigs": []any{obj{}}}}}, "description", "two", ""},
+		"fake_bucket":     {obj{"name": "b"}, "versioning", obj{"status": "Enabled"}, ""},
+		"fake_queue":      {obj{"name": "b"}, "visibilityTimeout", 60, ""},
+		"fake_record":     {obj{"name": "b", "type": "A", "content": "192.0.2.1"}, "content", "192.0.2.2", ""},
+		"fake_repository": {obj{"name": "b"}, "description", "two", ""},
+		"fake_monitor":    {obj{"name": "b", "type": "metric alert", "query": "avg(last_5m):avg:system.cpu.user{*} > 90"}, "options", obj{"notify_audit": true}, "options.notify_audit"},
 	}
 }
 
 // writtenByTheAPI is what the API changes by itself with each write.
-var writtenByTheAPI = []string{"etag", "status.observedGeneration", "metadata.generation", "metadata.resourceVersion", `metadata.annotations["deployment.kubernetes.io/revision"]`}
+var writtenByTheAPI = []string{"etag", "status.observedGeneration", "metadata.generation", "metadata.resourceVersion", `metadata.annotations["deployment.kubernetes.io/revision"]`,
+	"fingerprint", "metageneration", "modified_on", "updated_at", "modified"}
 
 // plain is v as JSON has it, without what is null.
 func plain(t *testing.T, v map[string]any) map[string]any {
@@ -123,4 +133,17 @@ func TestFilledIn_LittleWritten(t *testing.T) {
 			c.destroyed(t)
 		})
 	}
+}
+
+// TestFilledIn_NothingCanChange: a droplet has no request that changes it. The same
+// again has nothing to do, and a change is refused with what to do instead.
+func TestFilledIn_NothingCanChange(t *testing.T) {
+	c := cloudStack(t, "fake_droplet")
+	t.Setenv("FAKEPROVIDER_FIXED", "name,size,image,region,vpc_uuid,tags,user_data")
+	config := obj{"name": "b", "size": "s-1vcpu-1gb", "image": "ubuntu-24-04-x64"}
+	c.create(t, config)
+	c.settled(t, config)
+	refused := callToolError(t, c.session, "plan", planArgs("payments", c.args("modify", obj{"name": "b", "size": "s-2vcpu-2gb", "image": "ubuntu-24-04-x64"})))
+	saysAll(t, "the plan", refused, []string{"payments.fake_droplet.b can't be changed at size", "plan the destroy"})
+	c.destroyed(t)
 }
