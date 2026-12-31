@@ -18,11 +18,12 @@ import (
 
 // The kind of the plan tool that changes what a stack is (UBI-383). The agent
 // says what should change, and the proposal has the complete settings before and
-// after. Which versions there are is looked up. Nothing is downloaded or started
-// for a provider before a person has approved it.
+// after. Which versions there are is looked up. No program of anybody else's is
+// downloaded or started before a person has approved it. The settings of ubx's own are
+// checked against their schema (ownSettings).
 
 // settingsInputShape is the member settings in the words a refusal shows it.
-const settingsInputShape = `{"providers": {"<publisher>/<name>": {"version": "1.2.3", "config": {...}}, "<name of one of ubx's own>": {"version": "1.2.3"}, "<one to take away>": null}, ` +
+const settingsInputShape = `{"providers": {"<publisher>/<name>": {"version": "1.2.3", "config": {...}}, "<name of one of ubx's own>": {"version": "1.2.3", "config": {...}}, "<one to take away>": null}, ` +
 	`"secrets": {"add": ["<name>"], "remove": ["<name>"]}, "known_dependents": {"add": ["<ledger>"], "remove": ["<ledger>"]}, "k8s_audit": {"cluster": "...", "region": "...", "log_group": "..."}}`
 
 type planSettingsInput struct {

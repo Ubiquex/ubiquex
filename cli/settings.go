@@ -109,7 +109,7 @@ type noSettingsError struct {
 
 func (e *noSettingsError) Error() string {
 	at := e.at.arg()
-	return fmt.Sprintf("the ledger at %s has nothing in it. It begins with the settings of the stack, which say which providers it has, and nothing is downloaded or started before they are approved. "+
+	return fmt.Sprintf("the ledger at %s has nothing in it. It begins with the settings of the stack, which say which providers it has, and no provider does anything before they are approved. "+
 		"To propose them, run `ubx init --ledger %s --name %s --provider <source>`, for example with ubiquex/aws, or connect an AI agent to `ubx mcp --serve %s` and have it plan them", e.at, at, cmp.Or(e.stack, "<name>"), at)
 }
 
