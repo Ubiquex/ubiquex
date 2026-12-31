@@ -112,3 +112,99 @@ func (n *ProviderNeeds) check() error {
 	}
 	return nil
 }
+
+// checkSettingsThatStay refuses to change or take out a setting that a provider
+// declares as one that stays (ProviderNeeds.Stays), such as an account, while the
+// stack has resources of it. With another one the provider would look for them where
+// they are not. What the provider declared before counts and what it declares now, so
+// that a new version can't let go of a setting in the change that comes with it.
+func (l *Ledger) checkSettingsThatStay(p *Proposal) error {
+	if p.Settings.Before == nil {
+		return nil
+	}
+	type change struct{ provider, setting, how string }
+	var changes []change
+	for _, was := range p.Settings.Before.Providers {
+		for _, now := range p.Settings.After.Providers {
+			if was.Kind != ProviderUbx || now.Kind != ProviderUbx || was.Name != now.Name {
+				continue
+			}
+			for _, setting := range was.Needs.staysWith(now.Needs) {
+				a, b := was.Config[setting], now.Config[setting]
+				if a == nil {
+					continue // it wasn't said, so it can be
+				}
+				if same, err := sameCanonical(a, b); err != nil {
+					return fmt.Errorf("verify plan: %w", err)
+				} else if same {
+					continue
+				}
+				how := "changed"
+				if b == nil {
+					how = "taken out"
+				}
+				changes = append(changes, change{now.Name, setting, how})
+			}
+		}
+	}
+	if len(changes) == 0 {
+		return nil
+	}
+	fleet, err := l.Fleet()
+	if err != nil {
+		return fmt.Errorf("verify plan: %w", err)
+	}
+	of, unknown := map[string][]string{}, []string{}
+	for _, r := range fleet {
+		if r.Provider == nil {
+			unknown = append(unknown, r.Address.String())
+		} else {
+			of[r.Provider.Source] = append(of[r.Provider.Source], r.Address.String())
+		}
+	}
+	var wrong []string
+	for _, c := range changes {
+		has := ""
+		if addrs := of[c.provider]; len(addrs) > 0 {
+			has = fmt.Sprintf("has %d %s of it: %s", len(addrs), plural(len(addrs), "resource", "resources"), someOf(addrs))
+		} else if len(unknown) > 0 {
+			has = fmt.Sprintf("has %d %s that can be of it, because the ledger does not say which provider an adopted one has: %s", len(unknown), plural(len(unknown), "resource", "resources"), someOf(unknown))
+		} else {
+			continue
+		}
+		wrong = append(wrong, fmt.Sprintf("the setting %s of the provider %s can't be %s while the stack %s", c.setting, c.provider, c.how, has))
+	}
+	if len(wrong) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%w: %s. Leave the setting as it is, or destroy what the stack has of the provider first. For another value beside this one, start another stack",
+		ErrDisagreesWithLedger, strings.Join(wrong, "; "))
+}
+
+// staysWith is what n or o has as a setting that stays, sorted.
+func (n *ProviderNeeds) staysWith(o *ProviderNeeds) []string {
+	var all []string
+	for _, side := range []*ProviderNeeds{n, o} {
+		if side != nil {
+			all = append(all, side.Stays...)
+		}
+	}
+	slices.Sort(all)
+	return slices.Compact(all)
+}
+
+func sameCanonical(a, b any) (bool, error) {
+	x, err := CanonicalJSON(a)
+	if err != nil {
+		return false, err
+	}
+	y, err := CanonicalJSON(b)
+	return bytes.Equal(x, y), err
+}
+
+func plural(n int, one, more string) string {
+	if n == 1 {
+		return one
+	}
+	return more
+}

@@ -536,3 +536,32 @@ func TestOwnNeeds_OnThePage(t *testing.T) {
 }
 
 func errOrOut(out string, err error) string { return out + errText(err) }
+
+// TestOwnNeeds_WhatStays: a setting that the provider declares as one that stays
+// can't change or go while the stack has resources of it. It can without them, and
+// it can be said for the first time.
+func TestOwnNeeds_WhatStays(t *testing.T) {
+	v := newOwnVault(t)
+	v.publishes(t, "ubiquex", "1.4.0", obj{"needs": vaultNeeds}, nil)
+	with := func(config obj) obj { return ownVaultWith(obj{"config": config}) }
+	v.settled(t, ownVaultWith(obj{"version": "1.4.0", "config": obj{"region": "a"}}))
+	v.applied(t, vaultAs("b", "create", obj{"note": "one"}))
+	v.applied(t, vaultAs("c", "create", obj{"note": "one"}))
+
+	v.settled(t, with(obj{"region": "a", "account_id": "1"})) // it wasn't said before
+	v.settled(t, with(obj{"region": "b", "account_id": "1"})) // and this doesn't stay
+	for how, settings := range map[string]obj{
+		"changed":   with(obj{"region": "b", "account_id": "2"}),
+		"taken out": with(obj{"region": "b"}),
+	} {
+		saysAll(t, how, v.settingsRefused(t, settings), []string{"the setting account_id of the provider vault can't be " + how, "has 2 resources of it: payments.fake_vault.b, payments.fake_vault.c",
+			"Leave the setting as it is, or destroy what the stack has of the provider first"})
+	}
+	// 1.5.0 doesn't declare it, but the change that comes with it can't do it yet.
+	saysAll(t, "with a new version", v.settingsRefused(t, ownVaultWith(obj{"version": "1.5.0", "config": obj{"region": "b"}})), []string{"account_id"})
+
+	// Without resources both can be.
+	v.apply(t, v.planApproved(t, obj{"intent": obj{"summary": "gone"}, "destroys": []string{"payments.fake_vault.b", "payments.fake_vault.c"}}))
+	v.settled(t, with(obj{"region": "b", "account_id": "2"}))
+	v.settled(t, with(obj{"region": "b"}))
+}

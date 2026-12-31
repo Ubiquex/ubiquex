@@ -487,7 +487,10 @@ func (l *Ledger) checkSettings(p *Proposal) error {
 	} else if says != "" {
 		return fmt.Errorf("%w: %s. Propose the settings again", ErrDisagreesWithLedger, says)
 	}
-	return l.checkProvidersNeeded(p)
+	if err := l.checkProvidersNeeded(p); err != nil {
+		return err
+	}
+	return l.checkSettingsThatStay(p)
 }
 
 // settingsMismatch says how what p has as the settings before it is not what

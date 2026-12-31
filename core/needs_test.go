@@ -56,3 +56,39 @@ func TestSettings_Needs(t *testing.T) {
 		}
 	}
 }
+
+// TestSettings_WhatStays counts what the ledger has of the provider. An adopted
+// resource doesn't say which one it has, so it counts too.
+func TestSettings_WhatStays(t *testing.T) {
+	aws := func(source string, config ProviderSettings, stays ...string) SettingsProvider {
+		return SettingsProvider{Kind: ProviderUbx, Name: "aws", Source: source, Version: "1.0.0", Config: config, Needs: &ProviderNeeds{Environment: []string{"A"}, Stays: stays}}
+	}
+	one := ProviderSettings{"account_id": "1", "nested": map[string]any{"a": 1, "b": 2}}
+	for name, c := range map[string]struct {
+		after SettingsProvider
+		ok    bool
+	}{
+		"the same, written in another order": {aws("ubiquex/aws", ProviderSettings{"nested": map[string]any{"b": 2, "a": json.Number("1")}, "account_id": "1"}, "account_id", "nested"), true},
+		"another value":                      {aws("ubiquex/aws", ProviderSettings{"account_id": "2", "nested": one["nested"]}, "account_id", "nested"), false},
+		"another type":                       {aws("ubiquex/aws", ProviderSettings{"account_id": 1, "nested": one["nested"]}, "account_id", "nested"), false},
+		"null":                               {aws("ubiquex/aws", ProviderSettings{"account_id": nil, "nested": one["nested"]}, "account_id", "nested"), false},
+		"inside one":                         {aws("ubiquex/aws", ProviderSettings{"account_id": "1", "nested": map[string]any{"a": 1}}, "account_id", "nested"), false},
+		"no config":                          {aws("ubiquex/aws", nil, "account_id", "nested"), false},
+		"a fork that lets go of it":          {aws("acme/aws", nil), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := Open(t.TempDir())
+			before := StackSettings{Providers: []SettingsProvider{aws("ubiquex/aws", one, "account_id", "nested")}}
+			acceptSettings(t, l, before)
+			after := StackSettings{Providers: []SettingsProvider{c.after}, Secrets: []string{"a"}}
+			if _, err := l.ProposeSettings(settingsStack, after, "without resources"); err != nil {
+				t.Errorf("without resources: %v", err)
+			}
+			adoptForTest(t, l, Address{Stack: settingsStack, Type: "aws_x", Name: "a"}, json.RawMessage(`{"id":"1"}`))
+			_, err := l.ProposeSettings(settingsStack, after, "with one")
+			if (err == nil) != c.ok || err != nil && !strings.Contains(err.Error(), "has 1 resource that can be of it") {
+				t.Errorf("with one: %v", err)
+			}
+		})
+	}
+}
