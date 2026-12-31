@@ -23,7 +23,9 @@ import (
 // The API writes a resource as a whole. What it isn't sent and has a default for,
 // it gives that default, and what it has none for is gone. Each resource is a JSON
 // file in FAKEPROVIDER_STATE_DIR, which a test can change. sent.jsonl there has
-// what each apply was sent, without what is null or unknown. With
+// what each apply was sent, without what is null or unknown, and asked.jsonl has
+// the prior and the planned state of each as they came, with "(unknown)" for what
+// is unknown. With FAKEPROVIDER_APPLY_MODE=fail nothing is done. With
 // FAKEPROVIDER_MAKES_KEY the API makes a key for each element of named in a
 // fake_mixed that was sent without one.
 type cloudServerV6 struct {
@@ -242,6 +244,13 @@ func (cloudServerV6) ApplyResourceChange(_ context.Context, req *tfplugin6.Apply
 		}
 		return &tfplugin6.ApplyResourceChange_Response{}, os.Remove(cloudPath(req.TypeName, cloudName(prior)))
 	}
+	if err := appendAsked(t, req.PriorState.GetMsgpack(), req.PlannedState.GetMsgpack()); err != nil {
+		return nil, err
+	}
+	if os.Getenv("FAKEPROVIDER_APPLY_MODE") == "fail" {
+		return &tfplugin6.ApplyResourceChange_Response{Diagnostics: []*tfplugin6.Diagnostic{{
+			Severity: tfplugin6.Diagnostic_ERROR, Summary: "the request was refused", Detail: "fakeprovider: nothing was done"}}}, nil
+	}
 	held, _ := withoutNulls(planned).(map[string]any)
 	line, err := json.Marshal(held)
 	if err != nil {
@@ -279,6 +288,51 @@ func (cloudServerV6) ApplyResourceChange(_ context.Context, req *tfplugin6.Apply
 	}
 	out, err := encodeCloud(t, held)
 	return &tfplugin6.ApplyResourceChange_Response{NewState: out}, err
+}
+
+// appendAsked notes the two states of a change in asked.jsonl.
+func appendAsked(t cloudType, prior, planned []byte) error {
+	asked := map[string]any{}
+	for name, raw := range map[string][]byte{"prior": prior, "planned": planned} {
+		v, err := ctymsgpack.Unmarshal(raw, t.ty())
+		if err != nil {
+			return err
+		}
+		asked[name] = asCame(v)
+	}
+	line, err := json.Marshal(asked)
+	if err != nil {
+		return err
+	}
+	return appendLine("asked.jsonl", string(line))
+}
+
+// asCame is v with "(unknown)" for what is unknown.
+func asCame(v cty.Value) any {
+	ty := v.Type()
+	switch {
+	case !v.IsKnown():
+		return "(unknown)"
+	case v.IsNull():
+		return nil
+	case ty == cty.String:
+		return v.AsString()
+	case ty == cty.Bool:
+		return v.True()
+	case ty == cty.Number:
+		return json.Number(v.AsBigFloat().Text('f', -1))
+	case ty.IsObjectType(), ty.IsMapType():
+		out := map[string]any{}
+		for k, el := range v.AsValueMap() {
+			out[k] = asCame(el)
+		}
+		return out
+	}
+	out := []any{}
+	for _, el := range v.AsValueSlice() {
+		out = append(out, asCame(el))
+	}
+	return out
 }
 
 func cloudName(state map[string]any) string {

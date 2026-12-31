@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/ubiquex/ubiquex/internal/attrpath"
+	"github.com/ubiquex/ubiquex/internal/elements"
 )
 
 // renderLeftOut says, under a modify of the resource at, what stays although the
@@ -73,7 +74,7 @@ func goneFromList(path string, before, after interface{}) []string {
 		for j := range is {
 			is[j] = -1
 		}
-		for i, j := range sameElements(a, b) {
+		for i, j := range elements.Same(a, b) {
 			if j >= 0 {
 				is[j] = i
 			}
@@ -87,7 +88,7 @@ func goneFromList(path string, before, after interface{}) []string {
 			}
 			what := renderValue(b[j])
 			if m, ok := plainObject(b[j]); ok {
-				for _, attr := range identities {
+				for _, attr := range elements.Identities {
 					if id, ok := m[attr].(string); ok && id != "" {
 						what = "the whole element with " + attr + " " + renderValue(id)
 						break

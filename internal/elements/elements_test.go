@@ -1,12 +1,13 @@
-package core
+package elements
 
 import (
-	"encoding/json"
 	"fmt"
 	"testing"
+
+	"github.com/ubiquex/ubiquex/internal/decimal"
 )
 
-func TestSameElements(t *testing.T) {
+func TestSame(t *testing.T) {
 	for name, tc := range map[string]struct {
 		now, was string
 		want     []int
@@ -40,13 +41,11 @@ func TestSameElements(t *testing.T) {
 			raw string
 			to  *[]any
 		}{{tc.now, &now}, {tc.was, &was}} {
-			v, err := decodePlain(json.RawMessage(side.raw))
-			if err != nil {
+			if err := decimal.Unmarshal([]byte(side.raw), side.to); err != nil {
 				t.Fatal(err)
 			}
-			*side.to = v.([]any)
 		}
-		if got := sameElements(now, was); fmt.Sprint(got) != fmt.Sprint(tc.want) {
+		if got := Same(now, was); fmt.Sprint(got) != fmt.Sprint(tc.want) {
 			t.Errorf("%s: %v, want %v", name, got, tc.want)
 		}
 	}

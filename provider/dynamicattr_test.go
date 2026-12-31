@@ -33,7 +33,7 @@ const policyJSON = `{"deadLetterTargetArn":"arn:aws:sqs:us-east-1:1:dlq","maxRec
 // path.
 func TestEncodePlannedState_AcceptsADynamicAttribute(t *testing.T) {
 	in := json.RawMessage(`{"name":"orders","redrive_policy":` + policyJSON + `}`)
-	out, err := encodeUnknownAwareDynamicValue(dynamicBlock(), in)
+	out, err := encodeUnknownAwareDynamicValue(dynamicBlock(), in, nil)
 	if err != nil {
 		t.Fatalf("encodeUnknownAwareDynamicValue: %v", err)
 	}
@@ -123,7 +123,7 @@ func TestDynamicAttribute_RoundTripsUnchanged(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			in := json.RawMessage(`{"name":"orders","redrive_policy":` + c.value + `}`)
-			payload, err := encodeUnknownAwareDynamicValue(block, in)
+			payload, err := encodeUnknownAwareDynamicValue(block, in, nil)
 			if err != nil {
 				t.Fatalf("encode: %v", err)
 			}
@@ -146,7 +146,7 @@ func TestDynamicAttribute_RoundTripsUnchanged(t *testing.T) {
 // object.
 func TestDynamicAttribute_NullIsPreserved(t *testing.T) {
 	in := json.RawMessage(`{"name":"orders","redrive_policy":null}`)
-	payload, err := encodeUnknownAwareDynamicValue(dynamicBlock(), in)
+	payload, err := encodeUnknownAwareDynamicValue(dynamicBlock(), in, nil)
 	if err != nil {
 		t.Fatalf("encode: %v", err)
 	}
@@ -167,7 +167,7 @@ func TestDynamicAttribute_NullIsPreserved(t *testing.T) {
 // real unknown, the same as under any other type.
 func TestDynamicAttribute_ComputedMarkerBecomesUnknown(t *testing.T) {
 	in := json.RawMessage(`{"name":"orders","redrive_policy":{"$computed":{"address":"x.y"}}}`)
-	if _, err := encodeUnknownAwareDynamicValue(dynamicBlock(), in); err != nil {
+	if _, err := encodeUnknownAwareDynamicValue(dynamicBlock(), in, nil); err != nil {
 		t.Fatalf("encode: %v", err)
 	}
 }
@@ -238,7 +238,7 @@ func TestRealAWSDynamicAttributes(t *testing.T) {
 			in := json.RawMessage(c.config)
 
 			// The create path, which is what failed.
-			payload, err := encodeUnknownAwareDynamicValue(c.block, in)
+			payload, err := encodeUnknownAwareDynamicValue(c.block, in, nil)
 			if err != nil {
 				t.Fatalf("encode planned state: %v", err)
 			}

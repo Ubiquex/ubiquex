@@ -12,6 +12,7 @@ import (
 	"github.com/ubiquex/ubiquex/core/lookuphints"
 
 	"github.com/ubiquex/ubiquex/internal/attrplace"
+	"github.com/ubiquex/ubiquex/internal/elements"
 )
 
 var (
@@ -356,7 +357,7 @@ func isNormalizationExplained(key string, before, after map[string]json.RawMessa
 		if a == nil {
 			present = b
 		}
-		return isZero(present) || schema != nil && ownedOnly(schema, path, present)
+		return elements.IsZero(present) || schema != nil && ownedOnly(schema, path, present)
 	})
 }
 

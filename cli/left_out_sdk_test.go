@@ -13,7 +13,7 @@ import (
 // leftOutProgram is a program of a fake_mixed in one language. first is what it
 // has at the start. second leaves out zone, labels, options.size, options.token and
 // what the provider made, has another options.note, and null for a key of keys.
-// third has null for options.size too, where the language can say that.
+// third has null for zone and options.size too, where the language can say that.
 type leftOutProgram struct {
 	require              func(*testing.T)
 	entry, bindings      string // files
@@ -26,7 +26,7 @@ var leftOutPrograms = map[string]leftOutProgram{
 		require: requireDeno, entry: "main.ts", bindings: "bindings.ts",
 		declares: `import type { ResourceBinding } from "@ubx/sdk";
 type Options = { note?: string | null; size?: number | null; token?: string };
-export interface Config { name: string; zone?: string; labels?: Record<string, string>; options?: Options; keys?: Record<string, string | null>; named?: { name: string; note?: string }[] }
+export interface Config { name: string; zone?: string | null; labels?: Record<string, string>; options?: Options; keys?: Record<string, string | null>; named?: { name: string; note?: string }[] }
 export const Mixed: ResourceBinding<Config, Config> = {
   wireType: "fake_mixed",
   fields: { name: "name", zone: "zone", labels: "labels", keys: "keys",
@@ -43,7 +43,7 @@ export default stack("payments", () => {
 `,
 		first:  `name: "b", zone: "z9", labels: { l: "1" }, options: { note: "on", size: 7, token: "t" }, keys: { mine: "1", too: "2" }, named: [{ name: "x" }, { name: "y", note: "ny" }]`,
 		second: `name: "b", options: { note: "new" }, keys: { mine: null, too: "2" }, named: [{ name: "y", note: "ny" }, { name: "x" }]`,
-		third:  `name: "b", options: { note: "new", size: null }, keys: { too: "2" }, named: [{ name: "y", note: "ny" }, { name: "x" }]`,
+		third:  `name: "b", zone: null, options: { note: "new", size: null }, keys: { too: "2" }, named: [{ name: "y", note: "ny" }, { name: "x" }]`,
 	},
 	"Go": {
 		require: requireHermeticSandbox, entry: "main.go", bindings: "bindings.go",
@@ -74,7 +74,7 @@ func main() {
 `,
 		first:  `Name: "b", Zone: "z9", Labels: map[string]any{"l": "1"}, Options: Options{Note: "on", Size: 7, Token: "t"}, Keys: map[string]any{"mine": "1", "too": "2"}, Named: []Element{{Name: "x"}, {Name: "y", Note: "ny"}}`,
 		second: `Name: "b", Options: Options{Note: "new"}, Keys: map[string]any{"mine": nil, "too": "2"}, Named: []Element{{Name: "y", Note: "ny"}, {Name: "x"}}`,
-		third:  `Name: "b", Options: Options{Note: "new", Size: (*int)(nil)}, Keys: map[string]any{"too": "2"}, Named: []Element{{Name: "y", Note: "ny"}, {Name: "x"}}`,
+		third:  `Name: "b", Zone: (*string)(nil), Options: Options{Note: "new", Size: (*int)(nil)}, Keys: map[string]any{"too": "2"}, Named: []Element{{Name: "y", Note: "ny"}, {Name: "x"}}`,
 	},
 	"Python": {
 		require: requireWasmtime, entry: "main.py", bindings: "bindings.py",
@@ -211,6 +211,7 @@ func TestLeftOut_Programs(t *testing.T) {
 			}
 			saysAll(t, "the page", string(render), []string{core.WhyLeftOutKept + ":\n      labels\n      options.size\n      zone\n"})
 			ship()
+			sentNull(t, stateDir, "options.token")
 			if got := held("options") + held("keys") + held("zone") + held("labels") + held("named.0.made"); got != `{"arn":"arn-b","note":"new","size":7}{"too":"2"}"z9"{"l":"1"}"of-y"` {
 				t.Errorf("the provider has %s", got)
 			}
@@ -227,9 +228,10 @@ func TestLeftOut_Programs(t *testing.T) {
 			if p = plan(prog.third); len(p.Delta.Modifies) != 1 {
 				t.Fatalf("%s", jsonOf(t, p.Delta))
 			}
-			changes(t, p.Delta.Modifies[0], map[string]string{"options.size": ""})
+			changes(t, p.Delta.Modifies[0], map[string]string{"options.size": "", "zone": ""})
 			ship()
-			if got := held("options"); got != `{"arn":"arn-b","note":"new","size":3}` {
+			sentNull(t, stateDir, "options.size", "zone")
+			if got := held("options") + held("zone"); got != `{"arn":"arn-b","note":"new","size":3}"z1"` {
 				t.Errorf("the provider has %s", got)
 			}
 			unchanged(prog.third)

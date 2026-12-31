@@ -15,6 +15,7 @@ import (
 	ctymsgpack "github.com/zclconf/go-cty/cty/msgpack"
 
 	"github.com/ubiquex/ubiquex/internal/decimal"
+	"github.com/ubiquex/ubiquex/internal/elements"
 )
 
 // ErrUnrecognizedConfigKey means a config object carried a key that
@@ -86,7 +87,7 @@ func blockObjectType(b Block) (cty.Type, error) {
 // the schema's optional/computed semantics — into the cty-msgpack bytes a
 // real provider binary expects for a DynamicValue payload.
 func encodeDynamicValue(block Block, in json.RawMessage) ([]byte, error) {
-	return encodeValueForWire(block, in, true)
+	return encodeValueForWire(block, in, nil, true)
 }
 
 // encodeValueForWire is the one implementation both of those names call.
@@ -110,8 +111,9 @@ func encodeDynamicValue(block Block, in json.RawMessage) ([]byte, error) {
 // shape that lets a subtle property hold in one place and not the other.
 //
 // priorState selects between the two documents, and encodeBlockValue's
-// own doc comment has the account of why they are not the same thing.
-func encodeValueForWire(block Block, in json.RawMessage, priorState bool) ([]byte, error) {
+// own doc comment has the account of why they are not the same thing. was is
+// the prior state that a planned one or a config is for, if there is one.
+func encodeValueForWire(block Block, in, was json.RawMessage, priorState bool) ([]byte, error) {
 	ty, err := blockObjectType(block)
 	if err != nil {
 		return nil, err
@@ -133,7 +135,13 @@ func encodeValueForWire(block Block, in json.RawMessage, priorState bool) ([]byt
 			return nil, fmt.Errorf("encode value: decode json: %w", err)
 		}
 	}
-	val, err := encodeBlockValue(block, generic, priorState)
+	var before any
+	if len(was) > 0 {
+		if err := decimal.Unmarshal(was, &before); err != nil {
+			return nil, fmt.Errorf("encode value: decode the prior state: %w", err)
+		}
+	}
+	val, err := encodeBlockValue(block, generic, before, priorState)
 	if err != nil {
 		return nil, fmt.Errorf("encode value: %w", err)
 	}
@@ -219,8 +227,14 @@ func isComputedMarker(v interface{}) bool {
 // Everything else encodes identically to encodeDynamicValue (a present,
 // non-marker value decodes exactly like ctyjson.Unmarshal would; a present
 // null stays null; only an ABSENT-and-Computed attribute differs).
-func encodeUnknownAwareDynamicValue(block Block, in json.RawMessage) ([]byte, error) {
-	return encodeValueForWire(block, in, false)
+//
+// was is the prior state, nil or a JSON null for a create. What is there and not
+// in in is what the change takes out, so it is null and never unknown: a provider
+// takes an unknown value for one that it is to decide, and keeps what it has
+// (UBI-406). A block has no null. One that goes is an empty list, set or map, and
+// only one that is no collection is null.
+func encodeUnknownAwareDynamicValue(block Block, in, was json.RawMessage) ([]byte, error) {
+	return encodeValueForWire(block, in, was, false)
 }
 
 // encodeBlockValue builds one object-typed cty.Value for block, driven by
@@ -264,8 +278,11 @@ func encodeUnknownAwareDynamicValue(block Block, in json.RawMessage) ([]byte, er
 // to gain dynamic-attribute support. Caught by the existing alias
 // tests, which ship a resource whose prior state does not carry every
 // required attribute.
-func encodeBlockValue(block Block, generic interface{}, priorState bool) (cty.Value, error) {
+//
+// was is what the prior state has in the place of generic, or nil.
+func encodeBlockValue(block Block, generic, was interface{}, priorState bool) (cty.Value, error) {
 	m, _ := generic.(map[string]interface{})
+	before, _ := was.(map[string]interface{})
 	vals := make(map[string]cty.Value, len(block.Attributes)+len(block.NestedBlocks))
 
 	// knownKeySet (schemakeys.go) is the SAME "what counts as a known key
@@ -292,12 +309,13 @@ func encodeBlockValue(block Block, generic interface{}, priorState bool) (cty.Va
 			return cty.NilVal, fmt.Errorf("attribute %q: %w", a.Name, err)
 		}
 		raw, present := m[a.Name]
+		_, there := before[a.Name]
 		switch {
 		case present && isComputedMarker(raw):
 			vals[a.Name] = cty.UnknownVal(aty)
 		case !present && a.Required && !priorState:
 			return cty.NilVal, fmt.Errorf("%w: %q", ErrRequiredAttributeMissing, a.Name)
-		case !present && a.Computed && !priorState:
+		case !present && a.Computed && !priorState && !there:
 			vals[a.Name] = cty.UnknownVal(aty)
 		case !present:
 			vals[a.Name] = cty.NullVal(aty)
@@ -312,7 +330,7 @@ func encodeBlockValue(block Block, generic interface{}, priorState bool) (cty.Va
 
 	for _, nb := range block.NestedBlocks {
 		raw, present := m[nb.TypeName]
-		val, err := encodeNestedBlockValue(nb, raw, present, priorState)
+		val, err := encodeNestedBlockValue(nb, raw, before[nb.TypeName], present, priorState)
 		if err != nil {
 			return cty.NilVal, fmt.Errorf("nested block %q: %w", nb.TypeName, err)
 		}
@@ -331,7 +349,7 @@ func encodeBlockValue(block Block, generic interface{}, priorState bool) (cty.Va
 // tfplugin's schema model) -- an absent nested block encodes exactly like
 // encodeDynamicValue's existing behavior (empty collection / null single),
 // never Unknown at the block level itself.
-func encodeNestedBlockValue(nb NestedBlock, raw interface{}, present bool, priorState bool) (cty.Value, error) {
+func encodeNestedBlockValue(nb NestedBlock, raw, was interface{}, present bool, priorState bool) (cty.Value, error) {
 	inner, err := blockObjectType(nb.Block)
 	if err != nil {
 		return cty.NilVal, err
@@ -378,10 +396,18 @@ func encodeNestedBlockValue(nb NestedBlock, raw interface{}, present bool, prior
 				return cty.NilVal, fmt.Errorf("array required, got %T", raw)
 			}
 		}
+		before, isList := was.([]interface{})
+		if !isList && was != nil {
+			before = []interface{}{was}
+		}
+		same := elements.Same(arr, before)
 		vals := make([]cty.Value, 0, len(arr))
 		for i, item := range arr {
-			im, _ := item.(map[string]interface{})
-			v, err := encodeBlockValue(nb.Block, im, priorState)
+			var earlier interface{}
+			if same[i] >= 0 {
+				earlier = before[same[i]]
+			}
+			v, err := encodeBlockValue(nb.Block, item, earlier, priorState)
 			if err != nil {
 				return cty.NilVal, fmt.Errorf("[%d]: %w", i, err)
 			}
@@ -399,10 +425,10 @@ func encodeNestedBlockValue(nb NestedBlock, raw interface{}, present bool, prior
 		if !ok {
 			return cty.NilVal, fmt.Errorf("object required, got %T", raw)
 		}
+		before, _ := was.(map[string]interface{})
 		vals := make(map[string]cty.Value, len(m))
 		for k, item := range m {
-			im, _ := item.(map[string]interface{})
-			v, err := encodeBlockValue(nb.Block, im, priorState)
+			v, err := encodeBlockValue(nb.Block, item, before[k], priorState)
 			if err != nil {
 				return cty.NilVal, fmt.Errorf("%s: %w", k, err)
 			}
@@ -413,8 +439,7 @@ func encodeNestedBlockValue(nb NestedBlock, raw interface{}, present bool, prior
 		if !present || raw == nil {
 			return cty.NullVal(inner), nil
 		}
-		m, _ := raw.(map[string]interface{})
-		return encodeBlockValue(nb.Block, m, priorState)
+		return encodeBlockValue(nb.Block, raw, was, priorState)
 	}
 }
 

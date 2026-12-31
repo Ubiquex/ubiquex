@@ -190,14 +190,14 @@ func encodeApply(ctx context.Context, resourceSchema *Schema, priorState, planne
 	// plannedState/config use the unknown-aware encoder (ctyvalue.go's
 	// UBI-27 fix): a $computed marker, or a schema-Computed attribute the
 	// resolved config never set at all, both need to reach the wire as a
-	// real cty.UnknownVal, not Null.
+	// real cty.UnknownVal, not Null. What priorState has and they don't is Null.
 	if prior, err = encodeDynamicValue(resourceSchema.Block, priorState); err != nil {
 		return nil, nil, nil, &NotSentError{fmt.Errorf("encode prior state: %w", err)}
 	}
-	if planned, err = encodeUnknownAwareDynamicValue(resourceSchema.Block, plannedState); err != nil {
+	if planned, err = encodeUnknownAwareDynamicValue(resourceSchema.Block, plannedState, priorState); err != nil {
 		return nil, nil, nil, &NotSentError{fmt.Errorf("encode planned state: %w", err)}
 	}
-	if conf, err = encodeUnknownAwareDynamicValue(resourceSchema.Block, config); err != nil {
+	if conf, err = encodeUnknownAwareDynamicValue(resourceSchema.Block, config, priorState); err != nil {
 		return nil, nil, nil, &NotSentError{fmt.Errorf("encode config: %w", err)}
 	}
 	if err := ctx.Err(); err != nil {
@@ -304,7 +304,7 @@ func (p *v6Provider) PlanResourceChange(ctx context.Context, resourceSchema *Sch
 	if err != nil {
 		return nil, nil, fmt.Errorf("encode prior state: %w", err)
 	}
-	proposedPayload, err := encodeUnknownAwareDynamicValue(resourceSchema.Block, proposedNewState)
+	proposedPayload, err := encodeUnknownAwareDynamicValue(resourceSchema.Block, proposedNewState, priorState)
 	if err != nil {
 		return nil, nil, fmt.Errorf("encode proposed new state: %w", err)
 	}
@@ -426,7 +426,7 @@ func (p *v5Provider) PlanResourceChange(ctx context.Context, resourceSchema *Sch
 	if err != nil {
 		return nil, nil, fmt.Errorf("encode prior state: %w", err)
 	}
-	proposedPayload, err := encodeUnknownAwareDynamicValue(resourceSchema.Block, proposedNewState)
+	proposedPayload, err := encodeUnknownAwareDynamicValue(resourceSchema.Block, proposedNewState, priorState)
 	if err != nil {
 		return nil, nil, fmt.Errorf("encode proposed new state: %w", err)
 	}

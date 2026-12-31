@@ -12,6 +12,7 @@ import (
 	"github.com/ubiquex/ubiquex/internal/attrpath"
 	"github.com/ubiquex/ubiquex/internal/attrplace"
 	"github.com/ubiquex/ubiquex/internal/decimal"
+	"github.com/ubiquex/ubiquex/internal/elements"
 )
 
 // What becomes of an attribute that a change leaves out (ADR 0023). This is the
@@ -136,7 +137,7 @@ func (f *filler) object(path, was string, config, state map[string]any, given an
 			}
 		case at.Owned:
 			out[k] = is // nobody but the provider can take it out
-		case !hasGiven(g) && (at.Computed && had || !at.Computed && isZero(is)):
+		case !hasGiven(g) && (at.Computed && had || !at.Computed && elements.IsZero(is)):
 			// It was taken out before, and this is what the provider makes of that.
 			out[k] = is
 			f.filledIn(p, is, nil)
@@ -152,7 +153,7 @@ func (f *filler) object(path, was string, config, state map[string]any, given an
 		g, _ := inObject(given, k)
 		at, set := f.schema.Place(p), hasGiven(g)
 		stays := at.Computed && (at.Named || !set) || f.everything && path == ""
-		if !stays && (is != nil && !isZero(is) || set) {
+		if !stays && (is != nil && !elements.IsZero(is) || set) {
 			continue
 		}
 		out[k] = is
@@ -199,7 +200,7 @@ func (f *filler) list(path, at string, now, was []any, given any) []any {
 			setValueAt(named, attrpath.Rel(p, at), ref)
 		}
 	}
-	same := sameElements(now, named)
+	same := elements.Same(now, named)
 	order := make([]int, len(now))
 	for i := range order {
 		order[i] = i
@@ -377,7 +378,7 @@ func differsOnlyIn(schema attrplace.Placer, path string, a, b any, explained fun
 		at[i] = i
 	}
 	if schema != nil && schema.Place(path).Set {
-		if at = sameElements(p, q); slices.Contains(at, -1) {
+		if at = elements.Same(p, q); slices.Contains(at, -1) {
 			return false
 		}
 	}

@@ -127,6 +127,39 @@ func (c cloud) sent(t *testing.T) (sent obj) {
 	return sent
 }
 
+// sentNull fails unless the last change that the provider was asked for has null at
+// paths, and unknown nowhere where the state before it has something (UBI-406).
+func sentNull(t *testing.T, stateDir string, paths ...string) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(stateDir, "asked.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := bytes.Split(bytes.TrimSpace(raw), []byte("\n"))
+	var asked struct{ Prior, Planned obj }
+	if err := json.Unmarshal(lines[len(lines)-1], &asked); err != nil {
+		t.Fatal(err)
+	}
+	if len(asked.Prior) == 0 {
+		t.Fatal("the last one was a create")
+	}
+	for k, was := range asked.Prior {
+		if was != nil && strings.Contains(jsonOf(t, asked.Planned[k]), "(unknown)") {
+			t.Errorf("%s was %s and was sent as %s", k, jsonOf(t, was), jsonOf(t, asked.Planned[k]))
+		}
+	}
+	for _, path := range paths {
+		if v, there := core.ValueAt(map[string]any(asked.Planned), path); !there || v != nil {
+			t.Errorf("%s was sent as %s", path, jsonOf(t, v))
+		}
+	}
+}
+
+func (c cloud) sentNull(t *testing.T, paths ...string) {
+	t.Helper()
+	sentNull(t, os.Getenv("FAKEPROVIDER_STATE_DIR"), paths...)
+}
+
 // at is the JSON of what v has at path.
 func at(t *testing.T, v obj, path string) string {
 	t.Helper()
@@ -315,6 +348,7 @@ func TestLeftOut_Null(t *testing.T) {
 		t.Errorf("a key is null: %s", jsonOf(t, mod.After))
 	}
 	c.applied(t, p)
+	c.sentNull(t, "note", "zone", "options.note", "options.size", "named.0.note", "named.0.made")
 	sent := c.sent(t)
 	for path, want := range map[string]string{"note": "null", "zone": "null", "options.note": "null", "options.size": "null", "keys": `{"too":"2"}`, "labels": "{}", "named.0.note": "null", "named.0.made": "null", "named.1.made": `"of-y"`} {
 		if got := at(t, sent, path); got != want {
@@ -588,6 +622,7 @@ func TestLeftOut_Undo(t *testing.T) {
 	callToolJSON(t, c.session, "plan", reconcileArgs(c.addr, "undo"), &p)
 	changes(t, c.planned(t, p), map[string]string{"options.size": "7", "options.on": "null", "keys.theirs": "", "named": string(c.planned(t, p).After["named"])})
 	c.applied(t, p)
+	c.sentNull(t, "options.on")
 	if got := at(t, c.sent(t), "options.size") + at(t, c.sent(t), "named.0.note") + at(t, c.sent(t), "named.0.made") + at(t, c.sent(t), "keys"); got != `7"nx""own"{"mine":"1","too":"2"}` {
 		t.Errorf("the provider was sent %s", got)
 	}
@@ -696,4 +731,65 @@ func TestLeftOut_ApplyWithoutAnAnswer(t *testing.T) {
 		t.Fatalf("%s: %+v", out.Outcome, out.ApplyRecord)
 	}
 	c.settled(t, config)
+}
+
+// TestLeftOut_OnlyTheTop: null for one attribute at the top, and nothing else in the
+// change, arrives as null in each way to a change. Unknown means that the provider
+// is to decide, and one of ubx's own keeps what it has then, and refuses a change
+// that has nothing else in it.
+func TestLeftOut_OnlyTheTop(t *testing.T) {
+	taken := func(t *testing.T) cloud {
+		c := cloudStack(t, "fake_mixed")
+		c.create(t, obj{"name": "b", "zone": "z9"})
+		return c
+	}
+	onlyZone := func(t *testing.T, c cloud, mod core.Modification) {
+		t.Helper()
+		changes(t, mod, map[string]string{"zone": ""})
+		c.sentNull(t, "zone")
+		if got := at(t, c.held(t), "zone"); got != `"z1"` {
+			t.Errorf("the provider has %s", got)
+		}
+	}
+	t.Run("plan", func(t *testing.T) {
+		c := taken(t)
+		p, mod := c.modify(t, obj{"name": "b", "zone": nil})
+		c.applied(t, p)
+		onlyZone(t, c, mod)
+	})
+	t.Run("the second attempt of an apply", func(t *testing.T) {
+		c := taken(t)
+		p, mod := c.modify(t, obj{"name": "b", "zone": nil})
+		c.approveAll(t, p)
+		t.Setenv("FAKEPROVIDER_APPLY_MODE", "fail")
+		if out := c.apply(t, p.ProposalHash); out.Outcome == outcomeApplied {
+			t.Fatalf("%+v", out)
+		}
+		c.sentNull(t, "zone")
+		t.Setenv("FAKEPROVIDER_APPLY_MODE", "")
+		if out := c.apply(t, p.ProposalHash); out.Outcome != outcomeApplied {
+			t.Fatalf("%s: %+v", out.Outcome, out.ApplyRecord)
+		}
+		onlyZone(t, c, mod)
+	})
+	t.Run("restore", func(t *testing.T) {
+		c := cloudStack(t, "fake_mixed")
+		without := c.create(t, obj{"name": "b"}) // the provider has no value of its own for named
+		p, _ := c.modify(t, obj{"name": "b", "named": []any{obj{"name": "x"}}})
+		c.applied(t, p)
+		c.restored(t, without)
+		c.sentNull(t, "named")
+	})
+	t.Run("undo", func(t *testing.T) {
+		c := cloudStack(t, "fake_mixed")
+		c.create(t, obj{"name": "b"})
+		c.setHeld(t, "named", []any{obj{"name": "x"}})
+		var p planJSON
+		callToolJSON(t, c.session, "plan", reconcileArgs(c.addr, "undo"), &p)
+		c.applied(t, p)
+		c.sentNull(t, "named")
+		if got := at(t, c.held(t), "named"); got != "null" {
+			t.Errorf("the provider has %s", got)
+		}
+	})
 }
