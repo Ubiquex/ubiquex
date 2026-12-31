@@ -9,8 +9,9 @@ import (
 	"os/exec"
 )
 
-// A provider process inherits ubx's environment, with the values of declared
-// secrets in it, and it can put one into anything it says. Launch and Dump are
+// A provider process is sent the values of declared secrets, and can find one that
+// it was not sent: in its state, or in a file of the machine. It can put one into
+// anything it says. Launch and Dump are
 // the only ways to run one, and both have to be told how to take the secrets
 // out. What they return has been cleaned, so nobody further up has to remember
 // to do it (UBI-378).

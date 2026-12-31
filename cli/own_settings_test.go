@@ -407,6 +407,45 @@ func TestOwnEnvironment_OfAGenerator(t *testing.T) {
 	}
 }
 
+// TestTerraformEnvironment: one of Terraform's can't declare anything, so it has the
+// environment as before, but no secret of the stack.
+func TestTerraformEnvironment(t *testing.T) {
+	s := newRecordedStack(t)
+	s.approve(t, s.settings("1.4.0", "1.4.0", nil))
+	hostile(t)
+	log := filepath.Join(t.TempDir(), "environment")
+	t.Setenv("FAKEPROVIDER_ENVIRONMENT", log)
+	v := &ownVault{started: log}
+	is := func(how string) {
+		t.Helper()
+		starts := slices.DeleteFunc(v.starts(t), func(env map[string]string) bool { return env["UBX_SNAPSHOT_PATH"] != "" })
+		if len(starts) == 0 {
+			t.Errorf("%s started nothing", how)
+		}
+		for _, env := range starts {
+			if env["AWS_SECRET_ACCESS_KEY"] != "not-declared" || env["VAULT_TOKEN"] != "declared-1" {
+				t.Errorf("%s: it doesn't have the environment", how)
+			}
+			for name := range env {
+				if strings.HasPrefix(strings.ToUpper(name), "UBX_SECRET_") {
+					t.Errorf("%s: it has %s", how, name)
+				}
+			}
+		}
+	}
+	h := s.served(t)
+	hash := h.planApproved(t, change("one", widgetAs("create", "a", "prod")))
+	is("plan")
+	h.apply(t, hash)
+	is("apply")
+	h.scan(t, obj{})
+	is("scan")
+	if out, err := s.run(t, "scan"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	is("ubx scan")
+}
+
 // TestOwnNeeds_NotWhatWasApproved: a snapshot that declares something else than the
 // settings have, or something that ubx doesn't know, is not started. Settings that
 // name the provider again have what it declares.

@@ -72,11 +72,18 @@ var neededByAll = []string{
 	"SSL_CERT_FILE", "SSL_CERT_DIR",
 }
 
+// secretPrefix begins the variables that hold the values of a stack's secrets, as
+// core.SecretVariablePrefix. No provider gets one: a value reaches it through its
+// settings or a change, where somebody has approved it.
+const secretPrefix = "UBX_SECRET_"
+
 // environment is what a process is started with, but for what Launch adds.
 func (c *config) environment() []string {
 	gets := slices.DeleteFunc(os.Environ(), func(set string) bool {
 		name, _, _ := strings.Cut(set, "=")
 		switch {
+		case strings.HasPrefix(strings.ToUpper(name), secretPrefix):
+			return true
 		case !c.few, slices.Contains(neededByAll, name), strings.HasPrefix(name, "LC_"), strings.HasPrefix(name, "XDG_"):
 			return false
 		}
