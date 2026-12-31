@@ -166,6 +166,9 @@ func TestApplyCancelled(t *testing.T) {
 			gate.open(t)
 			requireApply(t, recordedApply(t, core.Open(g.root), hash), tt.first, second, "this apply was cancelled")
 			isGone(t, provider)
+			// The result is recorded, and the provider stopped, before the server is
+			// done with the apply. Until it is, it refuses the next one (UBI-396).
+			eventually(t, "the apply ends", g.served.byName["payments"].idle)
 			check()
 			if n := len(gate.asked(t)); n != 1 {
 				t.Errorf("the provider was asked for %d changes", n)
