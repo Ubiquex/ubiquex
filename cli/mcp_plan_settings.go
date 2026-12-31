@@ -401,7 +401,7 @@ func (st *servedStack) settingsNext(p *core.Proposal, stopped []core.UnappliedCh
 			each = append(each, fmt.Sprintf("proposal %s is to %s %s", u.ProposalID, u.Op, u.Address))
 		}
 		next += "Tell the human before they approve: these approved changes have not been applied yet, and apply refuses them once these settings are approved, because the stack then has another version of their provider or does not have it: " +
-			strings.Join(each, "; ") + ". Apply them first, or plan them again afterwards. "
+			shortList(each, "; ", "history has") + ". Apply them first, or plan them again afterwards. "
 	}
 	return next
 }

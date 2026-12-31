@@ -69,7 +69,8 @@ change it proposed has been approved, and what has happened in the stack:
            destroyed ones too, each with the proposal that destroyed it
   state    one served stack's resources from its ledger; with an address, that resource's full state.
            scan is the one that compares them with live infrastructure
-  schema   the resource types a served stack's providers offer; with a type, its attributes
+  schema   the resource types a served stack's providers offer, or those that fit a search; with a
+           type, its attributes
   why      an address, attribute or proposal -> approved/pending/declined/unapproved/not_reverifiable/failed,
            with every record behind it, each one's acceptance re-checked as ubx verify does
   history  one served stack's proposals, newest first, a page at a time

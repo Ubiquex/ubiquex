@@ -1,0 +1,284 @@
+package cli
+
+import (
+	"cmp"
+	"fmt"
+	"math"
+	"slices"
+	"strings"
+	"unicode"
+
+	"github.com/ubiquex/ubiquex/provider"
+)
+
+// How many types a search answers with, the best first.
+const (
+	foundTypes       = 20
+	foundDataSources = 10
+)
+
+type schemaSearchJSON struct {
+	Format int    `json:"format"`
+	Stack  string `json:"stack"`
+	Search string `json:"search"`
+	Next   string `json:"next"`
+	// The numbers are of all that fit, and the lists have the best of them.
+	ResourceTypesFound   int               `json:"resource_types_found"`
+	ResourceTypes        []schemaFoundJSON `json:"resource_types"`
+	DataSourceTypesFound int               `json:"data_source_types_found"`
+	DataSourceTypes      []schemaFoundJSON `json:"data_source_types"`
+}
+
+type schemaFoundJSON struct {
+	Type     string `json:"type"`
+	Provider string `json:"provider"`
+	// Says is what has the words, if the name of the type does not.
+	Says string `json:"says,omitempty"`
+
+	score float64
+}
+
+func searchSchemas(stack, search string, loaded []stackSchema) (schemaSearchJSON, error) {
+	out := schemaSearchJSON{Format: jsonFormatVersion, Stack: stack, Search: search}
+	words := searchWords(search)
+	if len(words) == 0 {
+		return out, fmt.Errorf("search has no word in it: %q", search)
+	}
+	s := typeSearch{words: words, seen: map[*provider.Attribute]attrsFound{}}
+	out.ResourceTypes, out.ResourceTypesFound = s.best(loaded, func(p *provider.Schemas) map[string]*provider.Schema { return p.Resources }, foundTypes)
+	out.DataSourceTypes, out.DataSourceTypesFound = s.best(loaded, func(p *provider.Schemas) map[string]*provider.Schema { return p.DataSources }, foundDataSources)
+	switch {
+	case out.ResourceTypesFound+out.DataSourceTypesFound == 0:
+		out.Next = "Nothing has any of these words, in its name or in the descriptions near its top. That does not mean that there is no such type: try the provider's own name for it, or fewer words."
+	case out.ResourceTypesFound > len(out.ResourceTypes) || out.DataSourceTypesFound > len(out.DataSourceTypes):
+		out.Next = "Only the best are here. If the right one is not, search with other words, such as the provider's own name for it."
+	default:
+		out.Next = "Call schema with one of resource_types as type to see what it takes."
+	}
+	return out, nil
+}
+
+// searchWords are the words of s, in small letters and without a plural s.
+func searchWords(s string) []string {
+	var out []string
+	for _, w := range strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+		out = append(out, singular(w))
+	}
+	return out
+}
+
+func singular(w string) string {
+	if len(w) > 3 && strings.HasSuffix(w, "s") && !strings.HasSuffix(w, "ss") {
+		return w[:len(w)-1]
+	}
+	return w
+}
+
+type typeSearch struct {
+	words []string
+	seen  map[*provider.Attribute]attrsFound // the same attributes are in many types
+}
+
+// textFound is how well a text has each word, and says is the text.
+type textFound struct {
+	each   []float64
+	phrase bool // all the words, one after the other
+	says   string
+}
+
+func (s *typeSearch) text(text string) textFound {
+	out := textFound{each: make([]float64, len(s.words)), says: text}
+	low := strings.ToLower(text)
+	any := false
+	for i, w := range s.words {
+		if wordAt(low, w) >= 0 {
+			out.each[i], any = 1, true
+		}
+	}
+	if any && len(s.words) > 1 {
+		all := searchWords(text)
+		for i := 0; i+len(s.words) <= len(all) && !out.phrase; i++ {
+			out.phrase = slices.Equal(all[i:i+len(s.words)], s.words)
+		}
+	}
+	return out
+}
+
+// wordAt is where a word in s begins with w, -1 if none does.
+func wordAt(s, w string) int {
+	for from := 0; ; {
+		i := strings.Index(s[from:], w)
+		if i < 0 {
+			return -1
+		}
+		if i += from; i == 0 || !isWordByte(s[i-1]) {
+			return i
+		}
+		from = i + 1
+	}
+}
+
+func isWordByte(b byte) bool { return b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b >= 0x80 }
+
+// attrsFound is what the attributes of one object have of the words.
+type attrsFound struct {
+	each    []float64
+	phrases int
+	says    string // the first text with all of them, or else with one
+	full    bool
+}
+
+func (s *typeSearch) attrs(attrs []provider.Attribute, deeper int) attrsFound {
+	out := attrsFound{each: make([]float64, len(s.words))}
+	if len(attrs) == 0 {
+		return out
+	}
+	if deeper == 0 {
+		if found, ok := s.seen[&attrs[0]]; ok {
+			return found
+		}
+	}
+	for _, a := range attrs {
+		for _, t := range []struct {
+			text   string
+			weight float64
+		}{{strings.ReplaceAll(a.Name, "_", " "), 1.5}, {a.Description, 1}} {
+			f := s.text(t.text)
+			full := !slices.Contains(f.each, 0)
+			if f.phrase {
+				out.phrases++
+			}
+			if full && !out.full || out.says == "" && slices.Max(f.each) > 0 {
+				out.says, out.full = a.Name+": "+firstSentence(a.Description), full
+			}
+			for i, v := range f.each {
+				out.each[i] = max(out.each[i], v*t.weight)
+			}
+		}
+	}
+	if deeper == 0 {
+		s.seen[&attrs[0]] = out
+		return out
+	}
+	for _, a := range attrs {
+		in := s.attrs(a.NestedAttributes, deeper-1)
+		out.phrases += in.phrases
+		if in.full && !out.full || out.says == "" && in.says != "" {
+			out.says, out.full = a.Name+"."+in.says, in.full
+		}
+		for i, v := range in.each {
+			out.each[i] = max(out.each[i], v*0.7)
+		}
+	}
+	return out
+}
+
+// name is how well the name of a type has each word, and how much of the name
+// they are.
+func (s *typeSearch) name(name string) (each []float64, phrase bool, part float64) {
+	parts := strings.Split(name, "_")
+	for i, p := range parts {
+		parts[i] = singular(p)
+	}
+	each = make([]float64, len(s.words))
+	squashed := strings.Join(parts, "")
+	hit := make([]bool, len(parts))
+	for i, w := range s.words {
+		for j, p := range parts {
+			switch {
+			case p == w:
+				each[i], hit[j] = 8, true
+			case strings.HasPrefix(p, w) && len(w) > 2:
+				each[i], hit[j] = max(each[i], 5), true
+			}
+		}
+		if each[i] == 0 && len(w) > 3 && strings.Contains(squashed, w) {
+			each[i] = 4
+		}
+	}
+	// Somebody writes "load balancer", and the name has loadbalancer.
+	if all := strings.Join(s.words, ""); len(all) > 3 && strings.Contains(squashed, all) {
+		phrase = true
+		for i := range each {
+			each[i] = max(each[i], 6)
+		}
+	}
+	n := 0
+	for _, h := range hit {
+		if h {
+			n++
+		}
+	}
+	return each, phrase, float64(n) / float64(len(parts))
+}
+
+func (s *typeSearch) best(loaded []stackSchema, of func(*provider.Schemas) map[string]*provider.Schema, most int) ([]schemaFoundJSON, int) {
+	type candidate struct {
+		found  schemaFoundJSON
+		each   []float64
+		factor float64
+	}
+	var all []candidate
+	total := 0
+	has := make([]int, len(s.words)) // how many types have each word
+	for _, l := range loaded {
+		for name, schema := range of(l.Schemas) {
+			total++
+			c := candidate{found: schemaFoundJSON{Type: name, Provider: l.Source}, factor: 1}
+			inName, phrase, part := s.name(name)
+			c.each, c.factor = slices.Clone(inName), 1+part
+			if phrase && len(s.words) > 1 {
+				c.factor += 3
+			}
+			whole := s.text(schema.Block.Description)
+			in := s.attrs(schema.Block.Attributes, 1)
+			for i := range c.each {
+				c.each[i] = max(c.each[i], 4*whole.each[i], in.each[i])
+			}
+			if whole.phrase {
+				c.factor += 1
+			}
+			// What a type is called in words says more than the same words here and
+			// there in its name.
+			if in.phrases > 0 {
+				for i := range c.each {
+					c.each[i] = max(c.each[i], 5)
+				}
+				c.factor += 0.6 * float64(min(in.phrases, 3))
+			}
+			if strings.Contains(name, "alpha") || strings.Contains(name, "beta") {
+				c.factor *= 0.9
+			}
+			if slices.Max(c.each) == 0 {
+				continue
+			}
+			if slices.Contains(inName, 0) || slices.Max(inName) < 4 {
+				if c.found.Says = in.says; slices.Max(whole.each) > 0 {
+					c.found.Says = firstSentence(schema.Block.Description)
+				}
+			}
+			for i, v := range c.each {
+				if v > 0 {
+					has[i]++
+				}
+			}
+			all = append(all, c)
+		}
+	}
+	out := make([]schemaFoundJSON, len(all))
+	for i, c := range all {
+		words := 0
+		for j, v := range c.each {
+			if v > 0 {
+				words++
+			}
+			c.found.score += v * math.Log(1+float64(total)/float64(max(has[j], 1)))
+		}
+		c.found.score *= c.factor * math.Pow(float64(words)/float64(len(s.words)), 2)
+		out[i] = c.found
+	}
+	slices.SortFunc(out, func(a, b schemaFoundJSON) int {
+		return cmp.Or(cmp.Compare(b.score, a.score), cmp.Compare(len(a.Type), len(b.Type)), cmp.Compare(a.Type, b.Type), cmp.Compare(a.Provider, b.Provider))
+	})
+	return out[:min(most, len(out))], len(out)
+}

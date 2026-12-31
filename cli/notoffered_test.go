@@ -80,7 +80,7 @@ func TestNotOffered_NothingMoreToSay(t *testing.T) {
 			said := s.aboutType(t, "fake_other")
 			for where, want := range map[string]string{
 				"plan":   `plan: resolve: provider schema has no such type: "fake_other" -- checked: ` + source,
-				"schema": `no provider of stack payments offers a resource type "fake_other". Call schema without type to list what they offer`,
+				"schema": `no provider of stack payments offers a resource type "fake_other". Call schema with search instead of type to find what they offer`,
 			} {
 				if said[where] != want {
 					t.Errorf("%s says\n%s, want\n%s", where, said[where], want)

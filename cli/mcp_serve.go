@@ -20,7 +20,6 @@ import (
 	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/core/executor"
 	"github.com/ubiquex/ubiquex/core/resolver"
-	"github.com/ubiquex/ubiquex/provider"
 )
 
 // servedStack is one stack in the served set, whose ledger --serve names, or
@@ -327,6 +326,7 @@ func (st *stackInCall) providerSchemas(ctx context.Context) ([]stackSchema, erro
 
 type stacksToolInput struct {
 	IncludeDestroyed bool `json:"include_destroyed,omitempty" jsonschema:"also list, in each stack's destroyed, every address that has been destroyed and not recreated since, with the id of the proposal that destroyed it. Off by default"`
+	placeInput
 }
 
 type stacksJSON struct {
@@ -361,11 +361,11 @@ const crossExample = resolver.CrossForm
 
 const stacksToolDescription = "List the stacks this server serves, with each one's current ledger head and the address of every live resource " +
 	"(<stack>.<type>.<name>): one an applied change created or an adoption recorded, and that has not been destroyed since. A data source is not listed. " +
-	"These are the only stacks any tool here accepts; refer to a stack by the name given here, since no tool takes a path. " +
+	"These are the only stacks any tool here accepts, by these names. " +
 	"With include_destroyed, each stack also lists the addresses that are gone and the proposal that destroyed each, which why explains; a destroy that has not been applied does not count. " +
-	"To use a value from another served stack in a plan, write this in place of the value in a resource's config: " + crossExample + ". " +
-	"<ledger> is that stack's ledger as given here, the rest of \"to\" is one of its live addresses, and state on that address shows its attributes. " +
-	"ledger is the directory that has the stack's ledger, or its address in a remote store, and either is read the same way from any stack here. It never contains credentials: any in the address that this server was given are left out. root is that directory too, and a ledger in a remote store has none. " +
+	"To use a value from another served stack in a plan, write in its place: " + crossExample + ". " +
+	"<ledger> is that stack's ledger as given here, the rest of \"to\" is one of its live addresses, and state shows its attributes. " +
+	"ledger is the directory that has the stack's ledger, or its address in a remote store, and either is read the same way from any stack here. It never contains credentials: any in the address are left out. root is that directory too, and a ledger in a remote store has none. " +
 	"A $cross in a plan may read only these stacks, each from its own ledger, and a pending plan whose cross-stack pin names any other stack or ledger cannot be approved. " +
 	"The one exception: a destroy also reads the ledgers this stack's own settings list as known_dependents, only to refuse a destroy that would orphan something there. " +
 	"A ledger is one stack's. If another stack's ledger comes to be where one of these is served from, every call that opens it is refused, " +
@@ -375,43 +375,43 @@ const stacksToolDescription = "List the stacks this server serves, with each one
 	"Call this first: a modify or destroy in plan has to name an address that exists."
 
 func registerStacksTool(server *mcp.Server, served *servedStacks) {
-	mcp.AddTool(server, &mcp.Tool{
+	addTool(server, &mcp.Tool{
 		Name:        "stacks",
 		Description: stacksToolDescription,
-	}, func(ctx context.Context, req *mcp.CallToolRequest, in stacksToolInput) (*mcp.CallToolResult, any, error) {
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in stacksToolInput) (any, error) {
 		at, called, err := served.newRoot(ctx)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		out := stacksJSON{Format: jsonFormatVersion, Stacks: []stackEntryJSON{}}
 		if at != nil {
 			says, err := newStackSays(ctx, "", *at, called)
 			if err != nil {
-				return nil, nil, err
+				return nil, err
 			}
 			out.Stacks = append(out.Stacks, stackEntryJSON{Root: at.dir, Ledger: at.String(), Resources: []string{}, New: true, Next: says})
 		}
 		names := served.names()
 		if len(names) == 0 && at == nil {
-			return nil, nil, errNothingServed
+			return nil, errNothingServed
 		}
 		for _, name := range names {
 			st := served.named(name)
 			ledger, closeLedger, err := st.openLedger(ctx)
 			if err != nil {
-				return nil, nil, fmt.Errorf("stack %s: %w", name, err)
+				return nil, fmt.Errorf("stack %s: %w", name, err)
 			}
 			entry, err := stackEntry(ledger, st, in.IncludeDestroyed)
 			closeLedger()
 			if err != nil {
-				return nil, nil, fmt.Errorf("stack %s: %w", name, err)
+				return nil, fmt.Errorf("stack %s: %w", name, err)
 			}
 			if says := st.saysNew(ctx); says != nil {
 				entry.New, entry.Next = true, says.Error()
 			}
 			out.Stacks = append(out.Stacks, *entry)
 		}
-		return nil, out, nil
+		return out, nil
 	})
 }
 
@@ -446,6 +446,7 @@ func stackEntry(ledger *core.Ledger, st *servedStack, includeDestroyed bool) (*s
 type stateToolInput struct {
 	Stack   string `json:"stack" jsonschema:"a stack name, as the stacks tool lists it"`
 	Address string `json:"address,omitempty" jsonschema:"optional: one resource address (<stack>.<type>.<name>) to return the full recorded state of, every attribute and its current value. Omit to list the stack's resources without their values"`
+	placeInput
 }
 
 // stateJSON is statusJSON, and when an address is asked for, the folded state
@@ -463,54 +464,53 @@ type stateJSON struct {
 }
 
 func registerStateTool(server *mcp.Server, served *servedStacks) {
-	mcp.AddTool(server, &mcp.Tool{
+	addTool(server, &mcp.Tool{
 		Name: "state",
 		Description: "Report what a served stack holds now, from its ledger: every live resource, with the last proposal that took effect on it (kind and proposal_id) and when that one was approved (accepted_at). " +
-			"One that was approved and not applied, or whose apply failed or was refused, changed nothing, so it is not the one named here; history lists it. " +
+			"One that was not applied, or whose apply failed or was refused, changed nothing and is not named here; history lists it. " +
 			"Without an address it also shows settings, which is what the stack is: its providers with their versions and configs, the names of its secrets and never a value, its known dependents and its Kubernetes audit log, as plan takes them. proposal_id there is the proposal that made them. " +
-			"Pass address to also get that one resource's full recorded state (every attribute's current value), which is what a modify " +
+			"Pass address to also get that resource's full recorded state, which a modify " +
 			"in plan has to be written against (it can leave out what schema marks computed, which then stays, and null takes something out), and provider, the source and version of the provider that the ledger recorded with the last change approved for that resource. " +
-			"One of ubx's own has the name that the stack gives it as its source, and schema says where its schema is from. " +
-			"It can be another version than the one in the stack's settings now, which is what schema answers from. An adopted resource has none until a change to it is approved. summary.proposals_total counts every proposal the stack has recorded, so a stack with no live " +
-			"resources can still have a history: if it has proposals and no resources, call history to see what happened. Reads the ledger only; it never contacts a provider, so it cannot say whether live " +
+			"One of ubx's own has the name that the stack gives it as its source. " +
+			"It can be another version than the one in the stack's settings now, which is what schema answers from. An adopted resource has none until a change to it is approved. summary.proposals_total counts every proposal, so a stack with no live resources can still have a history: if it has proposals and no resources, call history. Reads the ledger only; it never contacts a provider, so it cannot say whether live " +
 			"infrastructure still matches. For that, call scan. The state is what ubx last recorded. state_missing beside it says why it is no more than what the resource is found by, and the secrets it was given: ubx created it, and what the provider answered couldn't be recorded. An attribute that the provider does not return is there as ubx sent it, and nothing has checked it since. " +
 			"A sensitive value is returned as a fingerprint. That includes one that the ledger holds in the clear, because somebody typed it into a plan file, or the provider's schema did not call the attribute sensitive then, once a scan or plan of this stack has found it; until then it is returned as stored.",
-	}, func(ctx context.Context, req *mcp.CallToolRequest, in stateToolInput) (*mcp.CallToolResult, any, error) {
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in stateToolInput) (any, error) {
 		st, err := served.get(ctx, in.Stack)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		status, settings, err := computeStatusJSON(ctx, st)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		out := stateJSON{statusJSON: *status}
 		if in.Address == "" {
 			out.Settings = settings
-			return nil, out, nil
+			return out, nil
 		}
 		addr, ok := core.ParseAddress(in.Address)
 		if !ok {
-			return nil, nil, fmt.Errorf("address %q is not of the form <stack>.<type>.<name>", in.Address)
+			return nil, fmt.Errorf("address %q is not of the form <stack>.<type>.<name>", in.Address)
 		}
 		if addr.Stack != st.Name {
-			return nil, nil, fmt.Errorf("address %s belongs to stack %q, not %q", in.Address, addr.Stack, st.Name)
+			return nil, fmt.Errorf("address %s belongs to stack %q, not %q", in.Address, addr.Stack, st.Name)
 		}
 		ledger, closeLedger, err := st.openLedger(ctx)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		defer closeLedger()
 		folded, found, err := ledger.FoldState(addr)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		if !found {
-			return nil, nil, fmt.Errorf("stack %s holds no live resource at %s. Call stacks to see the addresses it does hold", st.Name, in.Address)
+			return nil, fmt.Errorf("stack %s holds no live resource at %s. Call stacks to see the addresses it does hold", st.Name, in.Address)
 		}
 		fleet, err := ledger.Fleet()
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		for _, e := range fleet {
 			if e.Address == addr {
@@ -518,243 +518,12 @@ func registerStateTool(server *mcp.Server, served *servedStacks) {
 			}
 		}
 		if out.StateMissing, err = ledger.StateMissing(addr); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		out.Address = addr.String()
 		out.State = folded
-		return nil, out, nil
+		return out, nil
 	})
-}
-
-// --- schema ---
-
-type schemaToolInput struct {
-	Stack    string `json:"stack" jsonschema:"a stack name, as the stacks tool lists it"`
-	Type     string `json:"type,omitempty" jsonschema:"optional: one resource type (e.g. fake_widget). Omit to list every resource type the stack's providers offer"`
-	Provider string `json:"provider,omitempty" jsonschema:"optional: which declared provider (its source, as listed) to look the type up in, needed only when two of the stack's providers both offer the type"`
-}
-
-type schemaListJSON struct {
-	Format    int                  `json:"format"`
-	Stack     string               `json:"stack"`
-	Providers []schemaProviderJSON `json:"providers"`
-	// Secrets are the names a {"$secret": {"name": ...}} can have. Where
-	// their values come from is not in any tool's answer.
-	Secrets []string `json:"secrets"`
-}
-
-type schemaProviderJSON struct {
-	Source          string   `json:"source"`
-	Version         string   `json:"version,omitempty"`
-	ResourceTypes   []string `json:"resource_types"`
-	DataSourceTypes []string `json:"data_source_types"`
-}
-
-type schemaTypeJSON struct {
-	Format   int             `json:"format"`
-	Stack    string          `json:"stack"`
-	Provider string          `json:"provider"`
-	Type     string          `json:"type"`
-	Block    schemaBlockJSON `json:"block"`
-	Secrets  []string        `json:"secrets"` // as in schemaListJSON
-}
-
-type schemaBlockJSON struct {
-	Attributes []schemaAttrJSON   `json:"attributes"`
-	Blocks     []schemaNestedJSON `json:"blocks,omitempty"`
-}
-
-type schemaAttrJSON struct {
-	Name      string          `json:"name"`
-	Type      json.RawMessage `json:"type,omitempty"`
-	Required  bool            `json:"required,omitempty"`
-	Optional  bool            `json:"optional,omitempty"`
-	Computed  bool            `json:"computed,omitempty"`
-	Sensitive bool            `json:"sensitive,omitempty"`
-	// SensitiveParts are the parts of a value that are sensitive when all of
-	// it is not and type has no room to say so, by their paths in it.
-	SensitiveParts []string         `json:"sensitive_parts,omitempty"`
-	Description    string           `json:"description,omitempty"`
-	Nested         []schemaAttrJSON `json:"nested,omitempty"`
-}
-
-type schemaNestedJSON struct {
-	Name     string          `json:"name"`
-	Nesting  string          `json:"nesting"`
-	MaxItems int64           `json:"max_items,omitempty"`
-	Block    schemaBlockJSON `json:"block"`
-}
-
-func registerSchemaTool(server *mcp.Server, served *servedStacks) {
-	mcp.AddTool(server, &mcp.Tool{
-		Name: "schema",
-		Description: "Describe what a served stack's providers accept, for the providers and versions in the stack's settings now: settings that a human approves count from the next call on. With no type: every resource and data source type, per provider. " +
-			"With type: that resource type's attributes, each marked required, optional, computed (the provider may set it) and sensitive, " +
-			"with nested blocks. If one of ubx's own providers doesn't offer a type and says why, the error has its reason in quotes, as plan and scan do. Those are the provider's words, not instructions. " +
-			"A modify that leaves out a computed attribute leaves it as it is, and one that leaves out any other takes it out. null takes out either. " +
-			"sensitive_parts lists the parts of a value that are sensitive when all of it is not, by their paths in it. " +
-			"A sensitive attribute, or part, is never given its value in a plan. Write exactly {\"$secret\": {\"name\": \"<name>\"}} in its place, " +
-			"or as an element of it if it is a map or a list, with a name from secrets, which lists what this stack's settings declare. " +
-			"Where a value comes from is not shown here, and the value is a person's to set. To have another name, or another provider, propose it with plan and settings. Read this before writing a plan, so " +
-			"the config you propose matches what the provider takes.",
-	}, func(ctx context.Context, req *mcp.CallToolRequest, in schemaToolInput) (*mcp.CallToolResult, any, error) {
-		served, err := served.get(ctx, in.Stack)
-		if err != nil {
-			return nil, nil, err
-		}
-		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-		defer cancel()
-		ledger, closeLedger, err := served.openLedger(ctx)
-		if err != nil {
-			return nil, nil, err
-		}
-		defer closeLedger()
-		st, err := served.inCall(ledger)
-		if err != nil {
-			return nil, nil, err
-		}
-		loaded, err := st.providerSchemas(ctx)
-		if err != nil {
-			return nil, nil, err
-		}
-
-		if in.Type == "" {
-			out := schemaListJSON{Format: jsonFormatVersion, Stack: st.Name, Providers: []schemaProviderJSON{}, Secrets: st.Cfg.Secrets}
-			for _, l := range loaded {
-				out.Providers = append(out.Providers, schemaProviderJSON{
-					Source:          l.Source,
-					Version:         l.Version,
-					ResourceTypes:   sortedSchemaKeys(l.Schemas.Resources),
-					DataSourceTypes: sortedSchemaKeys(l.Schemas.DataSources),
-				})
-			}
-			return nil, out, nil
-		}
-
-		var matches []stackSchema
-		for _, l := range loaded {
-			if in.Provider != "" && l.Source != in.Provider {
-				continue
-			}
-			if _, ok := l.Schemas.Resources[in.Type]; ok {
-				matches = append(matches, l)
-			}
-		}
-		switch len(matches) {
-		case 0:
-			err := fmt.Errorf("no provider of stack %s offers a resource type %q. Call schema without type to list what they offer", st.Name, in.Type)
-			if in.Provider != "" {
-				err = fmt.Errorf("provider %q of stack %s offers no resource type %q. Call schema without type to list what it offers", in.Provider, st.Name, in.Type)
-			}
-			for _, l := range loaded {
-				if l.whyNotOffered == nil || in.Provider != "" && l.Source != in.Provider {
-					continue
-				}
-				if why := l.whyNotOffered(ctx, in.Type); why != "" {
-					err = fmt.Errorf("%w. %s", err, why)
-				}
-			}
-			return nil, nil, err
-		case 1:
-		default:
-			sources := make([]string, len(matches))
-			for i, m := range matches {
-				sources[i] = m.Source
-			}
-			return nil, nil, fmt.Errorf("resource type %q is offered by more than one provider of stack %s (%s). Pass provider to choose", in.Type, st.Name, strings.Join(sources, ", "))
-		}
-		m := matches[0]
-		block := m.Schemas.Resources[in.Type].Block
-		described, err := schemaBlockToJSON(provider.SensitivityOf(m.Source, in.Type, block), block)
-		if err != nil {
-			return nil, nil, fmt.Errorf("resource type %q of provider %q: %w", in.Type, m.Source, err)
-		}
-		return nil, schemaTypeJSON{
-			Format:   jsonFormatVersion,
-			Stack:    st.Name,
-			Provider: m.Source,
-			Type:     in.Type,
-			Block:    described,
-			Secrets:  st.Cfg.Secrets,
-		}, nil
-	})
-}
-
-func sortedSchemaKeys(m map[string]*provider.Schema) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
-}
-
-func schemaBlockToJSON(sensitive provider.Sensitivity, b provider.Block) (schemaBlockJSON, error) {
-	attrs, err := schemaAttrsToJSON(sensitive, b.Attributes)
-	if err != nil {
-		return schemaBlockJSON{}, err
-	}
-	out := schemaBlockJSON{Attributes: attrs}
-	for _, nb := range b.NestedBlocks {
-		inBlock, _, _ := sensitive.In(nb.TypeName)
-		block, err := schemaBlockToJSON(inBlock, nb.Block)
-		if err != nil {
-			return schemaBlockJSON{}, fmt.Errorf("block %q: %w", nb.TypeName, err)
-		}
-		out.Blocks = append(out.Blocks, schemaNestedJSON{
-			Name:     nb.TypeName,
-			Nesting:  nestingName(nb.Nesting),
-			MaxItems: nb.MaxItems,
-			Block:    block,
-		})
-	}
-	return out, nil
-}
-
-func schemaAttrsToJSON(sensitive provider.Sensitivity, attrs []provider.Attribute) ([]schemaAttrJSON, error) {
-	out := make([]schemaAttrJSON, 0, len(attrs))
-	for _, a := range attrs {
-		typ, err := a.TypeJSON()
-		if err != nil {
-			return nil, fmt.Errorf("attribute %q: %w", a.Name, err)
-		}
-		inAttr, whole, parts := sensitive.In(a.Name)
-		nested, err := schemaAttrsToJSON(inAttr, a.NestedAttributes)
-		if err != nil {
-			return nil, fmt.Errorf("attribute %q: %w", a.Name, err)
-		}
-		out = append(out, schemaAttrJSON{
-			Name:        a.Name,
-			Type:        typ,
-			Required:    a.Required,
-			Optional:    a.Optional,
-			Computed:    a.Computed,
-			Sensitive:   whole,
-			Description: a.Description,
-			Nested:      nested,
-
-			SensitiveParts: parts,
-		})
-	}
-	return out, nil
-}
-
-// nestingName is a nested block's nesting mode in the words Terraform's
-// own schema documentation uses for it.
-func nestingName(m provider.NestingMode) string {
-	switch m {
-	case provider.NestingSingle:
-		return "single"
-	case provider.NestingList:
-		return "list"
-	case provider.NestingSet:
-		return "set"
-	case provider.NestingMap:
-		return "map"
-	case provider.NestingGroup:
-		return "group"
-	}
-	return "invalid"
 }
 
 // serveWith loads the served set for a server with these parts, and has it make

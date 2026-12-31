@@ -34,10 +34,20 @@ var scanTimeLimit = 60 * time.Second
 
 type scanServedInput struct {
 	Stack   string `json:"stack" jsonschema:"a stack name, as the stacks tool lists it"`
-	Address string `json:"address,omitempty" jsonschema:"optional: one resource the stack holds, or one it has destroyed (<stack>.<type>.<name>). Omit to scan every live resource the stack holds"`
-	Type    string `json:"type,omitempty" jsonschema:"only for a resource the ledger does not know, with name and lookup and without address: its resource type, e.g. aws_s3_bucket"`
+	Address string `json:"address,omitempty" jsonschema:"one resource the stack holds or has destroyed (<stack>.<type>.<name>). Omit to scan every live one"`
+	Type    string `json:"type,omitempty" jsonschema:"for a resource the ledger does not know, with name and lookup and without address: e.g. aws_s3_bucket"`
 	Name    string `json:"name,omitempty" jsonschema:"only with type: a name to report the resource under"`
-	Lookup  string `json:"lookup,omitempty" jsonschema:"only with type: a JSON object identifying the resource to the provider. Which attributes it needs differs per resource type and is often not id: an aws_sqs_queue is identified by queue_url. If it is wrong the resource comes back unreadable, with the attributes to use when the provider publishes them"`
+	Lookup  string `json:"lookup,omitempty" jsonschema:"only with type: a JSON object that identifies it. Which attributes it needs differs per type and is often not id: an aws_sqs_queue has queue_url. If it is wrong the resource comes back unreadable, with the attributes to use when the provider publishes them"`
+	placeInput
+}
+
+// place is where in the answer to look. With the whole stack, After is an address
+// (scanTargets), and there is no path: a second scan would read everything again.
+func (in scanServedInput) place() placeInput {
+	if in.Address == "" && in.Type == "" {
+		return placeInput{}
+	}
+	return in.placeInput
 }
 
 type scanServedJSON struct {
@@ -48,6 +58,8 @@ type scanServedJSON struct {
 
 	// RecordedInClear is about the whole stack, whatever was scanned.
 	RecordedInClear []clearJSON `json:"recorded_in_clear,omitempty"`
+
+	whole bool // the scan is of the whole stack
 }
 
 type scanServedResource struct {
@@ -101,7 +113,7 @@ const providerFromStackClaim = "The provider it launches, and that provider's co
 
 const scanToolDescription = "Compare a served stack with live infrastructure. With stack alone it reads every live resource the stack's ledger holds; with address, that one. " +
 	"Each comes back clean (live state matches the ledger); drifted, with diff (before is what the ledger holds, after is live) and attribution " +
-	"(who changed it, best effort); not_found (the provider answered, and has no state for the lookup the ledger recorded); or unreadable, with the reason " +
+	"(who changed it); not_found (the provider answered, and has no state for the lookup the ledger recorded); or unreadable, with the reason " +
 	"(the provider failed, the scan ran out of time, or the ledger recorded no lookup). " +
 	"clean covers only what the provider returned. not_known names the sensitive attributes that the ledger holds and the provider returned no value for: nothing says whether one of those changed, so say so when you report clean. " +
 	"A read of a live resource sends the provider the recorded state, without its sensitive values, and an ordinary attribute that the provider does not return can come back just as it was sent. A change to one of those is not seen, and nothing here tells which they are. " +
@@ -132,19 +144,19 @@ const scanToolDescription = "Compare a served stack with live infrastructure. Wi
 	"No tool here adopts an unmanaged resource: a person does that, with `ubx scan --lookup` and `ubx accept`."
 
 func registerServedScanTool(server *mcp.Server, served *servedStacks) {
-	mcp.AddTool(server, &mcp.Tool{
+	addTool(server, &mcp.Tool{
 		Name:        "scan",
 		Description: scanToolDescription,
-	}, func(ctx context.Context, req *mcp.CallToolRequest, in scanServedInput) (*mcp.CallToolResult, any, error) {
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in scanServedInput) (any, error) {
 		st, err := served.get(ctx, in.Stack)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		out, err := computeServedScan(ctx, st, in)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		return nil, out, nil
+		return out, nil
 	})
 }
 
@@ -162,6 +174,9 @@ type scanTarget struct {
 func parseScanInput(stack string, in scanServedInput) (addr core.Address, lookup json.RawMessage, err error) {
 	if in.Type == "" && in.Name == "" && in.Lookup == "" {
 		if in.Address == "" {
+			if in.Path != "" {
+				return core.Address{}, nil, errors.New("path goes with the address of one resource. A scan of the whole stack goes on with after alone, which is the last address that the answer before had")
+			}
 			return core.Address{}, nil, nil
 		}
 		addr, ok := core.ParseAddress(in.Address)
@@ -259,10 +274,18 @@ func computeServedScan(ctx context.Context, served *servedStack, in scanServedIn
 	if err != nil {
 		return nil, err
 	}
+	whole := addr == core.Address{}
+	if whole && in.After != "" {
+		if _, ok := core.ParseAddress(in.After); !ok {
+			return nil, fmt.Errorf("after has to be an address, <stack>.<type>.<name>, and %q is not", in.After)
+		}
+		// The fleet is sorted by address.
+		targets = slices.DeleteFunc(targets, func(t scanTarget) bool { return t.addr.String() <= in.After })
+	}
 	if err := st.Cfg.checkHasProvider(); err != nil {
 		return nil, err
 	}
-	out := &scanServedJSON{Format: jsonFormatVersion, Stack: st.Name, Resources: []scanServedResource{}}
+	out := &scanServedJSON{Format: jsonFormatVersion, Stack: st.Name, Resources: []scanServedResource{}, whole: whole}
 	if len(targets) == 0 {
 		return out, nil
 	}

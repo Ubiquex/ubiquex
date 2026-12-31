@@ -28,7 +28,7 @@ const (
 const (
 	// whyMaxValueBytes is how much of one answer the changes' attributes
 	// may take, as JSON.
-	whyMaxValueBytes = 48 << 10
+	whyMaxValueBytes = 30_000
 	// whyMaxStepBytes is the same for the steps and errors of its applies.
 	whyMaxStepBytes = 24 << 10
 	// whyMaxErrorBytes is how much of an error a change repeats beside its

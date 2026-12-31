@@ -102,18 +102,7 @@ func (s Sensitivity) Places() []string {
 }
 
 func (l level) places(prefix string, out *[]string) {
-	var names []string
-	for _, a := range l.attrs {
-		names = append(names, a.Name)
-	}
-	for _, nb := range l.blocks {
-		names = append(names, nb.TypeName)
-	}
-	for _, path := range l.overrides {
-		names = append(names, path[0])
-	}
-	slices.Sort(names)
-	for _, name := range slices.Compact(names) {
+	for _, name := range l.names() {
 		in, sensitive, keyed := l.at(name)
 		if sensitive {
 			*out = append(*out, prefix+name)
@@ -176,4 +165,89 @@ func (l level) into(v any, keyed bool, path string, visit func(holder map[string
 		}
 	}
 	return nil
+}
+
+// Overridden reports whether something is sensitive here that no flag in the schema
+// says.
+func (s Sensitivity) Overridden() bool { return len(s.overrides) > 0 }
+
+// Parts lists what is sensitive in here, at any depth, by the names that lead to
+// it: at most limit of them, and total is how many there are. An object that is
+// inside itself counts once.
+func (s Sensitivity) Parts(limit int) (paths []string, total int) {
+	c := partCounter{}
+	total = c.count(s.level)
+	c.list(s.level, "", limit, map[*Attribute]bool{}, &paths)
+	return paths, total
+}
+
+// partCounter is how much is sensitive in the attributes that begin at each one.
+// The same attributes can be in a schema thousands of times.
+type partCounter map[*Attribute]int
+
+// same is what l is known by, nil if it has something of its own.
+func (l level) same() *Attribute {
+	if len(l.attrs) == 0 || len(l.blocks) > 0 || len(l.overrides) > 0 {
+		return nil
+	}
+	return &l.attrs[0]
+}
+
+func (l level) names() []string {
+	var names []string
+	for _, a := range l.attrs {
+		names = append(names, a.Name)
+	}
+	for _, nb := range l.blocks {
+		names = append(names, nb.TypeName)
+	}
+	for _, path := range l.overrides {
+		names = append(names, path[0])
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
+}
+
+func (c partCounter) count(l level) int {
+	key := l.same()
+	if n, ok := c[key]; ok && key != nil {
+		return n
+	}
+	if key != nil {
+		c[key] = 0 // while it is being counted
+	}
+	n := 0
+	for _, name := range l.names() {
+		if in, sensitive, _ := l.at(name); sensitive {
+			n++
+		} else {
+			n += c.count(in)
+		}
+	}
+	if key != nil {
+		c[key] = n
+	}
+	return n
+}
+
+func (c partCounter) list(l level, prefix string, limit int, around map[*Attribute]bool, out *[]string) {
+	key := l.same()
+	if key != nil && around[key] || c.count(l) == 0 {
+		return
+	}
+	if key != nil {
+		around[key] = true
+		defer delete(around, key)
+	}
+	for _, name := range l.names() {
+		if len(*out) == limit {
+			return
+		}
+		in, sensitive, _ := l.at(name)
+		if sensitive {
+			*out = append(*out, attrpath.Join(prefix, name))
+		} else {
+			c.list(in, attrpath.Join(prefix, name), limit, around, out)
+		}
+	}
 }
