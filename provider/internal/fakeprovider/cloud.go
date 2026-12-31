@@ -187,6 +187,16 @@ var cloudTypes = map[string]cloudType{
 		},
 		defaults: tree{"active": true, "events": []any{"push"}, "config": tree{"content_type": "form", "insecure_ssl": "0"}},
 	},
+	// v1 Namespace
+	"fake_namespace": {
+		block: cloudBlock(objectMeta(), either("spec", "object", either("finalizers", strs)), only("status", "object", only("phase", str))),
+		made: func(name string, n int) map[string]any {
+			m := madeMeta(name, n)
+			m["status"] = tree{"phase": "Active"}
+			return m
+		},
+		defaults: tree{"metadata": tree{"namespace": "default", "labels": tree{"kubernetes.io/metadata.name": "b"}}, "spec": tree{"finalizers": []any{"kubernetes"}}},
+	},
 	"fake_mixed": {
 		block: cloudBlock(only("id", str), needed("name", str), authors("note", str), either("zone", str),
 			either("options", "object", authors("note", str), either("size", num), either("on", boolean), authors("token", str), only("arn", str)),
