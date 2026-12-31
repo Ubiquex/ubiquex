@@ -315,6 +315,37 @@ func TestTurn(t *testing.T) {
 			t.Errorf("%v, %v, %v", mine, other, err)
 		}
 	})
+	t.Run("the other apply began later and has ended already", func(t *testing.T) {
+		st := newStack(never)
+		call := st.applies.arrive()
+		r, _ := st.applies.begin(p, testclock.New())
+		st.applies.end(r, "all", errors.New("why"), false)
+		mine, other, err := st.turn(ctx, p, call, &callWait{set: st.set})
+		if mine != nil || other != r || err != nil {
+			t.Errorf("%v, %v, %v", mine, other, err)
+		}
+		// It is the answer to no call that comes after it, and to none for another
+		// proposal.
+		for name, c := range map[string]struct {
+			p    *core.Proposal
+			call int
+		}{"a later call": {p, st.applies.arrive()}, "another proposal": {&core.Proposal{ID: "q"}, call}} {
+			mine, other, err := st.turn(ctx, c.p, c.call, &callWait{set: st.set})
+			if mine == nil || other != nil || err != nil {
+				t.Fatalf("%s: %v, %v, %v", name, mine, other, err)
+			}
+			st.applies.end(mine, nil, nil, true)
+		}
+	})
+	t.Run("the other apply was cancelled and has ended already", func(t *testing.T) {
+		st := newStack(never)
+		call := st.applies.arrive()
+		r, _ := st.applies.begin(p, testclock.New())
+		st.applies.end(r, "half", nil, true)
+		if mine, other, err := st.turn(ctx, p, call, &callWait{set: st.set}); mine == nil || other != nil || err != nil {
+			t.Errorf("%v, %v, %v", mine, other, err)
+		}
+	})
 	t.Run("the other apply began earlier, so this one tries again", func(t *testing.T) {
 		st := newStack(never)
 		r, _ := st.applies.begin(p, testclock.New())
