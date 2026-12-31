@@ -81,8 +81,8 @@ func (o *obedient) CheckApply(ctx context.Context, schema any, typeName string, 
 	return o.fakeApplier.CheckApply(ctx, schema, typeName, prior, planned)
 }
 
-func (o *obedient) PlanResourceChange(ctx context.Context, schema any, typeName string, prior, proposed json.RawMessage) (json.RawMessage, []byte, error) {
-	if o.onCheck != nil {
+func (o *obedient) PlanResourceChange(ctx context.Context, schema any, typeName string, prior, proposed json.RawMessage) ([]string, []byte, error) {
+	if o.onCheck != nil && string(proposed) == "null" { // CheckApply does it for a modify
 		o.onCheck()
 	}
 	return o.fakeApplier.PlanResourceChange(ctx, schema, typeName, prior, proposed)

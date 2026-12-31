@@ -35,7 +35,9 @@ func TestEncode_TopLevelNullReachesTheWireAsNull(t *testing.T) {
 		encode func(Block, json.RawMessage) ([]byte, error)
 	}{
 		{"prior state, a create saying the resource does not exist yet", encodeDynamicValue},
-		{"planned state, the executor's own destroy signal", encodeUnknownAwareDynamicValue},
+		{"planned state, the executor's own destroy signal", func(b Block, in json.RawMessage) ([]byte, error) {
+			return encodeUnknownAwareDynamicValue(b, in, json.RawMessage(`{"id":"1"}`))
+		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			out, err := c.encode(block, json.RawMessage("null"))
@@ -94,7 +96,7 @@ func TestEncode_ComputedUnsetStillDiffersByDirection(t *testing.T) {
 	ty, _ := blockObjectType(block)
 	in := json.RawMessage(`{"queue_name":"orders"}`)
 
-	planned, err := encodeUnknownAwareDynamicValue(block, in)
+	planned, err := encodeUnknownAwareDynamicValue(block, in, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

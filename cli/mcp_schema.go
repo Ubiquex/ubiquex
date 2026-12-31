@@ -90,7 +90,7 @@ func registerSchemaTool(server *mcp.Server, served *servedStacks) {
 		if err != nil {
 			return nil, err
 		}
-		loaded, err := st.providerSchemas(ctx)
+		loaded, err := st.providerSchemas(ctx, nil)
 		if err != nil {
 			return nil, err
 		}

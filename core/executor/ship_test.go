@@ -191,8 +191,8 @@ func (f *fakeApplier) ReadResource(ctx context.Context, resourceSchema any, type
 // proving shipDestroyNode really calls this first rather than skipping
 // straight to Apply (the exact regression UBI-30's own live AWS finale
 // found: skipping Plan silently no-ops a real destroy).
-func (f *fakeApplier) PlanResourceChange(ctx context.Context, resourceSchema any, typeName string, priorState, proposedNewState json.RawMessage) (json.RawMessage, []byte, error) {
-	return proposedNewState, []byte("fake-planned-private"), nil
+func (f *fakeApplier) PlanResourceChange(ctx context.Context, resourceSchema any, typeName string, priorState, proposedNewState json.RawMessage) ([]string, []byte, error) {
+	return nil, []byte("fake-planned-private"), nil
 }
 
 // CheckApply satisfies executor.Applier (UBI-350). unsendable, if set, is

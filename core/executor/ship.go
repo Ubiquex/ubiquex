@@ -79,15 +79,11 @@ type Applier interface {
 	// -- callers fall back to their own default derivation in that case.
 	ApplyResourceChange(ctx context.Context, resourceSchema any, typeName string, priorState, plannedState json.RawMessage, plannedPrivate []byte) (result json.RawMessage, lookup json.RawMessage, err error)
 
-	// PlanResourceChange asks the provider to compute a real plan moving
-	// resourceType's state from priorState toward proposedNewState,
-	// returning the provider's own planned state and the opaque
-	// plannedPrivate bytes a matching ApplyResourceChange call must carry
-	// (UBI-30's own correction to ubiquex-knowledge/docs/engine/executor.md's original design --
-	// see ApplyResourceChange's own doc comment above for why this call is
-	// unconditionally required before a destroy's own Apply, not an
-	// optional refinement).
-	PlanResourceChange(ctx context.Context, resourceSchema any, typeName string, priorState, proposedNewState json.RawMessage) (plannedState json.RawMessage, plannedPrivate []byte, err error)
+	// PlanResourceChange asks the provider about the change from priorState to
+	// proposedNewState, and changes nothing. replace names what the change can't
+	// have without a new resource. A *TerminalError is a refusal. plannedPrivate is
+	// for the ApplyResourceChange of a destroy, see there.
+	PlanResourceChange(ctx context.Context, resourceSchema any, typeName string, priorState, proposedNewState json.RawMessage) (replace []string, plannedPrivate []byte, err error)
 
 	// CheckApply reports what would stop ApplyResourceChange from sending
 	// this request, such as a value of the wrong type, without asking the
@@ -184,11 +180,12 @@ type TerminalError struct{ Err error }
 func (e *TerminalError) Error() string { return e.Err.Error() }
 func (e *TerminalError) Unwrap() error { return e.Err }
 
-// NotSentError is an ApplyResourceChange error from before the provider was
-// asked for anything, so the change was not made (UBI-350). An Applier may
+// NotSentError is an ApplyResourceChange error from before a request that makes or
+// changes something left (UBI-350), either because the provider was not asked, or
+// because it is one of ubx's own and says so (UBI-406). An Applier may
 // return it only when that is certain: it is recorded as failed, a failed
 // create is created again, and if the first one did go through there are
-// then two. Any error from the call itself is something else.
+// then two. Any other error from the call itself is something else.
 type NotSentError struct{ Err error }
 
 func (e *NotSentError) Error() string { return e.Err.Error() }
@@ -2494,6 +2491,22 @@ func shipModifyNode(ctx, ready context.Context, app Applier, providerSource stri
 	secrets, err := rcd.checkAgain(ra, p, again, uses)
 	if err != nil {
 		return rcd.cannotSendAgain(ready, ra, hist, err)
+	}
+
+	// The provider was asked while this was planned (ADR 0024), or could not be. The
+	// resource may have changed since, and values that weren't known then are now.
+	// Only this answer counts, and it is about what is sent next.
+	replace, _, err := app.PlanResourceChange(ready, resourceSchemas[m.Target.Type], m.Target.Type, observed, planned)
+	var refused *TerminalError
+	switch {
+	case ready.Err() != nil:
+		return rcd.stopped(ready, ra, hist, notStarted(ready), core.ErrorRetryable)
+	case errors.As(err, &refused):
+		return rcd.stopped(ready, ra, hist, "the provider refuses this change, and nothing was sent: "+refused.Error(), core.ErrorTerminal)
+	case err != nil:
+		return rcd.stopped(ready, ra, hist, fmt.Sprintf("ask the provider about this change: %v", err), core.ErrorRetryable)
+	case len(replace) > 0:
+		return rcd.stopped(ready, ra, hist, core.NeedsNewResource(m.Target, replace)+". Nothing was sent", core.ErrorTerminal)
 	}
 	rcd.mutate(ra, func(ra *core.ResourceApply) { ra.Secrets = secrets })
 

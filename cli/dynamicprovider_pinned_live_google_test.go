@@ -77,7 +77,7 @@ func TestConformance_DynamicProvider_Google_Pinned_PopulatesCache(t *testing.T) 
 	}
 
 	start := time.Now()
-	schemas, err := loadDynamicProviderSchema(context.Background(), "google", pinnedGoogleParams, noSecrets(), nil)
+	schemas, err := loadDynamicProviderSchema(context.Background(), "google", pinnedGoogleParams, noSecrets(), nil, nil)
 	elapsed := time.Since(start)
 	if err != nil {
 		t.Fatalf("loadDynamicProviderSchema (pinned, google): %v", err)
@@ -140,7 +140,7 @@ func TestConformance_DynamicProvider_Google_Pinned_ZeroNetworkOnCacheHit(t *test
 	t.Setenv("HTTP_PROXY", "http://127.0.0.1:1")
 
 	start := time.Now()
-	schemas, err := loadDynamicProviderSchema(context.Background(), "google", pinnedGoogleParams, noSecrets(), nil)
+	schemas, err := loadDynamicProviderSchema(context.Background(), "google", pinnedGoogleParams, noSecrets(), nil, nil)
 	elapsed := time.Since(start)
 	if err != nil {
 		t.Fatalf("loadDynamicProviderSchema (pinned, network poisoned) failed -- this means real network was attempted and blocked, not that resolution is cache-only: %v", err)

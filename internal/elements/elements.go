@@ -1,21 +1,24 @@
-package core
+// Package elements says which element of a list is which. core asks it for what a
+// change leaves out, and provider for what a change takes out of a block.
+package elements
 
 import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
+	"strings"
 )
 
-// Which element of a list is which. An element of a new list takes values from
-// one of the old list only if it is surely the same one (ADR 0023). Its place in
-// the list doesn't say that: with a new element at the front, every other one
-// would get the values of its neighbour.
+// An element of a new list takes values from one of the old list only if it is
+// surely the same one (ADR 0023). Its place in the list doesn't say that: with a
+// new element at the front, every other one would get the values of its neighbour.
 
-// identities are the attributes that tell the elements of a list apart. No schema
+// Identities are the attributes that tell the elements of a list apart. No schema
 // that ubx gets says which one does.
-var identities = []string{"name", "id"}
+var Identities = []string{"name", "id"}
 
-// sameElements has, for each element of now, the index of the one of was that it
+// Same has, for each element of now, the index of the one of was that it
 // surely is, or -1. In this order:
 //
 //   - by name, or by id, if every element of both lists has one that no other
@@ -23,8 +26,11 @@ var identities = []string{"name", "id"}
 //   - if all that is written in it is the same as in exactly one of was. What is
 //     null in it isn't written. Some of was that are equal in everything count as
 //     one, because it makes no difference which of them it is.
+//   - in order, if several of now are the same, as many of was have all that is
+//     written in them, and nothing else of now fits those. The provider gave
+//     each a value of its own then, and nobody wrote which one has which.
 //   - if one is left in each list after that.
-func sameElements(now, was []any) []int {
+func Same(now, was []any) []int {
 	out := make([]int, len(now))
 	for i := range out {
 		out[i] = -1
@@ -32,7 +38,7 @@ func sameElements(now, was []any) []int {
 	if len(now) == 0 || len(was) == 0 {
 		return out
 	}
-	for _, attr := range identities {
+	for _, attr := range Identities {
 		a, b := byIdentity(now, attr), byIdentity(was, attr)
 		if a == nil || b == nil {
 			continue
@@ -89,6 +95,8 @@ func sameElements(now, was []any) []int {
 		}
 	}
 
+	pairInOrder(now, was, out, taken)
+
 	left, over := -1, -1
 	for i := range out {
 		if out[i] < 0 {
@@ -110,6 +118,38 @@ func sameElements(now, was []any) []int {
 		out[left] = over
 	}
 	return out
+}
+
+// pairInOrder completes out for the elements of now that are the same, see
+// Same. taken is what of was is another one's already.
+func pairInOrder(now, was []any, out []int, taken []bool) {
+	fits := make([][]int, len(now))
+	wanted := make([]int, len(was)) // by how many of now
+	for i, el := range now {
+		for j := range was {
+			if writtenIn(el, was[j]) {
+				fits[i] = append(fits[i], j)
+				wanted[j]++
+			}
+		}
+	}
+	for i := range now {
+		if out[i] >= 0 || len(fits[i]) < 2 {
+			continue
+		}
+		var same []int
+		for k := range now {
+			if reflect.DeepEqual(now[k], now[i]) {
+				same = append(same, k)
+			}
+		}
+		if len(same) != len(fits[i]) || slices.ContainsFunc(fits[i], func(j int) bool { return taken[j] || wanted[j] != len(same) }) {
+			continue
+		}
+		for n, k := range same {
+			out[k], taken[fits[i][n]] = fits[i][n], true
+		}
+	}
 }
 
 // byIdentity is where each element of list is, by its value of attr, or nil if
@@ -135,7 +175,7 @@ func byIdentity(list []any, attr string) map[string]int {
 // writtenIn reports whether everything in v that isn't null is in old as well. A
 // zero value is the same as none, as it is for a scan.
 func writtenIn(v, old any) bool {
-	if old == nil && isZero(v) {
+	if old == nil && IsZero(v) {
 		return true
 	}
 	switch v := v.(type) {
@@ -146,7 +186,7 @@ func writtenIn(v, old any) bool {
 		if !ok {
 			return false
 		}
-		if isAtomic(v) || isAtomic(o) || isValueMarker(v) {
+		if isMarker(v) || isMarker(o) {
 			return reflect.DeepEqual(v, o)
 		}
 		for k, el := range v {
@@ -170,9 +210,21 @@ func writtenIn(v, old any) bool {
 	return reflect.DeepEqual(v, old)
 }
 
-// isZero reports whether v is null, or a value that providers make of null and the
+// isMarker reports whether m stands for a value, such as {"$secret": ...}, so that
+// what is in it is no value of its own.
+func isMarker(m map[string]any) bool {
+	if len(m) != 1 {
+		return false
+	}
+	for k := range m {
+		return strings.HasPrefix(k, "$")
+	}
+	return false
+}
+
+// IsZero reports whether v is null, or a value that providers make of null and the
 // other way round: "", 0, false, and an empty list or object.
-func isZero(v any) bool {
+func IsZero(v any) bool {
 	switch v := v.(type) {
 	case nil:
 		return true

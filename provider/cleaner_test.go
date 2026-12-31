@@ -64,7 +64,7 @@ func TestClean_WhatAProviderSays(t *testing.T) {
 			return err
 		},
 		"plan": func(p Provider, s *Schema) error {
-			_, _, err := p.PlanResourceChange(t.Context(), s, "fake_widget", nil, json.RawMessage(`{"name":"a"}`))
+			_, err := p.PlanResourceChange(t.Context(), s, "fake_widget", nil, json.RawMessage(`{"name":"a"}`))
 			return err
 		},
 		"apply": func(p Provider, s *Schema) error {
@@ -161,5 +161,31 @@ func TestClean_KeepsWhatTheErrorIs(t *testing.T) {
 	}
 	if err := cleaned(t.Context(), oneSecret{}, nil); err != nil {
 		t.Errorf("nil became %v", err)
+	}
+}
+
+// TestWithMark: only the exact answer of UBI-406 says that nothing was sent, and
+// cleaning the error keeps that.
+func TestWithMark(t *testing.T) {
+	for private, want := range map[string]bool{
+		`{"ubx":{"sent":false}}`:               true,
+		`{"ubx":{"sent":false},"x":1}`:         true,
+		`{"ubx":{"sent":true}}`:                false,
+		`{"ubx":{"sent":null}}`:                false,
+		`{"ubx":{"sent":"false"}}`:             false,
+		`{"ubx":{}}`:                           false,
+		`{"sent":false}`:                       false,
+		`{"ubx":{"sent":false}} and something`: false,
+		"\x81\xa3ubx":                          false,
+		"":                                     false,
+	} {
+		err := cleaned(t.Context(), oneSecret{}, withMark(&DiagnosticError{Messages: []string{madeUp}}, []byte(private)))
+		var diag *DiagnosticError
+		if !errors.As(err, &diag) || diag.NothingSent != want || strings.Contains(diag.Error(), madeUp) {
+			t.Errorf("%q: %+v", private, diag)
+		}
+	}
+	if err := withMark(nil, []byte(`{"ubx":{"sent":false}}`)); err != nil {
+		t.Errorf("a change that was made: %v", err)
 	}
 }

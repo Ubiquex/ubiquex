@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/ubiquex/ubiquex/internal/decimal"
 )
@@ -145,7 +146,8 @@ func (ra *ResourceApply) LastState() (state ResourceState, ok bool) {
 // DeriveLookupFromResult builds a lookup key from a resource's own
 // applied/observed state (ubiquex-knowledge/docs/engine/schema.md's UBI-29 amendment): "id" if
 // present and non-empty, plus every OTHER non-empty value named in
-// requiredAttrNames.
+// requiredAttrNames. A name can be a path, such as metadata.name (UBI-406). The
+// lookup then has an object with only that in it, {"metadata":{"name":...}}.
 //
 // UBI-63 session 2, found live: this used to assume "id" alone is
 // always sufficient to re-find a resource later -- true for every type
@@ -185,18 +187,19 @@ func DeriveLookupFromResult(result json.RawMessage, requiredAttrNames []string) 
 		}
 	}
 	for _, name := range requiredAttrNames {
-		raw, ok := m[name]
-		if !ok {
+		path := strings.Split(name, ".")
+		var v interface{}
+		if err := decimal.Unmarshal(m[path[0]], &v); err != nil {
 			continue
 		}
-		var v interface{}
-		if err := decimal.Unmarshal(raw, &v); err != nil {
-			continue
+		for _, step := range path[1:] {
+			in, _ := v.(map[string]interface{})
+			v = in[step]
 		}
 		if v == nil || v == "" {
 			continue
 		}
-		out[name] = v
+		setAt(out, path, v)
 	}
 	if len(out) == 0 {
 		return nil
@@ -206,6 +209,20 @@ func DeriveLookupFromResult(result json.RawMessage, requiredAttrNames []string) 
 		return nil
 	}
 	return b
+}
+
+// setAt sets what is at path in m to v. If m has the whole of an object that path
+// goes into then it has v already.
+func setAt(m map[string]interface{}, path []string, v interface{}) {
+	for _, step := range path[:len(path)-1] {
+		in, ok := m[step].(map[string]interface{})
+		if !ok {
+			in = map[string]interface{}{}
+			m[step] = in
+		}
+		m = in
+	}
+	m[path[len(path)-1]] = v
 }
 
 // shippedCreateFold is the shared per-(proposal, address) apply-record

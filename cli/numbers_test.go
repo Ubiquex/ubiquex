@@ -196,7 +196,7 @@ func TestPlanSettings_Numbers(t *testing.T) {
 // however the provider writes it.
 func TestApply_ASecretFraction(t *testing.T) {
 	h := gaugeStack(t)
-	if text := callToolError(t, h.session, "plan", planArgs("payments", change("a pin", gaugeOf("create", `"pin":7341.25`)))); strings.Contains(text, "7341") {
+	if text := callToolError(t, h.session, "plan", planArgs("payments", change("a pin", gaugeOf("create", `"pin":7341.25`)))); hasPin(text) {
 		t.Errorf("the refusal has it: %s", text)
 	}
 	t.Setenv("FAKEPROVIDER_PIN", "7341.25")
@@ -207,11 +207,11 @@ func TestApply_ASecretFraction(t *testing.T) {
 	h.hasNoDrift(t)
 	t.Setenv("FAKEPROVIDER_PIN", "7341.250")
 	h.hasNoDrift(t)
-	if all := everyFile(t, h.root); strings.Contains(all, "7341") {
+	if all := everyFile(t, h.root); hasPin(all) {
 		t.Errorf("the ledger has it: %s", all)
 	}
 	t.Setenv("FAKEPROVIDER_PIN", "7341.26")
-	if text := toolTextContent(t, h.scan(t, nil)); !strings.Contains(text, `"drifted"`) || strings.Contains(text, "7341") {
+	if text := toolTextContent(t, h.scan(t, nil)); !strings.Contains(text, `"drifted"`) || hasPin(text) {
 		t.Errorf("another pin: %s", text)
 	}
 }

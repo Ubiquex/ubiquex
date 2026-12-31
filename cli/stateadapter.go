@@ -6,10 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/core/executor"
+	"github.com/ubiquex/ubiquex/internal/attrpath"
+	"github.com/ubiquex/ubiquex/internal/decimal"
 	"github.com/ubiquex/ubiquex/provider"
 )
 
@@ -185,6 +188,9 @@ func (a stateReaderAdapter) ApplyResourceChange(ctx context.Context, resourceSch
 			return nil, a.foundBy(ctx, typeName, rs, answer.Read, plannedState), &executor.UnrecordedError{Err: a.secrets.Clean(answer)}
 		}
 		err = a.secrets.Clean(err)
+		if diag := new(provider.DiagnosticError); errors.As(err, &diag) && diag.NothingSent && strings.HasPrefix(a.source, ownSourcePrefix) {
+			return nil, nil, &executor.NotSentError{Err: err}
+		}
 		return nil, nil, applyError(err)
 	}
 	if isNull(result) {
@@ -260,9 +266,8 @@ func (a stateReaderAdapter) foundBy(ctx context.Context, typeName string, rs *pr
 	if raw, err := json.Marshal(read); err == nil && len(read) > 0 {
 		a.learn(typeName, rs, raw)
 	}
-	var was map[string]json.RawMessage
-	_ = json.Unmarshal(planned, &was) // it has none for a destroy
 	for _, name := range names {
+		name, _, _ = strings.Cut(name, ".")
 		if raw, ok := read[name]; ok {
 			one, err := json.Marshal(map[string]json.RawMessage{name: raw})
 			if err == nil {
@@ -274,8 +279,8 @@ func (a stateReaderAdapter) foundBy(ctx context.Context, typeName string, rs *pr
 				continue
 			}
 		}
-		if raw := bytes.TrimSpace(was[name]); len(raw) > 0 && raw[0] != '{' && raw[0] != '[' { // no reference to a secret
-			known[name] = json.RawMessage(raw)
+		if raw := planToFind(planned, name, names); raw != nil {
+			known[name] = raw
 		}
 	}
 	state, err := json.Marshal(known)
@@ -283,6 +288,36 @@ func (a stateReaderAdapter) foundBy(ctx context.Context, typeName string, rs *pr
 		return nil
 	}
 	return a.lookupIn(typeName, rs, state)
+}
+
+// planToFind is what planned has of the attribute name for a lookup with names: a
+// plain value, or an object with the plain values that names has a path to. An
+// object that is wanted whole is left out, and so is a reference to a secret.
+func planToFind(planned json.RawMessage, name string, names []string) json.RawMessage {
+	var was map[string]any
+	_ = decimal.Unmarshal(planned, &was) // a destroy plans nothing
+	var paths []string
+	for _, path := range names {
+		if path != name && !strings.HasPrefix(path, name+".") {
+			continue
+		}
+		v := any(was)
+		for _, step := range strings.Split(path, ".") {
+			in, _ := v.(map[string]any)
+			v = in[step]
+		}
+		switch v.(type) {
+		case nil, map[string]any, []any:
+		default:
+			paths = append(paths, path)
+		}
+	}
+	if len(paths) == 0 {
+		return nil
+	}
+	var found map[string]json.RawMessage
+	_ = json.Unmarshal(core.DeriveLookupFromResult(planned, paths), &found)
+	return found[name]
 }
 
 func isNull(raw json.RawMessage) bool {
@@ -402,14 +437,9 @@ func applyError(err error) error {
 	return err
 }
 
-// PlanResourceChange satisfies executor.Applier (UBI-30, ubiquex-knowledge/docs/engine/executor.md's
-// own correction) -- a real plan call is unconditionally required before a
-// destroy's own ApplyResourceChange (see that method's own doc comment for
-// why). Diagnostic classification mirrors ApplyResourceChange's own
-// exactly: a real, structured ERROR-severity diagnostic becomes an
-// executor.TerminalError; anything else (a dropped connection, a context
-// deadline) is returned as-is and treated as retryable.
-func (a stateReaderAdapter) PlanResourceChange(ctx context.Context, resourceSchema any, typeName string, priorState, proposedNewState json.RawMessage) (json.RawMessage, []byte, error) {
+// PlanResourceChange satisfies executor.Applier. Its error is what applyError
+// makes of it: an executor.TerminalError if the provider answered with one.
+func (a stateReaderAdapter) PlanResourceChange(ctx context.Context, resourceSchema any, typeName string, priorState, proposedNewState json.RawMessage) ([]string, []byte, error) {
 	rs, ok := resourceSchema.(*provider.Schema)
 	if !ok {
 		return nil, nil, fmt.Errorf("stateReaderAdapter: unexpected resource schema type %T", resourceSchema)
@@ -418,16 +448,45 @@ func (a stateReaderAdapter) PlanResourceChange(ctx context.Context, resourceSche
 	if err != nil {
 		return nil, nil, err
 	}
-	plannedState, plannedPrivate, err := a.p.PlanResourceChange(ctx, rs, typeName, prior, proposed)
+	plan, err := a.p.PlanResourceChange(ctx, rs, typeName, prior, proposed)
 	if err != nil {
-		err = a.secrets.Clean(err)
-		var diag *provider.DiagnosticError
-		if errors.As(err, &diag) {
-			return nil, nil, &executor.TerminalError{Err: err}
-		}
-		return nil, nil, err
+		return nil, nil, applyError(a.secrets.Clean(err))
 	}
-	return plannedState, plannedPrivate, nil
+	return plan.Replace, plan.Private, nil
+}
+
+// PlanAhead is PlanResourceChange while a change is still being planned. prior and
+// planned are as the ledger has them, and no secret is read for it (StandIns).
+//
+// An executor.TerminalError is a refusal of the change. Any other error says that
+// the provider gave no answer that counts.
+func (a stateReaderAdapter) PlanAhead(ctx context.Context, resourceSchema any, typeName string, prior, planned json.RawMessage) (replace []string, err error) {
+	rs, ok := resourceSchema.(*provider.Schema)
+	if !ok || rs == nil {
+		return nil, fmt.Errorf("the provider has no schema of %s", typeName)
+	}
+	prior, planned, made, stood, err := provider.StandIns(rs.Block, prior, planned)
+	if err != nil {
+		return nil, a.secrets.Clean(err)
+	}
+	plan, err := a.p.PlanResourceChange(ctx, rs, typeName, prior, planned)
+	if err != nil {
+		err = applyError(a.secrets.Clean(err))
+		// It may be what stands for a secret that a provider doesn't like. ubx's own
+		// don't look at values here.
+		if refused := new(executor.TerminalError); stood && !strings.HasPrefix(a.source, ownSourcePrefix) && errors.As(err, &refused) {
+			return nil, refused.Err
+		}
+		return nil, err
+	}
+	replace = plan.Replace
+	for _, path := range plan.Unknown {
+		if slices.ContainsFunc(made, func(at string) bool { return attrpath.Within(at, path) || attrpath.Within(path, at) }) {
+			replace = append(replace, path)
+		}
+	}
+	slices.Sort(replace)
+	return replace, nil
 }
 
 // newApplier wraps a provider.Provider as an executor.Applier, which is a

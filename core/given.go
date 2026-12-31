@@ -8,6 +8,7 @@ import (
 
 	"github.com/ubiquex/ubiquex/internal/attrpath"
 	"github.com/ubiquex/ubiquex/internal/decimal"
+	"github.com/ubiquex/ubiquex/internal/elements"
 )
 
 // What the changes of a stack have given a resource, beside what the resource has
@@ -109,7 +110,7 @@ func givenAfter(now, was, given any) (any, bool) {
 			return given, given != nil
 		}
 		out := make([]any, len(n))
-		for i, j := range sameElements(n, o) {
+		for i, j := range elements.Same(n, o) {
 			if j < 0 {
 				out[i] = cloneValue(n[i])
 				continue
@@ -203,7 +204,7 @@ func withAnswer(state, result, given any, reorder bool) (any, any) {
 		if !isList {
 			break
 		}
-		same := sameElements(s, r)
+		same := elements.Same(s, r)
 		if len(g) != len(s) || slices.Contains(same, -1) {
 			for i, j := range same {
 				if j >= 0 && len(g) == len(s) {
@@ -309,7 +310,7 @@ func lineUp(config, state any) any {
 		if !ok {
 			return c
 		}
-		same := sameElements(c, s)
+		same := elements.Same(c, s)
 		if len(c) == len(s) && slices.Contains(same, -1) {
 			for i := range same { // the answer to this very list
 				same[i] = i
@@ -420,7 +421,7 @@ func followed(given, was, now any) any {
 			return given
 		}
 		out := make([]any, len(n))
-		for i, j := range sameElements(n, o) {
+		for i, j := range elements.Same(n, o) {
 			if j >= 0 {
 				out[i] = followed(inList(g, j), o[j], n[i])
 			}

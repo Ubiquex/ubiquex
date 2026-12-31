@@ -71,7 +71,7 @@ func TestConformance_DynamicProvider_Github_Pinned_PopulatesCache(t *testing.T) 
 		t.Fatalf("clear existing cache at %s: %v", cacheDir, err)
 	}
 
-	schemas, err := loadDynamicProviderSchema(context.Background(), "github", pinnedGithubParams, noSecrets(), nil)
+	schemas, err := loadDynamicProviderSchema(context.Background(), "github", pinnedGithubParams, noSecrets(), nil, nil)
 	if err != nil {
 		t.Fatalf("loadDynamicProviderSchema (pinned, github): %v", err)
 	}
@@ -111,7 +111,7 @@ func TestConformance_DynamicProvider_Github_Pinned_ZeroNetworkOnCacheHit(t *test
 	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:1")
 	t.Setenv("HTTP_PROXY", "http://127.0.0.1:1")
 
-	schemas, err := loadDynamicProviderSchema(context.Background(), "github", pinnedGithubParams, noSecrets(), nil)
+	schemas, err := loadDynamicProviderSchema(context.Background(), "github", pinnedGithubParams, noSecrets(), nil, nil)
 	if err != nil {
 		t.Fatalf("loadDynamicProviderSchema (pinned, network poisoned) failed -- this means real network was attempted and blocked, not that resolution is cache-only: %v", err)
 	}

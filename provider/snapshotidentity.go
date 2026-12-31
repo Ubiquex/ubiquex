@@ -17,7 +17,8 @@ import (
 const identityFilename = "identity.json"
 
 // ReadSnapshotIdentity returns a snapshot's own resource type ->
-// identifying attribute names map, or nil if it does not publish one.
+// identifying attribute names map, or nil if it does not publish one. A name
+// can be a path, such as metadata.name, for an attribute inside an object.
 //
 // Identity has no channel in the tfplugin6 schema. A SchemaAttribute can
 // say Required, Optional, Computed or Sensitive, and none of those means

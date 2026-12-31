@@ -200,11 +200,11 @@ func (r *recorder) noOutput(err error) string {
 	return says
 }
 
-// neverSent records a change that could not be sent to the provider, so
+// neverSent records a change of which no request was sent (NotSentError), so it
 // was not made: failed, unless an earlier attempt's call may have made it.
 func (r *recorder) neverSent(ctx context.Context, ra *core.ResourceApply, hist resourceHistory, why error) error {
 	if !hist.unresolved() {
-		r.transition(ctx, ra, core.ResourceFailed, "ubx could not send this to the provider, so nothing was changed")
+		r.transition(ctx, ra, core.ResourceFailed, "no request to change anything was sent, so nothing was changed")
 	}
 	class := core.ErrorTerminal
 	if errors.Is(why, context.Canceled) || errors.Is(why, context.DeadlineExceeded) {

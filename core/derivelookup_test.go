@@ -81,3 +81,34 @@ func TestDeriveLookupFromResult_NoID_RequiredAttrsStillCaptured(t *testing.T) {
 		t.Errorf("expected both required attrs captured, got: %v", m)
 	}
 }
+
+// TestDeriveLookupFromResult_Paths: a name can be a path (UBI-406).
+func TestDeriveLookupFromResult_Paths(t *testing.T) {
+	result := json.RawMessage(`{"id":"i","name":"n","metadata":{"name":"b","namespace":"","uid":"u","n":12345678901234567890,"owner":{"name":"o"}}}`)
+	for _, tc := range []struct {
+		names []string
+		want  string
+	}{
+		{[]string{"metadata.name"}, `{"id":"i","metadata":{"name":"b"}}`},
+		{[]string{"metadata.name", "metadata.namespace", "metadata.gone", "gone.name", "name.name"}, `{"id":"i","metadata":{"name":"b"}}`},
+		{[]string{"metadata.owner.name", "name", "metadata.n"}, `{"id":"i","metadata":{"n":12345678901234567890,"owner":{"name":"o"}},"name":"n"}`},
+		{[]string{"metadata.owner.name", "metadata.owner"}, `{"id":"i","metadata":{"owner":{"name":"o"}}}`},
+		{[]string{"metadata.owner", "metadata.owner.name"}, `{"id":"i","metadata":{"owner":{"name":"o"}}}`},
+	} {
+		if got := string(DeriveLookupFromResult(result, tc.names)); got != tc.want {
+			t.Errorf("%v: %s, not %s", tc.names, got, tc.want)
+		}
+	}
+}
+
+func TestExampleLookupJSON(t *testing.T) {
+	for want, names := range map[string][]string{
+		`"b":"<b>","a":"<a>"`: {"b", "a"},
+		`"metadata":{"name":"<name>","namespace":"<namespace>"}`: {"metadata.name", "metadata.namespace"},
+		`"a":{"b":{"c":"<c>"},"d":"<d>"},"e":"<e>"`:              {"a.b.c", "e", "a.d"},
+	} {
+		if got := exampleLookupJSON(names); got != want {
+			t.Errorf("%v: %s, not %s", names, got, want)
+		}
+	}
+}

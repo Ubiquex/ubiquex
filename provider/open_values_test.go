@@ -79,7 +79,8 @@ func TestOpenValues_ThereAndBack(t *testing.T) {
 					value = collection(name, `{"in":`+value+`}`, `{"in":`+collection(name, openElements[1])+`}`, `{"in":null}`)
 				}
 				sent := json.RawMessage(`{"` + name + `":` + value + `}`)
-				for what, encode := range map[string]func(Block, json.RawMessage) ([]byte, error){"config": encodeUnknownAwareDynamicValue, "state": encodeDynamicValue} {
+				config := func(b Block, in json.RawMessage) ([]byte, error) { return encodeUnknownAwareDynamicValue(b, in, nil) }
+				for what, encode := range map[string]func(Block, json.RawMessage) ([]byte, error){"config": config, "state": encodeDynamicValue} {
 					wire, err := encode(block, sent)
 					if err != nil {
 						t.Fatalf("%s: %v", what, err)
@@ -227,7 +228,7 @@ func TestOpenValues_ASetIsOne(t *testing.T) {
 func TestOpenValues_NotYetKnown(t *testing.T) {
 	block := openBlock()
 	for _, name := range []string{"attrs_list", "attrs_set", "attrs_map", "block_list", "block_set", "block_map"} {
-		wire, err := encodeUnknownAwareDynamicValue(block, json.RawMessage(`{"`+name+`":`+collection(name, openElements[0], `{"name":"b","open":{"$computed":{"ref":"x"}}}`, openElements[2])+`}`))
+		wire, err := encodeUnknownAwareDynamicValue(block, json.RawMessage(`{"`+name+`":`+collection(name, openElements[0], `{"name":"b","open":{"$computed":{"ref":"x"}}}`, openElements[2])+`}`), nil)
 		if err != nil {
 			t.Errorf("%s: %v", name, err)
 		} else if n := bytes.Count(wire, []byte{0xd4, 0, 0}); n != 1 {
@@ -248,7 +249,7 @@ func TestOpenValues_NoProviderTakesThem(t *testing.T) {
 		} {
 			for name, wrap := range map[string]string{"any_" + kind: "%s", "any_in_" + kind: "[%s]"} {
 				value := fmt.Sprintf(wrap, collection(name, split(elements)...))
-				_, err := encodeUnknownAwareDynamicValue(block, json.RawMessage(`{"`+name+`":`+value+`}`))
+				_, err := encodeUnknownAwareDynamicValue(block, json.RawMessage(`{"`+name+`":`+value+`}`), nil)
 				where := map[bool]string{true: "k1", false: "[1]"}[kind == "map"]
 				if !errors.Is(err, ErrElementsDiffer) || !strings.Contains(err.Error(), `attribute "`+name+`"`) || !strings.Contains(err.Error(), where) || !strings.Contains(err.Error(), second) {
 					t.Errorf("%s with %s: %v", name, value, err)

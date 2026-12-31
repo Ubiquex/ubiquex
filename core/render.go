@@ -181,6 +181,7 @@ func renderProposalOnce(p *Proposal, hash string) ([]byte, error) {
 				at := modifyTarget(el)
 				renderModify(&r, el, on, from)
 				renderLeftOut(&r, doc, at)
+				renderNotAsked(&r, doc, at)
 			}
 		}
 	}

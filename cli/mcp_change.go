@@ -196,6 +196,8 @@ var planToolDescription = "Propose a change to a served stack. This is the one p
 	"If an earlier create of an address this plan creates may have gone through, next and the approval page say so and name that proposal, because the human has to look for the resource before approving. " +
 	"In a modify, an attribute that you leave out stays as it is if schema marks it computed, at every depth, and is taken out if not. null takes out either. " +
 	"A key of a map that a change has set is taken out if you leave it out. A list has the elements you write, and one you leave out is gone. render shows all that is taken out. If something that a change had set stays, render and next name it. " +
+	"plan asks the provider about each modify. One that the provider refuses, or can only make with a new resource, is refused and names the attributes: plan the destroy, and after its apply the create, which are two approvals. " +
+	"No secret is read for that but one that the provider's own settings need. If the provider can't be asked, the plan is made all the same, and render and next say so. " +
 	"A sensitive attribute is set by naming a secret that the stack's settings declare: {\"$secret\": {\"name\": \"...\"}}. The schema tool lists the names. To have another one, propose it with settings; its value comes from the environment of this server, from UBX_SECRET_<NAME>, and only a person can put it there. " +
 	"A value written into a sensitive attribute is refused, at any depth and also inside a JSON string, and the refusal names the attribute and does not repeat the value. So is a name the stack does not declare. " +
 	"This tool does not return or keep a secret's value, only its name. If one has no value in this server's environment, secrets_not_set and next say so: apply would refuse the plan. That includes a secret that the settings of one of the stack's providers refer to. " +
@@ -286,7 +288,7 @@ func planNext(st *stackInCall, p *core.Proposal, approvalURL string, pruned int,
 	if p.FirstSettings() {
 		saved = "Nothing is written to the stack's ledger before that. "
 	}
-	return "The plan is waiting for approval in this server, and is lost if the server stops before then. " + saved + noRoom + changed + earlierCreatesNext(inputs) + notRestoredNext(inputs) + leftOutNext(inputs) + reconcileNext(p) + note + "No infrastructure has been changed and nothing has been approved. Ask the human to open " + approvalURL + " " + whereToOpen + ", " +
+	return "The plan is waiting for approval in this server, and is lost if the server stops before then. " + saved + noRoom + changed + earlierCreatesNext(inputs) + notRestoredNext(inputs) + leftOutNext(inputs) + notAskedNext(inputs) + reconcileNext(p) + note + "No infrastructure has been changed and nothing has been approved. Ask the human to open " + approvalURL + " " + whereToOpen + ", " +
 		"read " + what + ", and approve it there if it is right, or decline it. You cannot approve it yourself. " + after +
 		" " + applyOpens + " If they declined it, apply says so and gives their reason."
 }
@@ -334,9 +336,11 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 		}
 		// Settings are planned without one: nobody has approved the providers in
 		// them, and those that the stack has are not needed for it.
+		started := &startedProviders{secrets: st.secrets()}
+		defer started.Close()
 		var loaded []stackSchema
 		if in.Settings == nil {
-			if loaded, err = st.providerSchemas(ctx); err != nil {
+			if loaded, err = st.providerSchemas(ctx, started); err != nil {
 				return nil, err
 			}
 		}
@@ -354,6 +358,9 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 			return nil, fmt.Errorf("plan: %w", withReasons(ctx, err, providers))
 		}
 		if err := checkPlanned(st.Cfg, ledger, p); err != nil {
+			return nil, fmt.Errorf("plan: %w", err)
+		}
+		if err := askAhead(ctx, ledger, st.Cfg, started, st.set.schemas, p); err != nil {
 			return nil, fmt.Errorf("plan: %w", err)
 		}
 		hash, err := core.Hash(p)
@@ -564,6 +571,7 @@ const applyToolDescription = "Apply a planned change once a human has approved i
 	"The stack's settings are read again once no other apply of the stack can run, and stay as they are until this one ends. They still have to have each provider in the version that the change was planned with, and one of ubx's own with the same source. If not, the refusal names both versions, and says to plan again or to go back to the old one. " +
 	"A settings proposal took effect when it was approved: apply does nothing for it, and note says whether its settings are in effect. " +
 	"A change that names no provider or no version is refused too. " +
+	"Right before it sends a modify, it asks the provider about it again. If the provider refuses it, or can only make it with a new resource, that modify is not sent, and its entry says so. " +
 	"For a drift_revert, a change that puts back what the ledger recorded, it is the lookup and the values it puts back; its before values are what a scan read, and are not checked against the ledger. " +
 	"That one is refused if the resource has changed again since it was planned, and the refusal says to plan again. " +
 	"A drift_adopt, which reconcile makes for keep, took effect when it was approved: apply does nothing for it and says so. One that records a resource as gone is refused if the resource is there. " +

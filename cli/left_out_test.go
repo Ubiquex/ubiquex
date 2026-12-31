@@ -127,6 +127,39 @@ func (c cloud) sent(t *testing.T) (sent obj) {
 	return sent
 }
 
+// sentNull fails unless the last change that the provider was asked for has null at
+// paths, and unknown nowhere where the state before it has something (UBI-406).
+func sentNull(t *testing.T, stateDir string, paths ...string) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(stateDir, "asked.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := bytes.Split(bytes.TrimSpace(raw), []byte("\n"))
+	var asked struct{ Prior, Planned obj }
+	if err := json.Unmarshal(lines[len(lines)-1], &asked); err != nil {
+		t.Fatal(err)
+	}
+	if len(asked.Prior) == 0 {
+		t.Fatal("the last one was a create")
+	}
+	for k, was := range asked.Prior {
+		if was != nil && strings.Contains(jsonOf(t, asked.Planned[k]), "(unknown)") {
+			t.Errorf("%s was %s and was sent as %s", k, jsonOf(t, was), jsonOf(t, asked.Planned[k]))
+		}
+	}
+	for _, path := range paths {
+		if v, there := core.ValueAt(map[string]any(asked.Planned), path); !there || v != nil {
+			t.Errorf("%s was sent as %s", path, jsonOf(t, v))
+		}
+	}
+}
+
+func (c cloud) sentNull(t *testing.T, paths ...string) {
+	t.Helper()
+	sentNull(t, os.Getenv("FAKEPROVIDER_STATE_DIR"), paths...)
+}
+
 // at is the JSON of what v has at path.
 func at(t *testing.T, v obj, path string) string {
 	t.Helper()
@@ -315,6 +348,7 @@ func TestLeftOut_Null(t *testing.T) {
 		t.Errorf("a key is null: %s", jsonOf(t, mod.After))
 	}
 	c.applied(t, p)
+	c.sentNull(t, "note", "zone", "options.note", "options.size", "named.0.note", "named.0.made")
 	sent := c.sent(t)
 	for path, want := range map[string]string{"note": "null", "zone": "null", "options.note": "null", "options.size": "null", "keys": `{"too":"2"}`, "labels": "{}", "named.0.note": "null", "named.0.made": "null", "named.1.made": `"of-y"`} {
 		if got := at(t, sent, path); got != want {
@@ -391,14 +425,17 @@ func TestLeftOut_Lists(t *testing.T) {
 		"one changed":            {"named", []obj{el("name", "x", "note", "1"), el("name", "y")}, []obj{el("name", "x", "note", "2"), el("name", "y")}, []string{"m0", "m1"}, nil},
 		"another name is another": {"named", []obj{el("name", "x"), el("name", "y")}, []obj{el("name", "x"), el("name", "w")}, []string{"m0", ""},
 			[]string{`named.1 = the whole element with name "y"`}},
-		"no name, a new one at the front": {"plain", []obj{el("text", "x"), el("text", "y")}, []obj{el("text", "new"), el("text", "x"), el("text", "y")}, []string{"", "m0", "m1"}, nil},
-		"no name, one from the middle":    {"plain", []obj{el("text", "x"), el("text", "y"), el("text", "z")}, []obj{el("text", "x"), el("text", "z")}, []string{"m0", "m2"}, []string{`plain.1 = {`}},
-		"no name, two in another order":   {"plain", []obj{el("text", "x"), el("text", "y")}, []obj{el("text", "y"), el("text", "x")}, []string{"m1", "m0"}, nil},
-		"no name, one changed":            {"plain", []obj{el("text", "x"), el("text", "y")}, []obj{el("text", "x"), el("text", "y2")}, []string{"m0", "m1"}, nil},
-		"no name, two changed":            {"plain", []obj{el("text", "x"), el("text", "y"), el("text", "z")}, []obj{el("text", "x2"), el("text", "y2"), el("text", "z")}, []string{"", "", "m2"}, []string{"plain.0 = {", "plain.1 = {"}},
-		"two that are the same, one more": {"plain", []obj{el("text", "x"), el("text", "x")}, []obj{el("text", "x"), el("text", "x"), el("text", "y")}, []string{"", "", ""}, []string{"plain.0 = {", "plain.1 = {"}},
-		"a set, a new one":                {"bag", []obj{el("text", "k"), el("text", "m")}, []obj{el("text", "a"), el("text", "k"), el("text", "m")}, []string{"m0", "m1", ""}, nil},
-		"a set, one taken out":            {"bag", []obj{el("text", "k"), el("text", "m")}, []obj{el("text", "m")}, []string{"m1"}, []string{"bag.0 = {"}},
+		"no name, a new one at the front":        {"plain", []obj{el("text", "x"), el("text", "y")}, []obj{el("text", "new"), el("text", "x"), el("text", "y")}, []string{"", "m0", "m1"}, nil},
+		"no name, one from the middle":           {"plain", []obj{el("text", "x"), el("text", "y"), el("text", "z")}, []obj{el("text", "x"), el("text", "z")}, []string{"m0", "m2"}, []string{`plain.1 = {`}},
+		"no name, two in another order":          {"plain", []obj{el("text", "x"), el("text", "y")}, []obj{el("text", "y"), el("text", "x")}, []string{"m1", "m0"}, nil},
+		"no name, one changed":                   {"plain", []obj{el("text", "x"), el("text", "y")}, []obj{el("text", "x"), el("text", "y2")}, []string{"m0", "m1"}, nil},
+		"no name, two changed":                   {"plain", []obj{el("text", "x"), el("text", "y"), el("text", "z")}, []obj{el("text", "x2"), el("text", "y2"), el("text", "z")}, []string{"", "", "m2"}, []string{"plain.0 = {", "plain.1 = {"}},
+		"two that are the same":                  {"plain", []obj{el("text", "x"), el("text", "x")}, []obj{el("text", "x"), el("text", "x")}, []string{"m0", "m1"}, nil},
+		"two that are the same, and a new one":   {"plain", []obj{el("text", "x"), el("text", "x")}, []obj{el("text", "y"), el("text", "x"), el("text", "x")}, []string{"", "m0", "m1"}, nil},
+		"two that are the same, and a third":     {"plain", []obj{el("text", "x"), el("text", "x")}, []obj{el("text", "x"), el("text", "x"), el("text", "x")}, []string{"", "", ""}, []string{"plain.0 = {", "plain.1 = {"}},
+		"two that are the same, and one is gone": {"plain", []obj{el("text", "x"), el("text", "x")}, []obj{el("text", "x")}, []string{""}, []string{"plain.0 = {", "plain.1 = {"}},
+		"a set, a new one":                       {"bag", []obj{el("text", "k"), el("text", "m")}, []obj{el("text", "a"), el("text", "k"), el("text", "m")}, []string{"m0", "m1", ""}, nil},
+		"a set, one taken out":                   {"bag", []obj{el("text", "k"), el("text", "m")}, []obj{el("text", "m")}, []string{"m1"}, []string{"bag.0 = {"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := cloudStack(t, "fake_mixed")
@@ -415,6 +452,9 @@ func TestLeftOut_Lists(t *testing.T) {
 			config := obj{"name": "b", "note": "too", tc.attr: tc.second}
 			p, mod := c.modify(t, config)
 			var after []map[string]any
+			if mod.After[tc.attr] == nil { // then nothing in it changes
+				mod.After[tc.attr] = json.RawMessage(jsonOf(t, held[tc.attr]))
+			}
 			if err := json.Unmarshal(mod.After[tc.attr], &after); err != nil {
 				t.Fatalf("%v: %s", err, jsonOf(t, mod))
 			}
@@ -435,9 +475,7 @@ func TestLeftOut_Lists(t *testing.T) {
 			if got := c.scanB(t); got.Status != scanClean {
 				t.Errorf("scan: %+v", got)
 			}
-			if !strings.HasPrefix(name, "two that") {
-				c.settled(t, config)
-			}
+			c.settled(t, config)
 		})
 	}
 }
@@ -584,6 +622,7 @@ func TestLeftOut_Undo(t *testing.T) {
 	callToolJSON(t, c.session, "plan", reconcileArgs(c.addr, "undo"), &p)
 	changes(t, c.planned(t, p), map[string]string{"options.size": "7", "options.on": "null", "keys.theirs": "", "named": string(c.planned(t, p).After["named"])})
 	c.applied(t, p)
+	c.sentNull(t, "options.on")
 	if got := at(t, c.sent(t), "options.size") + at(t, c.sent(t), "named.0.note") + at(t, c.sent(t), "named.0.made") + at(t, c.sent(t), "keys"); got != `7"nx""own"{"mine":"1","too":"2"}` {
 		t.Errorf("the provider was sent %s", got)
 	}
@@ -692,4 +731,65 @@ func TestLeftOut_ApplyWithoutAnAnswer(t *testing.T) {
 		t.Fatalf("%s: %+v", out.Outcome, out.ApplyRecord)
 	}
 	c.settled(t, config)
+}
+
+// TestLeftOut_OnlyTheTop: null for one attribute at the top, and nothing else in the
+// change, arrives as null in each way to a change. Unknown means that the provider
+// is to decide, and one of ubx's own keeps what it has then, and refuses a change
+// that has nothing else in it.
+func TestLeftOut_OnlyTheTop(t *testing.T) {
+	taken := func(t *testing.T) cloud {
+		c := cloudStack(t, "fake_mixed")
+		c.create(t, obj{"name": "b", "zone": "z9"})
+		return c
+	}
+	onlyZone := func(t *testing.T, c cloud, mod core.Modification) {
+		t.Helper()
+		changes(t, mod, map[string]string{"zone": ""})
+		c.sentNull(t, "zone")
+		if got := at(t, c.held(t), "zone"); got != `"z1"` {
+			t.Errorf("the provider has %s", got)
+		}
+	}
+	t.Run("plan", func(t *testing.T) {
+		c := taken(t)
+		p, mod := c.modify(t, obj{"name": "b", "zone": nil})
+		c.applied(t, p)
+		onlyZone(t, c, mod)
+	})
+	t.Run("the second attempt of an apply", func(t *testing.T) {
+		c := taken(t)
+		p, mod := c.modify(t, obj{"name": "b", "zone": nil})
+		c.approveAll(t, p)
+		t.Setenv("FAKEPROVIDER_APPLY_MODE", "fail")
+		if out := c.apply(t, p.ProposalHash); out.Outcome == outcomeApplied {
+			t.Fatalf("%+v", out)
+		}
+		c.sentNull(t, "zone")
+		t.Setenv("FAKEPROVIDER_APPLY_MODE", "")
+		if out := c.apply(t, p.ProposalHash); out.Outcome != outcomeApplied {
+			t.Fatalf("%s: %+v", out.Outcome, out.ApplyRecord)
+		}
+		onlyZone(t, c, mod)
+	})
+	t.Run("restore", func(t *testing.T) {
+		c := cloudStack(t, "fake_mixed")
+		without := c.create(t, obj{"name": "b"}) // the provider has no value of its own for named
+		p, _ := c.modify(t, obj{"name": "b", "named": []any{obj{"name": "x"}}})
+		c.applied(t, p)
+		c.restored(t, without)
+		c.sentNull(t, "named")
+	})
+	t.Run("undo", func(t *testing.T) {
+		c := cloudStack(t, "fake_mixed")
+		c.create(t, obj{"name": "b"})
+		c.setHeld(t, "named", []any{obj{"name": "x"}})
+		var p planJSON
+		callToolJSON(t, c.session, "plan", reconcileArgs(c.addr, "undo"), &p)
+		c.applied(t, p)
+		c.sentNull(t, "named")
+		if got := at(t, c.held(t), "named"); got != "null" {
+			t.Errorf("the provider has %s", got)
+		}
+	})
 }

@@ -155,7 +155,9 @@ directory for plans, so --out says where the plan goes.`,
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}
 			}
 
-			providers, err := loadResolveProviders(ctx, targetCfg)
+			started := &startedProviders{secrets: newStackSecrets(targetCfg, envSecrets{})}
+			defer started.Close()
+			providers, err := loadResolveProviders(ctx, targetCfg, started)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}
 			}
@@ -183,6 +185,9 @@ directory for plans, so --out says where the plan goes.`,
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", withReasons(ctx, err, providers))}
 			}
 			if err := checkPlanned(targetCfg, targetLedger, np); err != nil {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}
+			}
+			if err := askAhead(ctx, targetLedger, targetCfg, started, nil, np); err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}
 			}
 
@@ -218,7 +223,7 @@ directory for plans, so --out says where the plan goes.`,
 			// own live state/providers, so Intent.Assumptions/Defaults are
 			// always empty in practice; shown in full regardless, matching
 			// every other path's own posture, never silently collapsed.
-			renderPlanReceipt(outWriter, st, np, planReceiptHeader(st, np.Stack, ""), true, nil)
+			renderPlanReceipt(outWriter, st, np, planReceiptHeader(st, np.Stack, ""), true, nil, notAskedNote(np))
 			fmt.Fprintf(outWriter, "\nplan: %s\nubx-proposal: %s\nnext: %s\n", cmp.Or(planPath, out), st.Blue(hash), target.next(out, []string{hash}, np.BlastRadius.Destroys > 0))
 			return nil
 		},

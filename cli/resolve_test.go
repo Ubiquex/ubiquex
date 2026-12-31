@@ -300,11 +300,11 @@ func TestLoadResolveProviders_BothNamespacesDeclareSameKey_PrefersProviders(t *t
 	defer func() { fetchThirdpartySchema, fetchDynamicSchema = origThirdparty, origDynamic }()
 
 	var thirdpartyCalls, dynamicCalls []string
-	fetchThirdpartySchema = func(ctx context.Context, source, version string, _ *stackSecrets, _ *schemaCache) (*provider.Schemas, error) {
+	fetchThirdpartySchema = func(ctx context.Context, source, version string, _ *stackSecrets, _ *schemaCache, _ *startedProviders) (*provider.Schemas, error) {
 		thirdpartyCalls = append(thirdpartyCalls, source+"@"+version)
 		return fakeSchemas("aws_sqs_queue"), nil
 	}
-	fetchDynamicSchema = func(ctx context.Context, name string, params map[string]any, _ *stackSecrets, _ *schemaCache) (*provider.Schemas, error) {
+	fetchDynamicSchema = func(ctx context.Context, name string, params map[string]any, _ *stackSecrets, _ *schemaCache, _ *startedProviders) (*provider.Schemas, error) {
 		dynamicCalls = append(dynamicCalls, name)
 		return fakeSchemas("aws_sqs_queue"), nil
 	}
@@ -318,7 +318,7 @@ func TestLoadResolveProviders_BothNamespacesDeclareSameKey_PrefersProviders(t *t
 			"hashicorp/aws": "6.60.0",
 		},
 	}
-	declared, err := loadResolveProviders(context.Background(), cfg)
+	declared, err := loadResolveProviders(context.Background(), cfg, nil)
 	if err != nil {
 		t.Fatalf("loadResolveProviders: %v", err)
 	}
@@ -353,11 +353,11 @@ func TestLoadResolveProviders_OnlyThirdpartyDeclared_FallsThroughToHashiCorp(t *
 	defer func() { fetchThirdpartySchema, fetchDynamicSchema = origThirdparty, origDynamic }()
 
 	var thirdpartyCalls, dynamicCalls []string
-	fetchThirdpartySchema = func(ctx context.Context, source, version string, _ *stackSecrets, _ *schemaCache) (*provider.Schemas, error) {
+	fetchThirdpartySchema = func(ctx context.Context, source, version string, _ *stackSecrets, _ *schemaCache, _ *startedProviders) (*provider.Schemas, error) {
 		thirdpartyCalls = append(thirdpartyCalls, source+"@"+version)
 		return fakeSchemas("aws_sqs_queue"), nil
 	}
-	fetchDynamicSchema = func(ctx context.Context, name string, params map[string]any, _ *stackSecrets, _ *schemaCache) (*provider.Schemas, error) {
+	fetchDynamicSchema = func(ctx context.Context, name string, params map[string]any, _ *stackSecrets, _ *schemaCache, _ *startedProviders) (*provider.Schemas, error) {
 		dynamicCalls = append(dynamicCalls, name)
 		return fakeSchemas("aws_sqs_queue"), nil
 	}
@@ -368,7 +368,7 @@ func TestLoadResolveProviders_OnlyThirdpartyDeclared_FallsThroughToHashiCorp(t *
 			"hashicorp/aws": "6.60.0",
 		},
 	}
-	declared, err := loadResolveProviders(context.Background(), cfg)
+	declared, err := loadResolveProviders(context.Background(), cfg, nil)
 	if err != nil {
 		t.Fatalf("loadResolveProviders: %v", err)
 	}

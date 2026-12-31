@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -20,6 +21,11 @@ import (
 // the provider answered can't be.
 
 const secretPin = "7341.25"
+
+var hashes = regexp.MustCompile("[0-9a-f]{12,}")
+
+// hasPin is whether text has the pin in clear. A hash can have its digits by chance.
+func hasPin(text string) bool { return strings.Contains(hashes.ReplaceAllString(text, ""), "7341") }
 
 // created creates b, which the provider answers with reading, and gives back what
 // apply says of it.
@@ -127,7 +133,7 @@ func TestApply_ACreateWithAnAnswerThatCantBeRecorded(t *testing.T) {
 			t.Setenv("FAKEPROVIDER_READING_AFTER", "1.5")
 			h.applied(t, gaugeOf("modify", `"level":0.75`))
 			h.hasNoDrift(t)
-			if all := everyFile(t, h.root); strings.Contains(all, "7341") {
+			if all := everyFile(t, h.root); hasPin(all) {
 				t.Error("the ledger has the pin in clear")
 			}
 			if text, err := runUbx(t, nil, "verify", "--ledger", h.root); err != nil {

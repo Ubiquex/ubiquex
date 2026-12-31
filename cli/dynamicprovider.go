@@ -608,7 +608,7 @@ func dynamicProviderSchema(ctx context.Context, binPath, name string, params map
 	if err != nil {
 		return nil, err
 	}
-	return launchAndFetchSchema(ctx, binPath, name, workDir, env, secrets)
+	return launchAndFetchSchema(ctx, binPath, name, workDir, env, secrets, nil)
 }
 
 // launchAndFetchSchema is dynamicProviderSchema's and
@@ -621,7 +621,7 @@ func dynamicProviderSchema(ctx context.Context, binPath, name string, params map
 // workDir at all (UBX_SNAPSHOT_PATH is self-sufficient), so Launch is
 // left to inherit the caller's own cwd rather than pointing it at a
 // real, empty temp directory for no reason.
-func launchAndFetchSchema(ctx context.Context, binPath, name, workDir string, env []string, secrets *stackSecrets) (*provider.Schemas, error) {
+func launchAndFetchSchema(ctx context.Context, binPath, name, workDir string, env []string, secrets *stackSecrets, started *startedProviders) (*provider.Schemas, error) {
 	opts := []provider.Option{
 		provider.WithEnv(env...),
 		provider.WithHandshakeTimeout(dynamicProviderHandshakeTimeout),
@@ -633,12 +633,18 @@ func launchAndFetchSchema(ctx context.Context, binPath, name, workDir string, en
 	if err != nil {
 		return nil, fmt.Errorf("launch ubx-provider-dynamic for %q: %w", name, err)
 	}
-	defer client.Close()
+	kept := false
+	defer func() {
+		if !kept {
+			client.Close()
+		}
+	}()
 
 	schemas, err := client.Provider.Schema(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("fetch schema for dynamic provider %q: %w", name, err)
 	}
+	kept = started.keep(ownSourcePrefix, name, client, schemas)
 	// Real observability gap, found while reconciling a real GCP coverage
 	// discrepancy (UBI-175): ubx-provider-dynamic's own discoverydoc/
 	// cloudformation/resourcemap Build() and Discover() calls already
@@ -696,7 +702,7 @@ func resolveAmbientDynamicProviderBinary() (string, error) {
 // shape resolve's own thirdparty branch already has for a real
 // Terraform-registry provider). If kept has the snapshot's schema, no
 // program is looked for or started.
-func loadDynamicProviderSchema(ctx context.Context, name string, params map[string]any, secrets *stackSecrets, kept *schemaCache) (*provider.Schemas, error) {
+func loadDynamicProviderSchema(ctx context.Context, name string, params map[string]any, secrets *stackSecrets, kept *schemaCache, started *startedProviders) (*provider.Schemas, error) {
 	snapshot, err := acquirePinnedSnapshot(ctx, name, params)
 	if err != nil {
 		return nil, err
@@ -710,7 +716,7 @@ func loadDynamicProviderSchema(ctx context.Context, name string, params map[stri
 		if err != nil {
 			return nil, "", err
 		}
-		schemas, err := launchAndFetchSchema(ctx, pinned.binPath, name, "", pinned.env, secrets)
+		schemas, err := launchAndFetchSchema(ctx, pinned.binPath, name, "", pinned.env, secrets, started)
 		return schemas, program, err
 	})
 }

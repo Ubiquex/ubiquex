@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/ubiquex/ubiquex/core/lookuphints"
 
 	"github.com/ubiquex/ubiquex/internal/attrplace"
+	"github.com/ubiquex/ubiquex/internal/elements"
 )
 
 var (
@@ -109,6 +111,7 @@ type NotOfferedExplainer interface {
 type ResourceIdentityPublisher interface {
 	// IdentityAttributes returns the attribute names that identify one
 	// instance of resourceType, and whether this provider can say at all.
+	// One can be a path, such as metadata.name.
 	// A false ok means "cannot say", never "this type has no identity".
 	IdentityAttributes(resourceType string) ([]string, bool)
 }
@@ -356,7 +359,7 @@ func isNormalizationExplained(key string, before, after map[string]json.RawMessa
 		if a == nil {
 			present = b
 		}
-		return isZero(present) || schema != nil && ownedOnly(schema, path, present)
+		return elements.IsZero(present) || schema != nil && ownedOnly(schema, path, present)
 	})
 }
 
@@ -519,11 +522,26 @@ func quotedList(attrs []string) string {
 // exampleLookupJSON renders the body of a runnable --lookup argument, with
 // the values left as obvious placeholders. A copyable shape is the point:
 // knowing the attribute is called "queue_url" and knowing what to type are
-// not the same thing, and the second is what the reader is stuck on.
+// not the same thing, and the second is what the reader is stuck on. A path
+// such as metadata.name is an object, as DeriveLookupFromResult records it.
 func exampleLookupJSON(attrs []string) string {
-	parts := make([]string, len(attrs))
-	for i, a := range attrs {
-		parts[i] = fmt.Sprintf("%s:\"<%s>\"", strconv.Quote(a), a)
+	var tops []string
+	in := map[string][]string{} // what is wanted inside each of them
+	for _, a := range attrs {
+		top, rest, nested := strings.Cut(a, ".")
+		if !slices.Contains(tops, top) {
+			tops = append(tops, top)
+		}
+		if nested {
+			in[top] = append(in[top], rest)
+		}
+	}
+	parts := make([]string, len(tops))
+	for i, top := range tops {
+		parts[i] = fmt.Sprintf("%s:\"<%s>\"", strconv.Quote(top), top)
+		if len(in[top]) > 0 {
+			parts[i] = fmt.Sprintf("%s:{%s}", strconv.Quote(top), exampleLookupJSON(in[top]))
+		}
 	}
 	return strings.Join(parts, ",")
 }

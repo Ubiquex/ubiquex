@@ -145,7 +145,9 @@ hash, run "ubx plan --full-hashes" instead: it resolves the same input and print
 			}
 			defer closeLedger()
 
-			providers, err := loadResolveProviders(ctx, cfg)
+			started := &startedProviders{secrets: newStackSecrets(cfg, envSecrets{})}
+			defer started.Close()
+			providers, err := loadResolveProviders(ctx, cfg, started)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("resolve: %w", err)}
 			}
@@ -160,6 +162,12 @@ hash, run "ubx plan --full-hashes" instead: it resolves the same input and print
 			}
 			if err := checkPlanned(cfg, ledger, p); err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("resolve: %w", err)}
+			}
+			if err := askAhead(ctx, ledger, cfg, started, nil, p); err != nil {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("resolve: %w", err)}
+			}
+			if note := notAskedNote(p); note != "" {
+				fmt.Fprintf(cmd.ErrOrStderr(), "note: %s\n", note)
 			}
 
 			out2 := cmd.OutOrStdout()
@@ -230,7 +238,7 @@ func evaluateSDKProgram(ctx context.Context, entryFile string) ([]byte, error) {
 // launching a real provider binary or a real ubx-provider-dynamic
 // checkout. Production always uses the real Acquire/Launch/Schema/Close
 // sequence and the real loadDynamicProviderSchema, respectively.
-var fetchThirdpartySchema = func(ctx context.Context, source, version string, secrets *stackSecrets, kept *schemaCache) (*provider.Schemas, error) {
+var fetchThirdpartySchema = func(ctx context.Context, source, version string, secrets *stackSecrets, kept *schemaCache, started *startedProviders) (*provider.Schemas, error) {
 	parsed, err := provider.ParseSource(source)
 	if err != nil {
 		return nil, err
@@ -245,6 +253,9 @@ var fetchThirdpartySchema = func(ctx context.Context, source, version string, se
 			return nil, fmt.Errorf("launch provider %s@%s: %w", source, version, err)
 		}
 		schemas, err := client.Provider.Schema(ctx)
+		if err == nil && started.keep("", source, client, schemas) {
+			return schemas, nil
+		}
 		closeErr := client.Close()
 		if err != nil {
 			return nil, fmt.Errorf("fetch schema for %s@%s: %w", source, version, err)
@@ -282,8 +293,8 @@ var fetchDynamicSchema = loadDynamicProviderSchema
 // cli/resolve_test.go's own hermetic tests swap in fakes to prove the
 // real precedence rule without launching anything real. The pool
 // declaredProvidersForInference itself uses is not needed here at all.
-func loadResolveProviders(ctx context.Context, cfg *Config) ([]resolver.DeclaredProvider, error) {
-	loaded, err := loadStackSchemas(ctx, cfg, newStackSecrets(cfg, envSecrets{}), nil)
+func loadResolveProviders(ctx context.Context, cfg *Config, started *startedProviders) ([]resolver.DeclaredProvider, error) {
+	loaded, err := loadStackSchemas(ctx, cfg, newStackSecrets(cfg, envSecrets{}), nil, started)
 	if err != nil {
 		return nil, err
 	}
@@ -313,9 +324,11 @@ func (l stackSchema) declared() resolver.DeclaredProvider {
 // of a stack have, or takes it from kept. loadResolveProviders wraps it for the
 // commands. The plan and schema tools of `ubx mcp` call it directly.
 //
+// started keeps the providers that had to be started for it.
+//
 // Order is the declared keys sorted, so two calls over the same settings always
 // agree.
-func loadStackSchemas(ctx context.Context, cfg *Config, secrets *stackSecrets, kept *schemaCache) ([]stackSchema, error) {
+func loadStackSchemas(ctx context.Context, cfg *Config, secrets *stackSecrets, kept *schemaCache, started *startedProviders) ([]stackSchema, error) {
 	if err := cfg.checkHasProvider(); err != nil {
 		return nil, err
 	}
@@ -324,7 +337,7 @@ func loadStackSchemas(ctx context.Context, cfg *Config, secrets *stackSecrets, k
 	for _, key := range slices.Sorted(maps.Keys(resolved)) {
 		r := resolved[key]
 		if r.Dynamic {
-			schemas, err := fetchDynamicSchema(ctx, r.Key, r.Params, secrets, kept)
+			schemas, err := fetchDynamicSchema(ctx, r.Key, r.Params, secrets, kept, started)
 			if err != nil {
 				return nil, err
 			}
@@ -335,7 +348,7 @@ func loadStackSchemas(ctx context.Context, cfg *Config, secrets *stackSecrets, k
 				}})
 			continue
 		}
-		schemas, err := fetchThirdpartySchema(ctx, r.Source, r.Version, secrets, kept)
+		schemas, err := fetchThirdpartySchema(ctx, r.Source, r.Version, secrets, kept, started)
 		if err != nil {
 			return nil, err
 		}

@@ -29,7 +29,7 @@ func TestEncodeUnknownAwareDynamicValue_SingleNestedBlock_MaxItemsOne(t *testing
 	// the md medium produced live.
 	in := json.RawMessage(`{"image_scanning_configuration": {"scan_on_push": true}}`)
 
-	out, err := encodeUnknownAwareDynamicValue(block, in)
+	out, err := encodeUnknownAwareDynamicValue(block, in, nil)
 	if err != nil {
 		t.Fatalf("encodeUnknownAwareDynamicValue: %v", err)
 	}
@@ -65,7 +65,7 @@ func TestEncodeUnknownAwareDynamicValue_SingleNestedBlock_StillAcceptsArray(t *t
 		},
 	}
 	in := json.RawMessage(`{"image_scanning_configuration": [{"scan_on_push": true}]}`)
-	if _, err := encodeUnknownAwareDynamicValue(block, in); err != nil {
+	if _, err := encodeUnknownAwareDynamicValue(block, in, nil); err != nil {
 		t.Fatalf("encodeUnknownAwareDynamicValue: %v", err)
 	}
 }
@@ -96,7 +96,7 @@ func TestEncodeUnknownAwareDynamicValue_MultiItemBlock_BareObjectAccepted(t *tes
 		},
 	}
 	in := json.RawMessage(`{"filter": {"filter": "tag1"}}`)
-	out, err := encodeUnknownAwareDynamicValue(block, in)
+	out, err := encodeUnknownAwareDynamicValue(block, in, nil)
 	if err != nil {
 		t.Fatalf("encodeUnknownAwareDynamicValue: %v", err)
 	}
@@ -129,7 +129,7 @@ func TestEncodeUnknownAwareDynamicValue_SingleNestedBlock_MaxItemsZero(t *testin
 		},
 	}
 	in := json.RawMessage(`{"encryption_configuration": {"encryption_type": "AES256"}}`)
-	out, err := encodeUnknownAwareDynamicValue(block, in)
+	out, err := encodeUnknownAwareDynamicValue(block, in, nil)
 	if err != nil {
 		t.Fatalf("encodeUnknownAwareDynamicValue: %v", err)
 	}
@@ -164,7 +164,7 @@ func TestEncodeUnknownAwareDynamicValue_UnrecognizedConfigKey_Refused(t *testing
 		Attributes: []Attribute{{Name: "name", Type: json.RawMessage(`"string"`), Required: true}},
 	}
 	in := json.RawMessage(`{"repository_name": "ci-artifacts"}`)
-	_, err := encodeUnknownAwareDynamicValue(block, in)
+	_, err := encodeUnknownAwareDynamicValue(block, in, nil)
 	if !errors.Is(err, ErrUnrecognizedConfigKey) {
 		t.Fatalf("err = %v, want ErrUnrecognizedConfigKey", err)
 	}
@@ -183,7 +183,7 @@ func TestEncodeUnknownAwareDynamicValue_RequiredAttributeMissing_Refused(t *test
 		},
 	}
 	in := json.RawMessage(`{"force_delete": true}`)
-	_, err := encodeUnknownAwareDynamicValue(block, in)
+	_, err := encodeUnknownAwareDynamicValue(block, in, nil)
 	if !errors.Is(err, ErrRequiredAttributeMissing) {
 		t.Fatalf("err = %v, want ErrRequiredAttributeMissing", err)
 	}
@@ -201,7 +201,7 @@ func TestEncodeUnknownAwareDynamicValue_OptionalAttributeMissing_StillFine(t *te
 		},
 	}
 	in := json.RawMessage(`{"name": "ci-artifacts"}`)
-	if _, err := encodeUnknownAwareDynamicValue(block, in); err != nil {
+	if _, err := encodeUnknownAwareDynamicValue(block, in, nil); err != nil {
 		t.Fatalf("encodeUnknownAwareDynamicValue: %v", err)
 	}
 }
@@ -216,7 +216,7 @@ func TestEncodeUnknownAwareDynamicValue_RequiredAttributeSatisfiedByComputed_Sti
 		Attributes: []Attribute{{Name: "role", Type: json.RawMessage(`"string"`), Required: true}},
 	}
 	in := json.RawMessage(`{"role": {"$computed": {"from": "payments.aws_iam_role.ci-runner.name"}}}`)
-	if _, err := encodeUnknownAwareDynamicValue(block, in); err != nil {
+	if _, err := encodeUnknownAwareDynamicValue(block, in, nil); err != nil {
 		t.Fatalf("encodeUnknownAwareDynamicValue: %v", err)
 	}
 }
