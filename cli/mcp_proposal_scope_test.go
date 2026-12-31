@@ -210,9 +210,9 @@ func TestMCPWhy_AnotherStacksPrefixIsNotAmbiguous(t *testing.T) {
 			root, _ := servedFixtureStack(t)
 			head := ledgerHead(t, root)
 			h := newChangeHarnessFor(t, root, "")
-			approval := named(t, core.Open(root), &core.Proposal{Parent: head}).ParentAcceptance
+			first := named(t, core.Open(root), stackChange("payments", head, "x"))
 			on := func(p *core.Proposal) *core.Proposal {
-				p.ParentAcceptance = approval
+				p.ParentAcceptance, p.Resolution.Providers = first.ParentAcceptance, first.Resolution.Providers
 				return p
 			}
 			entry, plan, prefix := collide(t,

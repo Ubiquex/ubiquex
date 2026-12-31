@@ -115,7 +115,8 @@ func (r *stackReaders) forResource(ctx context.Context, addr core.Address, recor
 		config = json.RawMessage("{}")
 	}
 	now, _ := declaredNow(r.cfg, source)
-	return &stackProvider{Reader: reader, Config: config, Source: source, Through: &now}, nil
+	through := now.Ref()
+	return &stackProvider{Reader: reader, Config: config, Source: source, Through: &through}, nil
 }
 
 func (r *stackReaders) Close() error { return r.pool.Close() }

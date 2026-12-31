@@ -260,6 +260,11 @@ func TestPlanSettings_WhichVersions(t *testing.T) {
 	}
 	s.published.has(there)
 	provider := func(name string, p any) obj { return obj{"providers": obj{name: p}} }
+	aws := filepath.Join(os.Getenv("UBX_SCHEMA_MIRROR"), "ubiquex", "aws")
+	if err := os.MkdirAll(filepath.Join(aws, "0.10.0"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(aws, "0.10.0", "manifest.json"), `{"provider":"aws","version":"0.10.0","schema_format":3,"generated_by_binary_version":"1.3.0"}`)
 
 	p := h.planSettings(t, obj{"providers": obj{"hashicorp/random": obj{}, "aws": obj{}, "acme/widgets": obj{"config": obj{"region": "eu-central-1"}}}})
 	saysAll(t, "render", p.Render, []string{"+ hashicorp/random 3.10.0", "+ aws 0.10.0", "github.com/ubiquex/ubx-schema-aws 0.10.0"})
@@ -301,6 +306,10 @@ func TestPlanSettings_WhichVersions(t *testing.T) {
 		}
 	}
 
+	s.started(t)
+	if err := os.RemoveAll(aws); err != nil { // so that nothing here has a version of it
+		t.Fatal(err)
+	}
 	unreachable := func(how string, says string) {
 		t.Helper()
 		p := h.planSettings(t, provider("hashicorp/random", obj{"version": "3.99.0"}))
@@ -390,7 +399,7 @@ func TestPlanSettings_WhatIsRefused(t *testing.T) {
 		"a value further down":           {widgets(obj{"config": obj{"login": []any{obj{"client_secret": value}}}}), []string{"client_secret is written out"}},
 		"a value in a string":            {widgets(obj{"config": obj{"extra": `{"password":"` + value + `"}`}}), []string{"password is written out"}},
 		"a value in an address":          {widgets(obj{"config": obj{"endpoint": "https://ubx:" + value + "@example.com"}}), []string{"has a password in an address"}},
-		"a region for one of ubx's own":  {own(obj{"config": obj{"region": "eu-west-1"}}), []string{"fixed by the schema that its version names", "Terraform's provider takes settings such as a region", "hashicorp/aws"}},
+		"a region for one of ubx's own":  {own(obj{"config": obj{"region": "eu-west-1"}}), []string{"region is not one of its settings", "vault has no settings"}},
 		"config that is no object":       {widgets(obj{"config": "eu-west-1"}), []string{"config is not an object"}},
 		"a provider that is a version":   {named("acme/widgets", "1.5.0"), []string{`It takes {"version"`}},
 		"a provider that is not there":   {named("acme/other", nil), []string{"does not have it", "acme/widgets, vault"}},
@@ -415,7 +424,7 @@ func TestPlanSettings_WhatIsRefused(t *testing.T) {
 	if waiting := h.served.byName["payments"].waitingPlans(t); len(waiting) > 0 {
 		t.Errorf("%q wait", waiting)
 	}
-	if _, err := os.Stat(program + ".ran"); err == nil || s.started(t) != "" {
+	if _, err := os.Stat(program + ".ran"); err == nil || s.started(t) != "vault/1.4.0" {
 		t.Error("a program was started")
 	}
 }
@@ -444,8 +453,12 @@ func TestPlanSettings_SaysWhatFollows(t *testing.T) {
 	if p := h.planSettings(t, obj{"providers": obj{"acme/widgets": nil}}); len(p.UnappliedChanges) != 1 || p.UnappliedChanges[0].ProposalID != waits {
 		t.Errorf("%+v", p.UnappliedChanges)
 	}
-	if p := h.planSettings(t, obj{"providers": obj{"acme/widgets": obj{"config": obj{"region": "eu-central-1"}}}}); len(p.UnappliedChanges) != 0 {
-		t.Errorf("another region stops %+v", p.UnappliedChanges)
+	// And so with other settings, since somebody approved it for the region it said.
+	if p := h.planSettings(t, obj{"providers": obj{"acme/widgets": obj{"config": obj{"region": "eu-central-1"}}}}); len(p.UnappliedChanges) != 1 || p.UnappliedChanges[0].ProposalID != waits {
+		t.Errorf("%+v", p.UnappliedChanges)
+	}
+	if p := h.planSettings(t, obj{"secrets": obj{"add": []string{"api.key"}}}); len(p.UnappliedChanges) != 0 {
+		t.Errorf("%+v", p.UnappliedChanges)
 	}
 
 	h.approveAll(t, h.planSettings(t, obj{"providers": obj{"acme/widgets": obj{"version": "1.5.0"}}}))
@@ -485,9 +498,10 @@ func TestPlanSettings_OtherOnesAreApprovedMeanwhile(t *testing.T) {
 	}
 }
 
-// TestPlanSettings_NothingRunsBeforeTheApproval: a provider that nobody approved
+// TestPlanSettings_NothingRunsBeforeTheApproval: a program that nobody approved
 // is not started or downloaded by any tool or by the page, while others wait
-// beside it or are used. The providers that the stack has can be. And an agent
+// beside it or are used. Only plan starts ubx's own, to read what its new schema
+// says of the settings, and not to do anything with it. The providers that the stack has can be. And an agent
 // can't approve settings itself.
 func TestPlanSettings_NothingRunsBeforeTheApproval(t *testing.T) {
 	const value = "made-up-db-password-41c7"
@@ -509,8 +523,11 @@ func TestPlanSettings_NothingRunsBeforeTheApproval(t *testing.T) {
 	_, body := getPage(t, p.ApprovalURL)
 	why := toolTextContent(t, callTool(t, h.session, "why", obj{"stack": "payments", "subject": p.ProposalHash}))
 	h.applyError(t, p.ProposalHash)
-	if got := s.started(t); got != "" {
-		t.Errorf("%s was started", got)
+	if got := s.started(t); got != "vault/1.5.0" {
+		t.Errorf("%q was started", got)
+	}
+	if got := s.configured(t); got[0] != "" {
+		t.Errorf("a provider was set up with %s", got)
 	}
 	if got := h.versions(t); got != "acme/widgets 1.4.0, vault 1.4.0" {
 		t.Errorf("schema answers from %s", got)

@@ -78,7 +78,7 @@ func TestSettings_ApprovedOnThePage(t *testing.T) {
 	_, page := getPage(t, h.pageOf(hash))
 	_, _, shown := formOf(t, page)
 	saysAll(t, "the page", page, []string{"the ledger then has these settings, no resource is touched, and nothing has to be applied"})
-	saysAll(t, "what is approved", shown, []string{"~ hashicorp/aws 5.61.0  (before: 5.60.0)", "terraform-provider-aws 5.61.0 from hashicorp", "gets the credentials of that machine",
+	saysAll(t, "what is approved", shown, []string{"~ hashicorp/aws 5.61.0  (before: 5.60.0)", "terraform-provider-aws 5.61.0 from hashicorp", "One of Terraform's gets the credentials of that machine",
 		`before  "eu-west-1"`, `after   "eu-central-1"`, `providers.kubernetes.version = "1.4.0"`})
 	h.approve(t, h.pageOf(hash))
 	_, page = getPage(t, h.pageOf(hash))
@@ -158,7 +158,7 @@ func TestSettings_AcceptedByACommand(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	shown := []string{"PROVIDERS THIS LETS IN (2)", "terraform-provider-aws 5.60.0 from hashicorp", "gets the credentials of that machine", `config.region = "eu-west-1"`, settingsUsed}
+	shown := []string{"PROVIDERS THIS LETS IN (2)", "terraform-provider-aws 5.60.0 from hashicorp", "One of Terraform's gets the credentials of that machine", `config.region = "eu-west-1"`, settingsUsed}
 	saysAll(t, "accept", out, shown)
 
 	hash := savePlan(t, root, proposeSettings(t, root, awsSettings("5.61.0", "eu-west-1")))
@@ -166,7 +166,7 @@ func TestSettings_AcceptedByACommand(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	saysAll(t, "ship", out, []string{"~ hashicorp/aws 5.61.0  (before: 5.60.0)", "gets the credentials of that machine", "record-only, nothing to execute", settingsUsed})
+	saysAll(t, "ship", out, []string{"~ hashicorp/aws 5.61.0  (before: 5.60.0)", "One of Terraform's gets the credentials of that machine", "record-only, nothing to execute", settingsUsed})
 	if out, err := runUbx(t, nil, "verify", "--ledger", root); err != nil {
 		t.Errorf("%v\n%s", err, out)
 	}

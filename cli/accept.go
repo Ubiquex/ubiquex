@@ -314,7 +314,7 @@ func readProposalArg(at ledgerPlace, ref string) (p *core.Proposal, planHash str
 // So are core.ErrDisagreesWithLedger (UBI-345) and core.ErrAlreadyManaged
 // (UBI-348): the ledger holds something else, and the proposal has to be made
 // again. core.ErrOtherProviderVersion (UBI-381) is the same with what the stack
-// pins, and core.ErrNoProviderNamed with one that names none. And core.ErrApplyRunning (UBI-353): the same command works once the
+// pins, core.ErrOtherProviderSettings with what its settings are for a provider, and core.ErrNoProviderNamed with one that names none. And core.ErrApplyRunning (UBI-353): the same command works once the
 // other apply has ended.
 // Anything else (a malformed proposal, a double-accept attempt, ledger
 // I/O) is a genuine error (exit 2).
@@ -322,7 +322,7 @@ func acceptErrorCode(err error) int {
 	if errors.Is(err, core.ErrStaleObservation) || errors.Is(err, core.ErrParentMismatch) ||
 		errors.Is(err, resolver.ErrCrossStackPinStale) || errors.Is(err, ErrDestroysNotConfirmed) ||
 		errors.Is(err, core.ErrDisagreesWithLedger) || errors.Is(err, core.ErrAlreadyManaged) ||
-		errors.Is(err, core.ErrOtherProviderVersion) || errors.Is(err, core.ErrNoProviderNamed) || errors.Is(err, core.ErrApplyRunning) {
+		errors.Is(err, core.ErrOtherProviderVersion) || errors.Is(err, core.ErrOtherProviderSettings) || errors.Is(err, core.ErrNoProviderNamed) || errors.Is(err, core.ErrApplyRunning) {
 		return 1
 	}
 	return 2

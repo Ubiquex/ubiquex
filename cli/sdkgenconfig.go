@@ -54,8 +54,8 @@ func readSDKGenConfig(dir string) (*sdkGenConfig, error) {
 }
 
 // secretsHere are the names of the secrets that have a value in the environment.
-// sdk gen has no stack that says which there are, and a provider inherits the
-// environment, so it can say the value of any of them.
+// sdk gen has no stack that says which there are, and a provider can say the value
+// of any of them, though it gets none from here.
 func secretsHere() (names []string) {
 	const all = "UBX_SECRET_"
 	for _, set := range os.Environ() {

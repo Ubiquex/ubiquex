@@ -35,7 +35,7 @@ func ownCloudStack(t *testing.T, typ, identity string) cloud {
 	t.Setenv(pwVar, pwValue)
 	t.Setenv(otherVar, otherValue)
 	withSettings(t, root, "payments", secrets("db_password", "other"),
-		with(core.SettingsProvider{Kind: core.ProviderUbx, Name: "cloud", Source: "ubiquex/cloud", Version: "1.4.0"}))
+		with(core.SettingsProvider{Kind: core.ProviderUbx, Name: "cloud", Source: "ubiquex/cloud", Version: "1.4.0", Needs: fakeNeeds()}))
 	return cloud{newChangeHarnessFor(t, root, "payments."+typ+".b"), typ}
 }
 
@@ -46,7 +46,7 @@ func ownIdentity(t *testing.T, schemas, identity string) {
 	if err := os.MkdirAll(at, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(at, "manifest.json"), `{"provider":"cloud","version":"1.4.0","schema_format":3,"generated_by_binary_version":"`+pinnedProgram+`"}`)
+	writeFile(t, filepath.Join(at, "manifest.json"), fakeManifest("cloud", "1.4.0", pinnedProgram))
 	if identity != "" {
 		writeFile(t, filepath.Join(at, "identity.json"), identity)
 	}

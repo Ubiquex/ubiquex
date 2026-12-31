@@ -6,12 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 )
 
-// A provider process inherits ubx's environment, with the values of declared
-// secrets in it, and it can put one into anything it says. Launch and Dump are
+// A provider process is sent the values of declared secrets, and can find one that
+// it was not sent: in its state, or in a file of the machine. It can put one into
+// anything it says. Launch and Dump are
 // the only ways to run one, and both have to be told how to take the secrets
 // out. What they return has been cleaned, so nobody further up has to remember
 // to do it (UBI-378).
@@ -123,8 +123,8 @@ func (c cleanProvider) ValidateResource(ctx context.Context, typeName string) er
 }
 
 // Dump runs the provider binary at path once with flag, one that makes it
-// print JSON and exit, and decodes that into out. Of opts it takes WithEnv
-// and WithDir.
+// print JSON and exit, and decodes that into out. Of opts it takes WithEnv,
+// WithOnly and WithDir.
 func Dump(ctx context.Context, path string, secrets Cleaner, flag string, out any, opts ...Option) error {
 	if secrets == nil {
 		return errNoCleaner
@@ -135,7 +135,7 @@ func Dump(ctx context.Context, path string, secrets Cleaner, flag string, out an
 	}
 	cmd := exec.CommandContext(ctx, path, flag)
 	cmd.Dir = cfg.dir
-	cmd.Env = append(os.Environ(), cfg.extraEnv...)
+	cmd.Env = cfg.environment()
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {

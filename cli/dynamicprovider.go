@@ -473,9 +473,31 @@ func acquirePinnedSchemaAndBinary(ctx context.Context, name string, params map[s
 type pinnedSnapshot struct {
 	schemaKey // without the digest, see makeDigest
 	dir       string
+	needs     *core.ProviderNeeds // what it declares
+	gets      []string            // the variables of those that the provider gets
 }
 
+// acquirePinnedSnapshot is the snapshot of the provider name, which has to declare
+// what a person approved with the stack's settings. Then the provider gets that.
 func acquirePinnedSnapshot(ctx context.Context, name string, params map[string]any) (*pinnedSnapshot, error) {
+	s, err := openPinnedSnapshot(ctx, name, params)
+	if err != nil {
+		return nil, err
+	}
+	approved, _ := params["needs"].(*core.ProviderNeeds)
+	if says := otherNeeds(approved, s.needs); says != "" {
+		return nil, fmt.Errorf("the provider %s %s was not started, because its schema declares something else than what was approved with the stack's settings: %s. "+
+			"To have it approved, propose settings that name this provider again, with the plan tool of ubx mcp", name, s.version, says)
+	}
+	if s.needs != nil {
+		s.gets = s.needs.Environment
+	}
+	return s, nil
+}
+
+// openPinnedSnapshot is acquirePinnedSnapshot before anybody has approved what the
+// snapshot declares, so the provider gets none of it.
+func openPinnedSnapshot(ctx context.Context, name string, params map[string]any) (*pinnedSnapshot, error) {
 	src, version, pinned, err := pinnedSchemaFields(params)
 	if err != nil {
 		return nil, fmt.Errorf("provider %s: %w", name, err)
@@ -487,7 +509,15 @@ func acquirePinnedSnapshot(ctx context.Context, name string, params map[string]a
 	if err != nil {
 		return nil, err
 	}
-	return &pinnedSnapshot{schemaKey{name: name, source: src, version: version}, schemaResult.Path}, nil
+	raw, err := provider.ReadSnapshotNeeds(schemaResult.Path)
+	if err != nil {
+		return nil, fmt.Errorf("provider %s: %w", name, err)
+	}
+	needs, err := core.ParseProviderNeeds(raw)
+	if err != nil {
+		return nil, fmt.Errorf("the manifest of the schema %s %s, for the provider %s, can't be used: %w", src, version, name, err)
+	}
+	return &pinnedSnapshot{schemaKey: schemaKey{name: name, source: src, version: version}, dir: schemaResult.Path, needs: needs}, nil
 }
 
 func (s *pinnedSnapshot) makeDigest() (string, error) { return provider.SnapshotDigest(s.dir) }
@@ -498,6 +528,7 @@ func (s *pinnedSnapshot) withBinary(ctx context.Context) (*pinnedProvider, error
 	name := s.name
 	p := &pinnedProvider{
 		env:         []string{"UBX_DYNAMIC_PROVIDER_NAME=" + name, "UBX_SNAPSHOT_PATH=" + s.dir},
+		gets:        s.gets,
 		snapshotDir: s.dir,
 		program:     core.ProviderProgram{Program: "ubx-provider-dynamic"},
 	}
@@ -537,9 +568,17 @@ func (s *pinnedSnapshot) withBinary(ctx context.Context) (*pinnedProvider, error
 type pinnedProvider struct {
 	binPath     string
 	env         []string
+	gets        []string // variables of ubx's own environment
 	snapshotDir string
 	program     core.ProviderProgram // what an apply record says ran
 }
+
+// launch starts it. This is the only way to start one of a stack.
+func (p *pinnedProvider) launch(ctx context.Context, secrets *stackSecrets) (*provider.Client, error) {
+	return provider.Launch(ctx, p.binPath, secrets, provider.WithOnly(p.gets...), provider.WithEnv(p.env...), provider.WithHandshakeTimeout(dynamicProviderHandshakeTimeout))
+}
+
+const fetchCacheVariable = "UBX_PROVIDER_DYNAMIC_FETCH_CACHE"
 
 // checkoutNote is what an apply record says of a program that was built from a
 // checkout. It is no release, so the commit is all there is. Where on this
@@ -583,7 +622,13 @@ func dynamicProviderEnv(ctx context.Context, workDir, name string, params map[st
 	if err := writeDynamicProviderConfig(workDir, name, params); err != nil {
 		return nil, err
 	}
-	return []string{"UBX_DYNAMIC_PROVIDER_NAME=" + name}, nil
+	env := []string{"UBX_DYNAMIC_PROVIDER_NAME=" + name}
+	// Where the program keeps the documents that it fetches. It is ubx's own, and no
+	// snapshot is there to declare it.
+	if dir := os.Getenv(fetchCacheVariable); dir != "" {
+		env = append(env, fetchCacheVariable+"="+dir)
+	}
+	return env, nil
 }
 
 // dynamicProviderSchema launches ubx-provider-dynamic once against name's
@@ -608,28 +653,16 @@ func dynamicProviderSchema(ctx context.Context, binPath, name string, params map
 	if err != nil {
 		return nil, err
 	}
-	return launchAndFetchSchema(ctx, binPath, name, workDir, env, secrets, nil)
+	return launchAndFetchSchema(ctx, name, func() (*provider.Client, error) {
+		return provider.Launch(ctx, binPath, secrets, provider.WithOnly(), provider.WithEnv(env...), provider.WithDir(workDir), provider.WithHandshakeTimeout(dynamicProviderHandshakeTimeout))
+	}, nil)
 }
 
-// launchAndFetchSchema is dynamicProviderSchema's and
-// loadDynamicProviderSchema's own real, shared tail: launch the already-
-// resolved env against binPath, fetch the real GetProviderSchema dump,
-// surface real skip-reason notes, close. workDir is only ever real for
-// [dynamic_providers.<name>]'s own live-fetch shape (the launched
-// process reads .ubx/config from its own cwd there) -- empty for
-// a stack's provider's own pinned-only shape, which never touches a
-// workDir at all (UBX_SNAPSHOT_PATH is self-sufficient), so Launch is
-// left to inherit the caller's own cwd rather than pointing it at a
-// real, empty temp directory for no reason.
-func launchAndFetchSchema(ctx context.Context, binPath, name, workDir string, env []string, secrets *stackSecrets, started *startedProviders) (*provider.Schemas, error) {
-	opts := []provider.Option{
-		provider.WithEnv(env...),
-		provider.WithHandshakeTimeout(dynamicProviderHandshakeTimeout),
-	}
-	if workDir != "" {
-		opts = append(opts, provider.WithDir(workDir))
-	}
-	client, err := provider.Launch(ctx, binPath, secrets, opts...)
+// launchAndFetchSchema is dynamicProviderSchema's and loadDynamicProviderSchema's
+// shared tail: start the provider name with launch, fetch its schema, say what it
+// has skipped, and close it, unless started keeps it.
+func launchAndFetchSchema(ctx context.Context, name string, launch func() (*provider.Client, error), started *startedProviders) (*provider.Schemas, error) {
+	client, err := launch()
 	if err != nil {
 		return nil, fmt.Errorf("launch ubx-provider-dynamic for %q: %w", name, err)
 	}
@@ -707,8 +740,13 @@ func loadDynamicProviderSchema(ctx context.Context, name string, params map[stri
 	if err != nil {
 		return nil, err
 	}
-	return kept.get(ctx, snapshot.schemaKey, snapshot.makeDigest, "", func(ctx context.Context) (*provider.Schemas, string, error) {
-		pinned, err := snapshot.withBinary(ctx)
+	return snapshot.schema(ctx, secrets, kept, started)
+}
+
+// schema is what s says that its provider offers.
+func (s *pinnedSnapshot) schema(ctx context.Context, secrets *stackSecrets, kept *schemaCache, started *startedProviders) (*provider.Schemas, error) {
+	return kept.get(ctx, s.schemaKey, s.makeDigest, "", func(ctx context.Context) (*provider.Schemas, string, error) {
+		pinned, err := s.withBinary(ctx)
 		if err != nil {
 			return nil, "", err
 		}
@@ -716,7 +754,7 @@ func loadDynamicProviderSchema(ctx context.Context, name string, params map[stri
 		if err != nil {
 			return nil, "", err
 		}
-		schemas, err := launchAndFetchSchema(ctx, pinned.binPath, name, "", pinned.env, secrets, started)
+		schemas, err := launchAndFetchSchema(ctx, s.name, func() (*provider.Client, error) { return pinned.launch(ctx, secrets) }, started)
 		return schemas, program, err
 	})
 }
@@ -752,7 +790,7 @@ func dynamicProviderSignals(ctx context.Context, binPath, name string, params ma
 	}
 
 	var out map[string]map[string]*fieldSignal
-	if err := provider.Dump(ctx, binPath, secrets, "--dump-signals", &out, provider.WithDir(workDir), provider.WithEnv(env...)); err != nil {
+	if err := provider.Dump(ctx, binPath, secrets, "--dump-signals", &out, provider.WithOnly(), provider.WithDir(workDir), provider.WithEnv(env...)); err != nil {
 		return nil, fmt.Errorf("dump signals for dynamic provider %q: %w", name, err)
 	}
 	return out, nil
@@ -791,7 +829,7 @@ func dynamicProviderNamespaces(ctx context.Context, binPath, name string, params
 	}
 
 	var out map[string]string
-	if err := provider.Dump(ctx, binPath, secrets, "--dump-namespaces", &out, provider.WithDir(workDir), provider.WithEnv(env...)); err != nil {
+	if err := provider.Dump(ctx, binPath, secrets, "--dump-namespaces", &out, provider.WithOnly(), provider.WithDir(workDir), provider.WithEnv(env...)); err != nil {
 		return nil, fmt.Errorf("dump namespaces for dynamic provider %q: %w", name, err)
 	}
 	return out, nil
@@ -854,10 +892,7 @@ func newDynamicProviderLaunchFunc(salt []byte, secrets *stackSecrets, dynamic ma
 			return nil, nil, fmt.Errorf("provider %q: %w", key, err)
 		}
 
-		client, err := provider.Launch(ctx, pinned.binPath, secrets,
-			provider.WithEnv(pinned.env...),
-			provider.WithHandshakeTimeout(dynamicProviderHandshakeTimeout),
-		)
+		client, err := pinned.launch(ctx, secrets)
 		if err != nil {
 			return nil, nil, fmt.Errorf("launch ubx-provider-dynamic for %q: %w", key, err)
 		}

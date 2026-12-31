@@ -74,7 +74,7 @@ func askWhyNotOffered(ctx context.Context, name string, params map[string]any, s
 		if err != nil {
 			return "", err
 		}
-		client, err := provider.Launch(ctx, pinned.binPath, secrets, provider.WithEnv(pinned.env...), provider.WithHandshakeTimeout(dynamicProviderHandshakeTimeout))
+		client, err := pinned.launch(ctx, secrets)
 		if err != nil {
 			return "", err
 		}

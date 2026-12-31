@@ -346,9 +346,9 @@ func (s *stackSecrets) read(ctx context.Context, names []string) error {
 	return nil
 }
 
-// all has the value of every secret that the stack declares. A provider
-// inherits ubx's environment, so it can say any of them, and not only those
-// that it is sent. They are read once, when a provider has said something.
+// all has the value of every secret that the stack declares. A provider can say
+// any of them, and not only those that it is sent: it gets none from ubx's
+// environment, but it can have been sent one before, or find it on the machine. They are read once, when a provider has said something.
 func (s *stackSecrets) all(ctx context.Context) (*provider.Secrets, error) {
 	s.once.Do(func() {
 		// ctx can be over already, which may be what an error is about.

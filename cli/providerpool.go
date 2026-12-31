@@ -33,6 +33,7 @@ type providerPool struct {
 	versions      map[string]string          // Config.ThirdpartyProviders
 	dynamic       map[string]map[string]any  // Config.Providers
 	configs       map[string]json.RawMessage // by source, Config.ProviderConfigs
+	settings      map[string]map[string]any  // the same, as the stack has it
 	launch        launchFunc                 // real provider.Acquire/Launch in production, swappable in tests
 	dynamicLaunch launchFunc                 // real ubx-provider-dynamic launch, swappable in tests
 	launched      map[string]executor.Applier
@@ -77,6 +78,7 @@ func newProviderPool(salt []byte, secrets *stackSecrets, stack *Config, kept *sc
 		versions:      stack.ThirdpartyProviders,
 		dynamic:       stack.Providers,
 		configs:       resolvedConfigs,
+		settings:      stack.ProviderConfigs,
 		launch:        newRealLaunchFunc(salt, secrets, kept),
 		dynamicLaunch: newDynamicLaunch(salt, secrets, stack.Providers, kept),
 		launched:      map[string]executor.Applier{},
@@ -148,7 +150,7 @@ func (p *providerPool) Get(ctx context.Context, source, version string) (executo
 
 // tables is the settings that p was made from, as far as they name providers.
 func (p *providerPool) tables() *Config {
-	return &Config{ThirdpartyProviders: p.versions, Providers: p.dynamic}
+	return &Config{ThirdpartyProviders: p.versions, Providers: p.dynamic, ProviderConfigs: p.settings}
 }
 
 // Providers is what the stack declares, for core.Ledger.VerifyPlan.
@@ -157,23 +159,26 @@ func (p *providerPool) Providers() core.StackProviders { return declaredProvider
 // declaredNow is the provider that cfg has under the name that the ledger has for
 // it. One from a registry is found even if one of ubx's own replaces it for new
 // plans.
-func declaredNow(cfg *Config, name string) (core.ProviderRef, bool) {
+func declaredNow(cfg *Config, name string) (core.StackProvider, bool) {
+	at := core.StackProvider{Source: name, Config: cfg.ProviderConfigs[name]}
 	if params, ok := cfg.Providers[name]; ok {
-		return ownProvider(name, params), true
+		at.Schema, at.Version = pinnedSchema(params)
+		return at, true
 	}
 	version, ok := cfg.ThirdpartyProviders[name]
-	return core.ProviderRef{Source: name, Version: version}, ok
+	at.Version = version
+	return at, ok
 }
 
-// ownProvider is one of ubx's own providers as the ledger records it. An entry
-// that is not pinned says nothing here, and cannot be started either
+// pinnedSchema is what the ledger records of one of ubx's own providers beside its
+// name. An entry that is not pinned says nothing here, and cannot be started either
 // (acquirePinnedSchemaAndBinary).
-func ownProvider(key string, params map[string]any) core.ProviderRef {
+func pinnedSchema(params map[string]any) (schema, version string) {
 	source, version, _, err := pinnedSchemaFields(params)
 	if err != nil {
-		return core.ProviderRef{Source: key}
+		return "", ""
 	}
-	return core.ProviderRef{Source: key, Version: version, Schema: strings.TrimPrefix(source, "github.com/")}
+	return strings.TrimPrefix(source, "github.com/"), version
 }
 
 // Close closes every provider client this pool actually launched (never

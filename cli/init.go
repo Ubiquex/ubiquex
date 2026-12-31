@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -43,14 +44,16 @@ func newInitCmd() *cobra.Command {
 has. They are recorded in the stack's ledger once you approve them, and everything ubx does with the
 stack goes by them from then on. The ledger is a directory, or in a remote store, and it can be empty.
 
-A provider without a version gets the newest one that there is. Nothing is downloaded or started for a
-provider before the settings are approved.
+A provider without a version gets the newest one that there is. For one of ubx's own its schema is
+downloaded, and the settings are checked against that. Nothing of anybody else's is downloaded or
+started before the settings are approved. --region is the only setting that this can say. If a provider
+needs another one, begin the stack with an agent, through the plan tool of "ubx mcp".
 
 In a terminal this shows the settings and asks for a "yes". Without one it approves nothing: it writes
 the proposal for "ubx accept", and says where.
 
 Settings that a stack has already are changed with an agent, through the plan tool of "ubx mcp".`,
-		Example: `  ubx init --name payments --provider ubiquex/aws
+		Example: `  ubx init --name payments --provider ubiquex/aws --region eu-central-1
   ubx init --name payments --provider hashicorp/aws@6.60.0 --region eu-west-1
   ubx init --ledger s3://acme-ledger/prod/payments/ --name payments --provider ubiquex/aws`,
 		Args: cobra.NoArgs,
@@ -81,7 +84,7 @@ Settings that a stack has already are changed with an agent, through the plan to
 	cmd.Flags().StringVar(&name, "name", "", "what the stack is called. It keeps this name for good (required)")
 	cmd.Flags().StringArrayVar(&providers, "provider", nil, "a provider that the stack has, as <source> or <source>@<version> (repeatable, required). "+
 		"ubiquex/<name> is one of ubx's own, such as ubiquex/aws, and any other is one of Terraform's, such as hashicorp/aws")
-	cmd.Flags().StringVar(&region, "region", "", "the region for the provider of Terraform's that --provider names. ubx's own take none, because the version of their schema fixes it")
+	cmd.Flags().StringVar(&region, "region", "", "the region that the providers work in: each of ubx's own that has a setting region, and the one of Terraform's, if --provider names one")
 	cmd.Flags().StringVar(&out, "out", "", "without a terminal, write the proposal here too (required then for a ledger in a remote store, which has no directory for plans)")
 	cmd.Flags().BoolVar(&resetLedger, "reset-ledger", false, "do nothing but the documented reset of a broken ledger in a directory: clears its ledger head and stale plan drafts, preserves the salt. Refuses without --force if the ledger still looks healthy")
 	cmd.Flags().BoolVar(&force, "force", false, "with --reset-ledger, reset even a ledger that looks healthy")
@@ -140,7 +143,8 @@ func proposeFirstSettings(cmd *cobra.Command, at ledgerPlace, name string, sourc
 		return errors.New("this is not a terminal, so nobody can approve the settings here, and a ledger in a remote store has no directory for plans. Say with --out <file> where the proposal goes")
 	}
 
-	p, notes, err := planSettings(ctx, ledger, name, askVersionsFor, settings, "The first settings of "+name+".")
+	p, notes, err := planSettings(ctx, ledger, name, askVersionsFor, settings, "The first settings of "+name+".",
+		&ownSettings{secrets: newStackSecrets(&Config{Stack: name}, envSecrets{}), region: region, taken: slices.ContainsFunc(sources, ofTerraform)})
 	if err != nil {
 		return err
 	}
@@ -204,8 +208,14 @@ func leaveForAccept(cmd *cobra.Command, at ledgerPlace, p *core.Proposal, hash, 
 	return nil
 }
 
+// ofTerraform reports whether the --provider given is one of Terraform's.
+func ofTerraform(given string) bool {
+	return strings.Contains(strings.TrimPrefix(given, ownPublisher+"/"), "/")
+}
+
 // settingsFromFlags is what the plan tool takes as settings, from the flags
-// --provider and --region.
+// --provider and --region. Which of ubx's own have a region, only their schemas
+// say (ownSettings).
 func settingsFromFlags(sources []string, region string) (map[string]any, error) {
 	if len(sources) == 0 {
 		return nil, errors.New("--provider is required, for example --provider ubiquex/aws. The settings of a stack say which providers it has")
@@ -226,19 +236,19 @@ func settingsFromFlags(sources []string, region string) (map[string]any, error) 
 		if pinned {
 			p["version"] = version
 		}
-		if strings.Contains(name, "/") {
+		if ofTerraform(source) {
 			terraforms = append(terraforms, p)
 		}
 		providers[name] = p
 	}
-	switch {
-	case region == "":
-	case len(terraforms) == 0:
-		return nil, errors.New("--region is for a provider of Terraform's, and --provider names none. The region of ubx's own is fixed by the version of their schema")
-	case len(terraforms) > 1:
-		return nil, errors.New("--region is for one provider, and --provider names several of Terraform's. Have an agent plan the settings, with a config for each: `ubx mcp`")
-	default:
-		terraforms[0]["config"] = map[string]any{"region": region}
+	if region != "" {
+		switch len(terraforms) {
+		case 0:
+		case 1:
+			terraforms[0]["config"] = map[string]any{"region": region}
+		default:
+			return nil, errors.New("--region is for one provider of Terraform's, and --provider names several. Have an agent plan the settings, with a config for each: `ubx mcp`")
+		}
 	}
 	return map[string]any{"providers": providers}, nil
 }

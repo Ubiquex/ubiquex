@@ -401,6 +401,9 @@ type Delta struct {
 type Resolution struct {
 	ResolvedAt string            `json:"resolved_at"`
 	Inputs     []ResolutionInput `json:"inputs,omitempty"`
+	// Providers are those that a change goes through, with their settings
+	// (Proposal.where).
+	Providers []StackProvider `json:"providers,omitempty"`
 }
 
 // ResolutionInput is one entry of Resolution.Inputs. Resource is expected

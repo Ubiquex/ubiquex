@@ -21,7 +21,8 @@ type Config struct {
 
 	// Providers are ubx's own, by their names, each with its source and its
 	// version. ThirdpartyProviders has the version of each from a Terraform
-	// registry, by its source, and ProviderConfigs how that one is set up.
+	// registry, by its source. ProviderConfigs has how each of both is set up, by
+	// the name that the ledger has for it.
 	Providers           map[string]map[string]any
 	ThirdpartyProviders map[string]string
 	ProviderConfigs     map[string]map[string]any
@@ -61,12 +62,12 @@ func settingsConfig(stack string, s *core.StackSettings) *Config {
 	}
 	for _, p := range s.Providers {
 		if p.Kind == core.ProviderUbx {
-			cfg.Providers[p.Name] = map[string]any{"source": p.Source, "version": p.Version}
-			continue
+			cfg.Providers[p.Name] = ownParams(p)
+		} else {
+			cfg.ThirdpartyProviders[p.Source] = p.Version
 		}
-		cfg.ThirdpartyProviders[p.Source] = p.Version
 		if len(p.Config) > 0 {
-			cfg.ProviderConfigs[p.Source] = p.Config
+			cfg.ProviderConfigs[p.RecordedName()] = p.Config
 		}
 	}
 	if s.K8sAudit != nil {
@@ -108,7 +109,7 @@ type noSettingsError struct {
 
 func (e *noSettingsError) Error() string {
 	at := e.at.arg()
-	return fmt.Sprintf("the ledger at %s has nothing in it. It begins with the settings of the stack, which say which providers it has, and nothing is downloaded or started before they are approved. "+
+	return fmt.Sprintf("the ledger at %s has nothing in it. It begins with the settings of the stack, which say which providers it has, and no provider does anything before they are approved. "+
 		"To propose them, run `ubx init --ledger %s --name %s --provider <source>`, for example with ubiquex/aws, or connect an AI agent to `ubx mcp --serve %s` and have it plan them", e.at, at, cmp.Or(e.stack, "<name>"), at)
 }
 

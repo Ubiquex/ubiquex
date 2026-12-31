@@ -11,7 +11,7 @@ import (
 //
 // A nil StackProviders is that nothing is known, and declares
 // everything.
-type StackProviders map[string]ProviderRef
+type StackProviders map[string]StackProvider
 
 // Declares reports whether the stack has the provider that the ledger calls
 // name.
@@ -41,12 +41,12 @@ func (s StackProviders) Check(planned *ProviderRef) error {
 		return fmt.Errorf("%w. Plan the change and have that approved", ErrNoProviderNamed)
 	}
 	now, ok := s[planned.Source]
-	if !ok || now == *planned {
+	if !ok || now.Ref() == *planned {
 		return nil
 	}
 	return fmt.Errorf("%w: provider %q is pinned to %s now, and was pinned to %s then. "+
 		"Plan the change again and have that approved, or pin %s again",
-		ErrOtherProviderVersion, planned.Source, now.pinned(), planned.pinned(), planned.pinned())
+		ErrOtherProviderVersion, planned.Source, now.Ref().pinned(), planned.pinned(), planned.pinned())
 }
 
 // pinned is the version, after the source of the schema if there is one.

@@ -18,11 +18,12 @@ import (
 
 // The kind of the plan tool that changes what a stack is (UBI-383). The agent
 // says what should change, and the proposal has the complete settings before and
-// after. Which versions there are is looked up. Nothing is downloaded or started
-// for a provider before a person has approved it.
+// after. Which versions there are is looked up. No program of anybody else's is
+// downloaded or started before a person has approved it. The settings of ubx's own are
+// checked against their schema (ownSettings).
 
 // settingsInputShape is the member settings in the words a refusal shows it.
-const settingsInputShape = `{"providers": {"<publisher>/<name>": {"version": "1.2.3", "config": {...}}, "<name of one of ubx's own>": {"version": "1.2.3"}, "<one to take away>": null}, ` +
+const settingsInputShape = `{"providers": {"<publisher>/<name>": {"version": "1.2.3", "config": {...}}, "<name of one of ubx's own>": {"version": "1.2.3", "config": {...}}, "<one to take away>": null}, ` +
 	`"secrets": {"add": ["<name>"], "remove": ["<name>"]}, "known_dependents": {"add": ["<ledger>"], "remove": ["<ledger>"]}, "k8s_audit": {"cluster": "...", "region": "...", "log_group": "..."}}`
 
 type planSettingsInput struct {
@@ -56,8 +57,9 @@ func decodeSettings(raw []byte, v any) error {
 
 // planSettings works out the settings that raw makes of those the stack has now.
 // If others are approved meanwhile, checkMadeWith refuses what comes of it.
-// within is how long the versions may take to look up.
-func planSettings(ctx context.Context, l *core.Ledger, stack string, within time.Duration, raw map[string]any, summary string) (*core.Proposal, []lookedUp, error) {
+// within is how long the versions may take to look up. own checks the settings of
+// each of ubx's own providers that raw names.
+func planSettings(ctx context.Context, l *core.Ledger, stack string, within time.Duration, raw map[string]any, summary string, own *ownSettings) (*core.Proposal, []lookedUp, error) {
 	in, err := settingsFromTool(raw)
 	if err != nil {
 		return nil, nil, err
@@ -70,7 +72,7 @@ func planSettings(ctx context.Context, l *core.Ledger, stack string, within time
 	if from != nil {
 		before = from.Settings.After
 	}
-	after, ask, err := in.applyTo(before)
+	after, ask, named, err := in.applyTo(before)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -84,14 +86,19 @@ func planSettings(ctx context.Context, l *core.Ledger, stack string, within time
 		after.Providers[a.i].Version = "0.0.0"
 	}
 	p, err := l.ProposeSettings(stack, after, summary)
-	if errors.Is(err, core.ErrSettingsUnchanged) {
+	switch {
+	case errors.Is(err, core.ErrSettingsUnchanged) && len(named) == 0:
 		return nil, nil, unchanged
-	}
-	if err != nil || len(ask) == 0 {
+	case errors.Is(err, core.ErrSettingsUnchanged):
+		// What one of ubx's own declares is read below, and can be something new.
+	case err != nil || len(ask)+len(named) == 0:
 		return p, nil, err
 	}
 	notes, err := chooseVersions(ctx, after.Providers, ask, within)
 	if err != nil {
+		return nil, nil, err
+	}
+	if err := own.check(ctx, after.Providers, named); err != nil {
 		return nil, nil, err
 	}
 	p, err = l.ProposeSettings(stack, after, summary)
@@ -121,31 +128,31 @@ type askedVersion struct {
 }
 
 // applyTo is before with what in changes, and the providers whose version has to
-// be looked up: those that are new or get another one. What in does not name
-// stays.
-func (in *planSettingsInput) applyTo(before core.StackSettings) (after core.StackSettings, ask []askedVersion, err error) {
+// be looked up: those that are new or get another one. named are those of ubx's own
+// that in says something about, by their place. What in does not name stays.
+func (in *planSettingsInput) applyTo(before core.StackSettings) (after core.StackSettings, ask []askedVersion, named []int, err error) {
 	providers := map[string]core.SettingsProvider{}
 	for _, p := range before.Providers {
 		providers[p.RecordedName()] = p
 	}
-	wanted, named := map[string]string{}, map[string]string{}
-	for _, given := range slices.Sorted(maps.Keys(in.Providers)) {
-		name := recordedNameOf(given, providers)
-		if other, twice := named[name]; twice {
-			return after, nil, fmt.Errorf("settings.providers has %s twice, as %q and %q", name, other, given)
+	wanted, given := map[string]string{}, map[string]string{}
+	for _, called := range slices.Sorted(maps.Keys(in.Providers)) {
+		name := recordedNameOf(called, providers)
+		if other, twice := given[name]; twice {
+			return after, nil, nil, fmt.Errorf("settings.providers has %s twice, as %q and %q", name, other, called)
 		}
-		named[name] = given
+		given[name] = called
 		was, there := providers[name]
-		if string(in.Providers[given]) == "null" {
+		if string(in.Providers[called]) == "null" {
 			if !there {
-				return after, nil, fmt.Errorf("settings.providers takes %q away, and the stack does not have it. It has %s", given, listed(slices.Sorted(maps.Keys(providers))))
+				return after, nil, nil, fmt.Errorf("settings.providers takes %q away, and the stack does not have it. It has %s", called, listed(slices.Sorted(maps.Keys(providers))))
 			}
 			delete(providers, name)
 			continue
 		}
-		p, want, err := changedProvider(name, was, there, in.Providers[given])
+		p, want, err := changedProvider(name, was, there, in.Providers[called])
 		if err != nil {
-			return after, nil, err
+			return after, nil, nil, err
 		}
 		if !there || p.Source != was.Source || want != "" && want != was.Version {
 			wanted[name] = want
@@ -157,12 +164,15 @@ func (in *planSettingsInput) applyTo(before core.StackSettings) (after core.Stac
 		if want, ok := wanted[name]; ok {
 			ask = append(ask, askedVersion{i, want})
 		}
+		if _, said := given[name]; said && providers[name].Kind == core.ProviderUbx {
+			named = append(named, i)
+		}
 	}
 	if after.Secrets, err = in.Secrets.applyTo("secrets", before.Secrets); err != nil {
-		return after, nil, err
+		return after, nil, nil, err
 	}
 	if after.KnownDependents, err = in.KnownDependents.applyTo("known_dependents", before.KnownDependents); err != nil {
-		return after, nil, err
+		return after, nil, nil, err
 	}
 	after.K8sAudit = before.K8sAudit
 	switch raw := string(in.K8sAudit); raw {
@@ -175,11 +185,11 @@ func (in *planSettingsInput) applyTo(before core.StackSettings) (after core.Stac
 			audit = *before.K8sAudit
 		}
 		if err := decodeSettings(in.K8sAudit, &audit); err != nil {
-			return after, nil, fmt.Errorf("settings.k8s_audit: %w. It takes {\"cluster\": \"...\", \"region\": \"...\", \"log_group\": \"...\"}, or null to take it away", err)
+			return after, nil, nil, fmt.Errorf("settings.k8s_audit: %w. It takes {\"cluster\": \"...\", \"region\": \"...\", \"log_group\": \"...\"}, or null to take it away", err)
 		}
 		after.K8sAudit = &audit
 	}
-	return after, ask, nil
+	return after, ask, named, nil
 }
 
 // recordedNameOf is what the settings call the provider that an agent calls
@@ -326,7 +336,7 @@ func chooseVersion(ctx context.Context, p core.SettingsProvider, want string) (v
 			}
 			return "", lookedUp{}, fmt.Errorf("there is no provider %s of ubx's own: %s has no schema for it%s", name, at, hint)
 		} else if err != nil {
-			return unasked(name, at, want, versions, err)
+			return unasked(name, at, want, true, versions, err)
 		}
 	} else {
 		src, err := provider.ParseSource(p.Source)
@@ -336,7 +346,7 @@ func chooseVersion(ctx context.Context, p core.SettingsProvider, want string) (v
 		if versions, err = provider.Versions(ctx, src, askForVersionsAt()...); errors.Is(err, provider.ErrNotPublished) && len(versions) == 0 {
 			return "", lookedUp{}, fmt.Errorf("there is no provider %s at %s, where ubx downloads Terraform's. Look at how its publisher and its name are written", name, at)
 		} else if err != nil && !errors.Is(err, provider.ErrNotPublished) {
-			return unasked(name, at, want, versions, err)
+			return unasked(name, at, want, false, versions, err)
 		}
 	}
 	return pickVersion(name, at, want, versions)
@@ -366,7 +376,7 @@ func newestOf(versions []string) []string {
 
 // unasked is chooseVersion if at could not be asked. mirrored are the versions
 // that are on this machine.
-func unasked(name, at, want string, mirrored []string, why error) (version string, note lookedUp, err error) {
+func unasked(name, at, want string, own bool, mirrored []string, why error) (version string, note lookedUp, err error) {
 	if errors.Is(why, context.DeadlineExceeded) {
 		why = errors.New("it did not answer in time")
 	}
@@ -380,6 +390,9 @@ func unasked(name, at, want string, mirrored []string, why error) (version strin
 		return "", lookedUp{}, fmt.Errorf("%s could not be asked which versions there are of %s (%w). Give an exact version: then the plan is made without asking", at, name, why)
 	case !core.ExactVersion(want):
 		return "", lookedUp{}, fmt.Errorf("%q is not an exact version of %s, such as 1.2.3, and %s could not be asked which ones there are (%w)", want, name, at, why)
+	}
+	if own {
+		return want, lookedUp{}, nil // its schema is read next
 	}
 	return want, lookedUp{fmt.Sprintf("nobody checked that %s has a version %s, because %s could not be asked (%v). If there is none, nothing that needs this provider works until the settings are changed again.", name, want, at, why), true}, nil
 }
@@ -400,7 +413,7 @@ func (st *servedStack) settingsNext(p *core.Proposal, stopped []core.UnappliedCh
 		for _, u := range stopped {
 			each = append(each, fmt.Sprintf("proposal %s is to %s %s", u.ProposalID, u.Op, u.Address))
 		}
-		next += "Tell the human before they approve: these approved changes have not been applied yet, and apply refuses them once these settings are approved, because the stack then has another version of their provider or does not have it: " +
+		next += "Tell the human before they approve: these approved changes have not been applied yet, and apply refuses them once these settings are approved, because the stack then has another version of their provider, other settings for it, or does not have it: " +
 			shortList(each, "; ", "history has") + ". Apply them first, or plan them again afterwards. "
 	}
 	return next

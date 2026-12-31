@@ -158,7 +158,7 @@ func TestVerifyPlan_ProviderSource(t *testing.T) {
 	only := func(sources ...string) StackProviders {
 		stack := StackProviders{}
 		for _, s := range sources {
-			stack[s] = ProviderRef{Source: s, Version: "1"}
+			stack[s] = StackProvider{Source: s, Version: "1"}
 		}
 		return stack
 	}

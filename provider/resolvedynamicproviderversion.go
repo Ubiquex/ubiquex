@@ -41,6 +41,8 @@ type snapshotManifestFields struct {
 	// 1.0.10 to 1.0.0 while logging a "published before UBI-194" line
 	// that is not true of them.
 	LegacyMinBinaryVersion string `json:"min_binary_version"`
+
+	Needs json.RawMessage `json:"needs"` // see ReadSnapshotNeeds
 }
 
 // generatedByBinaryVersion prefers the current name and falls back to
@@ -51,6 +53,14 @@ func (m snapshotManifestFields) generatedByBinaryVersion() string {
 		return m.GeneratedByBinaryVersion
 	}
 	return m.LegacyMinBinaryVersion
+}
+
+// ReadSnapshotNeeds is the object needs of the manifest of the snapshot in
+// schemaDir, which is what its provider declares (UBI-402). It is as it was
+// published, and nothing has checked it. Nil is that it declares nothing.
+func ReadSnapshotNeeds(schemaDir string) (json.RawMessage, error) {
+	m, err := readSnapshotManifest(schemaDir)
+	return m.Needs, err
 }
 
 func readSnapshotManifest(schemaDir string) (snapshotManifestFields, error) {

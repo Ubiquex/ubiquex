@@ -57,7 +57,7 @@ func newPinnedStack(t *testing.T, kind string) *pinnedStack {
 	for _, source := range []string{"ubiquex", "acme"} {
 		for _, version := range []string{"1.4.0", "1.5.0"} {
 			at := filepath.Join(source, "vault", version)
-			put(filepath.Join(schemas, at, "manifest.json"), `{"provider":"vault","version":"`+version+`","schema_format":3,"generated_by_binary_version":"`+pinnedProgram+`"}`)
+			put(filepath.Join(schemas, at, "manifest.json"), fakeManifest("vault", version, pinnedProgram))
 			put(filepath.Join(providers, at, platform, "provider"), program(at))
 		}
 	}
@@ -80,7 +80,7 @@ func (s *pinnedStack) pin(t *testing.T, source, version string) {
 	t.Helper()
 	p := core.SettingsProvider{Kind: s.kind, Source: source + "/vault", Version: version}
 	if s.kind == core.ProviderUbx {
-		p.Name = "vault"
+		p.Name, p.Needs = "vault", fakeNeeds()
 	}
 	l := core.Open(s.root)
 	if now, err := l.Settings(); err != nil {
