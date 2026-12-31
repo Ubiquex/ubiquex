@@ -127,7 +127,7 @@ func TestCommands_WhereTheLedgerIs(t *testing.T) {
 			s.at = remoteWithLogin
 		}
 		s.approve(t, core.StackSettings{Providers: []core.SettingsProvider{
-			{Kind: core.ProviderTerraform, Source: "acme/widgets", Version: "1.4.0"}, {Kind: core.ProviderUbx, Name: "vault", Source: "ubiquex/vault", Version: "1.4.0"}}})
+			{Kind: core.ProviderTerraform, Source: "acme/widgets", Version: "1.4.0"}, {Kind: core.ProviderUbx, Name: "vault", Source: "ubiquex/vault", Version: "1.4.0", Needs: fakeNeeds()}}})
 		s.applied(t, vaultAs("b", "create", obj{"note": "one"}))
 		setInAPI(t, "note", "by hand")
 		if !remote {

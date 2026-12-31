@@ -267,3 +267,194 @@ func TestOwnSettings_WrittenOutInTheLedger(t *testing.T) {
 		t.Error(msg)
 	}
 }
+
+var vaultNeeds = obj{"environment": []string{"VAULT_TOKEN", "AWS_PROFILE", "NOT_SET_HERE"}, "talks_to": []string{"*.vault.example"}, "stays": []string{"account_id"}}
+
+// hostile is a machine with logins of others beside those that the vault provider
+// declares, and with secrets of the stack.
+func hostile(t *testing.T) {
+	for name, value := range map[string]string{
+		"VAULT_TOKEN": "declared-1", "AWS_PROFILE": "declared-2",
+		"AWS_SECRET_ACCESS_KEY": "not-declared", "GITHUB_TOKEN": "not-declared", "UBX_LEDGER": "", "VAULT_TOKEN_2": "not-declared",
+		"UBX_SECRET_LOGIN": ownToken, "ubx_secret_low": ownToken,
+		"LC_ALL": "C", "XDG_CACHE_HOME": t.TempDir(), "no_proxy": "example.com", "SSL_CERT_FILE": "/made/up",
+	} {
+		t.Setenv(name, value)
+	}
+}
+
+// getsOnly checks the environments of starts: what every program needs, what ubx says
+// itself, and declared, which are all there.
+func getsOnly(t *testing.T, how string, starts []map[string]string, declared ...string) {
+	t.Helper()
+	if len(starts) == 0 {
+		t.Errorf("%s started nothing, so this shows nothing", how)
+	}
+	always := []string{"PATH", "HOME", "LC_ALL", "XDG_CACHE_HOME", "no_proxy", "SSL_CERT_FILE", "UBX_SNAPSHOT_PATH", "UBX_DYNAMIC_PROVIDER_NAME"}
+	may := append([]string{"USER", "TMPDIR", "LANG", "LANGUAGE", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy", "SSL_CERT_DIR",
+		"TF_PLUGIN_MAGIC_COOKIE", "PLUGIN_PROTOCOL_VERSIONS", "PLUGIN_MIN_PORT", "PLUGIN_MAX_PORT", "PLUGIN_CLIENT_CERT", "PLUGIN_MULTIPLEX_GRPC"}, always...)
+	for _, env := range starts {
+		for name := range env {
+			if !slices.Contains(may, name) && !slices.Contains(declared, name) && !strings.HasPrefix(name, "LC_") && !strings.HasPrefix(name, "XDG_") {
+				t.Errorf("%s: it has %s, which it doesn't declare", how, name)
+			}
+		}
+		for _, name := range append(always, declared...) {
+			if _, ok := env[name]; !ok {
+				t.Errorf("%s: it does not have %s", how, name)
+			}
+		}
+	}
+}
+
+// TestOwnEnvironment: each way that ubx starts one of its own providers gives it the
+// variables that it declares and no other, once that is approved. Before, and
+// without needs, it gets what every program does.
+func TestOwnEnvironment(t *testing.T) {
+	for name, c := range map[string]struct {
+		manifest obj
+		declared []string
+	}{
+		"with needs":    {obj{"needs": vaultNeeds}, []string{"VAULT_TOKEN", "AWS_PROFILE"}},
+		"without needs": {nil, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			v := newOwnVault(t)
+			hostile(t)
+			v.publishes(t, "ubiquex", "1.4.0", c.manifest, nil)
+			is := func(how string) {
+				t.Helper()
+				getsOnly(t, how, v.starts(t), c.declared...)
+			}
+			config := obj{"region": "a", "token": obj{"$secret": obj{"name": "login"}}}
+			p := v.planSettings(t, obj{"providers": obj{"vault": obj{"version": "1.4.0", "config": config}}, "secrets": obj{"add": []string{"login"}}})
+			getsOnly(t, "the plan of the settings", v.starts(t))
+			v.approveAll(t, p)
+
+			fresh := func() *changeHarness { return newChangeHarnessFor(t, v.root, vaultAddr) } // which has no schema yet
+			callTool(t, fresh().session, "schema", obj{"stack": "payments", "type": "fake_vault"})
+			is("schema")
+			callTool(t, fresh().session, "schema", obj{"stack": "payments", "type": "fake_gone"})
+			is("why a type is not there")
+			h := fresh()
+			hash := h.planApproved(t, change("one", vaultAs("b", "create", obj{"note": "one"})))
+			is("plan")
+			h.apply(t, hash)
+			is("apply")
+			h.scan(t, obj{})
+			is("scan")
+			setInAPI(t, "note", "by hand")
+			undo := h.reconcile(t, core.ReconcileUndo)
+			is("reconcile")
+			h.approveAll(t, undo)
+			h.apply(t, undo.ProposalHash)
+			is("the apply of an undo")
+			hash = h.planApproved(t, obj{"intent": obj{"summary": "gone"}, "destroys": []string{"payments.fake_vault.b"}})
+			v.starts(t)
+			out, err := runUbx(t, nil, "ship", hash, "--yes", "--ledger", v.root)
+			if err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			is("ubx ship of a destroy")
+			h.applied(t, vaultAs("d", "create", obj{}))
+			v.starts(t)
+			for _, args := range [][]string{{"scan"}, {"plan", intentOf(t, "payments", vaultAs("c", "create", obj{}))}, {"resolve", intentOf(t, "payments", vaultAs("c", "create", obj{}))}} {
+				if out, err := runUbx(t, nil, append(args, "--ledger", v.root)...); err != nil {
+					t.Fatalf("%v: %v\n%s", args, err, out)
+				}
+				is("ubx " + args[0])
+			}
+		})
+	}
+}
+
+// TestOwnEnvironment_OfAGenerator: ubx sdk gen has no settings that anybody approved,
+// so ubx's own gets none that it declares, with a snapshot or without.
+func TestOwnEnvironment_OfAGenerator(t *testing.T) {
+	v := newOwnVault(t)
+	hostile(t)
+	v.publishes(t, "ubiquex", "1.4.0", obj{"needs": vaultNeeds}, nil)
+	t.Setenv("FAKEPROVIDER_ENVIRONMENT", v.started)
+	t.Setenv("FAKEPROVIDER_MODE", "vault-v6")
+	t.Setenv(fetchCacheVariable, t.TempDir())
+	program := filepath.Join(t.TempDir(), "ubx-provider-dynamic")
+	// started is what the program itself can't write down, being told nothing.
+	writeFile(t, program, "#!/bin/sh\nenv | sed 's/=.*//' >> '"+v.started+".names'\n"+strings.TrimPrefix(string(must(os.ReadFile(fakeProgram(t)))), "#!/bin/sh\n"))
+	if err := os.Chmod(program, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, declares := range map[string]string{
+		"live":   "[dynamic_providers.one]\nschema_source = \"openapi\"\n",
+		"pinned": "[dynamic_providers.vault]\nsource = \"ubiquex/vault\"\nversion = \"1.4.0\"\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeConfig(t, dir, declares)
+			t.Chdir(dir)
+			if out, err := runUbx(t, nil, "sdk", "gen", "--lang", "go", "--out", filepath.Join(dir, "out"), "--dynamic-provider-bin", program); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			names := strings.Fields(readAndRemove(t, v.started+".names"))
+			if !slices.Contains(names, "PATH") || slices.Contains(names, fetchCacheVariable) != (name == "live") {
+				t.Errorf("%q", names)
+			}
+			for _, not := range []string{"VAULT_TOKEN", "AWS_PROFILE", "AWS_SECRET_ACCESS_KEY", "GITHUB_TOKEN", "UBX_SECRET_LOGIN", "ubx_secret_low"} {
+				if slices.Contains(names, not) {
+					t.Errorf("it has %s", not)
+				}
+			}
+		})
+	}
+}
+
+// TestOwnNeeds_NotWhatWasApproved: a snapshot that declares something else than the
+// settings have, or something that ubx doesn't know, is not started. Settings that
+// name the provider again have what it declares.
+func TestOwnNeeds_NotWhatWasApproved(t *testing.T) {
+	v := newOwnVault(t)
+	hostile(t)
+	v.settled(t, ownVaultWith(obj{"version": "1.4.0", "config": obj{"region": "a"}}))
+	v.applied(t, vaultAs("b", "create", obj{"note": "one"}))
+	v.publishes(t, "ubiquex", "1.4.0", obj{"needs": vaultNeeds}, nil)
+	v.starts(t)
+	refused := []string{"vault 1.4.0 was not started", "variables AWS_PROFILE, NOT_SET_HERE, VAULT_TOKEN", "hosts *.vault.example", "propose settings that name this provider again"}
+	saysAll(t, "plan", callToolError(t, v.session, "plan", planArgs("payments", change("two", noted("two")))), refused)
+	out, err := runUbx(t, nil, "scan", "--ledger", v.root)
+	saysAll(t, "ubx scan", out+errText(err), refused)
+	if got := v.starts(t); len(got) > 0 {
+		t.Errorf("it was started %d times", len(got))
+	}
+	v.settled(t, ownVaultWith(obj{}))
+	v.applied(t, vaultAs("b", "modify", obj{"note": "two"}))
+	getsOnly(t, "apply", v.starts(t)[1:], "VAULT_TOKEN", "AWS_PROFILE")
+
+	for name, needs := range map[string]any{
+		"another member":      obj{"commands": []string{"sh"}},
+		"no object":           []string{"PATH"},
+		"a secret of a stack": obj{"environment": []string{"UBX_SECRET_LOGIN"}},
+		"a value":             obj{"environment": []string{"A=b"}},
+		"HTML":                obj{"talks_to": []string{"<script>alert(1)</script>"}},
+		"a control character": obj{"talks_to": []string{"a.example\x1b[2J"}},
+		"a line break":        obj{"environment": []string{"A\nB"}},
+		"no host":             obj{"talks_to": []string{"https://example.com/x"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			v.publishes(t, "ubiquex", "1.5.0", obj{"needs": needs}, nil)
+			got := v.settingsRefused(t, ownVaultWith(obj{"version": "1.5.0"}))
+			saysAll(t, "plan", got, []string{"nothing was planned", "1.5.0", "needs"})
+			if strings.ContainsAny(got, "\x1b\n") {
+				t.Errorf("%q", got)
+			}
+			if len(v.starts(t)) > 0 {
+				t.Error("it was started")
+			}
+		})
+	}
+}
+
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
+}

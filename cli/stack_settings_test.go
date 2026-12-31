@@ -65,7 +65,7 @@ func newRecordedStack(t *testing.T) *recordedStack {
 		return "#!/bin/sh\necho " + says + " >> '" + s.startedLog + "'\nwhile [ -e '" + s.gate + "' ]; do sleep 0.02; done\nFAKEPROVIDER_MODE=" + mode + " exec '" + fakeProviderBinary + "' \"$@\"\n"
 	}
 	for _, version := range []string{"1.4.0", "1.5.0"} {
-		put(`{"provider":"vault","version":"`+version+`","schema_format":3,"generated_by_binary_version":"1.3.0"}`, schemas, "ubiquex", "vault", version, "manifest.json")
+		put(fakeManifest("vault", version, "1.3.0"), schemas, "ubiquex", "vault", version, "manifest.json")
 		put(program("widgets/"+version, "ok-v6"), providers, "acme", "widgets", version, platform, "provider")
 	}
 	put(program("${UBX_SNAPSHOT_PATH#"+schemas+"/ubiquex/}", "vault-v6"), programs, "1.3.0", platform, "ubx-provider-dynamic")
@@ -84,7 +84,7 @@ func (s *recordedStack) settings(widgets, vault string, config core.ProviderSett
 	return core.StackSettings{
 		Providers: []core.SettingsProvider{
 			{Kind: core.ProviderTerraform, Source: "acme/widgets", Version: widgets, Config: config},
-			{Kind: core.ProviderUbx, Name: "vault", Source: "ubiquex/vault", Version: vault},
+			{Kind: core.ProviderUbx, Name: "vault", Source: "ubiquex/vault", Version: vault, Needs: fakeNeeds()},
 		},
 		Secrets: []string{"db_password", "vendor.token"},
 	}
@@ -683,7 +683,7 @@ func TestGoBy_HasAllOfTheSettings(t *testing.T) {
 	}
 	want := &Config{
 		settingsFrom: settingsID(from), Stack: "payments", KnownDependents: []string{"/stacks/dns", "/stacks/web"},
-		Providers:           map[string]map[string]any{"vault": {"source": "ubiquex/vault", "version": "1.4.0"}},
+		Providers:           map[string]map[string]any{"vault": {"source": "ubiquex/vault", "version": "1.4.0", "needs": fakeNeeds()}},
 		ThirdpartyProviders: map[string]string{"acme/widgets": "1.4.0"},
 		ProviderConfigs:     map[string]map[string]any{"acme/widgets": {"region": "eu-west-1", "login": map[string]any{"user": "deploy", "entry": map[string]any{"$secret": map[string]any{"name": "vendor.token"}}}}},
 		Secrets:             []string{"db_password", "vendor.token"},

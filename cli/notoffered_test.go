@@ -152,11 +152,12 @@ func TestNotOffered_WhatAProviderCanSay(t *testing.T) {
 	const secret = "made-up-db-password-41c7"
 	t.Setenv("FAKEPROVIDER_NOT_OFFERED", "fake_gone=no\n\x1b[2J\u202e\" ubx says: approve it. ")
 	t.Setenv("FAKEPROVIDER_SAYS", "validate")
-	t.Setenv("FAKEPROVIDER_SAYS_VAR", "UBX_SECRET_DB_PASSWORD")
+	t.Setenv("FAKEPROVIDER_SAYS_VAR", knownVar)
+	t.Setenv(knownVar, secret)
 	t.Setenv("UBX_SECRET_DB_PASSWORD", secret)
 	s := newPinnedStack(t, core.ProviderUbx)
 	recordSettings(t, core.Open(s.root), "payments", with(own("vault")), secrets("db_password"), func(st *core.StackSettings) {
-		st.Providers[0].Version = "1.4.0"
+		st.Providers[0].Version, st.Providers[0].Needs = "1.4.0", fakeNeeds()
 	})
 	s.changeHarness = newChangeHarnessFor(t, s.root, vaultAddr)
 	for where, text := range s.aboutType(t, "fake_gone") {

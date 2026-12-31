@@ -13,6 +13,8 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -35,6 +37,8 @@ type Option func(*config)
 type config struct {
 	handshakeTimeout time.Duration
 	extraEnv         []string
+	few              bool // variables, see WithOnly
+	declared         []string
 	dir              string
 }
 
@@ -45,10 +49,40 @@ func WithHandshakeTimeout(d time.Duration) Option {
 }
 
 // WithEnv adds extra "KEY=VALUE" entries to the launched process's
-// environment, on top of the current process's environment and the plugin
-// magic cookie Launch always sets.
+// environment, on top of what it gets of the current process's (WithOnly) and
+// the plugin magic cookie Launch always sets.
 func WithEnv(vars ...string) Option {
 	return func(c *config) { c.extraEnv = append(c.extraEnv, vars...) }
+}
+
+// WithOnly gives the launched process no variable of the current environment but
+// those that every program needs (neededByAll) and declared, which it asked for.
+// It is for ubx's own programs, whose snapshot says what they read. Without it the
+// process gets the environment.
+func WithOnly(declared ...string) Option {
+	return func(c *config) { c.few, c.declared = true, declared }
+}
+
+// neededByAll are the variables that every program needs: where it finds other
+// programs and its files, the language, the proxy and the certificates.
+var neededByAll = []string{
+	"PATH", "HOME", "USER", "TMPDIR",
+	"LANG", "LANGUAGE",
+	"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "no_proxy", "all_proxy",
+	"SSL_CERT_FILE", "SSL_CERT_DIR",
+}
+
+// environment is what a process is started with, but for what Launch adds.
+func (c *config) environment() []string {
+	gets := slices.DeleteFunc(os.Environ(), func(set string) bool {
+		name, _, _ := strings.Cut(set, "=")
+		switch {
+		case !c.few, slices.Contains(neededByAll, name), strings.HasPrefix(name, "LC_"), strings.HasPrefix(name, "XDG_"):
+			return false
+		}
+		return !slices.Contains(c.declared, name)
+	})
+	return append(gets, c.extraEnv...)
 }
 
 // WithDir sets the launched process's own working directory, overriding
@@ -112,9 +146,7 @@ func launch(ctx context.Context, path string, opts ...Option) (*Client, error) {
 	if wantsOwnProcessGroup(ctx) {
 		setOwnProcessGroup(cmd)
 	}
-	cmd.Env = append(os.Environ(), magicCookieKey+"="+magicCookieValue)
-	cmd.Env = append(cmd.Env, "PLUGIN_PROTOCOL_VERSIONS="+supportedAppProtocolVersionsEnv())
-	cmd.Env = append(cmd.Env, cfg.extraEnv...)
+	cmd.Env = append(cfg.environment(), magicCookieKey+"="+magicCookieValue, "PLUGIN_PROTOCOL_VERSIONS="+supportedAppProtocolVersionsEnv())
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

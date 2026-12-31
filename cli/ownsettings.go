@@ -39,10 +39,16 @@ func (o *ownSettings) check(ctx context.Context, providers []core.SettingsProvid
 	took := o.region == "" || o.taken
 	for _, i := range named {
 		p := &providers[i]
-		schemas, err := fetchDynamicSchema(ctx, p.Name, ownParams(*p), o.secrets, o.kept, nil)
+		// Nobody has approved what it declares, so it gets none of that.
+		snapshot, err := openPinnedSnapshot(ctx, p.Name, ownParams(*p))
+		var schemas *provider.Schemas
+		if err == nil {
+			schemas, err = snapshot.schema(ctx, o.secrets, o.kept, nil)
+		}
 		if err != nil {
 			return fmt.Errorf("nothing was planned: the settings of the provider %s can't be checked, because its schema can't be read: %w", p.Name, err)
 		}
+		p.Needs = snapshot.needs
 		var block provider.Block
 		if schemas.Provider != nil {
 			block = schemas.Provider.Block
@@ -68,7 +74,37 @@ func (o *ownSettings) check(ctx context.Context, providers []core.SettingsProvid
 
 // ownParams is p as Config.Providers has it.
 func ownParams(p core.SettingsProvider) map[string]any {
-	return map[string]any{"source": p.Source, "version": p.Version}
+	params := map[string]any{"source": p.Source, "version": p.Version}
+	if p.Needs != nil {
+		params["needs"] = p.Needs
+	}
+	return params
+}
+
+// otherNeeds says in what way a snapshot that declares now is not the one that
+// approved was, or "".
+func otherNeeds(approved, now *core.ProviderNeeds) string {
+	if approved == nil {
+		approved = &core.ProviderNeeds{}
+	}
+	if now == nil {
+		now = &core.ProviderNeeds{}
+	}
+	var each []string
+	for _, list := range []struct {
+		what     string
+		was, now []string
+	}{
+		{"variables", approved.Environment, now.Environment},
+		{"hosts", approved.TalksTo, now.TalksTo},
+		{"settings that stay", approved.Stays, now.Stays},
+	} {
+		if slices.Equal(list.was, list.now) {
+			continue
+		}
+		each = append(each, fmt.Sprintf("%s %s, and approved is %s", list.what, listed(list.now), listed(list.was)))
+	}
+	return strings.Join(each, "; ")
 }
 
 // wrongSettings says what the provider p, whose settings have the schema block,

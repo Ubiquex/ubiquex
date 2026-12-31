@@ -240,7 +240,11 @@ func TestMCP_ASchemaIsReadOnce(t *testing.T) {
 			schema()
 			expect("and again", "0 started, 0 asked")
 
-			recordSettings(t, core.Open(s.root), "payments", with(core.SettingsProvider{Kind: kind, Name: map[bool]string{true: "vault"}[kind == core.ProviderUbx], Source: "ubiquex/vault", Version: "1.5.0"}))
+			other := core.SettingsProvider{Kind: kind, Source: "ubiquex/vault", Version: "1.5.0"}
+			if kind == core.ProviderUbx {
+				other.Name, other.Needs = "vault", fakeNeeds()
+			}
+			recordSettings(t, core.Open(s.root), "payments", with(other))
 			schema()
 			expect("another version", "1 started, 1 asked")
 		})

@@ -85,10 +85,12 @@ func planSettings(ctx context.Context, l *core.Ledger, stack string, within time
 		after.Providers[a.i].Version = "0.0.0"
 	}
 	p, err := l.ProposeSettings(stack, after, summary)
-	if errors.Is(err, core.ErrSettingsUnchanged) {
+	switch {
+	case errors.Is(err, core.ErrSettingsUnchanged) && len(named) == 0:
 		return nil, nil, unchanged
-	}
-	if err != nil || len(ask)+len(named) == 0 {
+	case errors.Is(err, core.ErrSettingsUnchanged):
+		// What one of ubx's own declares is read below, and can be something new.
+	case err != nil || len(ask)+len(named) == 0:
 		return p, nil, err
 	}
 	notes, err := chooseVersions(ctx, after.Providers, ask, within)

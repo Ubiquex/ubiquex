@@ -86,6 +86,8 @@ type SettingsProvider struct {
 	Source  string           `json:"source"`
 	Version string           `json:"version"`
 	Config  ProviderSettings `json:"config,omitempty"`
+	// Needs is what the snapshot of one of ubx's own declares.
+	Needs *ProviderNeeds `json:"needs,omitempty"`
 }
 
 // ProviderSettings is what a provider is set up with, such as a region.
@@ -137,7 +139,7 @@ func ExactVersion(version string) bool { return exactVersion.MatchString(version
 // SecretVariable is the environment variable that has the value of the secret
 // name of a stack whose ledger has its settings.
 func SecretVariable(name string) string {
-	return "UBX_SECRET_" + notInAVariable.ReplaceAllString(strings.ToUpper(name), "_")
+	return SecretVariablePrefix + notInAVariable.ReplaceAllString(strings.ToUpper(name), "_")
 }
 
 // check refuses settings that nobody should be asked to approve. It goes by the
@@ -229,6 +231,12 @@ func (p *SettingsProvider) check(secrets []string) error {
 		}
 	default:
 		return fmt.Errorf("provider %s is of kind %q, which has to be %s or %s", p.Source, p.Kind, ProviderUbx, ProviderTerraform)
+	}
+	if p.Kind != ProviderUbx && p.Needs != nil {
+		return fmt.Errorf("provider %s has needs, and only one of kind %s declares any", p.Source, ProviderUbx)
+	}
+	if err := p.Needs.check(); err != nil {
+		return fmt.Errorf("provider %s: %w", p.RecordedName(), err)
 	}
 	if !ExactVersion(p.Version) {
 		return fmt.Errorf("provider %s has the version %q, which has to be an exact one, such as 1.2.3", p.RecordedName(), p.Version)

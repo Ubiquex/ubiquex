@@ -39,6 +39,14 @@ func TestSnapshotDigest(t *testing.T) {
 		t.Error("the same files in another directory have another digest")
 	}
 
+	needs := snapshot()
+	write(needs, "manifest.json", `{"needs":{"environment":["AWS_PROFILE"]}}`)
+	declares := digest(needs)
+	write(needs, "manifest.json", `{"needs":{"environment":["AWS_PROFILE","GITHUB_TOKEN"]}}`)
+	if got := digest(needs); got == declares || got == want {
+		t.Error("what the provider declares can change without the digest")
+	}
+
 	link := filepath.Join(t.TempDir(), "1.0.0")
 	if err := os.Symlink(snapshot(), link); err != nil {
 		t.Skip(err)

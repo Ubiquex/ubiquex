@@ -29,6 +29,7 @@ import (
 
 const (
 	saidVar   = "UBX_SECRET_DB_PASSWORD"
+	knownVar  = "FAKEPROVIDER_KNOWS" // the provider has the value from elsewhere
 	saidValue = `Made-up "db" <&> 7/8+é`
 	// saidRest is what the provider says around it.
 	saidBefore = "login failed for user app with password "
@@ -52,7 +53,8 @@ func newOutputStack(t *testing.T) *outputStack {
 	_, addr, _ := buildFixtureLedgerAt(t, root)
 	t.Setenv("FAKEPROVIDER_MODE", "ok-v6")
 	t.Setenv(saidVar, saidValue)
-	t.Setenv("FAKEPROVIDER_SAYS_VAR", saidVar)
+	t.Setenv("FAKEPROVIDER_SAYS_VAR", knownVar)
+	t.Setenv(knownVar, saidValue)
 	s := &outputStack{files: t.TempDir(), changeHarness: newChangeHarnessFor(t, root, addr), other: newChangeHarnessFor(t, root, addr)}
 
 	drift := filepath.Join(s.files, "revert.json")
@@ -218,7 +220,7 @@ func (s *outputStack) sdkGen(t *testing.T) string {
 		dir := t.TempDir()
 		writeConfig(t, dir, declares)
 		t.Chdir(dir)
-		args := []string{"sdk", "gen", "--lang", "go", "--out", filepath.Join(dir, "out"), "--dynamic-provider-bin", fakeProviderBinary}
+		args := []string{"sdk", "gen", "--lang", "go", "--out", filepath.Join(dir, "out"), "--dynamic-provider-bin", fakeProgram(t)}
 		if strings.Contains(declares, "both") {
 			args = append(args, "--only", "both")
 		}
@@ -506,7 +508,8 @@ func TestProviderOutput_SecretsThatCantBeRead(t *testing.T) {
 	}
 	made := madeAtProvider(t)
 	t.Setenv(saidVar, saidValue)
-	t.Setenv("FAKEPROVIDER_SAYS_VAR", saidVar)
+	t.Setenv("FAKEPROVIDER_SAYS_VAR", knownVar)
+	t.Setenv(knownVar, saidValue)
 	t.Setenv("FAKEPROVIDER_EXTRA_TAG", "note=returned")
 	s.secrets.err = errors.New("the vault is down")
 	for _, says := range []string{"start", "configure", "read", "read-diagnostic", ""} {
@@ -557,6 +560,7 @@ func TestProviderOutput_OfAShortSecret(t *testing.T) {
 		"fail": "login " + provider.SecretMark + "ed for user app with password " + provider.SecretMark + " at db.internal",
 	} {
 		t.Setenv(saidVar, value)
+		t.Setenv(knownVar, value)
 		t.Setenv("FAKEPROVIDER_SAYS", "read")
 		var out scanServedJSON
 		callToolJSON(t, s.session, "scan", obj{"stack": "payments", "address": s.addr}, &out)
