@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -47,27 +48,30 @@ type Ledger struct {
 	// clear is shared by every view: what is known of the values the files
 	// hold in clear, which Read and ApplyAttempts hide.
 	clear *clearPlaces
+
+	// wrote is shared by every view too: how many apply records they have written.
+	wrote *atomic.Int64
 }
 
 // Open returns a Ledger backed by the git-directory reference
 // implementation, rooted at dir. dir need not exist yet; it (and the
 // ledger/proposals and .ubx subdirectories) are created on first Append.
 func Open(dir string) *Ledger {
-	return &Ledger{dir: dir, store: newGitLedgerStore(dir), clear: &clearPlaces{}}
+	return &Ledger{dir: dir, store: newGitLedgerStore(dir), clear: &clearPlaces{}, wrote: new(atomic.Int64)}
 }
 
 // OpenStore returns a Ledger backed by an arbitrary LedgerStore -- the
 // entry point a remote store's own opener uses (see Addressing in
 // ubiquex-knowledge/records/retired/architecture.md). It doesn't know where it is; OpenStoreAt does.
 func OpenStore(store LedgerStore) *Ledger {
-	return &Ledger{store: store, clear: &clearPlaces{}}
+	return &Ledger{store: store, clear: &clearPlaces{}, wrote: new(atomic.Int64)}
 }
 
 // OpenStoreAt is OpenStore for the ledger at address, the whole one of a stack
 // in a remote store, with any login. The ledger needs it to find the ones beside
 // it (StackAddress) and to open them (WithLogin).
 func OpenStoreAt(store LedgerStore, address string) *Ledger {
-	return &Ledger{store: store, address: address, clear: &clearPlaces{}}
+	return &Ledger{store: store, address: address, clear: &clearPlaces{}, wrote: new(atomic.Int64)}
 }
 
 // Dir returns the root directory l was opened with, or "" for a Ledger

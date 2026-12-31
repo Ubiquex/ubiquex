@@ -44,7 +44,8 @@ func (l *Ledger) UnappliedChanges(p *Proposal, stack StackProviders) ([]Unapplie
 	canApply := map[string]bool{}
 	var out []UnappliedChange
 	for _, addr := range changedAddresses(p) {
-		for _, earlier := range chain {
+		for _, i := range l.about(chain, addr) {
+			earlier := chain[i]
 			op := earlier.opOn(addr)
 			if !earlier.Kind.NeedsApply() || op == "" {
 				continue

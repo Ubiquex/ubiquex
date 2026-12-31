@@ -32,6 +32,8 @@ func openAs(ctx context.Context, stack string, open func(context.Context) (*core
 	if err != nil {
 		return nil, nil, err
 	}
+	// One call is one operation, which reads the ledger once (UBI-418).
+	ledger = ledger.Operation()
 	refuse := func(err error) (*core.Ledger, func() error, error) {
 		closeLedger()
 		return nil, nil, err

@@ -321,3 +321,53 @@ func TestLedgerScope_OpensEveryNeighbour(t *testing.T) {
 		t.Errorf("pin: %v", err)
 	}
 }
+
+// TestResolve_OpensANeighbourOnce, or rather twice, however many references there are:
+// one view of it is as the files have it, for the hash in the pin, and in one what is
+// sensitive is hidden. The pins of the second reference are those of the first.
+func TestResolve_OpensANeighbourOnce(t *testing.T) {
+	neighbour, vpc := t.TempDir(), core.Address{Stack: "networking", Type: "aws_vpc", Name: "main"}
+	seedLedger(t, core.Open(neighbour), vpc, `{"id":"vpc-123","token":"in clear"}`)
+	state, _, err := core.Open(neighbour).FoldState(vpc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := core.ObservedHash(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema := sensitiveToken{newFakeSchema()}
+	cross := `{"vpc_id":{"$cross":{"ledger_dir":"` + neighbour + `","to":"networking.aws_vpc.main.id"}}}`
+	var asked []string
+	scope := refuseAllBut(&asked, neighbour)
+	p, err := Resolve(core.Open(t.TempDir()), []DeclaredProvider{{Source: "test/provider", Version: "1.0.0", Schema: schema}},
+		intentFile("payments", ri("aws_db_instance", "a", OpCreate, cross), ri("aws_db_instance", "b", OpCreate, cross), ri("aws_db_instance", "c", OpCreate, cross)), nil, WithLedgerScope(scope))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(scope.opened) != 2 {
+		t.Errorf("it was opened %d times", len(scope.opened))
+	}
+	pins := 0
+	for _, in := range p.Resolution.Inputs {
+		if in.Kind != "cross_stack_pin" {
+			continue
+		}
+		if pins++; in.ObservedHash != want {
+			t.Errorf("the pin from %s has the hash %s, want %s", in.From, in.ObservedHash, want)
+		}
+	}
+	if pins != 3 {
+		t.Errorf("%d pins", pins)
+	}
+}
+
+// sensitiveToken says that the token of an aws_vpc is sensitive.
+type sensitiveToken struct{ *fakeSchema }
+
+func (sensitiveToken) SensitivePlaces(typeName string) ([]string, bool) {
+	if typeName == "aws_vpc" {
+		return []string{"token"}, true
+	}
+	return nil, true
+}

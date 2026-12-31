@@ -90,8 +90,13 @@ func placesOf(providers []DeclaredProvider, typeName string) []string {
 // hidingScope is a LedgerScope with the providers whose schemas say what is
 // sensitive in a neighbour's ledger. That one is only read, and may never
 // have been told.
+//
+// A pin's observed_hash is of what the neighbour's ledger says before anything is
+// hidden, and the schemas here are not known to whoever checks it. So what is hidden
+// is in another view, which hidden opens.
 type hidingScope struct {
 	LedgerScope
+	hidden    LedgerScope
 	providers []DeclaredProvider
 }
 

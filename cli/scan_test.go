@@ -21,6 +21,9 @@ import (
 var fakeProviderBinary string
 
 func TestMain(m *testing.M) {
+	if dir := os.Getenv(otherProcessVariable); dir != "" {
+		os.Exit(writeAsOtherProcess(dir))
+	}
 	dir, err := os.MkdirTemp("", "ubx-cli-test")
 	if err != nil {
 		panic(err)

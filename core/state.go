@@ -43,8 +43,15 @@ func (l *Ledger) Chain() ([]*Proposal, error) {
 // An altered entry is refused, and so is one with an altered approval or that is
 // misplaced. The approval of the newest entry is covered by its applies alone.
 func (l *Ledger) ChainFrom(headID string) ([]*Proposal, error) {
+	if chain, ok := l.knownChainTo(headID); ok {
+		return chain, nil
+	}
+	epoch := l.now()
 	entries, err := l.entriesFrom(headID)
-	return proposalsOf(entries), err
+	if err != nil {
+		return nil, err
+	}
+	return l.rememberChain(proposalsOf(entries), epoch), nil
 }
 
 func proposalsOf(entries []*entry) []*Proposal {
@@ -70,13 +77,21 @@ func (l *Ledger) entriesFrom(headID string) ([]*entry, error) {
 		id = e.Parent
 	}
 	slices.Reverse(chain)
-	if err := checkPlaces(proposalsOf(chain)); err != nil {
-		return nil, fmt.Errorf("chain: %w", err)
-	}
-	if err := l.checkAcceptances(chain); err != nil {
-		return nil, fmt.Errorf("chain: %w", err)
+	if err := l.checkEntries(chain); err != nil {
+		return nil, err
 	}
 	return chain, nil
+}
+
+// checkEntries is what a chain has to pass whose entries have each passed read.
+func (l *Ledger) checkEntries(chain []*entry) error {
+	if err := checkPlaces(proposalsOf(chain)); err != nil {
+		return fmt.Errorf("chain: %w", err)
+	}
+	if err := l.checkAcceptances(chain); err != nil {
+		return fmt.Errorf("chain: %w", err)
+	}
+	return nil
 }
 
 // createNodeAddress decodes a Delta.Creates entry's stack/type/name fields
@@ -167,7 +182,7 @@ func (l *Ledger) LastObservedHash(addr Address) (hash string, found bool, err er
 	if err != nil {
 		return "", false, fmt.Errorf("last observed hash: %w", err)
 	}
-	for i := len(chain) - 1; i >= 0; i-- {
+	for _, i := range slices.Backward(l.about(chain, addr)) {
 		p := chain[i]
 		if in, ok := p.ResourceInput(addr); ok {
 			pending, err := l.notUndoneYet(p, addr)
@@ -181,7 +196,7 @@ func (l *Ledger) LastObservedHash(addr Address) (hash string, found bool, err er
 		if p.Kind != KindChange {
 			continue
 		}
-		for _, raw := range p.Delta.Creates {
+		for _, raw := range l.createsOf(p, &p.Delta, addr) {
 			a, ok := createNodeAddress(raw)
 			if !ok || a != addr || !isChangeCreateNode(raw) {
 				continue
@@ -229,7 +244,7 @@ func (l *Ledger) LastObservationTime(addr Address) (t time.Time, found bool, err
 	if err != nil {
 		return time.Time{}, false, fmt.Errorf("last observation time: %w", err)
 	}
-	for i := len(chain) - 1; i >= 0; i-- {
+	for _, i := range slices.Backward(l.about(chain, addr)) {
 		p := chain[i]
 		pending, err := l.notUndoneYet(p, addr)
 		if err != nil {
@@ -245,7 +260,7 @@ func (l *Ledger) LastObservationTime(addr Address) (t time.Time, found bool, err
 		if p.Kind != KindChange {
 			continue
 		}
-		for _, raw := range p.Delta.Creates {
+		for _, raw := range l.createsOf(p, &p.Delta, addr) {
 			a, ok := createNodeAddress(raw)
 			if !ok || a != addr || !isChangeCreateNode(raw) {
 				continue
@@ -581,7 +596,7 @@ func (p *Proposal) modifyOf(addr Address) *Modification {
 	return nil
 }
 
-// foldStateOverChain is the one real fold both FoldState and FoldStateAt
+// foldOver is the one real fold both FoldState and FoldStateAt
 // share -- see FoldState's own doc comment for the full account of what
 // this actually computes and why it's an O(chain length) walk, not an
 // indexed lookup.
@@ -594,7 +609,7 @@ func (p *Proposal) modifyOf(addr Address) *Modification {
 // provenance of that state, and the proposal that last contributed to it.
 // They cannot disagree about which operation they came from, which is what
 // makes each one checkable against the others.
-func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult, error) {
+func (l *Ledger) foldOver(chain []*Proposal, addr Address) (foldResult, error) {
 	var (
 		current   map[string]interface{}
 		sources   []IntentSource
@@ -608,11 +623,12 @@ func (l *Ledger) foldStateOverChain(chain []*Proposal, addr Address) (foldResult
 		missing   string
 		given     map[string]any
 	)
-	for _, p := range chain {
+	for _, i := range l.about(chain, addr) {
+		p := chain[i]
 		// The changes are folded as the files have them, and the result is
 		// masked: a fingerprint of a whole map can't take a change to one key.
 		delta := &p.InFiles().Delta
-		for _, raw := range delta.Creates {
+		for _, raw := range l.createsOf(p, delta, addr) {
 			var node map[string]interface{}
 			if err := decimal.Unmarshal(raw, &node); err != nil {
 				continue // not shaped like a resource node -- not our concern here

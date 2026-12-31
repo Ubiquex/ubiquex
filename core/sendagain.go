@@ -112,8 +112,9 @@ func (l *Ledger) setByChange(chain []*Proposal, addr Address, path string) (set 
 		})
 		return found, nil
 	}
-	for _, p := range chain {
-		for _, raw := range p.Delta.Creates {
+	for _, i := range l.about(chain, addr) {
+		p := chain[i]
+		for _, raw := range l.createsOf(p, &p.Delta, addr) {
 			at, ok := createNodeAddress(raw)
 			if !ok || at != addr {
 				continue

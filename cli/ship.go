@@ -147,17 +147,11 @@ consistency shows its own work instead of sitting silent.`,
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: %w", err)}
 			}
 			// What is shipped can be the ledger's first settings.
-			opened, closeLedger, cfg, err := openStackAnyway(cmd.Context(), at, "")
+			ledger, closeLedger, cfg, err := openStackAnyway(cmd.Context(), at, "")
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("ship: %w", err)}
 			}
 			defer closeLedger()
-			// One ship is one operation (UBI-325): the gate, executor.Ship's
-			// own gate and its state folds read through this view, so each
-			// ledger entry is hashed against its id once rather than once
-			// per walk. An accept earlier in this command appends, and an
-			// append makes the view forget everything it had checked.
-			ledger := opened.Operation()
 
 			out := cmd.OutOrStdout()
 			st := newStylerFull(cmd, fullHashes)

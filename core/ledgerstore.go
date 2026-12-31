@@ -126,6 +126,12 @@ type LedgerStore interface {
 	WriteSensitivePlaces(ctx context.Context, data []byte) error
 }
 
+// ApplyLister is an optional LedgerStore capability: ListApplyAttempts for every
+// proposal in one call. Without it, an operation asks for each proposal alone.
+type ApplyLister interface {
+	ListAllApplyAttempts(ctx context.Context) (map[string][]int64, error)
+}
+
 var (
 	// ErrStoreObjectNotFound is a LedgerStore implementation's own "no
 	// such object" signal -- translated by core.Ledger's own methods into

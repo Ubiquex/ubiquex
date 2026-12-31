@@ -231,28 +231,36 @@ func (s *Store) WriteApply(ctx context.Context, proposalID string, attempt int64
 }
 
 func (s *Store) ListApplyAttempts(ctx context.Context, proposalID string) ([]int64, error) {
-	prefix := appliesPrefix + proposalID + "."
-	var attempts []int64
+	all, err := s.listApplies(ctx, appliesPrefix+proposalID+".")
+	return all[proposalID], err
+}
+
+// ListAllApplyAttempts implements core.ApplyLister.
+func (s *Store) ListAllApplyAttempts(ctx context.Context) (map[string][]int64, error) {
+	return s.listApplies(ctx, appliesPrefix)
+}
+
+func (s *Store) listApplies(ctx context.Context, prefix string) (map[string][]int64, error) {
+	attempts := map[string][]int64{}
 	iter := s.bucket.List(&blob.ListOptions{Prefix: prefix})
 	for {
 		obj, err := iter.Next(ctx)
 		if err == io.EOF {
-			break
+			return attempts, nil
 		}
 		if err != nil {
 			return nil, err
 		}
 		m := applyKeyPattern.FindStringSubmatch(obj.Key)
-		if m == nil || m[1] != proposalID {
+		if m == nil {
 			continue
 		}
 		n, err := strconv.ParseInt(m[2], 10, 64)
 		if err != nil {
 			continue
 		}
-		attempts = append(attempts, n)
+		attempts[m[1]] = append(attempts[m[1]], n)
 	}
-	return attempts, nil
 }
 
 // lockPayload is the lock object's own JSON content -- just enough to

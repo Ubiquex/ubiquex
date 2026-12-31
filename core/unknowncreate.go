@@ -96,7 +96,9 @@ func (l *Ledger) EarlierUnknownCreates(addr Address) ([]string, error) {
 // proposal whose hash is id.
 func (l *Ledger) unknownCreatesOver(chain []*Proposal, id string, addr Address) ([]string, error) {
 	var out []string
-	for i, q := range chain {
+	about := l.about(chain, addr)
+	for n, i := range about {
+		q := chain[i]
 		if q.ID == id || q.Kind != KindChange || !q.SetsOutToCreate(addr) {
 			continue
 		}
@@ -108,8 +110,8 @@ func (l *Ledger) unknownCreatesOver(chain []*Proposal, id string, addr Address) 
 			continue
 		}
 		settled := false
-		for _, later := range chain[i+1:] {
-			_, sure, err := l.changeTo(later, addr)
+		for _, j := range about[n+1:] {
+			_, sure, err := l.changeTo(chain[j], addr)
 			if err != nil {
 				return nil, err
 			}

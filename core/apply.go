@@ -3,9 +3,11 @@ package core
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -565,23 +567,35 @@ func decodeApplyRecord(raw []byte) (*ApplyRecord, error) {
 //
 // Like Read, it hides the sensitive values that the files hold in clear.
 func (l *Ledger) ApplyAttempts(proposalID string) ([]*ApplyRecord, error) {
-	records, err := l.applyAttempts(proposalID)
+	a, err := l.applyRecords(proposalID)
 	if err != nil {
 		return nil, err
 	}
-	return l.maskAttempts(records)
+	return slices.Clone(a.masked), nil
 }
 
 // applyAttempts is ApplyAttempts as the files have it.
 func (l *Ledger) applyAttempts(proposalID string) ([]*ApplyRecord, error) {
-	ctx := context.Background()
-	attempts, err := l.store.ListApplyAttempts(ctx, proposalID)
+	a, err := l.applyRecords(proposalID)
+	if err != nil {
+		return nil, err
+	}
+	return a.inFiles, nil
+}
+
+// applyRecords is both, once in an operation.
+func (l *Ledger) applyRecords(proposalID string) (*knownAttempts, error) {
+	if a := l.knownAttemptsOf(proposalID); a != nil {
+		return a, nil
+	}
+	ctx, epoch := context.Background(), l.now()
+	attempts, err := l.attemptNumbers(proposalID)
 	if err != nil {
 		return nil, fmt.Errorf("apply attempts: %w", err)
 	}
 	sort.Slice(attempts, func(i, j int) bool { return attempts[i] < attempts[j] })
 
-	records := make([]*ApplyRecord, 0, len(attempts))
+	out := &knownAttempts{inFiles: make([]*ApplyRecord, 0, len(attempts)), sums: make(map[int64][sha256.Size]byte, len(attempts))}
 	for _, n := range attempts {
 		b, err := l.store.ReadApply(ctx, proposalID, n)
 		if err != nil {
@@ -591,9 +605,13 @@ func (l *Ledger) applyAttempts(proposalID string) ([]*ApplyRecord, error) {
 		if err != nil {
 			return nil, fmt.Errorf("apply attempts: attempt %d: %w", n, err)
 		}
-		records = append(records, r)
+		out.inFiles, out.sums[n] = append(out.inFiles, r), sha256.Sum256(b)
 	}
-	return records, nil
+	if out.masked, err = l.maskAttempts(out.inFiles); err != nil {
+		return nil, err
+	}
+	l.rememberAttempts(proposalID, out, epoch)
+	return out, nil
 }
 
 // ReadApply reads one specific attempt by (proposal ID, attempt number).
@@ -631,7 +649,8 @@ func (l *Ledger) BeginApply(proposalID string) (*ApplyRecord, error) {
 	}
 	defer release(ctx)
 
-	attempts, err := l.ApplyAttempts(proposalID)
+	// From the files: what counts is what is there now that the lock is held.
+	attempts, err := l.Operation().ApplyAttempts(proposalID)
 	if err != nil {
 		return nil, fmt.Errorf("begin apply: %w", err)
 	}
@@ -699,6 +718,7 @@ func (l *Ledger) writeApplyFile(rec *ApplyRecord) error {
 	if err != nil {
 		return fmt.Errorf("write apply record: marshal: %w", err)
 	}
+	defer l.wroteApply(rec.Proposal, rec.Attempt) // also if it fails
 	if err := l.store.WriteApply(context.Background(), rec.Proposal, rec.Attempt, b); err != nil {
 		return fmt.Errorf("write apply record: %w", err)
 	}

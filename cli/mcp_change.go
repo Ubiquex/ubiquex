@@ -629,17 +629,11 @@ func registerApplyTool(server *mcp.Server, served *servedStacks, channel approva
 		// Not with ctx: some remote stores go on using the context they were
 		// opened with, for new credentials, and what a cancelled apply
 		// finishes has to be recorded.
-		opened, closeLedger, err := st.openLedger(context.WithoutCancel(ctx))
+		ledger, closeLedger, err := st.openLedger(context.WithoutCancel(ctx))
 		if err != nil {
 			return nil, err
 		}
 		defer closeLedger()
-		// One apply is one operation (UBI-325): the gate below, executor.Ship's
-		// own gate and its state folds all read through this view, so each
-		// ledger entry is hashed against its id once rather than once per
-		// walk. The view lives for this call only.
-		ledger := opened.Operation()
-
 		p, err := ledger.Read(in.ProposalHash)
 		if errors.Is(err, core.ErrProposalNotFound) {
 			return nil, notApprovedError(ctx, st, channel, in.ProposalHash)

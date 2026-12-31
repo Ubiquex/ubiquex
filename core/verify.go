@@ -87,6 +87,7 @@ func VerifyChain(l *Ledger) (*VerifyResult, error) {
 	if err != nil {
 		return nil, fmt.Errorf("verify: %w", err)
 	}
+	epoch := l.now()
 
 	result := &VerifyResult{ChainIntact: true}
 	if head == "" {
@@ -263,6 +264,25 @@ func VerifyChain(l *Ledger) (*VerifyResult, error) {
 		}
 	}
 
+	if l.verified != nil && result.ChainIntact {
+		// Whoever asked goes on to use the chain in the same operation, so it is not
+		// read again. Each entry's hash was checked above.
+		chain := make([]*entry, len(steps))
+		for i, s := range steps {
+			if s.p.ID != s.id { // which Read refuses
+				return result, nil
+			}
+			e := *s.p
+			e.Proposal = result.Proposals[i]
+			chain[i] = &e
+		}
+		if l.checkEntries(chain) == nil { // or else Chain says what is wrong
+			for _, s := range steps {
+				l.verified.add(s.id, s.p.raw)
+			}
+			l.rememberChain(proposalsOf(chain), epoch)
+		}
+	}
 	return result, nil
 }
 

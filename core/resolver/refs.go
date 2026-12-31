@@ -676,6 +676,9 @@ func resolveCross(inner map[string]interface{}, from string, l *core.Ledger, sco
 	}
 	// Not before the hash: VerifyPins has no schema to hide anything by.
 	if h, ok := scope.(hidingScope); ok {
+		if neighbor, _, err = h.hidden.OpenNeighbour(context.Background(), addr.Stack, c.ref); err != nil {
+			return nil, nil, fmt.Errorf("resolve cross-stack ref %s: %w", to, err)
+		}
 		if err := neighbor.HideSensitive(addr.Type, placesOf(h.providers, addr.Type)); err != nil {
 			return nil, nil, fmt.Errorf("resolve cross-stack ref %s: %w", to, err)
 		}

@@ -323,19 +323,22 @@ func (l *Ledger) ChangedSince(headID string, addr Address, path string) (bool, e
 	if err != nil {
 		return false, err
 	}
-	after := false
-	for _, p := range chain {
+	after := placeAfter(chain, headID)
+	for _, i := range l.about(chain, addr) {
+		p := chain[i]
+		if i < after {
+			continue
+		}
 		mod := p.modifyOf(addr)
-		if after && p.SetsOutToCreate(addr) {
+		if p.SetsOutToCreate(addr) {
 			return true, nil // it is another resource by now
 		}
-		if after && mod != nil && (touches(mod.Before, path) || touches(mod.After, path)) {
+		if mod != nil && (touches(mod.Before, path) || touches(mod.After, path)) {
 			_, applied, err := l.shippedModifyFold(p.ID, addr)
 			if err != nil || applied {
 				return applied, err
 			}
 		}
-		after = after || p.ID == headID
 	}
 	return false, nil
 }
