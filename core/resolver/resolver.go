@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/ubiquex/ubiquex/core"
+	"github.com/ubiquex/ubiquex/internal/attrplace"
 	"github.com/ubiquex/ubiquex/internal/decimal"
 )
 
@@ -34,17 +35,14 @@ type SchemaInspector interface {
 	HasType(typeName string) bool
 
 	// IsComputed reports whether the provider MAY supply this attribute's
-	// value: Computed, whether or not it is also Optional. This is the
-	// question "should an omitted attribute be preserved rather than
-	// removed", and both flavours answer yes.
+	// value: Computed, whether or not it is also Optional. A $ref asks this, to
+	// know whether the value is there only after an apply.
 	IsComputed(typeName, attrPath string) bool
 
-	// IsProviderOwned reports whether the provider decides this
-	// attribute's value outright: Computed and NOT Optional. This is the
-	// narrower question "could a user have set this at all", and only
-	// Computed-without-Optional answers no (UBI-268). Every
-	// IsProviderOwned is also an IsComputed; the reverse does not hold.
-	IsProviderOwned(typeName, attrPath string) bool
+	// Place is what the schema says about one place in a resource, and not about
+	// the attribute at the top of it. What stays when a change leaves it out goes
+	// by this (ADR 0023).
+	Place(typeName, path string) attrplace.Place
 
 	IsSensitive(typeName, attrPath string) bool
 
@@ -151,37 +149,13 @@ type DeclaredProvider struct {
 	ProviderConfig json.RawMessage
 }
 
-// schemaOwnershipAdapter curries a SchemaInspector to one resource type,
-// adapting it to core.FilterNormalizationNoise's own AttrOwnership
-// (single-arg IsAttrProviderOwned(attrName)) via a plain duck-typed method
-// -- core.FilterNormalizationNoise takes resourceSchema as `any` and type-
-// asserts it itself, so this package never needs to import core's
-// interface to satisfy it (UBI-88).
-//
-// UBI-268: this delegates to IsProviderOwned, NOT IsComputed, and the
-// difference is the whole point. This package asks the schema two
-// different questions and used to send both through IsComputed:
-//
-//   - planModifies' backfill asks "if a document omits this attribute,
-//     should the omission be read as 'leave it alone' rather than
-//     'remove it'?" That is true for anything the provider may supply,
-//     Optional+Computed included, so it keeps IsComputed.
-//   - this adapter asks "is a null-to-value transition here uninteresting
-//     because nobody could have set it?" That is true only when the
-//     provider owns the value outright. For an Optional+Computed
-//     attribute a user COULD have set it, so a value appearing where the
-//     ledger recorded none is real drift and must still be reported.
-//
-// One predicate answering both was harmless only while no provider
-// emitted Optional+Computed at all.
-type schemaOwnershipAdapter struct {
+// placer is a SchemaInspector for one type of resource, as core asks it.
+type placer struct {
 	schema   SchemaInspector
 	typeName string
 }
 
-func (a schemaOwnershipAdapter) IsAttrProviderOwned(attrName string) bool {
-	return a.schema.IsProviderOwned(a.typeName, attrName)
-}
+func (p placer) Place(path string) attrplace.Place { return p.schema.Place(p.typeName, path) }
 
 // ProviderHint is ResourceIntent's own narrow escape hatch (ubiquex-knowledge/docs/engine/schema.md's
 // "Amendment: the provider field returns", UBI-43): consulted ONLY to
@@ -1369,14 +1343,24 @@ func resolveOnce(l *core.Ledger, providers []DeclaredProvider, intent *IntentFil
 			// computed in planModifies, before any reference to a dropped
 			// entry was rewritten. Recomputing them here would mean two
 			// places deciding the same thing from state one of them has
-			// since mutated (the backfill writes into resolvedConfig), so
+			// since mutated (what was left out is filled into resolvedConfig), so
 			// this consults rather than repeats.
 			d := decisions[key]
-			if d == nil || d.dropped {
+			if d == nil {
+				continue
+			}
+			// Said of a resource that doesn't change too: nobody else would say
+			// that taking a line out of a program took nothing out.
+			for _, in := range d.left {
+				if !opts.recorded && (!d.dropped || in.IsLeftOutKept()) {
+					resolutionInputs = append(resolutionInputs, in)
+				}
+			}
+			if d.dropped {
 				continue
 			}
 			// Only the changed values: an unchanged sensitive attribute
-			// the backfill restored from the ledger is redacted on both
+			// that was filled in from the ledger is redacted on both
 			// sides of the diff and never reaches after.
 			if err := refuseRedactedAfter(e.addr, d.after); err != nil {
 				return nil, opts.secretInstead(err)
@@ -1463,22 +1447,6 @@ func resolveOnce(l *core.Ledger, providers []DeclaredProvider, intent *IntentFil
 	return p, nil
 }
 
-// currentAttrs decodes a ledger-recorded state into its attribute map,
-// or nothing at all if it is empty or unreadable. Unreadable is not an
-// error here on purpose: this feeds a backfill whose whole job is to
-// avoid inventing a removal, and failing to read the current state is
-// not evidence that anything should be removed.
-func currentAttrs(current json.RawMessage) map[string]interface{} {
-	if len(current) == 0 {
-		return nil
-	}
-	var m map[string]interface{}
-	if err := decimal.Unmarshal(current, &m); err != nil {
-		return nil
-	}
-	return m
-}
-
 // refuseRedactedConfig refuses a create whose resolved config is, or
 // holds, a $redacted marker anywhere (ErrRedactedValue), naming each
 // attribute path.
@@ -1516,6 +1484,8 @@ type modifyDecision struct {
 
 	beforeSecrets    map[string]json.RawMessage
 	unchangedSecrets map[string]json.RawMessage
+
+	left []core.ResolutionInput
 }
 
 // planModifies decides, for every modify in the batch, what it changes
@@ -1527,26 +1497,21 @@ type modifyDecision struct {
 // substitution that will never come (rewriteDroppedRefs, below). That
 // ordering is the whole reason this function exists, and computing the
 // same thing twice in two places, once here and once in the delta loop,
-// would be two answers waiting to diverge, since the backfill below
+// would be two answers waiting to diverge, since what is filled in below
 // mutates resolvedConfig.
 //
-// The backfill (UBI-85, widened by UBI-267): a modify's own config is
-// expected to reproduce every currently-recorded attribute unchanged
-// unless the intent actually changes it, and neither an LLM-drafted
-// modify nor a describe-only program reliably does. A schema-Computed
-// attribute is never something anyone is expected to set, so restoring
-// one from the ledger can never mask an intentional change. For a
-// GENERATED document every omitted attribute is restored, not just the
-// computed ones, because such a program states what it sets and says
-// nothing about the rest: its silence is not a claim that anything
-// should go. A hand-written modify keeps the narrow rule, because there
-// the author supplies a full desired end-state and an omission really
-// does mean remove.
+// What a change leaves out is filled in by core.Ledger.FillIn, which has the rule
+// (ADR 0023). For a create that is only the keys of a map that have null.
 func planModifies(l *core.Ledger, batch map[string]*batchEntry, topoOrder []string, opts resolveOptions) (map[string]*modifyDecision, error) {
 	decisions := make(map[string]*modifyDecision, len(topoOrder))
 	for _, key := range topoOrder {
 		e := batch[key]
-		if e.isDataSource() || e.ri.Op != OpModify {
+		if e.isDataSource() {
+			continue
+		}
+		schema := placer{schema: e.provider.Schema, typeName: e.ri.Type}
+		if e.ri.Op != OpModify {
+			e.resolvedConfig = core.WithoutNullKeys(schema, e.resolvedConfig)
 			continue
 		}
 
@@ -1560,23 +1525,21 @@ func planModifies(l *core.Ledger, batch map[string]*batchEntry, topoOrder []stri
 		} else if missing != "" {
 			return nil, fmt.Errorf("resolve %s: %w", e.addr, core.NoStateError(e.addr, missing))
 		}
-		for k, v := range currentAttrs(current) {
-			if _, present := e.resolvedConfig[k]; present {
-				continue
-			}
-			if opts.inferOp || e.provider.Schema.IsComputed(e.ri.Type, k) {
-				e.resolvedConfig[k] = v
-			}
+		filled, err := l.FillIn(e.addr, schema, e.resolvedConfig, opts.inferOp)
+		if err != nil {
+			return nil, fmt.Errorf("resolve %s: %w", e.addr, err)
 		}
 
 		secrets, err := l.SecretReferences(e.addr)
 		if err != nil {
 			return nil, fmt.Errorf("resolve %s: %w", e.addr, err)
 		}
-		before, after, _, err := diffModify(e.provider.Schema, e.ri.Type, current, e.resolvedConfig, secrets)
+		before, after, _, err := diffModify(schema, current, filled, secrets)
 		if err != nil {
 			return nil, fmt.Errorf("resolve %s: %w", e.addr, err)
 		}
+
+		e.resolvedConfig = filled.Config
 
 		// A generated document that changes nothing about a resource says
 		// nothing about it, so it produces no entry (UBI-267). An empty
@@ -1588,7 +1551,7 @@ func planModifies(l *core.Ledger, batch map[string]*batchEntry, topoOrder []stri
 		// author really did ask for it and re-asserting an unchanged
 		// config may be the point.
 		d := &modifyDecision{before: before, after: after, beforeSecrets: core.SecretsUnder(secrets, before, after),
-			unchangedSecrets: core.UnchangedSecrets(secrets, before, after)}
+			unchangedSecrets: core.UnchangedSecrets(secrets, before, after), left: filled.Left}
 		d.dropped = opts.inferOp && len(before) == 0 && len(after) == 0
 		decisions[key] = d
 		if d.dropped {
@@ -1618,15 +1581,15 @@ func planModifies(l *core.Ledger, batch map[string]*batchEntry, topoOrder []stri
 	return decisions, nil
 }
 
-// diffModify is what a modify of a resource to config changes. current is its
-// recorded state, and secrets are the references that belong to it. kept is
-// config with what current holds in place of each reference that it keeps.
-func diffModify(schema SchemaInspector, typeName string, current json.RawMessage, config map[string]interface{}, secrets map[string]json.RawMessage) (before, after map[string]json.RawMessage, kept map[string]interface{}, err error) {
+// diffModify is what a modify of a resource changes. current is its recorded
+// state, and secrets are the references that belong to it. kept is the config with
+// what current holds in place of each reference that it keeps.
+func diffModify(schema placer, current json.RawMessage, filled *core.Filled, secrets map[string]json.RawMessage) (before, after map[string]json.RawMessage, kept map[string]interface{}, err error) {
 	// An attribute that still names the secret it was set from is
 	// unchanged. The config has the name and the ledger's state a
 	// fingerprint, so they are compared with what the state has in the
 	// name's place (UBI-351).
-	if kept, err = core.WithoutKeptSecrets(config, current, secrets); err != nil {
+	if kept, err = core.WithoutKeptSecrets(filled.Config, current, secrets); err != nil {
 		return nil, nil, nil, err
 	}
 	keptBytes, err := json.Marshal(kept)
@@ -1636,19 +1599,12 @@ func diffModify(schema SchemaInspector, typeName string, current json.RawMessage
 	if before, after, err = core.DiffAttributes(current, keptBytes); err != nil {
 		return nil, nil, nil, err
 	}
-	// UBI-88: current is full ledger state (every schema key present,
-	// possibly null); config is a partial drafted config that
-	// legitimately omits an attribute nobody touched. Without this, an
-	// attribute the ledger recorded as explicit null renders as
-	// "<attr>: null -> (absent)" -- representation noise, the same
-	// null<->absent equivalence class drift comparison already
-	// collapses.
-	before, after = core.FilterNormalizationNoise(before, after, schemaOwnershipAdapter{schema: schema, typeName: typeName})
+	before, after = filled.Changes(before, after, schema)
 
 	// A list that changed goes to the provider whole, so a secret in it
 	// that did not change has to be in after by its name.
 	if len(secrets) > 0 {
-		configBytes, err := json.Marshal(config)
+		configBytes, err := json.Marshal(filled.Config)
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -1661,6 +1617,11 @@ func diffModify(schema SchemaInspector, typeName string, current json.RawMessage
 				after[path] = v
 			}
 		}
+	}
+	// A value that the provider made in such a list can't go with it, because
+	// nobody has it. before shows it, and after doesn't have it.
+	if filled.WithoutMade(after) {
+		return diffModify(schema, current, filled, secrets)
 	}
 	return before, after, kept, nil
 }

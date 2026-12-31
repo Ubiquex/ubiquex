@@ -965,7 +965,8 @@ func reconcileLoop(ctx context.Context, app Applier, addr core.Address, lookup j
 }
 
 // notAsAsked names the attributes mod changes that do not have the value it
-// asked for in observed.
+// asked for in observed. A provider can answer null for what is not there, here
+// and in the two below.
 func notAsAsked(observed json.RawMessage, mod core.Modification) []string {
 	var state map[string]interface{}
 	_ = decimal.Unmarshal(observed, &state) // reconciliationVerdict has decoded it
@@ -980,7 +981,7 @@ func notAsAsked(observed json.RawMessage, mod core.Modification) []string {
 		if _, changes := mod.After[path]; changes {
 			continue
 		}
-		if _, present := core.AttributeAt(state, path); present {
+		if is, _ := core.AttributeAt(state, path); is != nil {
 			out = append(out, path)
 		}
 	}
@@ -1036,7 +1037,7 @@ func matchesRestoreTarget(state map[string]interface{}, mod core.Modification) b
 		if _, ok := mod.After[path]; ok {
 			continue // a genuine value change, already checked above
 		}
-		if _, present := core.AttributeAt(state, path); present {
+		if is, _ := core.AttributeAt(state, path); is != nil {
 			return false // should have been deleted by the revert, but isn't
 		}
 	}
@@ -1066,7 +1067,7 @@ func matchesOriginalDrift(state map[string]interface{}, mod core.Modification) b
 		if _, ok := mod.Before[path]; ok {
 			continue
 		}
-		if _, present := core.AttributeAt(state, path); present {
+		if is, _ := core.AttributeAt(state, path); is != nil {
 			return false
 		}
 	}

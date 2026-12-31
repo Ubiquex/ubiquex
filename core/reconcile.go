@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/ubiquex/ubiquex/internal/attrpath"
+	"github.com/ubiquex/ubiquex/internal/attrplace"
 )
 
 // What a plan that settles a difference between the ledger and live
@@ -221,15 +222,17 @@ func asRecordedThere(after map[string]json.RawMessage, uses map[string]SecretUse
 }
 
 // providerSets takes the attributes that only the provider can set out of
-// before and after, and lists them.
+// before and after, and lists them. A list goes back as a whole, unless all that
+// differs in it is of that kind.
 func providerSets(before, after map[string]json.RawMessage, resourceSchema any) (left []string) {
-	owned, ok := resourceSchema.(AttrOwnership)
+	schema, ok := resourceSchema.(attrplace.Placer)
 	if !ok {
 		return nil
 	}
 	for _, path := range sortedPaths(before, after) {
-		keys, err := attrpath.Split(path)
-		if err != nil || !owned.IsAttrProviderOwned(keys[0]) {
+		if !differsOnlyIn(schema, path, decodeSide(before, path), decodeSide(after, path), func(path string, a, b any) bool {
+			return ownedOnly(schema, path, a) && ownedOnly(schema, path, b)
+		}) {
 			continue
 		}
 		left = append(left, path)

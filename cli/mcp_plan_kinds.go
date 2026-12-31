@@ -215,6 +215,21 @@ func notRestoredNext(inputs []core.ResolutionInput) string {
 	return next
 }
 
+// leftOutNext names each value that a change had set, that this one leaves out,
+// and that stays.
+func leftOutNext(inputs []core.ResolutionInput) string {
+	var each []string
+	for _, in := range inputs {
+		if in.IsLeftOutKept() {
+			each = append(each, in.Resource+": "+in.From)
+		}
+	}
+	if len(each) == 0 {
+		return ""
+	}
+	return "An earlier change set these, this one leaves them out, and they stay as they are: " + strings.Join(each, "; ") + ". Tell the human. If they are to go, plan again with null in place of each. "
+}
+
 // oldValues is what a person reads about each value that a restore takes from
 // what another resource had then, without knowing that it came from there.
 func oldValues(inputs []core.ResolutionInput) []string {

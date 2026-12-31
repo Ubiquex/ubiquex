@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ubiquex/ubiquex/core"
+	"github.com/ubiquex/ubiquex/internal/attrplace"
 	"github.com/ubiquex/ubiquex/internal/ledgertest"
 )
 
@@ -20,12 +21,12 @@ type fakeSchema struct {
 	types map[string]bool
 	// computed is "the provider MAY supply this" -- Computed, whether or
 	// not also Optional. Every existing test sets only this, and for those
-	// the attribute is Computed-only, so IsProviderOwned agrees with it.
+	// the attribute is Computed-only, so its Place is Owned.
 	computed map[string]bool
 	// alsoOptional marks a computed attribute as ALSO Optional (UBI-268),
 	// the "a user may set it, the provider fills it in otherwise"
-	// combination. IsComputed still answers true; IsProviderOwned answers
-	// false, because a user could have set it. Opt-in, so no existing test
+	// combination. IsComputed still answers true; its Place is not
+	// Owned, because a user could have set it. Opt-in, so no existing test
 	// changes meaning.
 	alsoOptional map[string]bool
 	sensitive    map[string]bool
@@ -71,9 +72,20 @@ func newFakeSchema() *fakeSchema {
 
 func (f *fakeSchema) HasType(t string) bool          { return f.types[t] }
 func (f *fakeSchema) IsComputed(t, path string) bool { return f.computed[t+"."+path] }
-func (f *fakeSchema) IsProviderOwned(t, path string) bool {
-	return f.computed[t+"."+path] && !f.alsoOptional[t+"."+path]
+
+// Place takes what computed doesn't list, inside an attribute that it does, for a
+// value that the schema says no more about.
+func (f *fakeSchema) Place(t, path string) attrplace.Place {
+	at := attrplace.Place{Named: true, Required: f.required[t][path]}
+	for p := path; p != ""; p = p[:max(0, strings.LastIndexAny(p, ".["))] {
+		if f.computed[t+"."+p] {
+			at.Named, at.Computed, at.Owned = p == path, true, !f.alsoOptional[t+"."+p]
+			break
+		}
+	}
+	return at
 }
+
 func (f *fakeSchema) IsSensitive(t, path string) bool { return f.sensitive[t+"."+path] }
 
 func (f *fakeSchema) UnknownConfigKeys(t string, config map[string]interface{}) []ConfigKeyIssue {
@@ -1104,14 +1116,14 @@ func TestResolve_Modify_OmittedOptionalComputedAttribute_StillPreserved(t *testi
 
 	schema := newFakeSchema()
 	// Optional+Computed: AWS fills this in if you do not set it, and you
-	// may set it. IsComputed says yes, IsProviderOwned says no.
+	// may set it. IsComputed says yes, and its Place isn't Owned.
 	schema.computed["aws_db_instance.backup_window"] = true
 	schema.alsoOptional["aws_db_instance.backup_window"] = true
 
 	if !schema.IsComputed("aws_db_instance", "backup_window") {
 		t.Fatal("fixture is wrong: an Optional+Computed attribute is still Computed")
 	}
-	if schema.IsProviderOwned("aws_db_instance", "backup_window") {
+	if schema.Place("aws_db_instance", "backup_window").Owned {
 		t.Fatal("fixture is wrong: an Optional+Computed attribute is not provider-owned outright")
 	}
 
