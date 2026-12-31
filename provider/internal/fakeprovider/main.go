@@ -231,6 +231,7 @@ import (
 )
 
 func main() {
+	readSnapshot()
 	sayAndExit()
 	mode := os.Getenv("FAKEPROVIDER_MODE")
 
@@ -499,7 +500,7 @@ func (s *fakeProviderServerV6) GetProviderSchema(context.Context, *tfplugin6.Get
 
 func (s *fakeProviderServerV6) ConfigureProvider(ctx context.Context, req *tfplugin6.ConfigureProvider_Request) (*tfplugin6.ConfigureProvider_Response, error) {
 	if configuredFile() != "" {
-		return recordConfigured(ctx, req)
+		return recordConfigured(ctx, req, settingsAttrs)
 	}
 	return &tfplugin6.ConfigureProvider_Response{}, nil
 }

@@ -117,7 +117,8 @@ func askAhead(ctx context.Context, l *core.Ledger, cfg *Config, started *started
 }
 
 // askable is the provider ref, running and ready to be asked. ubx's own need no
-// login for that. done stops it if it was started here.
+// login for that, only their settings if they have any. done stops it if it was
+// started here.
 func askable(ctx context.Context, cfg *Config, started *startedProviders, kept *schemaCache, ref *core.ProviderRef) (app executor.Applier, done func(), err error) {
 	_, own := cfg.Providers[ref.Source]
 	done = func() {}
@@ -140,7 +141,7 @@ func askable(ctx context.Context, cfg *Config, started *startedProviders, kept *
 			return nil, nil, err
 		}
 	}
-	if own {
+	if own && config == nil {
 		return app, done, nil
 	}
 	if config == nil {

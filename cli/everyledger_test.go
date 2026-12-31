@@ -308,7 +308,7 @@ func TestCommands_OnANewLedger(t *testing.T) {
 				default:
 					saysAll(t, "the refusal", errText(err), []string{want})
 				}
-				if got := s.started(t); got != "" {
+				if got := s.started(t); got != "" && name != "init" { // which checks the settings
 					t.Errorf("it started %s", got)
 				}
 				if got := s.published.wasAsked(); len(got) > 0 && name != "init" {

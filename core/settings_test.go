@@ -131,8 +131,8 @@ func TestSettings_WhatIsRefused(t *testing.T) {
 	named := func(name, source string) StackSettings {
 		return with(SettingsProvider{Kind: ProviderUbx, Name: name, Source: source, Version: "1.0.0"})
 	}
-	region := ubxKubernetes("1.0.0")
-	region.Config = ProviderSettings{"region": "eu-west-1"}
+	login := ubxKubernetes("1.0.0")
+	login.Config = ProviderSettings{"password": "hunter2"}
 	for name, c := range map[string]struct {
 		s    StackSettings
 		says string
@@ -154,7 +154,7 @@ func TestSettings_WhatIsRefused(t *testing.T) {
 		"no name":                    {named("", "ubiquex/aws"), "needs a name"},
 		"a name with a slash":        {named("a/b", "ubiquex/aws"), "needs a name"},
 		"an own one elsewhere":       {named("aws", "gitlab.com/ubiquex/aws"), "only from github.com"},
-		"an own one with settings":   {with(region), "takes none"},
+		"an own one with a login":    {with(login), "password is written out"},
 		"two with one name": {StackSettings{Providers: []SettingsProvider{
 			{Kind: ProviderTerraform, Source: "hashicorp/aws", Version: "1.0.0"}, {Kind: ProviderUbx, Name: "aws", Source: "ubiquex/aws", Version: "1.0.0"}}}, "are both called aws"},
 		"one twice":                   {StackSettings{Providers: []SettingsProvider{terraformAWS("1.0.0", "a"), terraformAWS("2.0.0", "a")}}, `has "hashicorp/aws" twice`},

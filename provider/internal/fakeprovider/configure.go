@@ -30,8 +30,8 @@ var settingsAttrs = []*tfplugin6.Schema_Attribute{
 	nestedAttr("login", tfplugin6.Schema_Object_SINGLE, attr("user", `"string"`, false), attr("entry", `"string"`, true)),
 }
 
-func recordConfigured(_ context.Context, req *tfplugin6.ConfigureProvider_Request) (*tfplugin6.ConfigureProvider_Response, error) {
-	t := cty.Object(attrTypes(settingsAttrs))
+func recordConfigured(_ context.Context, req *tfplugin6.ConfigureProvider_Request, settings []*tfplugin6.Schema_Attribute) (*tfplugin6.ConfigureProvider_Response, error) {
+	t := cty.Object(attrTypes(settings))
 	v, err := ctymsgpack.Unmarshal(req.Config.GetMsgpack(), t)
 	if err != nil {
 		return nil, err

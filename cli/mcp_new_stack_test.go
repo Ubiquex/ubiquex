@@ -51,6 +51,7 @@ func TestNewStack_FromAnEmptyDirectory(t *testing.T) {
 	for name, c := range map[string]struct {
 		settings   obj
 		render     []string
+		starts     string // before the approval
 		providers  string
 		resource   func(op, value string) obj
 		address    string
@@ -59,6 +60,7 @@ func TestNewStack_FromAnEmptyDirectory(t *testing.T) {
 		"with one of ubx's own": {
 			settings:  obj{"providers": obj{"vault": obj{}}, "secrets": obj{"add": []string{"db_password"}}},
 			render:    []string{"+ vault 1.5.0", "github.com/ubiquex/ubx-schema-vault 1.5.0", `secrets = ["db_password"]`},
+			starts:    "vault/1.5.0",
 			providers: "vault 1.5.0",
 			resource:  func(op, value string) obj { return vaultAs("main", op, obj{"note": value}) },
 			address:   "payments.fake_vault.main",
@@ -100,8 +102,8 @@ func TestNewStack_FromAnEmptyDirectory(t *testing.T) {
 				if got := s.entries(t); len(got) > 0 {
 					t.Errorf("before the approval the ledger has %q", got)
 				}
-				if got := s.started(t); got != "" {
-					t.Errorf("%s was started", got)
+				if got := s.started(t); got != c.starts {
+					t.Errorf("%q was started", got)
 				}
 
 				h.approveAll(t, p)

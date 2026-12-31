@@ -87,7 +87,7 @@ func (in *planToolInput) kind() (planKind, error) {
 	if in.Settings != nil {
 		given = append(given, "settings")
 		kinds = append(kinds, func(ctx context.Context, l *core.Ledger, st *stackInCall, _ []resolver.DeclaredProvider, summary string, _ ...resolver.ResolveOption) (*core.Proposal, string, error) {
-			p, notes, err := planSettings(ctx, l, st.Name, st.set.askVersionsFor, in.Settings, summary)
+			p, notes, err := planSettings(ctx, l, st.Name, st.set.askVersionsFor, in.Settings, summary, &ownSettings{secrets: st.secrets(), kept: st.set.schemas})
 			return p, forAgent(notes), err
 		})
 	}

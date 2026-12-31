@@ -41,8 +41,8 @@ func settingsIn(t *testing.T, s *recordedStack) *core.StackSettings {
 
 var initArgs = []string{"init", "--name", "payments", "--provider", "ubiquex/vault", "--provider", "acme/widgets@1.4.0", "--region", "eu-west-1"}
 
-// TestInit_InATerminal: it shows the settings, asks, and a stack begins. No
-// provider is downloaded or started before that, or by it.
+// TestInit_InATerminal: it shows the settings, asks, and a stack begins. No program
+// but ubx's own is downloaded or started before that, or by it.
 func TestInit_InATerminal(t *testing.T) {
 	for where, begin := range initPlaces(t) {
 		t.Run(where, func(t *testing.T) {
@@ -63,8 +63,8 @@ func TestInit_InATerminal(t *testing.T) {
 			if got := settingsIn(t, s); got == nil || jsonOf(t, got.Providers) != jsonOf(t, want) {
 				t.Errorf("the ledger has %+v", got)
 			}
-			if got := s.started(t); got != "" {
-				t.Errorf("it started %s", got)
+			if got := s.started(t); got != "vault/1.5.0" {
+				t.Errorf("it started %q", got)
 			}
 
 			// The stack is there: a change goes through.
@@ -145,8 +145,8 @@ func TestInit_WithoutATerminal(t *testing.T) {
 			if got := settingsIn(t, s); got == nil || len(got.Providers) != 2 {
 				t.Errorf("the ledger has %+v", got)
 			}
-			if got := s.started(t); got != "" {
-				t.Errorf("it started %s", got)
+			if got := s.started(t); got != "vault/1.5.0" {
+				t.Errorf("it started %q", got)
 			}
 		})
 	}
@@ -186,8 +186,8 @@ func TestInit_Refuses(t *testing.T) {
 		"a provider without source": {[]string{"--name", "payments", "--provider", "@1.4.0"}, []string{`--provider "@1.4.0"`}},
 		"an empty version":          {[]string{"--name", "payments", "--provider", "ubiquex/vault@"}, []string{"<source>@<version>"}},
 		"a provider twice":          {[]string{"--name", "payments", "--provider", "ubiquex/vault", "--provider", "ubiquex/vault@1.4.0"}, []string{"names ubiquex/vault twice"}},
-		"a region for ubx's own":    {[]string{"--name", "payments", "--provider", "ubiquex/vault", "--region", "eu-west-1"}, []string{"--region", "fixed by the version of their schema"}},
-		"a region for two":          {[]string{"--name", "payments", "--provider", "acme/a", "--provider", "acme/b", "--region", "eu-west-1"}, []string{"--region is for one provider", "ubx mcp"}},
+		"a region for ubx's own":    {[]string{"--name", "payments", "--provider", "ubiquex/vault", "--region", "eu-west-1"}, []string{"--region", "none of the providers has a setting region"}},
+		"a region for two":          {[]string{"--name", "payments", "--provider", "acme/a", "--provider", "acme/b", "--region", "eu-west-1"}, []string{"--region is for one provider of Terraform's", "ubx mcp"}},
 		"a range":                   {[]string{"--name", "payments", "--provider", "acme/widgets@~> 1.4"}, []string{`no version "~> 1.4"`}},
 		"a directory not there":     {[]string{"--name", "payments", "--provider", "ubiquex/vault", "--ledger", missing}, []string{missing, "does not exist"}},
 	} {
@@ -202,7 +202,7 @@ func TestInit_Refuses(t *testing.T) {
 				t.Fatalf("%v\n%s", err, out)
 			}
 			saysAll(t, "the refusal", errText(err), c.says)
-			if got := s.published.wasAsked(); len(got) > 0 && name != "a range" {
+			if got := s.published.wasAsked(); len(got) > 0 && name != "a range" && name != "a region for ubx's own" {
 				t.Errorf("it looked up %v", got)
 			}
 			if got := snapshot(t, s.root); len(got) > 0 {
@@ -270,7 +270,7 @@ func TestInit_NoLoginInTheOutput(t *testing.T) {
 		out, err = runUbxTTY(t, "yes\n", nil, args...)
 		requireNoCredentials(t, "in a terminal", out+errText(err))
 	}
-	if exitCode(err) != 2 || s.started(t) != "" {
+	if exitCode(err) != 2 || s.started(t) != "vault/1.4.0" {
 		t.Errorf("%v", err)
 	}
 }

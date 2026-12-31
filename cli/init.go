@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -140,7 +141,8 @@ func proposeFirstSettings(cmd *cobra.Command, at ledgerPlace, name string, sourc
 		return errors.New("this is not a terminal, so nobody can approve the settings here, and a ledger in a remote store has no directory for plans. Say with --out <file> where the proposal goes")
 	}
 
-	p, notes, err := planSettings(ctx, ledger, name, askVersionsFor, settings, "The first settings of "+name+".")
+	p, notes, err := planSettings(ctx, ledger, name, askVersionsFor, settings, "The first settings of "+name+".",
+		&ownSettings{secrets: newStackSecrets(&Config{Stack: name}, envSecrets{}), region: region, taken: slices.ContainsFunc(sources, ofTerraform)})
 	if err != nil {
 		return err
 	}
@@ -204,8 +206,14 @@ func leaveForAccept(cmd *cobra.Command, at ledgerPlace, p *core.Proposal, hash, 
 	return nil
 }
 
+// ofTerraform reports whether the --provider given is one of Terraform's.
+func ofTerraform(given string) bool {
+	return strings.Contains(strings.TrimPrefix(given, ownPublisher+"/"), "/")
+}
+
 // settingsFromFlags is what the plan tool takes as settings, from the flags
-// --provider and --region.
+// --provider and --region. Which of ubx's own have a region, only their schemas
+// say (ownSettings).
 func settingsFromFlags(sources []string, region string) (map[string]any, error) {
 	if len(sources) == 0 {
 		return nil, errors.New("--provider is required, for example --provider ubiquex/aws. The settings of a stack say which providers it has")
@@ -226,19 +234,19 @@ func settingsFromFlags(sources []string, region string) (map[string]any, error) 
 		if pinned {
 			p["version"] = version
 		}
-		if strings.Contains(name, "/") {
+		if ofTerraform(source) {
 			terraforms = append(terraforms, p)
 		}
 		providers[name] = p
 	}
-	switch {
-	case region == "":
-	case len(terraforms) == 0:
-		return nil, errors.New("--region is for a provider of Terraform's, and --provider names none. The region of ubx's own is fixed by the version of their schema")
-	case len(terraforms) > 1:
-		return nil, errors.New("--region is for one provider, and --provider names several of Terraform's. Have an agent plan the settings, with a config for each: `ubx mcp`")
-	default:
-		terraforms[0]["config"] = map[string]any{"region": region}
+	if region != "" {
+		switch len(terraforms) {
+		case 0:
+		case 1:
+			terraforms[0]["config"] = map[string]any{"region": region}
+		default:
+			return nil, errors.New("--region is for one provider of Terraform's, and --provider names several. Have an agent plan the settings, with a config for each: `ubx mcp`")
+		}
 	}
 	return map[string]any{"providers": providers}, nil
 }

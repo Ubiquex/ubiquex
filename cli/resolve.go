@@ -341,6 +341,11 @@ func loadStackSchemas(ctx context.Context, cfg *Config, secrets *stackSecrets, k
 			if err != nil {
 				return nil, err
 			}
+			if schemas.Provider != nil {
+				if err := refuseWrittenOut(ownSourcePrefix+r.Key, schemas.Provider.Block, cfg.ProviderConfigs[r.Key]); err != nil {
+					return nil, err
+				}
+			}
 			ref := ownProvider(r.Key, r.Params)
 			out = append(out, stackSchema{Source: ref.Source, Version: ref.Version, SchemaSource: ref.Schema, Schemas: schemas,
 				whyNotOffered: func(ctx context.Context, typeName string) string {

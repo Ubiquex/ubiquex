@@ -227,9 +227,6 @@ func (p *SettingsProvider) check(secrets []string) error {
 		if !sourcePart.MatchString(p.Name) {
 			return fmt.Errorf("provider %s has the name %q. One of kind %s needs a name of lower case letters, digits, _ and -", p.Source, p.Name, ProviderUbx)
 		}
-		if len(p.Config) > 0 {
-			return fmt.Errorf("provider %s has settings of its own, and one of kind %s takes none: its region and its login are fixed by the schema that its version names. Terraform's provider takes settings such as a region. Its source has the publisher in it, as in hashicorp/aws", p.Name, ProviderUbx)
-		}
 	default:
 		return fmt.Errorf("provider %s is of kind %q, which has to be %s or %s", p.Source, p.Kind, ProviderUbx, ProviderTerraform)
 	}

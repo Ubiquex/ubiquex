@@ -45,6 +45,8 @@ import (
 //	                          longer has, a name in use, and to destroy a
 //	                          resource whose id another one has as a value.
 //	                          applies.jsonl has what it did, in order
+//	FAKEPROVIDER_SETTINGS     its own settings, see ownSettings. What it is set up
+//	                          with goes to FAKEPROVIDER_CONFIGURED
 //	FAKEPROVIDER_APPLY_MODE   "fail" changes nothing and returns an error,
 //	                          "fail-quoting" one that has both states in it,
 //	                          "apply-then-fail" changes it and does too, and
@@ -132,12 +134,15 @@ func attrTypes(attrs []*tfplugin6.Schema_Attribute) map[string]cty.Type {
 
 func (vaultServerV6) GetProviderSchema(context.Context, *tfplugin6.GetProviderSchema_Request) (*tfplugin6.GetProviderSchema_Response, error) {
 	return &tfplugin6.GetProviderSchema_Response{
-		Provider:        &tfplugin6.Schema{Block: &tfplugin6.Schema_Block{}},
+		Provider:        &tfplugin6.Schema{Block: &tfplugin6.Schema_Block{Attributes: ownSettings()}},
 		ResourceSchemas: map[string]*tfplugin6.Schema{"fake_vault": {Version: 1, Block: vaultBlock}},
 	}, nil
 }
 
-func (vaultServerV6) ConfigureProvider(context.Context, *tfplugin6.ConfigureProvider_Request) (*tfplugin6.ConfigureProvider_Response, error) {
+func (vaultServerV6) ConfigureProvider(ctx context.Context, req *tfplugin6.ConfigureProvider_Request) (*tfplugin6.ConfigureProvider_Response, error) {
+	if settings := ownSettings(); settings != nil && configuredFile() != "" {
+		return recordConfigured(ctx, req, settings)
+	}
 	return &tfplugin6.ConfigureProvider_Response{}, nil
 }
 
