@@ -304,7 +304,7 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 				proposals = []*core.Proposal{p}
 
 			case propose == "revert":
-				p, err := core.GenerateRevertProposal(ledger, stack, res)
+				p, err := proposeRevert(ctx, ledger, stack, prov.Reader, prov.Source, res)
 				if err != nil {
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan %s: %w", addr, err)}
 				}
@@ -316,7 +316,7 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan %s: %w", addr, err)}
 				}
 				proposals = []*core.Proposal{adopt}
-				revert, err := core.GenerateRevertProposal(ledger, stack, res)
+				revert, err := proposeRevert(ctx, ledger, stack, prov.Reader, prov.Source, res)
 				switch {
 				case cannotRevert(err):
 					fmt.Fprintf(cmd.ErrOrStderr(), "scan %s: no revert was proposed: %v\n", addr, err)
@@ -456,10 +456,20 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 	return cmd
 }
 
+// proposeRevert is core.GenerateRevertProposal, and asks the provider that res was
+// read through whether the revert can be made.
+func proposeRevert(ctx context.Context, l *core.Ledger, stack string, reader core.StateReader, source string, res *core.ScanResult) (*core.Proposal, error) {
+	p, err := core.GenerateRevertProposal(l, stack, res)
+	if err != nil {
+		return nil, err
+	}
+	return p, undoAhead(ctx, reader, source, res.Observed, p)
+}
+
 // cannotRevert reports whether err says that the resource can only be adopted
 // as it is, so that asking for both proposals gives that one.
 func cannotRevert(err error) bool {
-	return errors.Is(err, core.ErrNoSecretToUndo) || errors.Is(err, core.ErrOnlyProviderSets) || errors.Is(err, core.ErrStateMissing)
+	return errors.Is(err, errRefusedAhead) || errors.Is(err, core.ErrNoSecretToUndo) || errors.Is(err, core.ErrOnlyProviderSets) || errors.Is(err, core.ErrStateMissing)
 }
 
 // scanJSON is `ubx scan --json`'s single-resource payload (UBI-20

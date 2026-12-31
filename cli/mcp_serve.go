@@ -309,13 +309,13 @@ func (st *stackInCall) providers() core.StackProviders {
 }
 
 // providerSchemas is the schema of every declared provider, from what the server
-// has kept if it is there. No provider is kept running. Each one that is started
-// for this is stopped before the call ends.
-func (st *stackInCall) providerSchemas(ctx context.Context) ([]stackSchema, error) {
+// has kept if it is there. No provider is kept running after the call. started
+// has the ones that were started for this, and without it each is stopped here.
+func (st *stackInCall) providerSchemas(ctx context.Context, started *startedProviders) ([]stackSchema, error) {
 	if err := st.Cfg.checkHasProvider(); err != nil {
 		return nil, err
 	}
-	loaded, err := loadStackSchemas(ctx, st.Cfg, st.secrets(), st.set.schemas)
+	loaded, err := loadStackSchemas(ctx, st.Cfg, st.secrets(), st.set.schemas, started)
 	if err != nil {
 		return nil, fmt.Errorf("stack %s: load provider schema: %w", st.Name, err)
 	}

@@ -112,9 +112,9 @@ func (c cleanProvider) ApplyResourceChange(ctx context.Context, resourceSchema *
 	return state, cleaned(ctx, c.secrets, err)
 }
 
-func (c cleanProvider) PlanResourceChange(ctx context.Context, resourceSchema *Schema, typeName string, priorState, proposedNewState json.RawMessage) (json.RawMessage, []byte, error) {
-	planned, private, err := c.p.PlanResourceChange(ctx, resourceSchema, typeName, priorState, proposedNewState)
-	return planned, private, cleaned(ctx, c.secrets, err)
+func (c cleanProvider) PlanResourceChange(ctx context.Context, resourceSchema *Schema, typeName string, priorState, proposedNewState json.RawMessage) (*Plan, error) {
+	plan, err := c.p.PlanResourceChange(ctx, resourceSchema, typeName, priorState, proposedNewState)
+	return plan, cleaned(ctx, c.secrets, err)
 }
 
 func (c cleanProvider) ValidateResource(ctx context.Context, typeName string) error {

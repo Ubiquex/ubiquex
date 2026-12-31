@@ -132,12 +132,12 @@ func applyError(err error) error {
 // plan call is unconditionally required before a destroy's own
 // ApplyResourceChange, diagnostic classification identical to
 // ApplyResourceChange's own.
-func (a stateReaderAdapter) PlanResourceChange(ctx context.Context, resourceSchema any, typeName string, priorState, proposedNewState json.RawMessage) (json.RawMessage, []byte, error) {
+func (a stateReaderAdapter) PlanResourceChange(ctx context.Context, resourceSchema any, typeName string, priorState, proposedNewState json.RawMessage) ([]string, []byte, error) {
 	rs, ok := resourceSchema.(*provider.Schema)
 	if !ok {
 		return nil, nil, fmt.Errorf("stateReaderAdapter: unexpected resource schema type %T", resourceSchema)
 	}
-	plannedState, plannedPrivate, err := a.p.PlanResourceChange(ctx, rs, typeName, priorState, proposedNewState)
+	plan, err := a.p.PlanResourceChange(ctx, rs, typeName, priorState, proposedNewState)
 	if err != nil {
 		var diag *provider.DiagnosticError
 		if errors.As(err, &diag) {
@@ -145,7 +145,7 @@ func (a stateReaderAdapter) PlanResourceChange(ctx context.Context, resourceSche
 		}
 		return nil, nil, err
 	}
-	return plannedState, plannedPrivate, nil
+	return plan.Replace, plan.Private, nil
 }
 
 // AdoptMutateScanDiffConfig describes one conformance run.

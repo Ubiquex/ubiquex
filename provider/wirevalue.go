@@ -148,14 +148,27 @@ func wireType(got, want cty.Type) cty.Type {
 // panics at elements that differ, and makes room for as many elements as the
 // provider says that there are.
 func readWire(wire []byte, ty cty.Type) (cty.Value, error) {
-	return readValue(msgpack.NewDecoder(bytes.NewReader(wire)), ty)
+	return readValue(&wireReader{Decoder: msgpack.NewDecoder(bytes.NewReader(wire))}, ty)
 }
 
-func readValue(dec *msgpack.Decoder, ty cty.Type) (cty.Value, error) {
+// readPlanned is readWire for a state that can have values in it that nobody knows
+// yet.
+func readPlanned(wire []byte, ty cty.Type) (cty.Value, error) {
+	return readValue(&wireReader{Decoder: msgpack.NewDecoder(bytes.NewReader(wire)), planned: true}, ty)
+}
+
+type wireReader struct {
+	*msgpack.Decoder
+	planned bool
+}
+
+func readValue(dec *wireReader, ty cty.Type) (cty.Value, error) {
 	code, err := dec.PeekCode()
 	switch {
 	case err != nil:
 		return cty.NilVal, err
+	case msgpcode.IsExt(code) && dec.planned:
+		return cty.UnknownVal(ty), dec.Skip()
 	case msgpcode.IsExt(code):
 		return cty.NilVal, errors.New("the provider says that it doesn't know this value yet")
 	case code == msgpcode.Nil:
@@ -208,7 +221,7 @@ func readValue(dec *msgpack.Decoder, ty cty.Type) (cty.Value, error) {
 // readNumber reads a number. A provider writes one that is neither an int64 nor a
 // float64 as text, and cty would write 1e999999999 out. JSON has no NaN and no
 // infinity, and cty panics at the first.
-func readNumber(dec *msgpack.Decoder, code byte) (cty.Value, error) {
+func readNumber(dec *wireReader, code byte) (cty.Value, error) {
 	if msgpcode.IsString(code) || msgpcode.IsBin(code) {
 		s, err := dec.DecodeString()
 		if err != nil {
@@ -251,7 +264,7 @@ func numberVal(s string) (cty.Value, error) {
 	return v, nil
 }
 
-func readKeyed(dec *msgpack.Decoder, ty cty.Type) (cty.Value, error) {
+func readKeyed(dec *wireReader, ty cty.Type) (cty.Value, error) {
 	n, err := dec.DecodeMapLen()
 	if err != nil {
 		return cty.NilVal, fmt.Errorf("%s is required: %w", ty.FriendlyName(), err)
@@ -292,7 +305,7 @@ func readKeyed(dec *msgpack.Decoder, ty cty.Type) (cty.Value, error) {
 }
 
 // readOpen reads an open value, which has its type before it.
-func readOpen(dec *msgpack.Decoder) (cty.Value, error) {
+func readOpen(dec *wireReader) (cty.Value, error) {
 	n, err := dec.DecodeArrayLen()
 	if err != nil {
 		return cty.NilVal, fmt.Errorf("a type and a value are required: %w", err)

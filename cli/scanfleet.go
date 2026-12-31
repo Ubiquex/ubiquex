@@ -83,7 +83,7 @@ func runScanFleet(ctx context.Context, out io.Writer, st *styler, ledger *core.L
 		if prov.RecordedVersion != "" {
 			fmt.Fprintf(out, "%s: %s\n", e.Address, readThroughNote(prov.Through.Version, prov.RecordedVersion))
 		}
-		hashes, _, err := generateProposeSaveAndRender(ctx, out, st, ledger, at, stack, e.Address, res, propose, noAttribution, cfg.K8sAudit, prov.Config, declaredSource(cfg, prov.Source))
+		hashes, _, err := generateProposeSaveAndRender(ctx, out, st, ledger, at, stack, e.Address, res, propose, noAttribution, cfg.K8sAudit, prov, declaredSource(cfg, prov.Source))
 		if err != nil {
 			return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan stack %s: %w", stack, err)}
 		}
@@ -117,7 +117,7 @@ func runScanFleet(ctx context.Context, out io.Writer, st *styler, ledger *core.L
 // concerns their own caller (newScanCmd's RunE) still handles alone --
 // jsonOut short-circuits before ever rendering a card at all, and --out
 // only ever makes sense for a single generated proposal.
-func generateProposeSaveAndRender(ctx context.Context, out io.Writer, st *styler, ledger *core.Ledger, at ledgerPlace, stack string, addr core.Address, res *core.ScanResult, propose string, noAttribution bool, k8sAudit core.K8sAudit, providerConfig json.RawMessage, source string) ([]string, *core.Proposal, error) {
+func generateProposeSaveAndRender(ctx context.Context, out io.Writer, st *styler, ledger *core.Ledger, at ledgerPlace, stack string, addr core.Address, res *core.ScanResult, propose string, noAttribution bool, k8sAudit core.K8sAudit, prov *stackProvider, source string) ([]string, *core.Proposal, error) {
 	var proposals []*core.Proposal
 	switch {
 	case res.Outcome == core.ScanNew:
@@ -136,7 +136,7 @@ func generateProposeSaveAndRender(ctx context.Context, out io.Writer, st *styler
 		}
 		proposals = []*core.Proposal{p}
 	case propose == "revert":
-		p, err := core.GenerateRevertProposal(ledger, stack, res)
+		p, err := proposeRevert(ctx, ledger, stack, prov.Reader, prov.Source, res)
 		if err != nil {
 			return nil, nil, fmt.Errorf("scan %s: %w", addr, err)
 		}
@@ -147,7 +147,7 @@ func generateProposeSaveAndRender(ctx context.Context, out io.Writer, st *styler
 			return nil, nil, fmt.Errorf("scan %s: %w", addr, err)
 		}
 		proposals = []*core.Proposal{adopt}
-		revert, err := core.GenerateRevertProposal(ledger, stack, res)
+		revert, err := proposeRevert(ctx, ledger, stack, prov.Reader, prov.Source, res)
 		switch {
 		case cannotRevert(err):
 			fmt.Fprintf(out, "scan %s: no revert was proposed: %v\n", addr, err)
@@ -168,7 +168,7 @@ func generateProposeSaveAndRender(ctx context.Context, out io.Writer, st *styler
 		}
 	}
 	if adoptProposal != nil && !noAttribution && res.StateMissing == "" {
-		attributeDrift(ctx, ledger, addr, res, adoptProposal, providerConfig, source, k8sAudit)
+		attributeDrift(ctx, ledger, addr, res, adoptProposal, prov.Config, source, k8sAudit)
 	}
 
 	kindLabel := "new"

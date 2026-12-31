@@ -56,8 +56,8 @@ func (p quotingProvider) ReadResource(_ context.Context, _ *provider.Schema, _ s
 
 func (p quotingProvider) ValidateResource(context.Context, string) error { return nil }
 
-func (p quotingProvider) PlanResourceChange(_ context.Context, _ *provider.Schema, _ string, prior, proposed json.RawMessage) (json.RawMessage, []byte, error) {
-	return proposed, nil, p.quote("plan", prior, proposed)
+func (p quotingProvider) PlanResourceChange(_ context.Context, _ *provider.Schema, _ string, prior, proposed json.RawMessage) (*provider.Plan, error) {
+	return &provider.Plan{}, p.quote("plan", prior, proposed)
 }
 
 func (p quotingProvider) ApplyResourceChange(_ context.Context, _ *provider.Schema, _ string, prior, planned, _ json.RawMessage, _ []byte) (json.RawMessage, error) {
@@ -131,7 +131,7 @@ func TestMCP_AFailedApplysErrorsHoldNoSensitiveValue(t *testing.T) {
 	}
 	origFetch := fetchDynamicSchema
 	t.Cleanup(func() { fetchDynamicSchema = origFetch })
-	fetchDynamicSchema = func(ctx context.Context, _ string, _ map[string]any, _ *stackSecrets, _ *schemaCache) (*provider.Schemas, error) {
+	fetchDynamicSchema = func(ctx context.Context, _ string, _ map[string]any, _ *stackSecrets, _ *schemaCache, _ *startedProviders) (*provider.Schemas, error) {
 		return quotingProvider{}.Schema(ctx)
 	}
 	root := t.TempDir()

@@ -73,25 +73,19 @@ type Provider interface {
 	// a state that can't be read.
 	ApplyResourceChange(ctx context.Context, resourceSchema *Schema, typeName string, priorState, plannedState, config json.RawMessage, plannedPrivate []byte) (json.RawMessage, error)
 
-	// PlanResourceChange asks the provider to compute a real plan moving a
-	// resource from priorState toward proposedNewState -- UBI-30's own
-	// correction to ubiquex-knowledge/docs/engine/executor.md's original "no separate plan phase"
-	// design: found empirically that a real destroy against a real,
-	// complex SDKv2 provider needs the PlannedPrivate bytes only a genuine
-	// PlanResourceChange call produces (a directly-constructed
-	// ApplyResourceChange call, PlannedPrivate left empty, silently
-	// no-ops -- the provider's own shim never invokes the resource's real
-	// Delete function at all). config is sent identically to
-	// proposedNewState, the same convention ApplyResourceChange's own
-	// config parameter already uses. priorPrivate is always empty here --
-	// this codebase never tracks a resource's own private bytes across
-	// separate `ubx` invocations, so every PlanResourceChange call is, from
-	// the provider's perspective, the first plan it has ever seen for this
-	// resource. plannedState is returned so a caller can sanity-check it
-	// against what it expected (null, for a destroy); plannedPrivate must
-	// be threaded, opaque and unmodified, into the matching
-	// ApplyResourceChange call.
-	PlanResourceChange(ctx context.Context, resourceSchema *Schema, typeName string, priorState, proposedNewState json.RawMessage) (plannedState json.RawMessage, plannedPrivate []byte, err error)
+	// PlanResourceChange asks the provider about the change from priorState to
+	// proposedNewState, which are as in ApplyResourceChange. It changes nothing.
+	// config is sent identically to proposedNewState.
+	//
+	// A modify is asked about for Plan.Replace: whether it can be made without a
+	// new resource (ADR 0024). A *DiagnosticError is a refusal.
+	//
+	// A destroy needs Plan.Private in its ApplyResourceChange. Found with a real,
+	// complex SDKv2 provider (UBI-30): without it such a provider doesn't take the
+	// request for a destroy, deletes nothing and reports success. priorPrivate is
+	// always empty here, because this codebase never keeps a resource's own private
+	// bytes: each plan is, for the provider, the first one of this resource.
+	PlanResourceChange(ctx context.Context, resourceSchema *Schema, typeName string, priorState, proposedNewState json.RawMessage) (*Plan, error)
 
 	// ValidateResource asks the provider what it thinks of a resource of type
 	// typeName without any config. That is of use only for a type that Schema
@@ -294,7 +288,7 @@ func (p *v6Provider) ApplyResourceChange(ctx context.Context, resourceSchema *Sc
 	return decodeAnswer(resourceSchema.Block, resp.NewState.GetMsgpack(), resp.NewState.GetJson())
 }
 
-func (p *v6Provider) PlanResourceChange(ctx context.Context, resourceSchema *Schema, typeName string, priorState, proposedNewState json.RawMessage) (json.RawMessage, []byte, error) {
+func (p *v6Provider) PlanResourceChange(ctx context.Context, resourceSchema *Schema, typeName string, priorState, proposedNewState json.RawMessage) (*Plan, error) {
 	// Same encoder split as ApplyResourceChange: priorState plain,
 	// proposedNewState/config unknown-aware (a destroy's own null is a
 	// present, concrete null either way -- the unknown-aware encoder
@@ -302,11 +296,11 @@ func (p *v6Provider) PlanResourceChange(ctx context.Context, resourceSchema *Sch
 	// encoder's own behavior for that case).
 	priorPayload, err := encodeDynamicValue(resourceSchema.Block, priorState)
 	if err != nil {
-		return nil, nil, fmt.Errorf("encode prior state: %w", err)
+		return nil, fmt.Errorf("encode prior state: %w", err)
 	}
 	proposedPayload, err := encodeUnknownAwareDynamicValue(resourceSchema.Block, proposedNewState, priorState)
 	if err != nil {
-		return nil, nil, fmt.Errorf("encode proposed new state: %w", err)
+		return nil, fmt.Errorf("encode proposed new state: %w", err)
 	}
 	resp, err := p.client.PlanResourceChange(ctx, &tfplugin6.PlanResourceChange_Request{
 		TypeName:         typeName,
@@ -315,16 +309,16 @@ func (p *v6Provider) PlanResourceChange(ctx context.Context, resourceSchema *Sch
 		Config:           &tfplugin6.DynamicValue{Msgpack: proposedPayload},
 	})
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if err := diagnosticErrorV6(resp.Diagnostics); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	plannedState, err := decodeDynamicValue(resourceSchema.Block, resp.PlannedState.GetMsgpack(), resp.PlannedState.GetJson())
-	if err != nil {
-		return nil, nil, err
+	var paths [][]step
+	for _, path := range resp.RequiresReplace {
+		paths = append(paths, pathV6(path))
 	}
-	return plannedState, resp.PlannedPrivate, nil
+	return planOf(resourceSchema.Block, priorPayload, proposedPayload, resp.PlannedState.GetMsgpack(), resp.PlannedPrivate, paths)
 }
 
 func (p *v6Provider) ValidateResource(ctx context.Context, typeName string) error {
@@ -421,14 +415,14 @@ func (p *v5Provider) ApplyResourceChange(ctx context.Context, resourceSchema *Sc
 	return decodeAnswer(resourceSchema.Block, resp.NewState.GetMsgpack(), resp.NewState.GetJson())
 }
 
-func (p *v5Provider) PlanResourceChange(ctx context.Context, resourceSchema *Schema, typeName string, priorState, proposedNewState json.RawMessage) (json.RawMessage, []byte, error) {
+func (p *v5Provider) PlanResourceChange(ctx context.Context, resourceSchema *Schema, typeName string, priorState, proposedNewState json.RawMessage) (*Plan, error) {
 	priorPayload, err := encodeDynamicValue(resourceSchema.Block, priorState)
 	if err != nil {
-		return nil, nil, fmt.Errorf("encode prior state: %w", err)
+		return nil, fmt.Errorf("encode prior state: %w", err)
 	}
 	proposedPayload, err := encodeUnknownAwareDynamicValue(resourceSchema.Block, proposedNewState, priorState)
 	if err != nil {
-		return nil, nil, fmt.Errorf("encode proposed new state: %w", err)
+		return nil, fmt.Errorf("encode proposed new state: %w", err)
 	}
 	resp, err := p.client.PlanResourceChange(ctx, &tfplugin5.PlanResourceChange_Request{
 		TypeName:         typeName,
@@ -437,16 +431,16 @@ func (p *v5Provider) PlanResourceChange(ctx context.Context, resourceSchema *Sch
 		Config:           &tfplugin5.DynamicValue{Msgpack: proposedPayload},
 	})
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if err := diagnosticErrorV5(resp.Diagnostics); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	plannedState, err := decodeDynamicValue(resourceSchema.Block, resp.PlannedState.GetMsgpack(), resp.PlannedState.GetJson())
-	if err != nil {
-		return nil, nil, err
+	var paths [][]step
+	for _, path := range resp.RequiresReplace {
+		paths = append(paths, pathV5(path))
 	}
-	return plannedState, resp.PlannedPrivate, nil
+	return planOf(resourceSchema.Block, priorPayload, proposedPayload, resp.PlannedState.GetMsgpack(), resp.PlannedPrivate, paths)
 }
 
 func (p *v5Provider) ValidateResource(ctx context.Context, typeName string) error {

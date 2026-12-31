@@ -64,7 +64,7 @@ func TestClean_WhatAProviderSays(t *testing.T) {
 			return err
 		},
 		"plan": func(p Provider, s *Schema) error {
-			_, _, err := p.PlanResourceChange(t.Context(), s, "fake_widget", nil, json.RawMessage(`{"name":"a"}`))
+			_, err := p.PlanResourceChange(t.Context(), s, "fake_widget", nil, json.RawMessage(`{"name":"a"}`))
 			return err
 		},
 		"apply": func(p Provider, s *Schema) error {

@@ -121,6 +121,7 @@ func renderSettled(r *renderBuf, doc map[string]any, el any, undo bool) {
 	}
 	list(leftAsIs, inputKindReconcileLeft)
 	list(unknownStays, inputKindReconcileNotKnown)
+	renderNotAsked(r, doc, at)
 	renderUnchangedSecrets(r, obj)
 	r.indented(flattenObject(obj))
 }

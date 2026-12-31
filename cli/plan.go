@@ -81,6 +81,10 @@ receipt (delta, cost_delta, blast radius, assumptions/defaults/questions) render
 terminal for review, and the resolved-but-unaccepted proposal is written to
 .ubx/plans/<hash>.json, keyed by the exact hash "ubx ship <hash>" will later look for.
 
+The provider is asked about each change of a resource that exists. One that needs a new resource is
+refused: plan the destroy, ship it, and then plan the create. If the provider can't be asked, the
+plan is made and says so, and "ubx ship" asks before it sends anything.
+
 This command never touches a ledger -- nothing here is accepted or shipped. Run "ubx ship
 <hash>" to accept (local tier) and ship in one step, or run "ubx accept <hash>" first to
 record the approval on its own and "ubx ship <hash>" later.`,
@@ -213,7 +217,9 @@ record the approval on its own and "ubx ship <hash>" later.`,
 			}
 			defer closeLedger()
 
-			providers, err := loadResolveProviders(ctx, cfg)
+			started := &startedProviders{secrets: newStackSecrets(cfg, envSecrets{})}
+			defer started.Close()
+			providers, err := loadResolveProviders(ctx, cfg, started)
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: %w", err)}
 			}
@@ -227,6 +233,9 @@ record the approval on its own and "ubx ship <hash>" later.`,
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: %w", withReasons(ctx, err, providers))}
 			}
 			if err := checkPlanned(cfg, ledger, p); err != nil {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: %w", err)}
+			}
+			if err := askAhead(ctx, ledger, cfg, started, nil, p); err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("plan: %w", err)}
 			}
 
@@ -297,7 +306,7 @@ record the approval on its own and "ubx ship <hash>" later.`,
 					writeDivergenceNote(w, st, diverged)
 					writeUnappliedNote(w, st, unapplied)
 				},
-				omittedAttributesNote(generated, len(p.Delta.Modifies)), leftOutNote(p), maybeSecretsNote(ctx, cfg, p))
+				omittedAttributesNote(generated, len(p.Delta.Modifies)), leftOutNote(p), notAskedNote(p), maybeSecretsNote(ctx, cfg, p))
 			// UBI-49 polish: the hash IS the reference (
 			// ubiquex-knowledge/records/retired/cli-output-spec.md principle 3) -- the plan file's own path on disk is
 			// an implementation detail nothing downstream ever needs (not

@@ -117,6 +117,9 @@ func settle(ctx context.Context, l *core.Ledger, st *stackInCall, providers []re
 		if err := checkSecretsDeclared(st.Cfg, p); err != nil {
 			return nil, fmt.Errorf("%s cannot be undone: %w. %s", addr, err, keepInstead)
 		}
+		if err := undoAhead(ctx, r.prov.Reader, r.prov.Source, r.res.Observed, p); err != nil {
+			return nil, fmt.Errorf("%s cannot be undone: %w. %s", addr, err, keepInstead)
+		}
 	} else if r.res.StateMissing == "" {
 		// Who it was is best effort, and does not hold up the plan.
 		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)

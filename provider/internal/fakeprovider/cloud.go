@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/zclconf/go-cty/cty"
 	ctyjson "github.com/zclconf/go-cty/cty/json"
@@ -28,6 +30,13 @@ import (
 // is unknown. With FAKEPROVIDER_APPLY_MODE=fail nothing is done. With
 // FAKEPROVIDER_MAKES_KEY the API makes a key for each element of named in a
 // fake_mixed that was sent without one.
+//
+// A plan says that all of the attributes in FAKEPROVIDER_FIXED need a new resource,
+// changed or not. The paths are as in metadata.name, with a comma between two. With
+// FAKEPROVIDER_PLAN_MODE=refuse a modify is refused, in words that have all that
+// was sent, and with fail there is no answer. planned.jsonl has the two states of
+// each modify, like asked.jsonl, and calls a line for each schema, configure and
+// plan, with the id of the process.
 type cloudServerV6 struct {
 	tfplugin6.UnimplementedProviderServer
 }
@@ -193,19 +202,53 @@ var cloudTypes = map[string]cloudType{
 func (t cloudType) ty() cty.Type { return cty.Object(attrTypes(t.block.Attributes)) }
 
 func (cloudServerV6) GetProviderSchema(context.Context, *tfplugin6.GetProviderSchema_Request) (*tfplugin6.GetProviderSchema_Response, error) {
-	out := &tfplugin6.GetProviderSchema_Response{Provider: &tfplugin6.Schema{Block: &tfplugin6.Schema_Block{}}, ResourceSchemas: map[string]*tfplugin6.Schema{}}
+	out := &tfplugin6.GetProviderSchema_Response{Provider: &tfplugin6.Schema{Block: cloudBlock(
+		&tfplugin6.Schema_Attribute{Name: "token", Type: []byte(str), Optional: true, Sensitive: true})}, ResourceSchemas: map[string]*tfplugin6.Schema{}}
 	for name, t := range cloudTypes {
 		out.ResourceSchemas[name] = &tfplugin6.Schema{Version: 1, Block: t.block}
 	}
-	return out, nil
+	return out, called("schema")
 }
 
+func called(what string) error { return appendLine("calls", fmt.Sprintf("%s %d", what, os.Getpid())) }
+
 func (cloudServerV6) ConfigureProvider(context.Context, *tfplugin6.ConfigureProvider_Request) (*tfplugin6.ConfigureProvider_Response, error) {
-	return &tfplugin6.ConfigureProvider_Response{}, nil
+	return &tfplugin6.ConfigureProvider_Response{}, called("configure")
 }
 
 func (cloudServerV6) PlanResourceChange(_ context.Context, req *tfplugin6.PlanResourceChange_Request) (*tfplugin6.PlanResourceChange_Response, error) {
-	return &tfplugin6.PlanResourceChange_Response{PlannedState: req.ProposedNewState}, nil
+	applying.Lock()
+	defer applying.Unlock()
+	t := cloudTypes[req.TypeName]
+	out := &tfplugin6.PlanResourceChange_Response{PlannedState: req.ProposedNewState}
+	if planned, err := decodeCloud(t, req.ProposedNewState.GetMsgpack()); err != nil || planned == nil {
+		return out, err
+	}
+	if err := errors.Join(called("plan"), appendAsked("planned.jsonl", t, req.PriorState.GetMsgpack(), req.ProposedNewState.GetMsgpack())); err != nil {
+		return nil, err
+	}
+	switch os.Getenv("FAKEPROVIDER_PLAN_MODE") {
+	case "fail":
+		return nil, errors.New("fakeprovider: no answer")
+	case "refuse":
+		planned, err := decodeCloud(t, req.ProposedNewState.GetMsgpack())
+		if err != nil {
+			return nil, err
+		}
+		return &tfplugin6.PlanResourceChange_Response{Diagnostics: []*tfplugin6.Diagnostic{{
+			Severity: tfplugin6.Diagnostic_ERROR, Summary: "can't be changed yet", Detail: fmt.Sprint(planned)}}}, nil
+	}
+	for _, path := range strings.Split(os.Getenv("FAKEPROVIDER_FIXED"), ",") {
+		if path == "" {
+			continue
+		}
+		at := &tfplugin6.AttributePath{}
+		for _, name := range strings.Split(path, ".") {
+			at.Steps = append(at.Steps, &tfplugin6.AttributePath_Step{Selector: &tfplugin6.AttributePath_Step_AttributeName{AttributeName: name}})
+		}
+		out.RequiresReplace = append(out.RequiresReplace, at)
+	}
+	return out, nil
 }
 
 func (cloudServerV6) ReadResource(_ context.Context, req *tfplugin6.ReadResource_Request) (*tfplugin6.ReadResource_Response, error) {
@@ -244,7 +287,7 @@ func (cloudServerV6) ApplyResourceChange(_ context.Context, req *tfplugin6.Apply
 		}
 		return &tfplugin6.ApplyResourceChange_Response{}, os.Remove(cloudPath(req.TypeName, cloudName(prior)))
 	}
-	if err := appendAsked(t, req.PriorState.GetMsgpack(), req.PlannedState.GetMsgpack()); err != nil {
+	if err := appendAsked("asked.jsonl", t, req.PriorState.GetMsgpack(), req.PlannedState.GetMsgpack()); err != nil {
 		return nil, err
 	}
 	if os.Getenv("FAKEPROVIDER_APPLY_MODE") == "fail" {
@@ -290,8 +333,8 @@ func (cloudServerV6) ApplyResourceChange(_ context.Context, req *tfplugin6.Apply
 	return &tfplugin6.ApplyResourceChange_Response{NewState: out}, err
 }
 
-// appendAsked notes the two states of a change in asked.jsonl.
-func appendAsked(t cloudType, prior, planned []byte) error {
+// appendAsked notes the two states of a change in file.
+func appendAsked(file string, t cloudType, prior, planned []byte) error {
 	asked := map[string]any{}
 	for name, raw := range map[string][]byte{"prior": prior, "planned": planned} {
 		v, err := ctymsgpack.Unmarshal(raw, t.ty())
@@ -304,7 +347,7 @@ func appendAsked(t cloudType, prior, planned []byte) error {
 	if err != nil {
 		return err
 	}
-	return appendLine("asked.jsonl", string(line))
+	return appendLine(file, string(line))
 }
 
 // asCame is v with "(unknown)" for what is unknown.
