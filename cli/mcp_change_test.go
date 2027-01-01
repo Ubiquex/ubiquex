@@ -168,7 +168,21 @@ func (h *changeHarness) plan(t *testing.T, intent map[string]any) planJSON {
 	t.Helper()
 	var out planJSON
 	callToolJSON(t, h.session, "plan", planArgs("payments", intent), &out)
+	noMarkers(t, "the page", out.Render)
 	return out
+}
+
+// noMarkers is for what a person reads: what stands for a value is words there, and
+// not the JSON that ubx has for it, in a text neither.
+func noMarkers(t *testing.T, what, text string) {
+	t.Helper()
+	for _, line := range strings.Split(text, "\n") {
+		for _, marker := range []string{"$computed", "$join", "$secret", "$redacted", "$ephemeral"} {
+			if strings.Contains(line, `{"`+marker+`"`) || strings.Contains(line, `{\"`+marker+`\"`) {
+				t.Errorf("%s has a %s: %s", what, marker, line)
+			}
+		}
+	}
 }
 
 var createWidgetB = map[string]any{

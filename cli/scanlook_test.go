@@ -146,7 +146,7 @@ func TestScan_ShowsValues(t *testing.T) {
 	setInAPI(t, "password", "Changed-made-up")
 	for _, args := range [][]string{nil, oneVault("b")} {
 		out := scan(1, args...)
-		saysAll(t, "ubx scan", out, []string{"drifted: " + vaultAddr, `~ note: "one" -> "by hand"`, "~ password: (redacted) -> (redacted)",
+		saysAll(t, "ubx scan", out, []string{"drifted: " + vaultAddr, `~ note: "one" -> "by hand"`, "~ password: <sensitive, not shown> -> <sensitive, not shown>",
 			"next: ubx scan --type fake_vault --name b --propose adopt"})
 		for _, not := range []string{pwValue, "Changed-made-up", "ubx ship", "plan store"} {
 			if strings.Contains(out, not) {

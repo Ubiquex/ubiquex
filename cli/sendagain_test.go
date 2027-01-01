@@ -122,7 +122,7 @@ func TestSendAgain_EveryKind(t *testing.T) {
 			before := inAPI(t)
 			plan := h.plan(t, note("two", k.config))
 			_, page := getPage(t, plan.ApprovalURL)
-			if !strings.Contains(plan.Render, why) || !strings.Contains(plan.Render, `{"$secret":{"name":"db_password"}}`) || !strings.Contains(page, why) {
+			if !strings.Contains(plan.Render, why) || !strings.Contains(plan.Render, "<the secret db_password>") || !strings.Contains(page, why) {
 				t.Errorf("the approver does not read it:\n%s", plan.Render)
 			}
 			h.approve(t, plan.ApprovalURL)
@@ -466,7 +466,7 @@ func TestSendAgain_Revert(t *testing.T) {
 	setInAPI(t, "note", "somebody's")
 	p := scanProposal(t, h, "--propose", "revert")
 	page, err := core.RenderProposal(p)
-	if err != nil || !strings.Contains(string(page), core.MaySendAgain+"\n      password  "+`{"$secret":{"name":"db_password"}}`) {
+	if err != nil || !strings.Contains(string(page), core.MaySendAgain+"\n      password  <the secret db_password>") {
 		t.Errorf("%v\n%s", err, page)
 	}
 	id := accepted(t, h, p)

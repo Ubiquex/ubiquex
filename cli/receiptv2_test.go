@@ -11,7 +11,7 @@ import (
 // a JSON-valued (map) attribute renders as a formatted multi-line block
 // rather than an escaped single-line string, a JSON-embedded string
 // attribute renders the same way, a resolved $computed marker renders
-// as the friendly "$ref:<address>" notation, one blank line separates
+// in the words of the approval page, one blank line separates
 // resource blocks, and the footer carries no plan-path line.
 func TestPlan_ReceiptV2_Format(t *testing.T) {
 	ledgerDir := t.TempDir()
@@ -66,9 +66,9 @@ func TestPlan_ReceiptV2_Format(t *testing.T) {
 		t.Fatalf("expected the JSON-embedded string's own decoded content formatted, got:\n%s", out)
 	}
 
-	// A resolved $computed marker renders as the friendly $ref: notation.
-	if !strings.Contains(out, "name: $ref:platform.fake_widget.widget1.id") {
-		t.Fatalf("expected the $computed marker to render as $ref:<address>, got:\n%s", out)
+	// A resolved $computed marker renders in words.
+	if !strings.Contains(out, "name: <platform.fake_widget.widget1.id, known after that is applied>") {
+		t.Fatalf("expected the $computed marker to render in words, got:\n%s", out)
 	}
 	if strings.Contains(out, "$computed") {
 		t.Fatalf("expected the raw $computed envelope to never appear in the receipt, got:\n%s", out)

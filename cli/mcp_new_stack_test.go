@@ -59,7 +59,7 @@ func TestNewStack_FromAnEmptyDirectory(t *testing.T) {
 	}{
 		"with one of ubx's own": {
 			settings:  obj{"providers": obj{"vault": obj{}}, "secrets": obj{"add": []string{"db_password"}}},
-			render:    []string{"+ vault 1.5.0", "github.com/ubiquex/ubx-schema-vault 1.5.0", `secrets = ["db_password"]`},
+			render:    []string{"+ vault 1.5.0", "github.com/ubiquex/ubx-schema-vault 1.5.0", `secrets = "db_password"`},
 			starts:    "vault/1.5.0",
 			providers: "vault 1.5.0",
 			resource:  func(op, value string) obj { return vaultAs("main", op, obj{"note": value}) },

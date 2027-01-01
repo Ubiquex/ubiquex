@@ -64,7 +64,7 @@ func TestJoin_InOneChange(t *testing.T) {
 		"config.note = " + aComing + "\n",
 		`config.tags["a.b"] = ` + aComing + "\n",
 		"config.many[1].label = " + aComing + "\n",
-		"\n        Resource.0 in it is " + aComing + "\n",
+		`config.tags.policy = <the JSON text {"Resource":[` + aComing + `,"*"],"Version":"2012"}>` + "\n",
 		`depends_on[0] = "payments.fake_vault.a"`,
 	})
 	h.approveAll(t, p)

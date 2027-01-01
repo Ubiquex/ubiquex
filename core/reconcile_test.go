@@ -93,7 +93,7 @@ func TestRenderReconcile_NoSensitiveValue(t *testing.T) {
 	}
 	for sha, says := range map[string]bool{"aa": false, "bb": true} {
 		p := settledFixture(KindDriftAdopt, Delta{Modifies: []Modification{{Target: settledAddr, Before: list("a", "aa"), After: list("b", sha)}}})
-		if page := string(mustRender(t, p)); strings.Contains(page, "Something sensitive in it changed too") != says || !strings.Contains(page, `users: recorded [{"name":"a","password":"(sensitive)"}], live [{"name":"b"`) {
+		if page := string(mustRender(t, p)); strings.Contains(page, "Something sensitive in it changed too") != says || !strings.Contains(page, `users: recorded [{"name":"a","password":<sensitive, not shown>}], live [{"name":"b"`) {
 			t.Errorf("%s:\n%s", sha, page)
 		}
 	}

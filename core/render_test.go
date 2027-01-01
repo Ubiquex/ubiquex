@@ -361,9 +361,9 @@ func TestRenderProposal_RendersEveryValue(t *testing.T) {
 
 func TestRenderProposal_SecretRendersAsReference(t *testing.T) {
 	got := string(mustRender(t, renderFixture()))
-	want := `config.password = {"$secret":{"name":"db_password"}}`
+	want := "config.password = <the secret db_password>\n"
 	if !strings.Contains(got, want) {
-		t.Fatalf("secret reference not rendered whole as %q:\n%s", want, got)
+		t.Fatalf("secret reference not rendered as %q:\n%s", want, got)
 	}
 }
 
@@ -387,14 +387,14 @@ func TestRenderProposal_NamesSecrets(t *testing.T) {
 	got := string(mustRender(t, p))
 	for _, want := range []string{
 		"\nIt sets something from \"new_pw\", \"second_pw\", which the stack's settings name as secrets.\n" + namesNotValues + "\n",
-		`    config.password = {"$secret":{"name":"new_pw"}}` + "\n",
+		"    config.password = <the secret new_pw>\n",
 		`    password
-      before  {"$redacted":{"sha256":"ab"}}
-              set from {"$secret":{"name":"first_pw"}}
-      after   {"$secret":{"name":"second_pw"}}
+      before  <sensitive, not shown>
+              set from <the secret first_pw>
+      after   <the secret second_pw>
     users
-      before  [{"pw":{"$redacted":{"sha256":"cd"}}}]
-              users.0.pw set from {"$secret":{"name":"user_pw"}}
+      before  [{"pw":<sensitive, not shown>}]
+              users.0.pw set from <the secret user_pw>
       after   []
 `,
 	} {
@@ -422,7 +422,7 @@ func TestRenderProposal_SecretsSentAgain(t *testing.T) {
 		{Target: Address{Stack: "payments", Type: "db", Name: "b"}, After: note},
 	}}
 	got := string(mustRender(t, p))
-	want := "      after   \"two\"\n    " + MaySendAgain + "\n      password  {\"$secret\":{\"name\":\"db_pw\"}}\n"
+	want := "      after   \"two\"\n    " + MaySendAgain + "\n      password  <the secret db_pw>\n"
 	if !strings.Contains(got, want) || strings.Count(got, MaySendAgain) != 1 || strings.Contains(got, "unchanged_secrets") || strings.Contains(got, "It sets something from") {
 		t.Errorf("the page does not have, once:\n%s\nin:\n%s", want, got)
 	}

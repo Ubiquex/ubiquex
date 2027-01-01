@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -11,7 +10,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/ubiquex/ubiquex/core"
-	"github.com/ubiquex/ubiquex/internal/decimal"
 )
 
 // newRevertPlanCmd is UBI-16's "revert emits plan"
@@ -30,7 +28,7 @@ list of what changed and what restoring it requires.
 
 ubx revert-plan NEVER writes a file and NEVER touches cloud. To make the correction, run
 "ubx ship <proposal-id>", or have an agent call the MCP tool apply with that id. ubx can't
-restore a value shown as (redacted), because the ledger has only a fingerprint of it: set
+restore a value shown as <sensitive, not shown>, because the ledger has only a fingerprint of it: set
 that one yourself.`,
 		Args: cobra.ExactArgs(1),
 		// Exit code is a CI contract (UBI-20, docs/exit-codes.mdx): 0 (the
@@ -133,7 +131,7 @@ func sortedAttributePaths(before, after map[string]json.RawMessage) []string {
 // rawOrAbsent renders a Modification.Before/After entry for display,
 // distinguishing "absent" (attribute didn't exist on this side) from an
 // actual JSON value. A $redacted value (UBI-23, ubiquex-knowledge/records/retired/architecture.md --
-// Secrets) renders as "(redacted)" rather than its raw JSON -- the salted
+// Secrets) renders in words rather than its raw JSON -- the salted
 // hash isn't secret material itself, but it has no business appearing
 // inline next to a human-readable attribute name either. Always compacted
 // (UBI-61): a proposal round-tripped through a saved plan file
@@ -146,21 +144,5 @@ func rawOrAbsent(raw json.RawMessage) string {
 	if raw == nil {
 		return "(absent)"
 	}
-	if core.IsRedactedValue(raw) {
-		return "(redacted)"
-	}
-	var v any
-	if decimal.Unmarshal(raw, &v) == nil {
-		if name, ok := core.SecretName(v); ok {
-			return "$secret:" + name
-		}
-		if line, ok := core.RenderJoin(v); ok {
-			return line
-		}
-	}
-	var buf bytes.Buffer
-	if err := json.Compact(&buf, raw); err != nil {
-		return string(raw)
-	}
-	return buf.String()
+	return core.RawText(raw)
 }

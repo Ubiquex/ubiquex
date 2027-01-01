@@ -3,7 +3,6 @@ package core
 import (
 	"encoding/json"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 )
@@ -94,13 +93,9 @@ func Join(parts []any) (joined any, ok bool) {
 	return out[0], true
 }
 
-// RenderJoin is v, a $join of a proposal, in one line: the texts in quotes, as every
-// text on the page is, and what is not known yet outside of them. So a text
-// can't look like a part that ubx puts there.
-func RenderJoin(v any) (line string, ok bool) {
-	return renderJoin(v, ", known after that is applied")
-}
-
+// renderJoin is v, a $join of a proposal, in one line: the texts in quotes, as every
+// text on the page is, and what is not known yet outside of them, with says behind
+// where it is from.
 func renderJoin(v any, says string) (string, bool) {
 	parts, ok := JoinParts(v)
 	if !ok {
@@ -115,18 +110,6 @@ func renderJoin(v any, says string) (string, bool) {
 		}
 	}
 	return strings.Join(out, " + "), true
-}
-
-// joinsIn is a line for each $join in v, but not for v itself.
-func joinsIn(v any) []string {
-	var out []string
-	EachSource(v, "", func(at string, join any) {
-		if line, ok := RenderJoin(join); ok && at != "" {
-			out = append(out, renderKeys(at)+" in it is "+line)
-		}
-	})
-	slices.Sort(out)
-	return out
 }
 
 // SourceText is how a Reference names where a value is from: the attribute, or for
