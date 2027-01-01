@@ -57,7 +57,7 @@ func fetchPackageMetadata(ctx context.Context, httpClient *http.Client, apiBase 
 	defer resp.Body.Close()
 
 	if resp.StatusCode == http.StatusNotFound {
-		return nil, fmt.Errorf("%w: %s %s for %s/%s", ErrPlatformNotFound, src, version, goos, goarch)
+		return nil, fmt.Errorf("%w: %s, where ubx downloads from, has no %s %s for %s/%s", ErrPlatformNotFound, req.URL.Host, src.shown(), version, goos, goarch)
 	}
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))

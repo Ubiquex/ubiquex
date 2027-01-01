@@ -106,7 +106,7 @@ func Acquire(ctx context.Context, src Source, version string, opts ...AcquireOpt
 	if cfg.cacheRoot == "" {
 		root, err := defaultCacheRoot()
 		if err != nil {
-			return nil, fmt.Errorf("acquire %s@%s: %w", src, version, err)
+			return nil, fmt.Errorf("acquire %s@%s: %w", src.shown(), version, err)
 		}
 		cfg.cacheRoot = root
 	}
@@ -114,7 +114,7 @@ func Acquire(ctx context.Context, src Source, version string, opts ...AcquireOpt
 	if path := lookupMirror(src, version, cfg.goos, cfg.goarch); path != "" {
 		sum, err := sha256File(path)
 		if err != nil {
-			return nil, fmt.Errorf("acquire %s@%s: mirror: %w", src, version, err)
+			return nil, fmt.Errorf("acquire %s@%s: mirror: %w", src.shown(), version, err)
 		}
 		return &AcquireResult{Path: path, FromMirror: true, SHA256: sum}, nil
 	}
@@ -123,14 +123,14 @@ func Acquire(ctx context.Context, src Source, version string, opts ...AcquireOpt
 	if path := findSingleFile(dir); path != "" {
 		sum, err := sha256File(path)
 		if err != nil {
-			return nil, fmt.Errorf("acquire %s@%s: cache: %w", src, version, err)
+			return nil, fmt.Errorf("acquire %s@%s: cache: %w", src.shown(), version, err)
 		}
 		return &AcquireResult{Path: path, FromCache: true, SHA256: sum}, nil
 	}
 
 	path, sum, err := downloadVerifyAndExtract(ctx, cfg, src, version, dir)
 	if err != nil {
-		return nil, fmt.Errorf("acquire %s@%s: %w", src, version, err)
+		return nil, fmt.Errorf("acquire %s@%s: %w", src.shown(), version, err)
 	}
 	return &AcquireResult{Path: path, SHA256: sum}, nil
 }
