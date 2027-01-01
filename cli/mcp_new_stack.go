@@ -188,7 +188,7 @@ func newStackSays(ctx context.Context, name string, at ledgerPlace, called *serv
 		says += "It has no name yet: the one that you give in that call becomes its name for good once it is approved, so ask the human if you don't know it. "
 		shown = "<the name of the stack>"
 	}
-	return says + fmt.Sprintf(`The call is plan with {"stack": "%s", "summary": "<why>", "settings": %s}`, shown, settingsInputShape), nil
+	return says + ownProviders + fmt.Sprintf(`The call is plan with {"stack": "%s", "summary": "<why>", "settings": %s}. Without a version a provider gets the newest release`, shown, settingsInputShape), nil
 }
 
 // newRoot is where the stack without a name is, with the one that a plan calls it,

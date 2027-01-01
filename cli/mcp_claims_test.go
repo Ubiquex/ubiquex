@@ -390,6 +390,7 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"--serve", "or else the working directory, if it holds .ubx/", "TestNewStack_InTheWorkingDirectory"},
 		{"plan", "say only what changes: what you don't name stays, null takes a provider or k8s_audit away, a provider that is there keeps what you don't name of it, and a config replaces the old one as a whole", "TestPlanSettings_OneAfterTheOther"},
 		{"plan", "A provider with a / in its name is one of Terraform's, called by its publisher and name, such as hashicorp/aws. One without is one of ubx's own", "TestPlanSettings_WhichVersions"},
+		{"plan", "ubx has its own providers for aws, azure, cloudflare, datadog, digitalocean, github, google and kubernetes, called just that. Take those, unless the human wants one of Terraform's", "TestNewStack_NothingElseWorksYet"},
 		{"plan", "Both take a config, such as a region. That of ubx's own is checked against the schema of the provider here: a name that isn't there, a wrong type and a setting that has to be said are refused, with what the setting is", "TestOwnSettings_Refused"},
 		{"plan", "That of Terraform's is not checked before the provider is used", "TestPlanSettings_NothingRunsBeforeTheApproval"},
 		{"plan", "render has all three for each one, with the names of the variables and never a value, and what is new with another version", "TestOwnNeeds_OnThePage"},
