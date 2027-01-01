@@ -296,7 +296,7 @@ func ReadBack(ctx context.Context, prov StateReader, l *Ledger, addr Address, pr
 		return nil, nil, err
 	}
 	read := func(m Modification) (json.RawMessage, any, error) {
-		o, err := readWith(ctx, prov, l, addr, providerSource, providerConfig, func(resourceSchema any) (json.RawMessage, error) {
+		o, err := readWith(ctx, prov, l, addr, providerSource, providerConfig, nil, func(resourceSchema any) (json.RawMessage, error) {
 			if !found {
 				return lookup, nil
 			}
