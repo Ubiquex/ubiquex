@@ -1,0 +1,277 @@
+aws	virtual machine	aws_instance	1
+aws	ec2 instance	aws_instance	1
+aws	vpc	aws_vpc	1
+aws	virtual network	aws_vpc	1
+aws	object storage bucket	aws_s3_bucket	1
+aws	eks cluster	aws_eks_cluster	1
+aws	managed kubernetes	aws_eks_cluster	1
+aws	postgres database	aws_rds_dbinstance aws_rds_dbcluster	1
+aws	application load balancer	aws_elastic_load_balancing_v2_load_balancer	1
+aws	dns record	aws_route53_record_set	1
+aws	serverless function	aws_lambda_function	1
+aws	message queue	aws_sqs_queue	1
+aws	static ip	aws_eip	3
+aws	firewall rules for an instance	aws_security_group aws_ec2_security_group_ingress aws_ec2_security_group_egress	4
+aws	container registry	aws_ecr_repository	1
+aws	cdn	aws_cloud_front_distribution	1
+aws	ssl certificate	aws_certificate_manager_certificate	1
+aws	redis cache	aws_elasti_cache_replication_group aws_elasti_cache_serverless_cache aws_elasti_cache_cache_cluster	1
+aws	server	aws_instance	1
+aws	private subnet	aws_subnet	3
+aws	nat	aws_nat_gateway	1
+aws	pub/sub topic	aws_sns_topic	1
+aws	nosql table	aws_dynamo_db_table	1
+aws	ecs service	aws_ecs_service	1
+aws	iam role	aws_iam_role	1
+aws	api key secret	aws_secrets_manager_secret	2
+aws	nfs file share	aws_efs_file_system	2
+aws	cron schedule	aws_scheduler_schedule aws_events_rule	2
+aws	encryption key	aws_kms_key	1
+aws	alarm on a metric	aws_cloud_watch_alarm	1
+aws	private network	aws_vpc	1
+aws	managed k8s cluster	aws_eks_cluster	1
+aws	postgres db	aws_rds_dbinstance aws_rds_dbcluster	1
+aws	object storage	aws_s3_bucket	1
+aws	ssl cert for my domain	aws_certificate_manager_certificate	1
+aws	alert when cpu is high	aws_cloud_watch_alarm	1
+aws	cron job to trigger lambda	aws_scheduler_schedule aws_events_rule	1
+aws	allow inbound port 443	aws_ec2_security_group_ingress aws_security_group	1
+aws	docker image registry	aws_ecr_repository	1
+aws	shared nfs for ec2	aws_efs_file_system	1
+aws	sign up and login users	aws_cognito_user_pool	2
+aws	s3 permissions policy	aws_s3_bucket_policy	1
+aws	enable threat detection	aws_guard_duty_detector	1
+aws	log vpc traffic	aws_flow_log	1
+aws	managed airflow	aws_mwaa_environment	1
+azure	vm	azure_compute_virtual_machine	1
+azure	aks	azure_container_service_managed_cluster	1
+azure	kubernetes cluster	azure_container_service_managed_cluster	1
+azure	vnet	azure_network_virtual_network	1
+azure	subnet	azure_network_virtual_network_subnet	1
+azure	resource group	azure_resource_group	1
+azure	blob storage	azure_storage_account azure_storage_account_blob_service_container	1
+azure	load balancer	azure_network_load_balancer	1
+azure	nsg	azure_network_security_group	1
+azure	public ip	azure_network_public_ip_address	2
+azure	dns record	azure_network_dns_zone_record_set azure_network_private_dns_zone_record_set	1
+azure	function app	azure_web_site	1
+azure	postgres server	azure_db_for_postgresql_flexible_server	1
+azure	sql database	azure_sql_server_database	1
+azure	key vault	azure_key_vault	1
+azure	role assignment	azure_authorization_role_assignment	1
+azure	acr	azure_container_registry	1
+azure	cosmos db	azure_document_db_database_account	1
+azure	virtual machine	azure_compute_virtual_machine	1
+azure	node pool	azure_container_service_managed_cluster_agent_pool	3
+azure	web app	azure_web_site	1
+azure	app service plan	azure_web_server_farm	1
+azure	managed identity	azure_managed_identity_user_assigned_identity	1
+azure	log analytics	azure_operational_insights_workspace	1
+azure	autoscaling vms	azure_compute_virtual_machine_scale_set azure_insights_autoscale_setting	1
+azure	redis	azure_cache_redis azure_cache_redis_enterprise	1
+azure	disk	azure_compute_disk	1
+azure	linux vm	azure_compute_virtual_machine	3
+azure	postgres	azure_db_for_postgresql_flexible_server	1
+azure	blob container	azure_storage_account_blob_service_container	1
+azure	store for secrets	azure_key_vault	1
+azure	private docker registry	azure_container_registry	1
+azure	give user access to resource	azure_authorization_role_assignment	1
+azure	queue	azure_service_bus_namespace_queue azure_storage_account_queue_service_queue	1
+azure	aks cluster	azure_container_service_managed_cluster	1
+azure	place to store secrets	azure_key_vault	4
+azure	nsg inbound rule	azure_network_security_group_security_rule	2
+azure	managed postgres	azure_db_for_postgresql_flexible_server	1
+azure	give user rbac access	azure_authorization_role_assignment	1
+azure	ssh without public ip	azure_network_bastion_host	1
+azure	log analytics workspace	azure_operational_insights_workspace	1
+azure	prevent accidental deletion	azure_authorization_lock	1
+google	kubernetes cluster	google_container_cluster	1
+google	gke	google_container_cluster	1
+google	vm	google_compute_instance	1
+google	virtual machine	google_compute_instance	2
+google	vpc network	google_compute_network	1
+google	subnet	google_compute_subnetwork	1
+google	object storage	google_storage_bucket	1
+google	dns record	google_dns_record_set	1
+google	cloud sql postgres	google_sql_instance	1
+google	load balancer	google_compute_forwarding_rule google_compute_global_forwarding_rule	1
+google	static ip address	google_compute_address google_compute_global_address	1
+google	service account	google_iam_service_account	1
+google	give access to a bucket	google_storage_bucket_iam_member	1
+google	docker registry	google_artifact_registry_repository	1
+google	cron job	google_cloud_scheduler_job	1
+google	message topic	google_pubsub_topic	1
+google	enable an api	google_service_usage_service	1
+google	nat gateway	google_compute_router	1
+google	serverless container	google_run_service	1
+google	firewall rule	google_compute_firewall	1
+google	secret	google_secret_manager_secret	1
+google	postgres	google_sql_instance	1
+google	redis	google_redis_instance google_redis_cluster	1
+google	make a service public	google_run_service_iam_member	1
+google	data warehouse	google_bigquery_dataset	1
+google	node pool	google_container_cluster_node_pool	1
+google	project	google_resource_manager_project	1
+google	disk	google_compute_disk	1
+google	alert	google_monitoring_alert_policy	1
+google	vpc	google_compute_network	1
+google	open port 443	google_compute_firewall	1
+google	gke cluster	google_container_cluster	1
+google	managed mysql	google_sql_instance	1
+google	bucket for files	google_storage_bucket	1
+google	store db password	google_secret_manager_secret	4
+google	docker image repo	google_artifact_registry_repository	1
+google	run ci on git push	google_cloud_build_trigger google_cloud_build_location_trigger	1
+google	serverless container web app	google_run_service	1
+google	pub sub topic	google_pubsub_topic	1
+google	data warehouse dataset	google_bigquery_dataset	1
+google	cloud nat	google_compute_router	1
+google	run something every night	google_cloud_scheduler_job	1
+google	cloud armor	google_compute_security_policy google_compute_region_security_policy	1
+google	load balancer frontend	google_compute_forwarding_rule google_compute_global_forwarding_rule	1
+google	docker repo	google_artifact_registry_repository	1
+cloudflare	dns record	cloudflare_dns_record	1
+cloudflare	domain	cloudflare_zone	1
+cloudflare	object storage	cloudflare_r2_bucket	1
+cloudflare	serverless function	cloudflare_worker cloudflare_worker_version	1
+cloudflare	waf rule	cloudflare_zone_ruleset cloudflare_account_ruleset	2
+cloudflare	key value store	cloudflare_workers_kv_namespace	1
+cloudflare	sqlite database	cloudflare_d1_database	1
+cloudflare	redirect	cloudflare_page_rule cloudflare_zone_ruleset cloudflare_account_ruleset cloudflare_list	1
+cloudflare	captcha	cloudflare_turnstile_widget	1
+cloudflare	static site hosting	cloudflare_pages_project	1
+cloudflare	tunnel	cloudflare_tunnel	1
+cloudflare	load balancer	cloudflare_load_balancer cloudflare_account_load_balancer	1
+cloudflare	sso login in front of an app	cloudflare_access_app cloudflare_zone_access_app	1
+cloudflare	email forwarding	cloudflare_email_routing_rule	1
+cloudflare	vector database	cloudflare_vectorize_index	1
+cloudflare	message queue	cloudflare_queue	1
+cloudflare	cname record	cloudflare_dns_record	1
+cloudflare	add a domain	cloudflare_zone	1
+cloudflare	object storage bucket	cloudflare_r2_bucket	1
+cloudflare	expose localhost to internet	cloudflare_tunnel	1
+cloudflare	waf rules	cloudflare_zone_ruleset cloudflare_account_ruleset	2
+cloudflare	sso login for internal app	cloudflare_access_app cloudflare_zone_access_app	1
+cloudflare	s3 compatible storage	cloudflare_r2_bucket	1
+cloudflare	serverless sqlite	cloudflare_d1_database	1
+cloudflare	add a cname	cloudflare_dns_record	1
+cloudflare	host static site	cloudflare_pages_project	1
+cloudflare	queue visitors during traffic spike	cloudflare_waiting_room	1
+cloudflare	forward email to gmail	cloudflare_email_routing_rule	1
+cloudflare	require login for internal app	cloudflare_access_app cloudflare_zone_access_app	1
+github	branch protection	github_repository_ruleset	2
+github	repo	github_repository	1
+github	webhook	github_repository_webhook github_organization_webhook	1
+github	deploy key	github_repository_deploy_key	1
+github	ci secret	github_actions_secret github_organization_actions_secret	1
+github	add a user to the organization	github_organization_membership	2
+github	give a team access to a repository	github_team_repository	2
+github	self-hosted runner	github_actions_runner_group github_enterprise_actions_runner_group	1
+github	git repository	github_repository	1
+github	github actions variable	github_actions_variable github_organization_actions_variable	1
+github	environment	github_environment	1
+github	team member	github_team_membership	1
+github	protect main	github_repository_ruleset	1
+github	protect main branch	github_repository_ruleset	1
+github	org wide ci variable	github_organization_actions_variable	3
+github	webhook for repo	github_repository_webhook	1
+github	add user to org	github_organization_membership	2
+github	give team access to repo	github_team_repository	2
+github	ssh key for one repo	github_repository_deploy_key	1
+github	staging environment	github_environment	1
+github	self hosted runners	github_actions_runner_group	1
+github	ci secret for one repo	github_actions_secret	1
+github	self hosted runners group	github_actions_runner_group github_enterprise_actions_runner_group	1
+github	call url on push	github_repository_webhook github_organization_webhook	1
+github	add user to team	github_team_membership	1
+github	invite someone to org	github_organization_membership	1
+github	new repo	github_repository	1
+github	read only key for server	github_repository_deploy_key	1
+github	limit monthly spending	github_billing_budget	1
+github	share code snippet	github_gist	1
+datadog	alert	datadog_monitor	1
+datadog	slo	datadog_service_level_objective	1
+datadog	dashboard	datadog_dashboard	1
+datadog	silence alerts	datadog_downtime	1
+datadog	synthetic test	datadog_synthetics_global_variable datadog_synthetics_downtime	1
+datadog	log pipeline	datadog_logs_pipeline	1
+datadog	api key	datadog_api_key	1
+datadog	on-call rotation	datadog_on_call_schedule	1
+datadog	aws integration	datadog_integration_aws_account	1
+datadog	notify pagerduty	datadog_integration_pagerduty_service	1
+datadog	maintenance window	datadog_downtime	1
+datadog	mute a monitor	datadog_downtime	3
+datadog	user role	datadog_role	2
+datadog	log index	datadog_logs_index	1
+datadog	graphs for my service	datadog_dashboard	1
+datadog	mute alerts during maintenance	datadog_downtime datadog_v1_downtime	1
+datadog	connect aws account	datadog_integration_aws_account	1
+datadog	send alerts to slack	datadog_integration_slack_account_channel	1
+datadog	on call rotation	datadog_on_call_schedule	1
+datadog	parse logs	datadog_logs_pipeline	1
+datadog	keep old logs in s3	datadog_logs_archive	1
+datadog	invite user	datadog_user datadog_v1_user	2
+datadog	alert when cpu is high	datadog_monitor	1
+datadog	pagerduty	datadog_integration_pagerduty_service	1
+datadog	parse log lines	datadog_logs_pipeline	1
+datadog	silence noisy security signals	datadog_security_monitoring_suppression	1
+datadog	real user monitoring	datadog_rum_application	1
+digitalocean	vm	digitalocean_droplet	1
+digitalocean	virtual machine	digitalocean_droplet	1
+digitalocean	kubernetes cluster	digitalocean_kubernetes_cluster	1
+digitalocean	postgres database	digitalocean_database_cluster	1
+digitalocean	load balancer	digitalocean_load_balancer	1
+digitalocean	dns record	digitalocean_domain_record	1
+digitalocean	static ip	digitalocean_reserved_ip digitalocean_floating_ip	1
+digitalocean	block storage	digitalocean_volume	1
+digitalocean	container registry	digitalocean_registry	1
+digitalocean	server	digitalocean_droplet	1
+digitalocean	redis	digitalocean_database_cluster	1
+digitalocean	domain	digitalocean_domain	1
+digitalocean	firewall	digitalocean_firewall	1
+digitalocean	app platform	digitalocean_app	1
+digitalocean	private network	digitalocean_vpc	1
+digitalocean	k8s cluster	digitalocean_kubernetes_cluster	1
+digitalocean	managed postgres	digitalocean_database_cluster	2
+digitalocean	lb	digitalocean_load_balancer	1
+digitalocean	extra disk for server	digitalocean_volume	1
+digitalocean	dns a record	digitalocean_domain_record	1
+digitalocean	tls cert	digitalocean_certificate	1
+digitalocean	docker registry	digitalocean_registry	1
+digitalocean	linux server	digitalocean_droplet	1
+digitalocean	k8s	digitalocean_kubernetes_cluster	1
+digitalocean	extra disk block storage	digitalocean_volume	1
+digitalocean	deploy from github repo	digitalocean_app	1
+digitalocean	check if website is down	digitalocean_uptime_check	1
+digitalocean	pgbouncer	digitalocean_database_connection_pool	1
+digitalocean	read only database copy	digitalocean_database_replica	1
+kubernetes	deployment	kubernetes_apps_deployment	1
+kubernetes	load balancer	kubernetes_core_service	1
+kubernetes	ingress	kubernetes_networking_ingress	1
+kubernetes	pvc	kubernetes_core_persistent_volume_claim	1
+kubernetes	cron job	kubernetes_batch_cron_job	1
+kubernetes	hpa	kubernetes_autoscaling_horizontal_pod_autoscaler kubernetes_autoscaling_v1_horizontal_pod_autoscaler	1
+kubernetes	crd	kubernetes_apiextensions_custom_resource_definition	1
+kubernetes	environment variables	kubernetes_core_config_map	1
+kubernetes	allow traffic between pods	kubernetes_networking_network_policy	1
+kubernetes	secret	kubernetes_core_secret	1
+kubernetes	configmap	kubernetes_core_config_map	1
+kubernetes	namespace	kubernetes_core_namespace	1
+kubernetes	database with stable storage	kubernetes_apps_stateful_set	1
+kubernetes	run a pod on every node	kubernetes_apps_daemon_set	1
+kubernetes	rbac permissions	kubernetes_rbac_role kubernetes_rbac_cluster_role	1
+kubernetes	expose a service	kubernetes_core_service kubernetes_networking_ingress	1
+kubernetes	deploy an app	kubernetes_apps_deployment	1
+kubernetes	scheduled job	kubernetes_batch_cron_job	1
+kubernetes	app config file	kubernetes_core_config_map	1
+kubernetes	store password	kubernetes_core_secret	1
+kubernetes	http routing by hostname	kubernetes_networking_ingress	1
+kubernetes	scale pods on cpu	kubernetes_autoscaling_horizontal_pod_autoscaler kubernetes_autoscaling_v1_horizontal_pod_autoscaler	1
+kubernetes	run on every node	kubernetes_apps_daemon_set	2
+kubernetes	block traffic between pods	kubernetes_networking_network_policy	1
+kubernetes	internal load balancer for pods	kubernetes_core_service	1
+kubernetes	run pod on every node	kubernetes_apps_daemon_set	2
+kubernetes	route hostname to service	kubernetes_networking_ingress	2
+kubernetes	app settings env vars	kubernetes_core_config_map	1
+kubernetes	cap namespace cpu usage	kubernetes_core_resource_quota	2
+kubernetes	keep pods up during drain	kubernetes_policy_pod_disruption_budget	1

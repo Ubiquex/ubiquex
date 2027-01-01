@@ -431,12 +431,14 @@ func TestSchema_Search(t *testing.T) {
 		"cloud_network_vnet":           block("A virtual network. It has subnets."),
 		"cloud_network_loadbalancer":   block(""),
 		"cloud_network_virtual_router": block(""),
+		"cloud_cosmosdb_account":       block("An account of the formerly DocumentDB."),
+		"cloud_cosmosdb_container":     block("A container within a Cosmos DB account."),
 	}
 	for i := range 3000 {
 		resources[fmt.Sprintf("cloud_filler_with_a_long_name_%04d", i)] = block("")
 	}
 	loaded := []stackSchema{{Source: "cloud", Schemas: &provider.Schemas{Resources: resources, DataSources: map[string]*provider.Schema{"cloud_web_sites": block("", "An App Service app.")}}}}
-	for search, want := range map[string]string{"app service": "cloud_web_site", "Virtual Networks": "cloud_network_vnet", "load balancer": "cloud_network_loadbalancer", "router": "cloud_network_virtual_router"} {
+	for search, want := range map[string]string{"app service": "cloud_web_site", "Virtual Networks": "cloud_network_vnet", "load balancer": "cloud_network_loadbalancer", "router": "cloud_network_virtual_router", "cosmos db account": "cloud_cosmosdb_account"} {
 		out, err := searchSchemas("payments", search, loaded)
 		if err != nil || len(out.ResourceTypes) == 0 || out.ResourceTypes[0].Type != want {
 			t.Errorf("%s: %+v, %v", search, out.ResourceTypes, err)
@@ -461,7 +463,7 @@ func TestSchema_Search(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`"resource_type_count":3005`, "Call schema with search", `"secrets":["pw"]`} {
+	for _, want := range []string{`"resource_type_count":3007`, "Call schema with search", `"secrets":["pw"]`} {
 		if !strings.Contains(string(raw), want) || strings.Contains(string(raw), "filler") {
 			t.Errorf("no %s in %s", want, raw)
 		}
