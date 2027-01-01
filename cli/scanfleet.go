@@ -72,6 +72,7 @@ func runScanFleet(ctx context.Context, out io.Writer, st *styler, ledger *core.L
 			continue
 		}
 		noteNotKnown(out, e.Address, res.NotKnown)
+		noteServerSet(out, e.Address, res.ServerSet)
 		if res.Outcome != core.ScanDrifted {
 			// ScanUnchanged: clean, nothing to do. ScanNew: shouldn't
 			// happen (Fleet only ever returns addresses it already
@@ -182,6 +183,9 @@ func generateProposeSaveAndRender(ctx context.Context, out io.Writer, st *styler
 	fmt.Fprintf(out, "%s  %s\n\n", header, addr)
 	if res.StateMissing != "" {
 		fmt.Fprintf(out, "%s\n\n", neverRecorded(addr, res.StateMissing))
+	}
+	if len(res.Another) > 0 {
+		_, _ = fmt.Fprintf(out, "%s\n\n", core.AnotherThing(addr, res.Another))
 	}
 
 	hashes := make([]string, 0, len(proposals))

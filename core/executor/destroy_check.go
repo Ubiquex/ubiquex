@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -64,8 +65,8 @@ const (
 
 type destroyCheck struct {
 	found firstRead
-	diff  []string // the attributes that differ
-	err   error    // firstReadUnusable only
+	comparison
+	err   error // firstReadUnusable only
 	class core.ErrorClassification
 }
 
@@ -101,7 +102,7 @@ func checkDestroyTargets(ctx context.Context, l *core.Ledger, pool ApplierPool, 
 			if ready.Err() != nil { // then what it found is only that
 				c = destroyCheck{found: firstReadUnusable, err: errors.New(whyEnded(ready)), class: core.ErrorRetryable}
 			}
-			if c.found == firstReadDrifted && len(dependentsRun(n, attempts, nil)) > 0 {
+			if c.found == firstReadDrifted && len(c.Another) == 0 && len(dependentsRun(n, attempts, nil)) > 0 {
 				c.found = firstReadExcused
 			}
 			mu.Lock()
@@ -133,27 +134,35 @@ func checkDestroyTarget(ctx context.Context, l *core.Ledger, pool ApplierPool, p
 	if p.RecordsGone(n.addr) {
 		return destroyCheck{found: firstReadThere}
 	}
-	if matches, diff := matchesApproved(ctx, app, *n.destroy, expected, read.State, read.Hash); !matches {
-		return destroyCheck{found: firstReadDrifted, diff: diff}
+	if c := matchesApproved(ctx, app, *n.destroy, expected, read.State, read.Hash); !c.matches {
+		return destroyCheck{found: firstReadDrifted, comparison: c}
 	}
 	return destroyCheck{found: firstReadMatches}
 }
 
 var errNoDestroyLookup = errors.New("no resolution.inputs destroy_target lookup recorded for this resource")
 
+// comparison is what a read of a destroy target has different from the state that
+// the approved destroy carries.
+type comparison struct {
+	matches bool
+	diff    []string // the attributes that differ, if it does not match
+	written []string // those that are only written differently, if it does
+	core.Drift
+}
+
 // matchesApproved compares what a read returned with the state the approved
-// destroy carries. A difference core.FilterNormalizationNoise explains, the
-// filter `ubx scan` applies too, still matches (UBI-63): a provider may
-// return null for a value one time and {} the next. diff names the
-// attributes that differ, or for a match those that are only written
-// differently. What the entry says its state is missing is no difference. If the two cannot be compared they do not match.
-func matchesApproved(ctx context.Context, app Applier, entry core.DestroyEntry, expectedHash string, observed json.RawMessage, hash string) (matches bool, diff []string) {
+// destroy carries. A difference that is none for `ubx scan` is none here: a provider
+// may return null for a value one time and {} the next (UBI-63), and it sets an etag
+// as it likes (UBI-426). What the entry says its state is missing is no difference
+// either. If the two cannot be compared they do not match.
+func matchesApproved(ctx context.Context, app Applier, entry core.DestroyEntry, expectedHash string, observed json.RawMessage, hash string) comparison {
 	if hash == expectedHash {
-		return true, nil
+		return comparison{matches: true}
 	}
 	before, after, err := core.DiffAttributes(entry.State, observed)
 	if err != nil {
-		return false, nil
+		return comparison{}
 	}
 	if entry.StateMissing != "" {
 		for path := range after {
@@ -162,18 +171,39 @@ func matchesApproved(ctx context.Context, app Applier, entry core.DestroyEntry, 
 			}
 		}
 		if len(before) == 0 {
-			return true, nil
+			return comparison{matches: true}
 		}
 	}
 	_, resourceSchemas, err := app.Schema(ctx)
 	if err != nil {
-		return false, attributePaths(before, after)
+		return comparison{diff: attributePaths(before, after)}
 	}
-	realBefore, realAfter := core.FilterNormalizationNoise(before, after, resourceSchemas[entry.Address.Type])
-	if len(realBefore) == 0 && len(realAfter) == 0 {
-		return true, attributePaths(before, after)
+	d := core.DriftBetween(entry.Address.Type, before, after, resourceSchemas[entry.Address.Type])
+	if !d.None() {
+		return comparison{diff: attributePaths(d.Before, d.After), Drift: d}
 	}
-	return false, attributePaths(realBefore, realAfter)
+	written := slices.DeleteFunc(attributePaths(before, after), func(path string) bool { return slices.Contains(d.ServerSet, path) })
+	return comparison{matches: true, written: written, Drift: d}
+}
+
+// matched is what to record of a match that is not one to the letter.
+func (c comparison) matched() string {
+	var says []string
+	if len(c.written) > 0 {
+		says = append(says, "the provider writes these differently, with the same meaning: "+nameAttributes(c.written))
+	}
+	if len(c.ServerSet) > 0 {
+		says = append(says, "these have another value, and only the provider can set them: "+nameAttributes(c.ServerSet))
+	}
+	return strings.Join(says, ". ")
+}
+
+// differs names what differs, and says so if it is another thing.
+func (c comparison) differs() string {
+	if len(c.Another) == 0 {
+		return nameAttributes(c.diff)
+	}
+	return nameAttributes(c.diff) + ". By its " + nameAttributes(c.Another) + " this is another one, which was made under the same name after the one that was approved for destruction was gone"
 }
 
 func attributePaths(before, after map[string]json.RawMessage) []string {
@@ -251,7 +281,7 @@ func refuseAttempt(ctx context.Context, rcd *recorder, nodes []*changeNode, hist
 		key := n.addr.String()
 		switch c := checks[key]; c.found {
 		case firstReadDrifted:
-			drifted = append(drifted, fmt.Sprintf("%s (%s)", key, nameAttributes(c.diff)))
+			drifted = append(drifted, fmt.Sprintf("%s (%s)", key, c.differs()))
 		case firstReadThere:
 			there = append(there, key)
 		case firstReadUnusable:
@@ -291,7 +321,7 @@ func refuseAttempt(ctx context.Context, rcd *recorder, nodes []*changeNode, hist
 		case firstReadDrifted:
 			rcd.mutate(ra, func(ra *core.ResourceApply) {
 				ra.Reconciliation = append(ra.Reconciliation, core.ReconciliationAttempt{
-					At: nowRFC3339(), Outcome: OutcomePresentDrifted, Detail: "differs from what was approved: " + nameAttributes(c.diff)})
+					At: nowRFC3339(), Outcome: OutcomePresentDrifted, Detail: "differs from what was approved: " + c.differs()})
 			})
 			rcd.recordErr(ctx, ra, stopped+". "+destroyAgainAdvice, core.ErrorTerminal)
 		case firstReadThere:

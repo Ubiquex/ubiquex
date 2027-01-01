@@ -190,12 +190,16 @@ func (l scanLook) render(out io.Writer, st *styler, report *scanServedJSON) {
 		if len(r.unsalted) > 0 {
 			fmt.Fprintf(out, "not known: %s: %s -- the ledger's salt is not here\n", addr, strings.Join(r.unsalted, ", "))
 		}
+		noteServerSet(out, addr, r.ServerSet)
 		switch r.Status {
 		case scanDrifted:
 			if r.StateMissing != "" {
 				fmt.Fprintf(out, "%s %s\n", st.Yellow("state not recorded:"), neverRecorded(addr, r.StateMissing))
 			} else {
 				fmt.Fprintf(out, "%s %s\n", st.Yellow("drifted:"), addr)
+			}
+			if len(r.MadeAnew) > 0 {
+				_, _ = fmt.Fprintf(out, "    %s\n", core.AnotherThing(addr, r.MadeAnew))
 			}
 			for _, d := range r.Diff {
 				fmt.Fprintf(out, "    %s %s: %s -> %s\n", st.Yellow("~"), d.Path, rawOrAbsent(d.Before), rawOrAbsent(d.After))

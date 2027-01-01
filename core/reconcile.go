@@ -269,9 +269,9 @@ func (p *Proposal) changedAgain(addr Address, recorded, observed json.RawMessage
 	if err != nil {
 		return nil, err
 	}
-	before, after = FilterNormalizationNoise(before, after, resourceSchema)
+	d := DriftBetween(addr.Type, before, after, resourceSchema)
 	left := p.NotUndone(addr)
-	paths := slices.DeleteFunc(sortedPaths(before, after), func(path string) bool { return slices.Contains(left, path) })
+	paths := slices.DeleteFunc(sortedPaths(d.Before, d.After), func(path string) bool { return slices.Contains(left, path) })
 	sort.Strings(paths)
 	return paths, nil
 }
