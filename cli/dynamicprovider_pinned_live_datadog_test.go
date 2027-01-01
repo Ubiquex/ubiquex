@@ -1,12 +1,11 @@
 // UBI-182's own real, final proof for Datadog, mirroring
 // dynamicprovider_pinned_live_test.go's own Kubernetes proof exactly: a
-// single provider datadog pin resolves ALL FOUR real members of the
-// group (datadog/datadog_v2 resource mode, datadog_ds/datadog_v2_ds
-// data-source mode) together, against the real, live
+// single provider datadog pin resolves both real members of the
+// group (datadog and datadog_v2) together, against the real, live
 // github.com/Ubiquex/ubx-schema-datadog release, with zero schema_url
 // network at resolution time. The real v1/v2 collision (two resource
-// type names, one data-source type name) is resolved by the manifest's
-// own Exclude table (ubx-provider-dynamic#20) -- a user never needs four
+// type names) is resolved by the manifest's
+// own Exclude table (ubx-provider-dynamic#20) -- a user never needs two
 // separate pins, or any awareness the collision exists at all. Gated
 // behind UBX_CONFORMANCE_LIVE, matching every other real-network-touching
 // test in this codebase -- go test ./... stays hermetic and
@@ -35,22 +34,21 @@ func datadogSchemaCacheDir(t *testing.T) string {
 // stack needs -- source = "ubiquex/datadog" resolves to
 // github.com/Ubiquex/ubx-schema-datadog, version 1.0.0 is the real, live
 // GitHub Release cut by that repo's own publish.yml. No separate
-// datadog_v2/datadog_ds/datadog_v2_ds entry exists or is needed -- the
-// launched process resolves and merges all four real members from this
-// one pin, with the v1/v2 collision resolved via the manifest's own
+// datadog_v2 entry exists or is needed -- the launched process resolves
+// and merges both real members from this one pin, with the v1/v2 collision resolved via the manifest's own
 // Exclude table.
 var pinnedDatadogParams = map[string]any{
 	"source":  "ubiquex/datadog",
 	"version": "1.0.0",
 }
 
-// wantDatadogResourceTypes/wantDatadogDataSourceTypes are real,
+// wantDatadogResourceTypes are real,
 // hand-picked, stable type names -- core Datadog concepts unlikely to
 // disappear between this checkpoint and whenever this test next runs.
 // Retrofitting the SAME real gap Kubernetes' own sibling test just
 // closed: this test's own earlier version checked counts only (176
-// resources, 528 data sources), which would not have caught a real
-// wire-identity leak (v2's own resources/data sources wrongly carrying
+// resources), which would not have caught a real
+// wire-identity leak (v2's own resources wrongly carrying
 // a "datadog_v2_" prefix instead of the intended, shared "datadog_"
 // one) any more than Kubernetes' own count-only check caught its real
 // wrong-prefix bug.
@@ -58,12 +56,6 @@ var wantDatadogResourceTypes = []string{
 	"datadog_monitor",
 	"datadog_dashboard",
 	"datadog_dashboard_list",
-}
-
-var wantDatadogDataSourceTypes = []string{
-	"datadog_monitor",
-	"datadog_user_response",
-	"datadog_users_response",
 }
 
 // datadogV2PrefixException is the one real, already-known, legitimate
@@ -79,8 +71,8 @@ const datadogV2PrefixException = "datadog_v2_event_response"
 // TestConformance_DynamicProvider_Datadog_Pinned_PopulatesCache is phase 1
 // of the real, two-process proof: deletes any existing cache entry so
 // this run proves a REAL first-time fetch from the real, live GitHub
-// Release, then resolves the ONE pin and confirms it returns BOTH real
-// schema shapes together (resources AND data sources) from a single
+// Release, then resolves the ONE pin and confirms it returns real
+// resource types from a single
 // call, with the real v1/v2 collision already resolved.
 func TestConformance_DynamicProvider_Datadog_Pinned_PopulatesCache(t *testing.T) {
 	requireDynamicProviderPinLive(t)
@@ -97,12 +89,8 @@ func TestConformance_DynamicProvider_Datadog_Pinned_PopulatesCache(t *testing.T)
 	if len(schemas.Resources) == 0 {
 		t.Fatal("pinned resolution returned zero resource types")
 	}
-	if len(schemas.DataSources) == 0 {
-		t.Fatal("pinned resolution returned zero data source types -- the merge should have included datadog_ds/datadog_v2_ds too, from the SAME single pin")
-	}
-	t.Logf("real, pinned resolution from ONE entry returned %d resource types AND %d data source types together", len(schemas.Resources), len(schemas.DataSources))
+	t.Logf("real, pinned resolution from ONE entry returned %d resource types", len(schemas.Resources))
 	requireDynamicProviderTypeNames(t, "resource", schemas.Resources, wantDatadogResourceTypes, "datadog_v2_", datadogV2PrefixException)
-	requireDynamicProviderTypeNames(t, "data source", schemas.DataSources, wantDatadogDataSourceTypes, "datadog_v2_", datadogV2PrefixException)
 
 	if _, ok := schemas.Resources["datadog_application_key_response"]; ok {
 		attrs := schemas.Resources["datadog_application_key_response"].Block.Attributes
@@ -145,10 +133,6 @@ func TestConformance_DynamicProvider_Datadog_Pinned_ZeroNetworkOnCacheHit(t *tes
 	if len(schemas.Resources) == 0 {
 		t.Fatal("pinned resolution with network poisoned returned zero resource types")
 	}
-	if len(schemas.DataSources) == 0 {
-		t.Fatal("pinned resolution with network poisoned returned zero data source types")
-	}
-	t.Logf("real, pinned resolution from ONE entry succeeded with ALL network poisoned: %d resource types AND %d data source types together, served entirely from the real, verified local cache", len(schemas.Resources), len(schemas.DataSources))
+	t.Logf("real, pinned resolution from ONE entry succeeded with ALL network poisoned: %d resource types, served entirely from the real, verified local cache", len(schemas.Resources))
 	requireDynamicProviderTypeNames(t, "resource", schemas.Resources, wantDatadogResourceTypes, "datadog_v2_", datadogV2PrefixException)
-	requireDynamicProviderTypeNames(t, "data source", schemas.DataSources, wantDatadogDataSourceTypes, "datadog_v2_", datadogV2PrefixException)
 }

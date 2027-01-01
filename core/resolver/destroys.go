@@ -201,7 +201,7 @@ func resolveDestroys(
 		if ferr != nil {
 			return nil, nil, fmt.Errorf("resolve destroy %s: %w", addr, ferr)
 		}
-		prov, perr := InferProvider(providers, addr.Type, nil) // no per-entry hint for destroys -- ubiquex-knowledge/docs/engine/schema.md's own amendment
+		prov, perr := inferFor(l, providers, addr, nil) // no per-entry hint for destroys -- ubiquex-knowledge/docs/engine/schema.md's own amendment
 		if perr != nil {
 			return nil, nil, perr
 		}

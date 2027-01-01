@@ -191,6 +191,8 @@ directory for plans, so --out says where the plan goes.`,
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("promote: %w", err)}
 			}
 
+			sayNotLoaded(cmd.ErrOrStderr(), providers)
+
 			np.Intent.Sources = append(np.Intent.Sources, core.IntentSource{
 				Kind: "promotion",
 				Ref:  p.ID,

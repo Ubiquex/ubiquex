@@ -73,7 +73,7 @@ func recordedValues() ResolveOption {
 
 // checkIntentMarkers is what is wrong with the markers in intent, all of it.
 // One whose type or config can't be read is left for resolveOnce to report.
-func checkIntentMarkers(providers []DeclaredProvider, intent *IntentFile, opts resolveOptions) error {
+func checkIntentMarkers(l *core.Ledger, providers []DeclaredProvider, intent *IntentFile, opts resolveOptions) error {
 	if opts.recorded {
 		return nil
 	}
@@ -85,15 +85,16 @@ func checkIntentMarkers(providers []DeclaredProvider, intent *IntentFile, opts r
 		types[di.Type] = true
 	}
 	c := markerCheck{stack: intent.Stack, secrets: opts.secrets, knows: func(typeName string) bool {
-		return types[typeName] || slices.ContainsFunc(providers, func(p DeclaredProvider) bool { return p.Schema.HasType(typeName) })
+		return types[typeName] || slices.ContainsFunc(providers, func(p DeclaredProvider) bool { return p.hasType(typeName) || p.NotLoaded != nil && p.mayHave(typeName) })
 	}}
 	check := func(typeName, name string, hint *ProviderHint, raw json.RawMessage) {
-		prov, err := InferProvider(providers, typeName, hint)
+		addr := core.Address{Stack: intent.Stack, Type: typeName, Name: name}
+		prov, err := inferFor(l, providers, addr, hint)
 		var config interface{}
 		if err != nil || decimal.Unmarshal(raw, &config) != nil {
 			return // whatever can't be decoded is refused when it is resolved
 		}
-		c.addr, c.schema = core.Address{Stack: intent.Stack, Type: typeName, Name: name}, prov.Schema
+		c.addr, c.schema = addr, prov.Schema
 		c.walk(config, place{})
 	}
 	for _, ri := range intent.Resources {

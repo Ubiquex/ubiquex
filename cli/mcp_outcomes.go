@@ -209,10 +209,15 @@ var wordMeanings = map[string]string{
 	core.ReasonNotRead:         "there is an audit log for this provider, and it could not be read. So who made the change is not known",
 	core.ReasonNoAuditLog:      "ubx has no audit log to read for this provider, so nothing was looked up. Who made the change is not known",
 	core.ReasonNotConfigured:   "no audit log was read: the stack's settings do not say where it is",
+	wordPrograms:               "ubx's own program that ran as the provider, with a version of its own. The version that was approved is that of the provider's schema, and the program worked from that one. The two are numbered apart, so different numbers are no mismatch",
 }
 
-// wordStateMissing is the field that says so.
-const wordStateMissing = "state_missing"
+// wordStateMissing is the field that says so, and wordPrograms the one with the
+// versions of the programs that ran.
+const (
+	wordStateMissing = "state_missing"
+	wordPrograms     = "provider_programs"
+)
 
 // words collects the words an answer uses, and explains them.
 type words map[string]string

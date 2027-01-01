@@ -121,7 +121,7 @@ type describeJob struct {
 // computed/parent-context always, enum/constraints when
 // ubx-provider-dynamic's own --dump-signals mode found real data for
 // this field (empty for a [thirdparty_providers] real-registry source, which has
-// no OpenAPI/Smithy document to extract enum/constraints from at all --
+// no OpenAPI document to extract enum/constraints from at all --
 // a real, separate, still-unaddressed limitation of THAT source, not
 // this mechanism).
 type gapFieldInfo struct {

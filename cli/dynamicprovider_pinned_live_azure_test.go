@@ -59,29 +59,19 @@ var wantAzureResourceTypes = []string{
 	"azure_sql_servers_server",
 }
 
-// wantAzureDataSourceTypes are real, hand-picked, stable data source
-// type names, including one from the network/virtualnetwork family.
-var wantAzureDataSourceTypes = []string{
-	"azure_network_virtualnetwork_virtual_network_list_result",
-	"azure_sql_servers_server_list_result",
-}
-
-// wantAzureResourceCount/wantAzureDataSourceCount are the real, exact
-// counts confirmed at generation time (--dump-group-summary against
+// wantAzureResourceCount is the real, exact
+// count confirmed at generation time (--dump-group-summary against
 // the real, locally generated 604-member snapshot). Checking the EXACT
 // count, not just nonzero, is what actually proves the real, full
 // group -- including every previously-blocked, now-bundled member --
 // resolves intact, not partially.
-const (
-	wantAzureResourceCount   = 1090
-	wantAzureDataSourceCount = 2177
-)
+const wantAzureResourceCount = 1090
 
 // TestConformance_DynamicProvider_Azure_Pinned_PopulatesCache is phase
 // 1 of the real, two-process proof: deletes any existing cache entry so
 // this run proves a REAL first-time fetch from the real, live GitHub
 // Release, then resolves the ONE pin and confirms it returns real
-// schema shapes together (resources AND data sources) from a single
+// resource types from a single
 // call, checking actual type names AND exact counts, not just nonzero.
 // Real acquisition wall time is logged.
 func TestConformance_DynamicProvider_Azure_Pinned_PopulatesCache(t *testing.T) {
@@ -102,20 +92,13 @@ func TestConformance_DynamicProvider_Azure_Pinned_PopulatesCache(t *testing.T) {
 	if len(schemas.Resources) == 0 {
 		t.Fatal("pinned resolution returned zero resource types")
 	}
-	if len(schemas.DataSources) == 0 {
-		t.Fatal("pinned resolution returned zero data source types")
-	}
-	t.Logf("real, pinned resolution from ONE entry returned %d resource types AND %d data source types together", len(schemas.Resources), len(schemas.DataSources))
+	t.Logf("real, pinned resolution from ONE entry returned %d resource types", len(schemas.Resources))
 
 	if len(schemas.Resources) != wantAzureResourceCount {
 		t.Errorf("resource type count = %d, want exactly %d", len(schemas.Resources), wantAzureResourceCount)
 	}
-	if len(schemas.DataSources) != wantAzureDataSourceCount {
-		t.Errorf("data source type count = %d, want exactly %d", len(schemas.DataSources), wantAzureDataSourceCount)
-	}
 
 	requireDynamicProviderTypeNames(t, "resource", schemas.Resources, wantAzureResourceTypes, "")
-	requireDynamicProviderTypeNames(t, "data source", schemas.DataSources, wantAzureDataSourceTypes, "")
 
 	manifestPath := filepath.Join(cacheDir, "manifest.json")
 	info, err := os.Stat(manifestPath)
@@ -173,16 +156,9 @@ func TestConformance_DynamicProvider_Azure_Pinned_ZeroNetworkOnCacheHit(t *testi
 	if len(schemas.Resources) == 0 {
 		t.Fatal("pinned resolution with network poisoned returned zero resource types")
 	}
-	if len(schemas.DataSources) == 0 {
-		t.Fatal("pinned resolution with network poisoned returned zero data source types")
-	}
 	if len(schemas.Resources) != wantAzureResourceCount {
 		t.Errorf("resource type count = %d, want exactly %d", len(schemas.Resources), wantAzureResourceCount)
 	}
-	if len(schemas.DataSources) != wantAzureDataSourceCount {
-		t.Errorf("data source type count = %d, want exactly %d", len(schemas.DataSources), wantAzureDataSourceCount)
-	}
-	t.Logf("real, pinned resolution from ONE entry succeeded with ALL network poisoned: %d resource types AND %d data source types together, served entirely from the real, verified local cache", len(schemas.Resources), len(schemas.DataSources))
+	t.Logf("real, pinned resolution from ONE entry succeeded with ALL network poisoned: %d resource types, served entirely from the real, verified local cache", len(schemas.Resources))
 	requireDynamicProviderTypeNames(t, "resource", schemas.Resources, wantAzureResourceTypes, "")
-	requireDynamicProviderTypeNames(t, "data source", schemas.DataSources, wantAzureDataSourceTypes, "")
 }

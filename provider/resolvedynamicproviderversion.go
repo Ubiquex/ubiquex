@@ -172,7 +172,7 @@ const exactDynamicProviderBinaryEnv = "UBX_PROVIDER_DYNAMIC_EXACT"
 //
 // All eight pinned a binary predating the fix, and the bug was in code
 // every source shares (internal/schema's own translator emits
-// DynamicPseudoType; internal/wire is imported by the Smithy, OpenAPI and
+// DynamicPseudoType; internal/wire is imported by the OpenAPI and
 // CloudFormation servers alike). Under an exact pin, shipping a provider
 // patch means regenerating and re-releasing eight repos, each then owing a
 // schema version bump for a change that touched no schema. A one-line

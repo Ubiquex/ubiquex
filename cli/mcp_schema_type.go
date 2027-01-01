@@ -31,6 +31,7 @@ type schemaTypeJSON struct {
 	Attribute   *schemaAttrJSON   `json:"attribute,omitempty"`
 	NestedBlock *schemaNestedJSON `json:"nested_block,omitempty"`
 	Block       *schemaBlockJSON  `json:"block,omitempty"`
+	NotLoaded   []notLoadedJSON   `json:"not_loaded,omitempty"`
 	Secrets     []string          `json:"secrets"` // as in schemaListJSON
 }
 

@@ -201,7 +201,7 @@ func parseScanInput(stack string, in scanServedInput) (addr core.Address, lookup
 	}
 	var key map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(in.Lookup), &key); err != nil || len(key) == 0 {
-		return core.Address{}, nil, errors.New(`lookup must be a JSON object with at least one attribute, for example {"id": "..."}`)
+		return core.Address{}, nil, errors.New(`lookup must be a JSON object with at least one attribute, for example {"id": "..."}. If that is not what identifies the type, the answer says what does, where the provider publishes it`)
 	}
 	return addr, json.RawMessage(in.Lookup), nil
 }

@@ -240,6 +240,7 @@ record the approval on its own and "ubx ship <hash>" later.`,
 			}
 
 			warnRecordedInClear(cmd.ErrOrStderr(), ledger)
+			sayNotLoaded(cmd.ErrOrStderr(), providers)
 
 			hash, err := core.Hash(p)
 			if err != nil {

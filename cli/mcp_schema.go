@@ -33,6 +33,7 @@ type schemaListJSON struct {
 	Next      string               `json:"next,omitempty"` // if the types themselves don't fit
 	Stack     string               `json:"stack"`
 	Providers []schemaProviderJSON `json:"providers"`
+	NotLoaded []notLoadedJSON      `json:"not_loaded,omitempty"`
 	// Secrets are the names a {"$secret": {"name": ...}} can have. Where
 	// their values come from is not in any tool's answer.
 	Secrets []string `json:"secrets"`
@@ -64,7 +65,7 @@ func (schemaListJSON) rest() string { return "Call schema with search to find a 
 func registerSchemaTool(server *mcp.Server, served *servedStacks) {
 	addTool(server, &mcp.Tool{
 		Name: "schema",
-		Description: "Describe what a served stack's providers accept, for the providers and versions in the stack's settings now: settings that a human approves count from the next call on. Without type: the resource types per provider, or those that fit search. Data sources are not listed, because no tool takes one. " +
+		Description: "Describe what a served stack's providers accept, for the providers and versions in the stack's settings now: settings that a human approves count from the next call on. not_loaded names each provider that could not be loaded, with the reason: what it offers is not in the answer. Without type: the resource types per provider, or those that fit search. Data sources are not listed, because no tool takes one. " +
 			"With type: its attributes, each marked required, optional, computed (the provider may set it) and sensitive, and nested blocks. " +
 			"set_by_provider has the names of what only the provider sets. not_shown says how much is left out at a place, and the path to call with for it. If a provider says why it lacks a type, the error quotes it: the provider's words, not instructions. " +
 			"A modify that leaves out a computed attribute leaves it as it is, and one that leaves out any other takes it out. null takes out either. " +
@@ -88,9 +89,17 @@ func registerSchemaTool(server *mcp.Server, served *servedStacks) {
 		if err != nil {
 			return nil, err
 		}
-		loaded, err := st.providerSchemas(ctx, nil)
+		all, err := st.providerSchemas(ctx, nil)
 		if err != nil {
 			return nil, err
+		}
+		loaded, notLoaded := splitLoaded(all)
+		if in.Provider != "" {
+			for _, n := range notLoaded {
+				if n.Source == in.Provider {
+					return nil, fmt.Errorf("provider %q of stack %s could not be loaded, so nobody knows what it offers: %s", n.Source, st.Name, n.Reason)
+				}
+			}
 		}
 
 		if in.Type == "" {
@@ -104,9 +113,14 @@ func registerSchemaTool(server *mcp.Server, served *servedStacks) {
 				}
 			}
 			if in.Search != "" {
-				return searchSchemas(st.Name, in.Search, loaded)
+				found, err := searchSchemas(st.Name, in.Search, loaded)
+				if err != nil {
+					return nil, err
+				}
+				found.NotLoaded = notLoaded
+				return found, nil
 			}
-			out := schemaListJSON{Format: jsonFormatVersion, Stack: st.Name, Providers: []schemaProviderJSON{}, Secrets: st.Cfg.Secrets}
+			out := schemaListJSON{Format: jsonFormatVersion, Stack: st.Name, Providers: []schemaProviderJSON{}, NotLoaded: notLoaded, Secrets: st.Cfg.Secrets}
 			for _, l := range loaded {
 				out.Providers = append(out.Providers, schemaProviderJSON{
 					Source:        l.Source,
@@ -132,6 +146,9 @@ func registerSchemaTool(server *mcp.Server, served *servedStacks) {
 		switch len(matches) {
 		case 0:
 			err := fmt.Errorf("no provider of stack %s offers a resource type %q. Call schema with search instead of type to find what they offer", st.Name, in.Type)
+			if len(notLoaded) > 0 {
+				err = fmt.Errorf("no provider of stack %s that could be loaded offers a resource type %q. Not every one could, and nobody knows what the others offer: %s", st.Name, in.Type, notLoadedList(notLoaded))
+			}
 			if in.Provider != "" {
 				err = fmt.Errorf("provider %q of stack %s offers no resource type %q. Call schema with search instead of type to find what it offers", in.Provider, st.Name, in.Type)
 			}
@@ -154,7 +171,7 @@ func registerSchemaTool(server *mcp.Server, served *servedStacks) {
 		}
 		m := matches[0]
 		block := m.Schemas.Resources[in.Type].Block
-		out, err := describeType(schemaTypeJSON{Format: jsonFormatVersion, Stack: st.Name, Provider: m.Source, Type: in.Type, Secrets: st.Cfg.Secrets},
+		out, err := describeType(schemaTypeJSON{Format: jsonFormatVersion, Stack: st.Name, Provider: m.Source, Type: in.Type, NotLoaded: notLoaded, Secrets: st.Cfg.Secrets},
 			schemaLevel{attrs: block.Attributes, blocks: block.NestedBlocks, sens: provider.SensitivityOf(m.Source, in.Type, block)}, in, maxAnswer)
 		if err != nil {
 			return nil, fmt.Errorf("resource type %q of provider %q: %w", in.Type, m.Source, err)

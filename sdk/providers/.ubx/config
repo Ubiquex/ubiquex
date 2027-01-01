@@ -62,7 +62,7 @@
 # snapshot yet, so it starts live -- one new [dynamic_providers.<name>]
 # table using whichever schema_source ubx-provider-dynamic already
 # supports for that provider's own real source format (openapi,
-# cloudformation, smithy, or discovery_docs today). Once a real snapshot
+# cloudformation, or discovery_docs today). Once a real snapshot
 # exists (internal/snapshot's own --generate-snapshot(-group), a real
 # ubx-schema-<name> repo, a real published release), switch this same
 # table to source/version, matching the six below -- nothing else in

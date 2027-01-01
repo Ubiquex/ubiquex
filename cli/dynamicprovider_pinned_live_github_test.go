@@ -1,7 +1,6 @@
 // UBI-182's own real, final proof for GitHub, mirroring
 // dynamicprovider_pinned_live_test.go's own Kubernetes proof exactly: a
-// single provider github pin resolves BOTH real members of the group
-// (github resource mode, github_ds data-source mode) together, against
+// single provider github pin resolves the group against
 // the real, live github.com/Ubiquex/ubx-schema-github release, with
 // zero schema_url network at resolution time. Checks actual type names,
 // not just counts, from the start -- this repo never carried the
@@ -33,15 +32,14 @@ func githubSchemaCacheDir(t *testing.T) string {
 // pinnedGithubParams is the real, ONLY provider github entry a real
 // stack needs -- source = "ubiquex/github" resolves to
 // github.com/Ubiquex/ubx-schema-github, version 1.0.0 is the real, live
-// GitHub Release cut by that repo's own publish.yml. No separate
-// github_ds entry exists or is needed -- the launched process resolves
-// and merges both real members from this one pin.
+// GitHub Release cut by that repo's own publish.yml. It is the only
+// entry that is needed.
 var pinnedGithubParams = map[string]any{
 	"source":  "ubiquex/github",
 	"version": "1.0.0",
 }
 
-// wantGithubResourceTypes/wantGithubDataSourceTypes are real,
+// wantGithubResourceTypes are real,
 // hand-picked, stable type names -- core GitHub REST concepts unlikely
 // to disappear between this checkpoint and whenever this test next
 // runs.
@@ -51,17 +49,11 @@ var wantGithubResourceTypes = []string{
 	"github_issue_comment",
 }
 
-var wantGithubDataSourceTypes = []string{
-	"github_repo",
-	"github_issue",
-	"github_user",
-}
-
 // TestConformance_DynamicProvider_Github_Pinned_PopulatesCache is phase
 // 1 of the real, two-process proof: deletes any existing cache entry so
 // this run proves a REAL first-time fetch from the real, live GitHub
-// Release, then resolves the ONE pin and confirms it returns BOTH real
-// schema shapes together (resources AND data sources) from a single
+// Release, then resolves the ONE pin and confirms it returns real
+// resource types from a single
 // call, checking actual type names, not just counts.
 func TestConformance_DynamicProvider_Github_Pinned_PopulatesCache(t *testing.T) {
 	requireDynamicProviderPinLive(t)
@@ -78,12 +70,8 @@ func TestConformance_DynamicProvider_Github_Pinned_PopulatesCache(t *testing.T) 
 	if len(schemas.Resources) == 0 {
 		t.Fatal("pinned resolution returned zero resource types")
 	}
-	if len(schemas.DataSources) == 0 {
-		t.Fatal("pinned resolution returned zero data source types -- the merge should have included github_ds too, from the SAME single pin")
-	}
-	t.Logf("real, pinned resolution from ONE entry returned %d resource types AND %d data source types together", len(schemas.Resources), len(schemas.DataSources))
+	t.Logf("real, pinned resolution from ONE entry returned %d resource types", len(schemas.Resources))
 	requireDynamicProviderTypeNames(t, "resource", schemas.Resources, wantGithubResourceTypes, "github_ds_")
-	requireDynamicProviderTypeNames(t, "data source", schemas.DataSources, wantGithubDataSourceTypes, "github_ds_")
 
 	manifestPath := filepath.Join(cacheDir, "manifest.json")
 	if _, err := os.Stat(manifestPath); err != nil {
@@ -118,10 +106,6 @@ func TestConformance_DynamicProvider_Github_Pinned_ZeroNetworkOnCacheHit(t *test
 	if len(schemas.Resources) == 0 {
 		t.Fatal("pinned resolution with network poisoned returned zero resource types")
 	}
-	if len(schemas.DataSources) == 0 {
-		t.Fatal("pinned resolution with network poisoned returned zero data source types")
-	}
-	t.Logf("real, pinned resolution from ONE entry succeeded with ALL network poisoned: %d resource types AND %d data source types together, served entirely from the real, verified local cache", len(schemas.Resources), len(schemas.DataSources))
+	t.Logf("real, pinned resolution from ONE entry succeeded with ALL network poisoned: %d resource types, served entirely from the real, verified local cache", len(schemas.Resources))
 	requireDynamicProviderTypeNames(t, "resource", schemas.Resources, wantGithubResourceTypes, "github_ds_")
-	requireDynamicProviderTypeNames(t, "data source", schemas.DataSources, wantGithubDataSourceTypes, "github_ds_")
 }

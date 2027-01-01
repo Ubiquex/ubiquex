@@ -250,6 +250,7 @@ var planToolDescription = "Propose a change to a served stack. This is the one p
 	"No setting can name a program on the computer, or say which variable a secret has its value from. A secret in a config is only named, as {\"$secret\": {\"name\": \"...\"}}, and a value written into a setting whose name says that it is a secret is refused and not repeated. " +
 	"The approval is all there is to do: the settings count from the next call on. If they are as you ask for already, plan says so, with nothing_to_plan. " +
 	"unapplied_changes and next then name the approved changes that apply would refuse with the new settings, because a provider has another version, other settings or is gone, and secrets_not_set the declared secrets without a value here. " +
+	"If a provider of the stack can't be loaded, a change that doesn't need it is planned all the same, and next names that provider. A type that it may have is refused, and the refusal names it with the reason. To take a provider out, or give it another version, plan settings: that loads none that the stack has. " +
 	"A plan changes the named stack only: a destroy or override naming another stack's address is refused, whether or not that stack is served. " +
 	"No infrastructure is changed, nothing is added to the ledger, and no acceptance is created: a human has to open approval_url " +
 	whereToOpen + ", and approve it there. You cannot approve it, and no tool can. " +
@@ -446,7 +447,7 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 
 			SecretsNotSetMaybeNeeded: maybe,
 			DroppedPlans:             append(renamed, dropped...),
-			Next:                     planNext(st, p, handle.URL, pruned, dropped, unapplied, notSet, maybe, declinedBeforeNext(declinedBefore)+renamedNext(renamed)+note),
+			Next:                     planNext(st, p, handle.URL, pruned, dropped, unapplied, notSet, maybe, declinedBeforeNext(declinedBefore)+renamedNext(renamed)+notLoadedNext(loaded)+note),
 			Render:                   string(render),
 		}, nil
 	})
@@ -534,6 +535,9 @@ func (out *applyJSON) describeApply(p *core.Proposal, attempts []*core.ApplyReco
 		records = append(records, out.ApplyRecord)
 	}
 	for _, rec := range records {
+		if len(rec.ProviderPrograms) > 0 {
+			out.Words.add(wordPrograms)
+		}
 		for _, ra := range rec.Resources {
 			out.Words.addRecord(ra)
 		}
@@ -585,7 +589,7 @@ const applyToolDescription = "Apply a planned change once a human has approved i
 	"What the provider says it made is recorded as applied even if the rest of its answer can't be: state_missing in the apply record then says why there is no state, lookup has what the resource is found by, and note says how a person records what is there. " +
 	"A resource whose destroy an earlier call began without learning the result is only looked up, to find out whether it is gone. " +
 	"Someone else's change to it in that time cannot be told apart, so if you see present_differs_excused, tell the human which attributes it names. " +
-	"The program that runs as one of ubx's own providers has a version of its own, which no plan has and nothing is refused for: provider_programs in the apply record says which one ran, with a note if it came from a local checkout or a mirror. " +
+	"The program that runs as one of ubx's own providers has a version of its own, which no plan has and nothing is refused for: provider_programs in the apply record says which one ran, with a note if it came from a local checkout or a mirror. That it is another number than the provider's in the plan is no mismatch. " +
 	"A local acceptance carries no record of what was shown, so the apply record's acceptance_tier says \"convenience\" for it, and \"loopback_render_checked\" otherwise. " +
 	"The value of each declared secret that the change still sets something from is read once, before anything is applied or recorded. If one is not declared, not set or empty, nothing is applied and the refusal names the secret. " +
 	"If the provider returns no value for a sensitive attribute that a modify leaves as it is, the declared secret it was set from is read then and sent again, if the approved plan names it and it still has the value that was sent before. The apply record lists it under sent_again_unchanged, not as a change. " +

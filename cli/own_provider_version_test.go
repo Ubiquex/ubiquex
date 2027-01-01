@@ -151,6 +151,13 @@ func TestPlan_RecordsThePinnedVersion(t *testing.T) {
 			is("a create", providerIn(t, s.recorded(t, created).Delta.Creates[0]))
 			out := s.apply(t, created)
 			program(out.ApplyRecord)
+			// The plan has 1.4.0, and the program is 1.3.0.
+			if says := out.Words[wordPrograms]; strings.Contains(says, "different numbers are no mismatch") != (kind == core.ProviderUbx) {
+				t.Errorf("of the two versions the answer says %q", says)
+			}
+			if again := s.apply(t, created); again.Words[wordPrograms] != out.Words[wordPrograms] {
+				t.Errorf("and the next one %q", again.Words[wordPrograms])
+			}
 			attempts, err := core.Open(s.root).ApplyAttempts(created)
 			if err != nil || len(attempts) != 1 {
 				t.Fatalf("%v, %v", attempts, err)

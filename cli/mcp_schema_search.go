@@ -19,6 +19,8 @@ type schemaSearchJSON struct {
 	Stack  string `json:"stack"`
 	Search string `json:"search"`
 	Next   string `json:"next"`
+	// Nothing of these was searched.
+	NotLoaded []notLoadedJSON `json:"not_loaded,omitempty"`
 	// The number is of all that fit, and the list has the best of them.
 	ResourceTypesFound int               `json:"resource_types_found"`
 	ResourceTypes      []schemaFoundJSON `json:"resource_types"`

@@ -136,7 +136,7 @@ func TestGroupSchemaProvenanceFields_AllMembersPinnedAndAgree_Pinned(t *testing.
 func TestGroupSchemaProvenanceFields_OneMemberLive_NotPinned(t *testing.T) {
 	dp := map[string]map[string]any{
 		"aws":             {"source": "ubiquex/aws", "version": "1.0.0"},
-		"aws_data_zzznew": {"schema_source": "smithy", "schema_url": "https://example.invalid/new-service.json"},
+		"aws_data_zzznew": {"schema_source": "openapi", "schema_url": "https://example.invalid/new-service.json"},
 	}
 	pinned, _, _, note, err := groupSchemaProvenanceFields([]string{"aws", "aws_data_zzznew"}, dp)
 	if err != nil {

@@ -8,7 +8,7 @@
 // Kubernetes' own earlier verification had. Also this arc's first real
 // test of archive extraction at real production scale (524 members,
 // ~17.8MB compressed release asset) -- real acquisition time is logged,
-// not just pass/fail, since AWS's own real 430-member CFN+Smithy group
+// not just pass/fail, since AWS's own real 430-member group
 // will be larger still. Gated behind UBX_CONFORMANCE_LIVE, matching
 // every other real-network-touching test in this codebase -- go test
 // ./... stays hermetic and credential-free everywhere else.
@@ -44,7 +44,7 @@ var pinnedGoogleParams = map[string]any{
 	"version": "1.0.0",
 }
 
-// wantGoogleResourceTypes/wantGoogleDataSourceTypes are real,
+// wantGoogleResourceTypes are real,
 // hand-picked, stable type names -- core GCP concepts unlikely to
 // disappear between this checkpoint and whenever this test next runs.
 var wantGoogleResourceTypes = []string{
@@ -53,18 +53,11 @@ var wantGoogleResourceTypes = []string{
 	"google_storage_bucket",
 }
 
-var wantGoogleDataSourceTypes = []string{
-	"google_compute_instance_setting",
-	"google_compute_project",
-	"google_compute_zone",
-	"google_storage_service_account",
-}
-
 // TestConformance_DynamicProvider_Google_Pinned_PopulatesCache is phase
 // 1 of the real, two-process proof: deletes any existing cache entry so
 // this run proves a REAL first-time fetch from the real, live GitHub
 // Release, then resolves the ONE pin and confirms it returns real
-// schema shapes together (resources AND data sources) from a single
+// resource types from a single
 // call, checking actual type names, not just counts. Real acquisition
 // wall time is logged -- this is the first real test of archive
 // extraction at 524-member scale.
@@ -86,12 +79,8 @@ func TestConformance_DynamicProvider_Google_Pinned_PopulatesCache(t *testing.T) 
 	if len(schemas.Resources) == 0 {
 		t.Fatal("pinned resolution returned zero resource types")
 	}
-	if len(schemas.DataSources) == 0 {
-		t.Fatal("pinned resolution returned zero data source types")
-	}
-	t.Logf("real, pinned resolution from ONE entry returned %d resource types AND %d data source types together", len(schemas.Resources), len(schemas.DataSources))
+	t.Logf("real, pinned resolution from ONE entry returned %d resource types", len(schemas.Resources))
 	requireDynamicProviderTypeNames(t, "resource", schemas.Resources, wantGoogleResourceTypes, "")
-	requireDynamicProviderTypeNames(t, "data source", schemas.DataSources, wantGoogleDataSourceTypes, "")
 
 	manifestPath := filepath.Join(cacheDir, "manifest.json")
 	info, err := os.Stat(manifestPath)
@@ -149,10 +138,6 @@ func TestConformance_DynamicProvider_Google_Pinned_ZeroNetworkOnCacheHit(t *test
 	if len(schemas.Resources) == 0 {
 		t.Fatal("pinned resolution with network poisoned returned zero resource types")
 	}
-	if len(schemas.DataSources) == 0 {
-		t.Fatal("pinned resolution with network poisoned returned zero data source types")
-	}
-	t.Logf("real, pinned resolution from ONE entry succeeded with ALL network poisoned: %d resource types AND %d data source types together, served entirely from the real, verified local cache", len(schemas.Resources), len(schemas.DataSources))
+	t.Logf("real, pinned resolution from ONE entry succeeded with ALL network poisoned: %d resource types, served entirely from the real, verified local cache", len(schemas.Resources))
 	requireDynamicProviderTypeNames(t, "resource", schemas.Resources, wantGoogleResourceTypes, "")
-	requireDynamicProviderTypeNames(t, "data source", schemas.DataSources, wantGoogleDataSourceTypes, "")
 }
