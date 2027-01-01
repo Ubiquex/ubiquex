@@ -250,6 +250,33 @@ func TestOwnScan_NothingThere(t *testing.T) {
 	}
 }
 
+// TestOwnScan_WrongLookup: a lookup with a wrong key, or without one that the type
+// needs, is answered with the keys and with a lookup that has them. For one of
+// Terraform's nothing is known.
+func TestOwnScan_WrongLookup(t *testing.T) {
+	const form = `--lookup '{"metadata":{"name":"<name>","namespace":"<namespace>"}}'`
+	c := ownCloudStack(t, "fake_deployment", byPath)
+	c.create(t, deployment("b", 1))
+	look := func(c cloud, lookup string) string {
+		out, _ := scanCall(t, c.session, map[string]any{"type": "fake_deployment", "name": "x", "lookup": lookup})
+		if got := out.Resources[0]; got.Status != scanUnreadable {
+			t.Errorf("%s: %+v", lookup, got)
+		}
+		return out.Resources[0].Reason
+	}
+	lookups := []string{`{"name":"b"}`, `{"metadata":"b"}`, `{"metadata":{"nam":"b"}}`, `{"metadata":{"name":"b"},"name":"b"}`, `{"metadata":{"name":"b","namespace":"default"},"name":"b"}`}
+	for _, lookup := range lookups {
+		saysAll(t, lookup, look(c, lookup), []string{`fake_deployment is identified by "metadata.name" and "metadata.namespace"`, form})
+	}
+
+	terraform := cloudStack(t, "fake_deployment")
+	for _, lookup := range lookups {
+		if got := look(terraform, lookup); strings.Contains(got, "identified by") || strings.Contains(got, core.ErrUnknownLookupKey.Error()) {
+			t.Errorf("one of Terraform's with %s: %s", lookup, got)
+		}
+	}
+}
+
 // TestPlanToFind: what a resource is found by if its state can't be recorded.
 func TestPlanToFind(t *testing.T) {
 	planned := json.RawMessage(`{"name":"b","n":1.5,"list":["x"],"metadata":{"name":"b","labels":{"a":"b"},"token":{"$secret":"pw"}}}`)

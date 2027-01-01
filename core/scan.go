@@ -28,6 +28,10 @@ var (
 	// no other lookup helps.
 	ErrNothingThere = fmt.Errorf("%w, and the lookup has everything that identifies the resource", ErrResourceUnreadable)
 
+	// ErrUnknownLookupKey is what a provider that publishes what identifies a type
+	// (ResourceIdentityPublisher) says of a lookup with a key that the type doesn't have.
+	ErrUnknownLookupKey = errors.New("the lookup has a key that the type does not have")
+
 	// ErrUnknownResourceType means the requested resource type isn't in the
 	// provider's schema at all.
 	ErrUnknownResourceType = errors.New("unknown resource type")
@@ -469,7 +473,11 @@ func readWith(ctx context.Context, prov StateReader, l *Ledger, addr Address, pr
 	}
 	observed, err = prov.ReadResource(ctx, resourceSchema, addr.Type, sent)
 	if err != nil {
-		return nil, fmt.Errorf("read resource: %w", err)
+		err = fmt.Errorf("read resource: %w", err)
+		if text := wrongLookupText(prov, l, addr, lookup, err); text != "" {
+			err = fmt.Errorf("%w. %s", err, text)
+		}
+		return nil, err
 	}
 	if len(observed) == 0 || string(observed) == "null" {
 		if attrs := identifiedBy(prov, addr.Type, lookup); len(attrs) > 0 {
@@ -480,14 +488,47 @@ func readWith(ctx context.Context, prov StateReader, l *Ledger, addr Address, pr
 	return l.fingerprintAsRecorded(addr, observed)
 }
 
-// identifiedBy is what identifies a resource of the type, if prov says that and
-// lookup has all of it.
-func identifiedBy(prov StateReader, resourceType string, lookup json.RawMessage) []string {
+// wrongLookupText is which keys a lookup of addr needs, and a lookup that has them, if
+// prov says what identifies the type and lookup can be why the read ended with err: it
+// has a key that the type doesn't have, or lacks one of them. It is "" for a resource
+// that l has, because nobody wrote that lookup.
+func wrongLookupText(prov StateReader, l *Ledger, addr Address, lookup json.RawMessage, err error) string {
+	attrs := identityOf(prov, addr.Type)
+	if len(attrs) == 0 || !errors.Is(err, ErrUnknownLookupKey) && identifiedBy(prov, addr.Type, lookup) != nil {
+		return ""
+	}
+	if l != nil {
+		if _, found, lerr := l.FoldState(addr); lerr != nil || found {
+			return ""
+		}
+	}
+	return identityText(addr.Type, attrs)
+}
+
+// identityOf is what prov says identifies a resource of the type, nil if it says
+// nothing of it. Only one of ubx's own does.
+func identityOf(prov StateReader, resourceType string) []string {
 	pub, ok := prov.(ResourceIdentityPublisher)
 	if !ok {
 		return nil
 	}
 	attrs, _ := pub.IdentityAttributes(resourceType)
+	return attrs
+}
+
+// identityText says what identifies a resource of the type, and how to look it up.
+func identityText(resourceType string, attrs []string) string {
+	return fmt.Sprintf("%s is identified by %s -- pass --lookup '{%s}' (%s)", resourceType, quotedList(attrs), exampleLookupJSON(attrs), scanDocs)
+}
+
+// scanDocs is docs.ubiquex.io, not the retired ubiquex-docs repo this used to name --
+// see cli/init.go's own docsConfigRef for the same correction.
+const scanDocs = "see https://docs.ubiquex.io/cli-reference/scan"
+
+// identifiedBy is what identifies a resource of the type, if prov says that and
+// lookup has all of it.
+func identifiedBy(prov StateReader, resourceType string, lookup json.RawMessage) []string {
+	attrs := identityOf(prov, resourceType)
 	var has any
 	if len(attrs) == 0 || json.Unmarshal(lookup, &has) != nil {
 		return nil
@@ -539,22 +580,15 @@ func identifiedBy(prov StateReader, resourceType string, lookup json.RawMessage)
 // disagree about the same resource; they cannot, because they apply to
 // disjoint kinds of provider.
 func lookupHintText(prov StateReader, providerSource, resourceType string) string {
-	// docs.ubiquex.io, not the retired ubiquex-docs repo this used to name
-	// -- see cli/init.go's own docsConfigRef for the same correction.
-	docsLink := "see https://docs.ubiquex.io/cli-reference/scan"
-
-	if pub, ok := prov.(ResourceIdentityPublisher); ok {
-		if attrs, known := pub.IdentityAttributes(resourceType); known && len(attrs) > 0 {
-			return fmt.Sprintf("%s is identified by %s -- pass --lookup '{%s}' (%s)",
-				resourceType, quotedList(attrs), exampleLookupJSON(attrs), docsLink)
-		}
+	if attrs := identityOf(prov, resourceType); len(attrs) > 0 {
+		return identityText(resourceType, attrs)
 	}
 
 	if naturalKey, ok := lookuphints.For(providerSource, resourceType); ok {
 		return fmt.Sprintf("%s's lookup must include \"id\" -- %s alone is not enough (%s)",
-			resourceType, strings.Join(naturalKey, "/"), docsLink)
+			resourceType, strings.Join(naturalKey, "/"), scanDocs)
 	}
-	return fmt.Sprintf("check %s's provider schema for its required lookup fields (%s)", resourceType, docsLink)
+	return fmt.Sprintf("check %s's provider schema for its required lookup fields (%s)", resourceType, scanDocs)
 }
 
 // quotedList renders attribute names for prose: `"queue_url"`, or

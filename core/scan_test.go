@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -758,5 +759,55 @@ func TestJoinAdoptions_SourcesStayWithTheirResource(t *testing.T) {
 	other.Parent = strings.Repeat("b", 64)
 	if _, err := JoinAdoptions([]*Proposal{found[0], &other}); err == nil {
 		t.Error("two adoptions that were made on different heads became one")
+	}
+}
+
+// TestRunScan_AWrongLookup: a read that fails says which keys the lookup needs if the
+// lookup can be why. It can't if it has all of them, and nobody wrote the one of a
+// resource that the ledger has.
+func TestRunScan_AWrongLookup(t *testing.T) {
+	refused := errors.New("access denied")
+	named := map[string][]string{"aws_s3_bucket": {"bucket.name", "region"}}
+	const text = `access denied. aws_s3_bucket is identified by "bucket.name" and "region" -- pass --lookup '{"bucket":{"name":"<name>"},"region":"<region>"}'`
+	for _, tc := range []struct {
+		name, lookup   string
+		err            error
+		identity       map[string][]string
+		recorded, says bool
+	}{
+		{"a wrong key", `{"id":"b"}`, refused, named, false, true},
+		{"one of two", `{"bucket":{"name":"b"}}`, refused, named, false, true},
+		{"all, and one that is not there", `{"bucket":{"name":"b"},"region":"x","id":"b"}`, fmt.Errorf("%w: %w", ErrUnknownLookupKey, refused), named, false, true},
+		{"all", `{"bucket":{"name":"b"},"region":"x"}`, refused, named, false, false},
+		{"a provider that can't say", `{"id":"b"}`, refused, nil, false, false},
+		{"what the ledger has", `{"id":"b"}`, refused, named, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := Open(t.TempDir())
+			prov := &identityPublishingProvider{identity: tc.identity}
+			req := ScanRequest{Address: testAddr(), CurrentState: json.RawMessage(tc.lookup)}
+			if tc.recorded {
+				prov.state = json.RawMessage(`{"id":"b"}`)
+				res, err := RunScan(context.Background(), prov, l, req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				p, err := GenerateProposal(l, testAddr().Stack, res)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := acceptIn(l, p); err != nil {
+					t.Fatal(err)
+				}
+			}
+			prov.readErr = tc.err
+			_, err := RunScan(context.Background(), prov, l, req)
+			if !errors.Is(err, refused) || errors.Is(err, ErrResourceUnreadable) {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(err.Error(), text); got != tc.says || !got && strings.Contains(err.Error(), "identified") {
+				t.Errorf("%v", err)
+			}
+		})
 	}
 }

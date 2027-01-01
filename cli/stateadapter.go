@@ -132,7 +132,11 @@ func (a stateReaderAdapter) ReadResource(ctx context.Context, resourceSchema any
 	a.learn(typeName, rs, currentState)
 	observed, err := a.p.ReadResource(ctx, rs, typeName, currentState)
 	if err != nil {
-		return nil, a.secrets.Clean(err)
+		unknown := errors.Is(err, provider.ErrUnrecognizedConfigKey)
+		if err = a.secrets.Clean(err); unknown && strings.HasPrefix(a.source, ownSourcePrefix) {
+			err = fmt.Errorf("%w: %w", core.ErrUnknownLookupKey, err)
+		}
+		return nil, err
 	}
 	if len(observed) == 0 {
 		return observed, nil
