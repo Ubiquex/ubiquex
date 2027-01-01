@@ -1,6 +1,7 @@
 package resolver
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -37,6 +38,12 @@ import (
 //   - Whatever it holds is ubx's where the provider's schema has no place for an
 //     object with such a key, for example in an attribute that takes a string.
 //
+// One string is no mistake: an attribute of a resource that the stack has, or gets with
+// this change. It has the stack before it, and is alone in its object (UBI-431).
+// {"$ref": "payments.aws_vpc.main.id"} is the same as {"$ref": {"to":
+// "payments.aws_vpc.main.id"}}, and withLongForms makes that of it before anything
+// else looks at the change.
+//
 // Everything else is a document's, and stays as it is: "#/components/schemas/Pet",
 // "https://example.com/pet.json", "./pet.yaml", "Pet".
 //
@@ -71,12 +78,8 @@ func recordedValues() ResolveOption {
 	return func(o *resolveOptions) { o.recorded = true }
 }
 
-// checkIntentMarkers is what is wrong with the markers in intent, all of it.
-// One whose type or config can't be read is left for resolveOnce to report.
-func checkIntentMarkers(l *core.Ledger, providers []DeclaredProvider, intent *IntentFile, opts resolveOptions) error {
-	if opts.recorded {
-		return nil
-	}
+// newMarkerCheck knows the resources and the types of the stack, after intent.
+func newMarkerCheck(l *core.Ledger, providers []DeclaredProvider, intent *IntentFile, secrets []string) markerCheck {
 	types := map[string]bool{}
 	for _, ri := range intent.Resources {
 		types[ri.Type] = true
@@ -95,9 +98,116 @@ func checkIntentMarkers(l *core.Ledger, providers []DeclaredProvider, intent *In
 		_, found, err := l.FoldState(addr)
 		return err == nil && found
 	}
-	c := markerCheck{stack: intent.Stack, has: has, secrets: opts.secrets, knows: func(typeName string) bool {
+	return markerCheck{stack: intent.Stack, has: has, secrets: secrets, knows: func(typeName string) bool {
 		return types[typeName] || slices.ContainsFunc(providers, func(p DeclaredProvider) bool { return p.hasType(typeName) || p.NotLoaded != nil && p.mayHave(typeName) })
 	}}
+}
+
+// withLongForms is intent with {"$ref": {"to": "<attribute>"}} in the place of each
+// {"$ref": "<attribute>"}, by the rule at the top.
+func withLongForms(l *core.Ledger, providers []DeclaredProvider, intent *IntentFile, opts resolveOptions) *IntentFile {
+	if opts.recorded {
+		return intent
+	}
+	c := newMarkerCheck(l, providers, intent, nil)
+	isOne := func(to string) bool { return c.isThere(to) && hasAttribute(l, providers, intent, to) }
+	long := func(raw json.RawMessage) json.RawMessage {
+		var config map[string]interface{}
+		if !bytes.Contains(raw, []byte(markerRef)) || decimal.Unmarshal(raw, &config) != nil {
+			return raw
+		}
+		changed := false
+		for k, v := range config { // the config itself is no reference
+			var in bool
+			config[k], in = longForms(v, isOne, false)
+			changed = changed || in
+		}
+		if b, err := json.Marshal(config); changed && err == nil {
+			return b
+		}
+		return raw
+	}
+	out := *intent
+	out.Resources, out.DataSources = slices.Clone(intent.Resources), slices.Clone(intent.DataSources)
+	for i := range out.Resources {
+		out.Resources[i].Config = long(out.Resources[i].Config)
+	}
+	for i := range out.DataSources {
+		out.DataSources[i].Lookup = long(out.DataSources[i].Lookup)
+	}
+	return &out
+}
+
+// longForms is withLongForms for v, and whether anything in it is changed. A text in
+// which nothing is stays byte for byte. JSON in a text that is in the JSON of a text
+// itself is not looked at, because no reference in there is resolved.
+func longForms(v interface{}, isOne func(to string) bool, inJSON bool) (long interface{}, changed bool) {
+	switch t := v.(type) {
+	case map[string]interface{}:
+		if to, is := t[markerRef].(string); is && len(t) == 1 && isOne(to) {
+			return map[string]interface{}{markerRef: map[string]interface{}{"to": to}}, true
+		}
+		for k, el := range t {
+			var in bool
+			t[k], in = longForms(el, isOne, inJSON)
+			changed = changed || in
+		}
+	case []interface{}:
+		for i, el := range t {
+			var in bool
+			t[i], in = longForms(el, isOne, inJSON)
+			changed = changed || in
+		}
+	case string:
+		doc, err := core.DecodeEmbedded(t)
+		if inJSON || err != nil || !isContainer(doc) {
+			break
+		}
+		if doc, changed = longForms(doc, isOne, true); changed {
+			if b, err := json.Marshal(doc); err == nil {
+				return string(b), true
+			}
+		}
+		return t, false
+	}
+	return v, changed
+}
+
+// hasAttribute reports whether to, with the stack at its start, is an attribute that a
+// resource has, or gets with intent. Anything else may be a value that somebody typed,
+// so it stays what it is, and is refused without being repeated where it is sensitive.
+func hasAttribute(l *core.Ledger, providers []DeclaredProvider, intent *IntentFile, to string) bool {
+	at, path, err := splitRefTarget(to)
+	addr, ok := core.ParseAddress(at)
+	if err != nil || !ok || addr.Stack != intent.Stack {
+		return false
+	}
+	for _, ri := range intent.Resources {
+		if ri.Type != addr.Type || ri.Name != addr.Name {
+			continue
+		}
+		if _, set, err := core.DotGet(ri.Config, path); err == nil && set {
+			return true
+		}
+		if prov, err := inferFor(l, providers, addr, ri.Provider); err == nil && prov.Schema.IsComputed(ri.Type, path) {
+			return true
+		}
+	}
+	state, found, err := l.FoldState(addr)
+	if err != nil || !found {
+		return false
+	}
+	_, has, err := core.DotGet(state, path)
+	return err == nil && has
+}
+
+// checkIntentMarkers is what is wrong with the markers in intent, all of it.
+// One whose type or config can't be read is left for resolveOnce to report.
+func checkIntentMarkers(l *core.Ledger, providers []DeclaredProvider, intent *IntentFile, opts resolveOptions) error {
+	if opts.recorded {
+		return nil
+	}
+	c := newMarkerCheck(l, providers, intent, opts.secrets)
 	check := func(typeName, name string, hint *ProviderHint, raw json.RawMessage) {
 		addr := core.Address{Stack: intent.Stack, Type: typeName, Name: name}
 		prov, err := inferFor(l, providers, addr, hint)

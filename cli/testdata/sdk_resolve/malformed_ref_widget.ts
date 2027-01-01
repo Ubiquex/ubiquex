@@ -5,6 +5,6 @@ import { FakeWidget } from "./bindings.ts";
 export default stack("payments", () => {
   intent({ summary: "add widget1 with a tag that has another one's id" });
   resource(FakeWidget, "main", { name: "main" });
-  const tags = { vpc: { $ref: "payments.fake_widget.main.id" } } as unknown as Record<string, string>;
+  const tags = { vpc: { $ref: "fake_widget.main.id" } } as unknown as Record<string, string>;
   resource(FakeWidget, "widget1", { name: "widget1", tags });
 });

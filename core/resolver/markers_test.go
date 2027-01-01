@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -42,7 +43,8 @@ func TestResolve_MalformedMarkers(t *testing.T) {
 	)
 	forms := []struct{ marker, says string }{
 		// Something else in place of the object.
-		{`{"$ref":"payments.aws_vpc.main.cidr"}`, right},
+		{`{"$ref":"payments.aws_vpc.main.cdir"}`, `Write {"$ref": {"to": "payments.aws_vpc.main.cdir"}}`}, // TestResolve_ShortForm has the one that is there
+		{`{"$ref":"payments.aws_vpc.other.cidr"}`, `Write {"$ref": {"to": "payments.aws_vpc.other.cidr"}}`},
 		{`{"$ref":" payments.aws_vpc.main.cidr "}`, right},
 		{`{"$ref":"aws_vpc.main.cidr"}`, right},
 		{`{"$ref":"aws_vpc.main"}`, attribute},
@@ -103,6 +105,7 @@ func TestResolve_MalformedMarkers(t *testing.T) {
 		again := `{"policy":` + quoted(`{"a":`+quoted(`{"b":`+f.marker+`}`)+`}`) + `}`
 		refusedMarker(t, "in a JSON string in one", again, "policy, in its JSON at a.b: ", f.says)
 	}
+	refusedMarker(t, "the short form in JSON in JSON", `{"policy":`+quoted(`{"a":`+quoted(`{"b":{"$ref":"payments.aws_vpc.main.cidr"}}`)+`}`)+`}`, "policy, in its JSON at a.b: ", right)
 	// The config itself, and where the provider takes nothing but a string.
 	refusedMarker(t, "the config", `{"$ref":"payments.aws_vpc.main.cidr"}`, "its config: ", right)
 	refusedMarker(t, "a plain value", `{"note":{"$ref":"main-vpc"}}`, "note: ", noAddress)
@@ -134,9 +137,9 @@ func TestResolve_MalformedMarkers_AllAtOnce(t *testing.T) {
 	schema.types["data_fake_widget"] = true
 	schema.sensitive["data_fake_widget.token"] = true
 	intent := intentFile("payments",
-		ri("aws_vpc", "main", OpCreate, `{"a":{"$ref":"payments.aws_db_instance.db.id"},"b":{"$ephemeral":true}}`),
+		ri("aws_vpc", "main", OpCreate, `{"a":{"$ref":"aws_db_instance.db.id"},"b":{"$ephemeral":true}}`),
 		ri("aws_db_instance", "db", OpCreate, `{"c":[{"$ref":{"to":""}}],"master_password":"`+typedValue+`"}`))
-	intent.DataSources = []DataSourceIntent{ds("data_fake_widget", "w", `{"id":{"$ref":"payments.aws_vpc.main.id"},"key":{"$secret":"x"},"token":{"$ref":{"to":"payments.aws_vpc.main.id","`+typedValue+`":1}}}`)}
+	intent.DataSources = []DataSourceIntent{ds("data_fake_widget", "w", `{"id":{"$ref":"aws_vpc.main.id"},"key":{"$secret":"x"},"token":{"$ref":{"to":"payments.aws_vpc.main.id","`+typedValue+`":1}}}`)}
 	_, err := Resolve(core.Open(t.TempDir()), dataSourceProvider(schema, &fakeDataSourceReader{knownTypes: map[string]bool{"data_fake_widget": true}, readErr: errors.New("it was read")}), intent, nil)
 	if err == nil {
 		t.Fatal("it is planned")
@@ -272,5 +275,63 @@ func TestResolve_WhatTheSDKsWrite(t *testing.T) {
 		if _, err := resolveMarkers(t, `{"vpc":`+marker+`}`); err == nil || errors.Is(err, ErrMarkerShape) {
 			t.Errorf("%s: %v", marker, err)
 		}
+	}
+}
+
+// TestResolve_ShortForm: {"$ref": "<attribute>"} is the same change as {"$ref": {"to":
+// "<attribute>"}}, at every depth, to what this change sets, to what is only known after
+// it and to what is there already.
+func TestResolve_ShortForm(t *testing.T) {
+	l := core.Open(t.TempDir())
+	seedLedger(t, l, core.Address{Stack: "payments", Type: "aws_vpc", Name: "old"}, `{"cidr":"10.9.0.0/16","tags":{"a.b":"x"}}`)
+	plan := func(t *testing.T, config string, marker func(to string) string) *core.Proposal {
+		t.Helper()
+		config = regexp.MustCompile(`<([^<>]+)>`).ReplaceAllStringFunc(config, func(s string) string { return marker(strings.Trim(s, "<>")) })
+		p, err := Resolve(l, singleProvider(stringNote{secretSchema()}), intentFile("payments",
+			ri("aws_vpc", "main", OpCreate, `{"cidr":"10.0.0.0/16"}`),
+			ri("aws_db_instance", "db", OpCreate, config)), nil, WithSecrets([]string{"db_password"}))
+		if err != nil {
+			t.Fatalf("%s: %v", config, err)
+		}
+		p.Resolution.ResolvedAt = ""
+		return p
+	}
+	short := func(to string) string { return `{"$ref":` + quoted(to) + `}` }
+	long := func(to string) string { return `{"$ref":{"to":` + quoted(to) + `}}` }
+	for _, to := range []string{"payments.aws_vpc.main.cidr", "payments.aws_vpc.main.id", "payments.aws_vpc.old.cidr", `payments.aws_vpc.old.tags["a.b"]`} {
+		for name, config := range map[string]string{
+			"at the top":     `{"vpc":<to>}`,
+			"in a map":       `{"tags":{"a.b":{"c":<to>}}}`,
+			"in a list":      `{"list":[1,{"c":[<to>,"x"]}]}`,
+			"in properties":  `{"properties":{"c":<to>}}`,
+			"in a join":      `{"policy":{"$join":["a/",<to>,"/b"]}}`,
+			"several":        `{"a":<to>,"b":[<payments.aws_vpc.main.cidr>,{"$join":[<to>]}]}`,
+			"next to others": `{"a":<to>,"b":{"$ref":"#/components/schemas/Pet"},"n":12345678901234567890}`,
+		} {
+			config = strings.ReplaceAll(config, "<to>", "<"+to+">")
+			if got, want := plan(t, config, short), plan(t, config, long); !reflect.DeepEqual(got, want) {
+				t.Errorf("%s, %s: the short form is\n%+v\nand the long one\n%+v", name, to, got, want)
+			}
+		}
+		inText := func(marker func(string) string) func(string) string {
+			return func(string) string {
+				return quoted(`{"n":12345678901234567890,"Statement":[{"Resource":[` + marker(to) + `,"a<b"],"s":{"$ref":"#/Pet"}}]}`)
+			}
+		}
+		if got, want := plan(t, `{"policy":<x>}`, inText(short)), plan(t, `{"policy":<x>}`, inText(long)); !reflect.DeepEqual(got, want) {
+			t.Errorf("in a JSON string, %s: the short form is\n%+v\nand the long one\n%+v", to, got, want)
+		}
+	}
+}
+
+// TestResolve_ShortFormLeavesTheIntent: the caller's own intent is not written to.
+func TestResolve_ShortFormLeavesTheIntent(t *testing.T) {
+	const config = `{"vpc":{"$ref":"payments.aws_vpc.main.cidr"}}`
+	intent := intentFile("payments", ri("aws_vpc", "main", OpCreate, `{"cidr":"10.0.0.0/16"}`), ri("aws_db_instance", "db", OpCreate, config))
+	if _, err := Resolve(core.Open(t.TempDir()), singleProvider(stringNote{secretSchema()}), intent, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(intent.Resources[1].Config); got != config {
+		t.Errorf("the config is %s", got)
 	}
 }

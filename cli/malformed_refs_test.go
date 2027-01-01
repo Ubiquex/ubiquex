@@ -23,11 +23,12 @@ import (
 const rightRef = `{"$ref": {"to": "payments.fake_widget.main-vpc.id"}}`
 
 // tagWithRef is the change that an agent made in the real run of UBI-319: a tag
-// of a new resource has the id of another one.
+// of a new resource has the id of another one. That run had the stack in it as well,
+// which is a reference now (UBI-431).
 func tagWithRef() obj {
 	return obj{"schema_version": 1, "kind": "ubx:intent/v1", "stack": "payments", "intent": obj{"summary": "add app"}, "resources": []any{
 		obj{"type": "fake_widget", "name": "main-vpc", "op": "create", "config": obj{"name": "main-vpc"}},
-		obj{"type": "fake_widget", "name": "app", "op": "create", "config": obj{"name": "app", "tags": obj{"vpc": obj{"$ref": "payments.fake_widget.main-vpc.id"}}}},
+		obj{"type": "fake_widget", "name": "app", "op": "create", "config": obj{"name": "app", "tags": obj{"vpc": obj{"$ref": "fake_widget.main-vpc.id"}}}},
 	}}
 }
 
@@ -121,6 +122,46 @@ func TestPlan_DocumentsWithRefs(t *testing.T) {
 	want := `{"body":{"$ref":"#/components/schemas/Pet"},"id":"` + idOf(t, "a") + `","n":12345678901234567890}`
 	if tags := b["tags"].(obj); tags["body"] != openapi || tags["policy"] != want {
 		t.Errorf("the tags are\n%s\n%s, want\n%s", tags["body"], tags["policy"], want)
+	}
+}
+
+// TestPlan_ShortReference: {"$ref": "<attribute>"} is the same change as the long form.
+// The plan, the page and the provider have nothing of it, and what is there already is
+// its value.
+func TestPlan_ShortReference(t *testing.T) {
+	h := referenceStack(t)
+	short := func(attr string) obj { return obj{"$ref": "payments.fake_vault." + attr} }
+	with := func(from func(string) obj) planJSON {
+		policy, err := json.Marshal(obj{"Resource": []any{from("a.id"), "*"}, "body": obj{"$ref": "#/components/schemas/Pet"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h.plan(t, change("both", vaultAs("a", "create", nil), vault("create", obj{"note": from("a.id"), "zone": join("zone-of/", from("a.id")),
+			"tags": obj{"policy": string(policy)}, "many": []any{obj{"label": from("a.id")}}, "groups": obj{"g": obj{"owner": from("a.name")}}})))
+	}
+	body := func(p planJSON) string {
+		_, rest, _ := strings.Cut(p.Render, "== CREATE")
+		rest, _, _ = strings.Cut(rest, "resolution.resolved_at")
+		return rest
+	}
+	want, p := with(from), with(short)
+	if body(p) != body(want) || !strings.Contains(body(p), "config.note = <payments.fake_vault.a.id, known after that is applied>") {
+		t.Errorf("the page of the short form is\n%s\nand of the long one\n%s", p.Render, want.Render)
+	}
+	h.approveAll(t, p)
+	h.apply(t, p.ProposalHash)
+	id, b := idOf(t, "a"), inAPI(t)
+	policy := `{"Resource":["` + id + `","*"],"body":{"$ref":"#/components/schemas/Pet"}}`
+	if b["note"] != id || b["zone"] != "zone-of/"+id || b["tags"].(obj)["policy"] != policy || b["many"].([]any)[0].(obj)["label"] != id || b["groups"].(obj)["g"].(obj)["owner"] != "vault-a" {
+		t.Errorf("the provider has %v", b)
+	}
+
+	// What is there already, and what nothing of the stack is.
+	p = h.plan(t, change("another", vaultAs("c", "create", obj{"note": short("a.id")})))
+	saysAll(t, "the page", p.Render, []string{`config.note = "` + id + `"`, "payments.fake_vault.a.id"})
+	for _, attr := range []string{"nothing.id", "a.nothing"} {
+		saysAll(t, "the refusal", planError(t, h, change("another", vaultAs("c", "create", obj{"note": short(attr)}))),
+			[]string{"payments.fake_vault.c: note: ", `Write {"$ref": {"to": "payments.fake_vault.` + attr + `"}}`})
 	}
 }
 

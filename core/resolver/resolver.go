@@ -982,6 +982,7 @@ func Resolve(l *core.Ledger, providers []DeclaredProvider, intent *IntentFile, k
 	// keep DoubleRun from misfiring on them.
 	dsCache := newDataSourceReadCache()
 	o := applyResolveOptions(opts)
+	intent = withLongForms(l, providers, intent, o)
 	// First, because the errors of what follows quote parts of a config.
 	if err := errors.Join(checkIntentSecrets(l, providers, intent, o), checkIntentMarkers(l, providers, intent, o)); err != nil {
 		return nil, err

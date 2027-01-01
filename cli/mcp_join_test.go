@@ -213,7 +213,7 @@ func TestJoin_Refused(t *testing.T) {
 		"an unknown marker":     {join("x", obj{"$env": "HOME"}), []string{"part 2 is an object", form}},
 		"a $computed":           {join("x", obj{"$computed": obj{"from": "payments.fake_vault.a.id"}}), []string{"ubx writes $computed itself", `{"$ref": {"to": "payments.fake_vault.a.id"}}`}},
 		"one in another":        {join("x", join("y")), []string{"part 2 is a $join itself. Write its parts into this one"}},
-		"a malformed $ref":      {join("x", obj{"$ref": "payments.fake_vault.a.id"}), []string{"ubx can't read this $ref", `Write {"$ref": {"to": "payments.fake_vault.a.id"}}`}},
+		"a malformed $ref":      {join("x", obj{"$ref": "fake_vault.a.id"}), []string{"ubx can't read this $ref", `Write {"$ref": {"to": "payments.fake_vault.a.id"}}`}},
 		"a list of the source":  {join("x", from("a.many")), []string{"payments.fake_vault.a.many is a list. Name something in it that is a text, a number or a boolean"}},
 		"an object of it":       {join("x", from("a.tags")), []string{"payments.fake_vault.a.tags is an object. Name something in it"}},
 		"JSON with a reference": {join(`{"a":{"$ref":{"to":"payments.fake_vault.a.id"}}}`), []string{"part 1 is JSON with a reference in it", "Write all of the JSON as one text"}},

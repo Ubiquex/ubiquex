@@ -156,6 +156,7 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"plan", "A part is a text, a $ref or a $cross, and what it refers to has to be a text, a number or a boolean. A secret or a sensitive attribute in it is refused", "TestJoin_Refused"},
 		{"plan", "There are no templates: ${...} in a text is sent as it is, and refused if it names an attribute of a resource of the stack", "TestJoin_NoTemplates"},
 		{"plan", "What looks like one of these and is not in this form is refused, and the refusal lists all of them", "TestPlan_MalformedReference"},
+		{"plan", "A $ref can also be the attribute alone, {\"$ref\": \"<stack>.<type>.<name>.<attribute>\"}, if a resource of the stack has it, or gets it with this change", "TestPlan_ShortReference"},
 		{"plan", "A $ref of an OpenAPI or JSON Schema document, such as \"#/components/schemas/Pet\", goes to the provider unchanged", "TestPlan_DocumentsWithRefs"},
 		{"plan", "A $ref to a sensitive attribute is refused: set both from the same declared secret", "TestPlan_ReferenceToSensitive"},
 		{"plan", "render says next to a value that was taken with $ref which attribute of which resource it came from, and the ledger keeps that", "TestPlan_SaysWhereAValueCameFrom"},
