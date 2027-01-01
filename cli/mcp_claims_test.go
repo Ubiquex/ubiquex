@@ -211,6 +211,7 @@ func TestMCP_DescriptionClaimsAreTested(t *testing.T) {
 		{"apply", "If not, the refusal names both versions, and says to plan again or to go back to the old one", "TestApply_RefusesAnotherVersion"},
 		{"apply", "A change that names no provider or no version is refused too", "TestPlan_ProviderSourceIsTheLedgers"},
 		{"apply", "provider_programs in the apply record says which one ran, with a note if it came from a local checkout or a mirror", "TestPlan_RecordsThePinnedVersion"},
+		{"apply", "That it is another number than the provider's in the plan is no mismatch", "TestPlan_RecordsThePinnedVersion"},
 		{"apply", "with a note if it came from a local checkout or a mirror", "TestCheckoutNote"},
 		{"state", "It can be another version than the one in the stack's settings now", "TestMCPState_RecordedProvider"},
 		{"state", "An adopted resource has none until a change to it is approved", "TestMCPState_RecordedProvider"},

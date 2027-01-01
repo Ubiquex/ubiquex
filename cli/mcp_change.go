@@ -535,6 +535,9 @@ func (out *applyJSON) describeApply(p *core.Proposal, attempts []*core.ApplyReco
 		records = append(records, out.ApplyRecord)
 	}
 	for _, rec := range records {
+		if len(rec.ProviderPrograms) > 0 {
+			out.Words.add(wordPrograms)
+		}
 		for _, ra := range rec.Resources {
 			out.Words.addRecord(ra)
 		}
@@ -586,7 +589,7 @@ const applyToolDescription = "Apply a planned change once a human has approved i
 	"What the provider says it made is recorded as applied even if the rest of its answer can't be: state_missing in the apply record then says why there is no state, lookup has what the resource is found by, and note says how a person records what is there. " +
 	"A resource whose destroy an earlier call began without learning the result is only looked up, to find out whether it is gone. " +
 	"Someone else's change to it in that time cannot be told apart, so if you see present_differs_excused, tell the human which attributes it names. " +
-	"The program that runs as one of ubx's own providers has a version of its own, which no plan has and nothing is refused for: provider_programs in the apply record says which one ran, with a note if it came from a local checkout or a mirror. " +
+	"The program that runs as one of ubx's own providers has a version of its own, which no plan has and nothing is refused for: provider_programs in the apply record says which one ran, with a note if it came from a local checkout or a mirror. That it is another number than the provider's in the plan is no mismatch. " +
 	"A local acceptance carries no record of what was shown, so the apply record's acceptance_tier says \"convenience\" for it, and \"loopback_render_checked\" otherwise. " +
 	"The value of each declared secret that the change still sets something from is read once, before anything is applied or recorded. If one is not declared, not set or empty, nothing is applied and the refusal names the secret. " +
 	"If the provider returns no value for a sensitive attribute that a modify leaves as it is, the declared secret it was set from is read then and sent again, if the approved plan names it and it still has the value that was sent before. The apply record lists it under sent_again_unchanged, not as a change. " +
