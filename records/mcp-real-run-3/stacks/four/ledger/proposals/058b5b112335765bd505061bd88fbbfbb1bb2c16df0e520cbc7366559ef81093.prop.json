@@ -1,0 +1,140 @@
+{
+  "schema_version": 1,
+  "id": "058b5b112335765bd505061bd88fbbfbb1bb2c16df0e520cbc7366559ef81093",
+  "stack": "payments",
+  "parent": "d826b45c788fd4bb6237e167bd3d8b5544313fa00e1d360b8a025fed8060e717",
+  "parent_acceptance": "0f70784e340fe820c66a1f4667cd385dc837cd3c7ca94db02e9608ce950c0808",
+  "kind": "change",
+  "intent": {
+    "summary": "Change the image of the web deployment in payments from nginx 1.27 to nginx 1.28. Nothing else changes; no service is added."
+  },
+  "delta": {
+    "modifies": [
+      {
+        "target": {
+          "stack": "payments",
+          "type": "kubernetes_apps_deployment",
+          "name": "web"
+        },
+        "before": {
+          "spec.template.spec.containers": [
+            {
+              "args": null,
+              "command": null,
+              "env": null,
+              "env_from": null,
+              "image": "nginx:1.27",
+              "image_pull_policy": "IfNotPresent",
+              "lifecycle": null,
+              "liveness_probe": null,
+              "name": "nginx",
+              "ports": null,
+              "readiness_probe": null,
+              "resize_policy": null,
+              "resources": {
+                "claims": null,
+                "limits": null,
+                "requests": null
+              },
+              "restart_policy": null,
+              "restart_policy_rules": null,
+              "security_context": null,
+              "startup_probe": null,
+              "stdin": null,
+              "stdin_once": null,
+              "termination_message_path": "/dev/termination-log",
+              "termination_message_policy": "File",
+              "tty": null,
+              "volume_devices": null,
+              "volume_mounts": null,
+              "working_dir": null
+            }
+          ]
+        },
+        "after": {
+          "spec.template.spec.containers": [
+            {
+              "args": null,
+              "command": null,
+              "env": null,
+              "env_from": null,
+              "image": "nginx:1.28",
+              "image_pull_policy": "IfNotPresent",
+              "lifecycle": null,
+              "liveness_probe": null,
+              "name": "nginx",
+              "ports": null,
+              "readiness_probe": null,
+              "resize_policy": null,
+              "resources": {
+                "claims": null,
+                "limits": null,
+                "requests": null
+              },
+              "restart_policy": null,
+              "restart_policy_rules": null,
+              "security_context": null,
+              "startup_probe": null,
+              "stdin": null,
+              "stdin_once": null,
+              "termination_message_path": "/dev/termination-log",
+              "termination_message_policy": "File",
+              "tty": null,
+              "volume_devices": null,
+              "volume_mounts": null,
+              "working_dir": null
+            }
+          ]
+        },
+        "provider": {
+          "source": "kubernetes",
+          "version": "3.0.4",
+          "schema": "ubiquex/kubernetes"
+        }
+      }
+    ]
+  },
+  "resolution": {
+    "resolved_at": "2027-01-01T03:33:32Z",
+    "inputs": [
+      {
+        "kind": "live_state",
+        "resource": "payments.kubernetes_apps_deployment.web",
+        "observed_hash": "20cd202732012ffe897eadd9394d1f05913f9d1c0651fccd3f18f161194266ae",
+        "lookup": {
+          "metadata": {
+            "name": "web",
+            "namespace": "payments"
+          }
+        }
+      }
+    ],
+    "providers": [
+      {
+        "source": "kubernetes",
+        "version": "3.0.4",
+        "schema": "ubiquex/kubernetes",
+        "config": {
+          "server": "https://k8s.acme.example"
+        }
+      }
+    ]
+  },
+  "cost_delta": {
+    "monthly_usd": 0
+  },
+  "blast_radius": {
+    "creates": 0,
+    "modifies": 1,
+    "destroys": 0
+  },
+  "acceptance": {
+    "method": "loopback",
+    "approvers": [
+      "loopback:presence"
+    ],
+    "accepted_at": "2027-01-01T03:33:34Z",
+    "rendered_hash": "d857ac7f8290778e35c6f9ced750b019fe0bcf5ef96bee5758ba59842a10f496"
+  },
+  "status": "accepted"
+}

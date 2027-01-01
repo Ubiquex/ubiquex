@@ -1,0 +1,183 @@
+{
+  "schema_version": 1,
+  "id": "832db188ffc77350db58cec00faf98164bc1830b8f4aa726e83eb214b65935eb",
+  "proposal": "f86da597dd7e3b36c4a61d6c2af4c91de8f94d530c9e09a0b149811f8b686755",
+  "parent": "",
+  "attempt": 1,
+  "acceptance_tier": "loopback_render_checked",
+  "acceptance_hash": "cfde3e4b38a55c6224370939fb9ef9fe3db25c3c58d2d6115bac187f762456c8",
+  "provider_programs": {
+    "aws": {
+      "program": "ubx-provider-dynamic",
+      "version": "1.5.0",
+      "note": "from UBX_DYNAMIC_PROVIDER_MIRROR, where nothing checks that it is that release"
+    },
+    "azure": {
+      "program": "ubx-provider-dynamic",
+      "version": "1.5.0",
+      "note": "from UBX_DYNAMIC_PROVIDER_MIRROR, where nothing checks that it is that release"
+    },
+    "kubernetes": {
+      "program": "ubx-provider-dynamic",
+      "version": "1.5.0",
+      "note": "from UBX_DYNAMIC_PROVIDER_MIRROR, where nothing checks that it is that release"
+    }
+  },
+  "resources": [
+    {
+      "address": {
+        "stack": "payments",
+        "type": "aws_rds_dbinstance",
+        "name": "payments-db"
+      },
+      "transitions": [
+        {
+          "state": "pending",
+          "at": "2027-01-01T03:22:17Z"
+        }
+      ],
+      "errors": [
+        {
+          "at": "2027-01-01T03:22:17Z",
+          "message": "not attempted: nothing was applied in this attempt. Before applying anything, ubx reads every resource the change still has to destroy. Not what was approved for destruction any more: payments.kubernetes_apps_deployment.web (metadata.resource_version)",
+          "classification": "terminal"
+        }
+      ]
+    },
+    {
+      "address": {
+        "stack": "payments",
+        "type": "aws_s3_bucket",
+        "name": "monthly-reports-ireland"
+      },
+      "transitions": [
+        {
+          "state": "pending",
+          "at": "2027-01-01T03:22:17Z"
+        }
+      ],
+      "errors": [
+        {
+          "at": "2027-01-01T03:22:17Z",
+          "message": "not attempted: nothing was applied in this attempt. Before applying anything, ubx reads every resource the change still has to destroy. Not what was approved for destruction any more: payments.kubernetes_apps_deployment.web (metadata.resource_version)",
+          "classification": "terminal"
+        }
+      ]
+    },
+    {
+      "address": {
+        "stack": "payments",
+        "type": "aws_sns_topic",
+        "name": "payments-alerts"
+      },
+      "transitions": [
+        {
+          "state": "pending",
+          "at": "2027-01-01T03:22:17Z"
+        }
+      ],
+      "errors": [
+        {
+          "at": "2027-01-01T03:22:17Z",
+          "message": "not attempted: nothing was applied in this attempt. Before applying anything, ubx reads every resource the change still has to destroy. Not what was approved for destruction any more: payments.kubernetes_apps_deployment.web (metadata.resource_version)",
+          "classification": "terminal"
+        }
+      ]
+    },
+    {
+      "address": {
+        "stack": "payments",
+        "type": "aws_sqs_queue",
+        "name": "payments-jobs"
+      },
+      "transitions": [
+        {
+          "state": "pending",
+          "at": "2027-01-01T03:22:17Z"
+        }
+      ],
+      "errors": [
+        {
+          "at": "2027-01-01T03:22:17Z",
+          "message": "not attempted: nothing was applied in this attempt. Before applying anything, ubx reads every resource the change still has to destroy. Not what was approved for destruction any more: payments.kubernetes_apps_deployment.web (metadata.resource_version)",
+          "classification": "terminal"
+        }
+      ]
+    },
+    {
+      "address": {
+        "stack": "payments",
+        "type": "azure_resource_group",
+        "name": "payments-rg"
+      },
+      "transitions": [
+        {
+          "state": "pending",
+          "at": "2027-01-01T03:22:17Z"
+        }
+      ],
+      "errors": [
+        {
+          "at": "2027-01-01T03:22:17Z",
+          "message": "not attempted: nothing was applied in this attempt. Before applying anything, ubx reads every resource the change still has to destroy. Not what was approved for destruction any more: payments.kubernetes_apps_deployment.web (metadata.resource_version)",
+          "classification": "terminal"
+        }
+      ]
+    },
+    {
+      "address": {
+        "stack": "payments",
+        "type": "kubernetes_apps_deployment",
+        "name": "web"
+      },
+      "transitions": [
+        {
+          "state": "pending",
+          "at": "2027-01-01T03:22:17Z"
+        }
+      ],
+      "reconciliation": [
+        {
+          "at": "2027-01-01T03:22:17Z",
+          "outcome": "present_drifted",
+          "detail": "differs from what was approved: metadata.resource_version"
+        }
+      ],
+      "errors": [
+        {
+          "at": "2027-01-01T03:22:17Z",
+          "message": "nothing was applied in this attempt. Before applying anything, ubx reads every resource the change still has to destroy. Not what was approved for destruction any more: payments.kubernetes_apps_deployment.web (metadata.resource_version). ubx does not destroy what nobody reviewed. If it should still go, first have the ledger record what is there now (in the CLI: `ubx scan --propose adopt`, and ship what it proposes. Over MCP: `plan` with `reconcile`), and then plan and approve the destroy again",
+          "classification": "terminal"
+        }
+      ]
+    },
+    {
+      "address": {
+        "stack": "payments",
+        "type": "kubernetes_core_namespace",
+        "name": "payments"
+      },
+      "transitions": [
+        {
+          "state": "pending",
+          "at": "2027-01-01T03:22:17Z"
+        }
+      ],
+      "errors": [
+        {
+          "at": "2027-01-01T03:22:17Z",
+          "message": "not attempted: nothing was applied in this attempt. Before applying anything, ubx reads every resource the change still has to destroy. Not what was approved for destruction any more: payments.kubernetes_apps_deployment.web (metadata.resource_version)",
+          "classification": "terminal"
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "outcome": "failed",
+    "started_at": "2027-01-01T03:22:17Z",
+    "finished_at": "2027-01-01T03:22:17Z",
+    "resources_applied": 0,
+    "resources_failed": 7,
+    "resources_still_unknown": 0
+  }
+}

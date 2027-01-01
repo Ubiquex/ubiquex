@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "id": "1ef1cfea512b9c7eea2bbea90fa65cb8f488089d2b96a8d4d19b6234563b48a8",
+  "proposal": "c71afeb5e9e61013f752cc079c2b76b11351a6518830410fbc3706cd17834606",
+  "parent": "",
+  "attempt": 1,
+  "acceptance_tier": "loopback_render_checked",
+  "acceptance_hash": "a2161ca0a9b8d4ea78b5c7f696e187cd6703894a11479416f1148785ee19c005",
+  "provider_programs": {
+    "aws": {
+      "program": "ubx-provider-dynamic",
+      "version": "1.5.0",
+      "note": "from UBX_DYNAMIC_PROVIDER_MIRROR, where nothing checks that it is that release"
+    }
+  },
+  "resources": [
+    {
+      "address": {
+        "stack": "payments",
+        "type": "aws_sns_topic",
+        "name": "payments-alerts"
+      },
+      "transitions": [
+        {
+          "state": "pending",
+          "at": "2027-01-01T03:15:57Z"
+        },
+        {
+          "state": "in_flight",
+          "at": "2027-01-01T03:15:57Z"
+        },
+        {
+          "state": "applied",
+          "at": "2027-01-01T03:16:02Z"
+        }
+      ],
+      "provider_result": {
+        "archive_policy": null,
+        "aws_region": "eu-north-1",
+        "content_based_deduplication": null,
+        "data_protection_policy": null,
+        "delivery_status_logging": null,
+        "display_name": null,
+        "fifo_throughput_scope": null,
+        "fifo_topic": null,
+        "kms_master_key_id": null,
+        "signature_version": null,
+        "subscription": null,
+        "tags": [
+          {
+            "key": "team",
+            "value": "payments"
+          }
+        ],
+        "topic_arn": "arn:aws:sns:eu-north-1:481203957716:payments-alerts",
+        "topic_name": "payments-alerts",
+        "tracing_config": null
+      },
+      "lookup": {
+        "aws_region": "eu-north-1",
+        "topic_arn": "arn:aws:sns:eu-north-1:481203957716:payments-alerts"
+      }
+    }
+  ],
+  "summary": {
+    "outcome": "applied",
+    "started_at": "2027-01-01T03:15:56Z",
+    "finished_at": "2027-01-01T03:16:02Z",
+    "resources_applied": 1,
+    "resources_failed": 0,
+    "resources_still_unknown": 0
+  }
+}

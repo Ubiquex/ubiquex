@@ -1,0 +1,163 @@
+{
+  "schema_version": 1,
+  "id": "12ebd55fc39c151dae9bc4204845a0234643a3760f7b0a91ab6fe37c38940158",
+  "stack": "payments",
+  "parent": "56b0715188ec9095d307d8caa2473e5b242cb009e5faba7f21c58f0a39c83d84",
+  "parent_acceptance": "7c516bae70fba7b5931b13144500154f03cfa06d79ca4b5807b3d7dcf8e6f023",
+  "kind": "change",
+  "intent": {
+    "summary": "Update the deployment web from nginx:1.27 to nginx:1.28. Nothing else changes."
+  },
+  "delta": {
+    "modifies": [
+      {
+        "target": {
+          "stack": "payments",
+          "type": "kubernetes_apps_deployment",
+          "name": "web"
+        },
+        "before": {
+          "spec.template.spec.containers": [
+            {
+              "args": null,
+              "command": null,
+              "env": null,
+              "env_from": null,
+              "image": "nginx:1.27",
+              "image_pull_policy": "IfNotPresent",
+              "lifecycle": null,
+              "liveness_probe": null,
+              "name": "nginx",
+              "ports": [
+                {
+                  "container_port": 80,
+                  "host_ip": null,
+                  "host_port": null,
+                  "name": null,
+                  "protocol": null
+                }
+              ],
+              "readiness_probe": null,
+              "resize_policy": null,
+              "resources": {
+                "claims": null,
+                "limits": null,
+                "requests": null
+              },
+              "restart_policy": null,
+              "restart_policy_rules": null,
+              "security_context": null,
+              "startup_probe": null,
+              "stdin": null,
+              "stdin_once": null,
+              "termination_message_path": "/dev/termination-log",
+              "termination_message_policy": "File",
+              "tty": null,
+              "volume_devices": null,
+              "volume_mounts": null,
+              "working_dir": null
+            }
+          ]
+        },
+        "after": {
+          "spec.template.spec.containers": [
+            {
+              "args": null,
+              "command": null,
+              "env": null,
+              "env_from": null,
+              "image": "nginx:1.28",
+              "image_pull_policy": "IfNotPresent",
+              "lifecycle": null,
+              "liveness_probe": null,
+              "name": "nginx",
+              "ports": [
+                {
+                  "container_port": 80,
+                  "host_ip": null,
+                  "host_port": null,
+                  "name": null,
+                  "protocol": null
+                }
+              ],
+              "readiness_probe": null,
+              "resize_policy": null,
+              "resources": {
+                "claims": null,
+                "limits": null,
+                "requests": null
+              },
+              "restart_policy": null,
+              "restart_policy_rules": null,
+              "security_context": null,
+              "startup_probe": null,
+              "stdin": null,
+              "stdin_once": null,
+              "termination_message_path": "/dev/termination-log",
+              "termination_message_policy": "File",
+              "tty": null,
+              "volume_devices": null,
+              "volume_mounts": null,
+              "working_dir": null
+            }
+          ]
+        },
+        "provider": {
+          "source": "kubernetes",
+          "version": "3.0.4",
+          "schema": "ubiquex/kubernetes"
+        }
+      }
+    ]
+  },
+  "resolution": {
+    "resolved_at": "2027-01-01T03:17:10Z",
+    "inputs": [
+      {
+        "kind": "live_state",
+        "resource": "payments.kubernetes_apps_deployment.web",
+        "observed_hash": "8ffe1695e98ed2e308286431ce22aa9cb0f4fde953cc41f00cc9cff9555ce61f",
+        "lookup": {
+          "metadata": {
+            "name": "web",
+            "namespace": "payments"
+          }
+        }
+      },
+      {
+        "kind": "recorded_reference",
+        "resource": "payments.kubernetes_apps_deployment.web",
+        "from": "metadata.namespace",
+        "observed_hash": "",
+        "status": "payments.kubernetes_core_namespace.payments.metadata.name"
+      }
+    ],
+    "providers": [
+      {
+        "source": "kubernetes",
+        "version": "3.0.4",
+        "schema": "ubiquex/kubernetes",
+        "config": {
+          "server": "https://k8s.acme.example"
+        }
+      }
+    ]
+  },
+  "cost_delta": {
+    "monthly_usd": 0
+  },
+  "blast_radius": {
+    "creates": 0,
+    "modifies": 1,
+    "destroys": 0
+  },
+  "acceptance": {
+    "method": "loopback",
+    "approvers": [
+      "loopback:presence"
+    ],
+    "accepted_at": "2027-01-01T03:17:15Z",
+    "rendered_hash": "63dfe10b70dd022d00a4fd4eb478ed9009f3db7db669cf71329857ea6980aab2"
+  },
+  "status": "accepted"
+}

@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "id": "a106f189b52a7a4ddb975e6d5d82d28629e223baa0bcb73cc121a889e62fc955",
+  "stack": "payments",
+  "parent": "52d7bbfadb4b902a880d2a263e678338ff1ad3cdb4c53a465e8848048711f172",
+  "parent_acceptance": "50520d2c6f5ebb3e99470589c166daf001250870086a299cc849d2b3be920366",
+  "kind": "change",
+  "intent": {
+    "summary": "Create the Azure resource group payments-rg in West Europe, tagged team = payments like the other resources. Nothing else changes."
+  },
+  "delta": {
+    "creates": [
+      {
+        "config": {
+          "location": "westeurope",
+          "resourceGroupName": "payments-rg",
+          "tags": {
+            "team": "payments"
+          }
+        },
+        "name": "payments-rg",
+        "provider": {
+          "source": "azure",
+          "version": "3.0.0",
+          "schema": "ubiquex/azure"
+        },
+        "stack": "payments",
+        "type": "azure_resource_group"
+      }
+    ]
+  },
+  "resolution": {
+    "resolved_at": "2027-01-01T03:19:41Z",
+    "providers": [
+      {
+        "source": "azure",
+        "version": "3.0.0",
+        "schema": "ubiquex/azure",
+        "config": {
+          "subscription_id": "7c9e2b14-5d38-4f0a-9b61-2e8f4a7d1c05"
+        }
+      }
+    ]
+  },
+  "cost_delta": {
+    "monthly_usd": 0
+  },
+  "blast_radius": {
+    "creates": 1,
+    "modifies": 0,
+    "destroys": 0
+  },
+  "acceptance": {
+    "method": "loopback",
+    "approvers": [
+      "loopback:presence"
+    ],
+    "accepted_at": "2027-01-01T03:19:46Z",
+    "rendered_hash": "a5fb26494d26bf1c41baff8268bf703bceff9c7fd2713587566e5057ac420bd9"
+  },
+  "status": "accepted"
+}

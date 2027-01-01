@@ -1,0 +1,140 @@
+{
+  "schema_version": 1,
+  "id": "da8e40324e56b0cab3f5ad80227b8fb0ccb39b137a08ad0b5beac80ad3473c11",
+  "stack": "payments",
+  "parent": "cc4836c01b945a956b749a198a26d5b32033238bb6d9308bba930662359dbcd2",
+  "parent_acceptance": "515725f6ea7e9a60b55b6fc0ed9fb1b1f29e5f1122e84e946401879ab549ae5e",
+  "kind": "change",
+  "intent": {
+    "summary": "Move the web deployment from nginx 1.27 to nginx 1.28. Nothing else changes."
+  },
+  "delta": {
+    "modifies": [
+      {
+        "target": {
+          "stack": "payments",
+          "type": "kubernetes_apps_deployment",
+          "name": "web"
+        },
+        "before": {
+          "spec.template.spec.containers": [
+            {
+              "args": null,
+              "command": null,
+              "env": null,
+              "env_from": null,
+              "image": "nginx:1.27",
+              "image_pull_policy": "IfNotPresent",
+              "lifecycle": null,
+              "liveness_probe": null,
+              "name": "nginx",
+              "ports": null,
+              "readiness_probe": null,
+              "resize_policy": null,
+              "resources": {
+                "claims": null,
+                "limits": null,
+                "requests": null
+              },
+              "restart_policy": null,
+              "restart_policy_rules": null,
+              "security_context": null,
+              "startup_probe": null,
+              "stdin": null,
+              "stdin_once": null,
+              "termination_message_path": "/dev/termination-log",
+              "termination_message_policy": "File",
+              "tty": null,
+              "volume_devices": null,
+              "volume_mounts": null,
+              "working_dir": null
+            }
+          ]
+        },
+        "after": {
+          "spec.template.spec.containers": [
+            {
+              "args": null,
+              "command": null,
+              "env": null,
+              "env_from": null,
+              "image": "nginx:1.28",
+              "image_pull_policy": "IfNotPresent",
+              "lifecycle": null,
+              "liveness_probe": null,
+              "name": "nginx",
+              "ports": null,
+              "readiness_probe": null,
+              "resize_policy": null,
+              "resources": {
+                "claims": null,
+                "limits": null,
+                "requests": null
+              },
+              "restart_policy": null,
+              "restart_policy_rules": null,
+              "security_context": null,
+              "startup_probe": null,
+              "stdin": null,
+              "stdin_once": null,
+              "termination_message_path": "/dev/termination-log",
+              "termination_message_policy": "File",
+              "tty": null,
+              "volume_devices": null,
+              "volume_mounts": null,
+              "working_dir": null
+            }
+          ]
+        },
+        "provider": {
+          "source": "kubernetes",
+          "version": "3.0.4",
+          "schema": "ubiquex/kubernetes"
+        }
+      }
+    ]
+  },
+  "resolution": {
+    "resolved_at": "2027-01-01T03:33:32Z",
+    "inputs": [
+      {
+        "kind": "live_state",
+        "resource": "payments.kubernetes_apps_deployment.web",
+        "observed_hash": "1973377b9e108012dcb42bec90fdeb67f7ce75c0bc991e1fa28faf6faa583c04",
+        "lookup": {
+          "metadata": {
+            "name": "web",
+            "namespace": "payments"
+          }
+        }
+      }
+    ],
+    "providers": [
+      {
+        "source": "kubernetes",
+        "version": "3.0.4",
+        "schema": "ubiquex/kubernetes",
+        "config": {
+          "server": "https://k8s.acme.example"
+        }
+      }
+    ]
+  },
+  "cost_delta": {
+    "monthly_usd": 0
+  },
+  "blast_radius": {
+    "creates": 0,
+    "modifies": 1,
+    "destroys": 0
+  },
+  "acceptance": {
+    "method": "loopback",
+    "approvers": [
+      "loopback:presence"
+    ],
+    "accepted_at": "2027-01-01T03:33:36Z",
+    "rendered_hash": "5df11de0309a8c860d4b3e85380556c8cdc051d7ce661f9507f480dc5caf209e"
+  },
+  "status": "accepted"
+}

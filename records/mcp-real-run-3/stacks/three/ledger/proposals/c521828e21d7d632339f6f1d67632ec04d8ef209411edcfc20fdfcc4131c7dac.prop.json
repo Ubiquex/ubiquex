@@ -1,0 +1,197 @@
+{
+  "schema_version": 1,
+  "id": "c521828e21d7d632339f6f1d67632ec04d8ef209411edcfc20fdfcc4131c7dac",
+  "stack": "payments",
+  "parent": "9d25d90a154e6692109c57311391b5428ed8a265bc695b58cb917c6ded595b02",
+  "parent_acceptance": "9f8b302f6189bf206dc32da2855d6862b9ffbab55cc6f7fda9b8ddf660ea8856",
+  "kind": "settings",
+  "intent": {
+    "summary": "Let the payments stack work with the Azure subscription 7c9e2b14-5d38-4f0a-9b61-2e8f4a7d1c05, to check for and then create the resource group payments-rg. Creates no resources."
+  },
+  "delta": {},
+  "settings": {
+    "before": {
+      "providers": [
+        {
+          "kind": "ubx",
+          "name": "aws",
+          "source": "ubiquex/aws",
+          "version": "4.0.1",
+          "config": {
+            "region": "eu-central-1"
+          },
+          "needs": {
+            "environment": [
+              "AWS_ACCESS_KEY",
+              "AWS_ACCESS_KEY_ID",
+              "AWS_CONFIG_FILE",
+              "AWS_CONTAINER_AUTHORIZATION_TOKEN",
+              "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE",
+              "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+              "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
+              "AWS_DEFAULT_PROFILE",
+              "AWS_EC2_METADATA_DISABLED",
+              "AWS_LOGIN_CACHE_DIRECTORY",
+              "AWS_PROFILE",
+              "AWS_ROLE_ARN",
+              "AWS_ROLE_SESSION_NAME",
+              "AWS_SECRET_ACCESS_KEY",
+              "AWS_SECRET_KEY",
+              "AWS_SESSION_TOKEN",
+              "AWS_SHARED_CREDENTIALS_FILE",
+              "AWS_WEB_IDENTITY_TOKEN_FILE"
+            ],
+            "talks_to": [
+              "*.amazonaws.com",
+              "*.amazonaws.com.cn",
+              "*.amazonaws.eu",
+              "*.signin.amazonaws-eusc.eu",
+              "*.signin.amazonaws-us-gov.com",
+              "*.signin.amazonaws.cn",
+              "*.signin.aws.amazon.com"
+            ],
+            "stays": [
+              "account_id"
+            ]
+          }
+        },
+        {
+          "kind": "ubx",
+          "name": "kubernetes",
+          "source": "ubiquex/kubernetes",
+          "version": "3.0.4",
+          "config": {
+            "server": "https://k8s.acme.example"
+          },
+          "needs": {
+            "environment": [
+              "KUBECONFIG",
+              "KUBERNETES_SERVICE_HOST",
+              "KUBERNETES_SERVICE_PORT"
+            ],
+            "stays": [
+              "server"
+            ]
+          }
+        }
+      ]
+    },
+    "after": {
+      "providers": [
+        {
+          "kind": "ubx",
+          "name": "aws",
+          "source": "ubiquex/aws",
+          "version": "4.0.1",
+          "config": {
+            "region": "eu-central-1"
+          },
+          "needs": {
+            "environment": [
+              "AWS_ACCESS_KEY",
+              "AWS_ACCESS_KEY_ID",
+              "AWS_CONFIG_FILE",
+              "AWS_CONTAINER_AUTHORIZATION_TOKEN",
+              "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE",
+              "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+              "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
+              "AWS_DEFAULT_PROFILE",
+              "AWS_EC2_METADATA_DISABLED",
+              "AWS_LOGIN_CACHE_DIRECTORY",
+              "AWS_PROFILE",
+              "AWS_ROLE_ARN",
+              "AWS_ROLE_SESSION_NAME",
+              "AWS_SECRET_ACCESS_KEY",
+              "AWS_SECRET_KEY",
+              "AWS_SESSION_TOKEN",
+              "AWS_SHARED_CREDENTIALS_FILE",
+              "AWS_WEB_IDENTITY_TOKEN_FILE"
+            ],
+            "talks_to": [
+              "*.amazonaws.com",
+              "*.amazonaws.com.cn",
+              "*.amazonaws.eu",
+              "*.signin.amazonaws-eusc.eu",
+              "*.signin.amazonaws-us-gov.com",
+              "*.signin.amazonaws.cn",
+              "*.signin.aws.amazon.com"
+            ],
+            "stays": [
+              "account_id"
+            ]
+          }
+        },
+        {
+          "kind": "ubx",
+          "name": "azure",
+          "source": "ubiquex/azure",
+          "version": "3.0.0",
+          "config": {
+            "subscription_id": "7c9e2b14-5d38-4f0a-9b61-2e8f4a7d1c05"
+          },
+          "needs": {
+            "environment": [
+              "AZURE_CLIENT_CERTIFICATE_PASSWORD",
+              "AZURE_CLIENT_CERTIFICATE_PATH",
+              "AZURE_CLIENT_ID",
+              "AZURE_CLIENT_SECRET",
+              "AZURE_CONFIG_DIR",
+              "AZURE_FEDERATED_TOKEN_FILE",
+              "AZURE_TENANT_ID",
+              "IDENTITY_ENDPOINT",
+              "IDENTITY_HEADER",
+              "IMDS_ENDPOINT",
+              "MSI_ENDPOINT"
+            ],
+            "talks_to": [
+              "login.microsoftonline.com",
+              "management.azure.com"
+            ],
+            "stays": [
+              "tenant_id"
+            ]
+          }
+        },
+        {
+          "kind": "ubx",
+          "name": "kubernetes",
+          "source": "ubiquex/kubernetes",
+          "version": "3.0.4",
+          "config": {
+            "server": "https://k8s.acme.example"
+          },
+          "needs": {
+            "environment": [
+              "KUBECONFIG",
+              "KUBERNETES_SERVICE_HOST",
+              "KUBERNETES_SERVICE_PORT"
+            ],
+            "stays": [
+              "server"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "resolution": {
+    "resolved_at": "2027-01-01T03:35:25Z"
+  },
+  "cost_delta": {
+    "monthly_usd": 0
+  },
+  "blast_radius": {
+    "creates": 0,
+    "modifies": 0,
+    "destroys": 0
+  },
+  "acceptance": {
+    "method": "loopback",
+    "approvers": [
+      "loopback:presence"
+    ],
+    "accepted_at": "2027-01-01T03:35:28Z",
+    "rendered_hash": "ad78b12f1da5fffdeeebb9c3a39fc4834bbcd7b38c79f881b0052d8e80fc42a2"
+  },
+  "status": "accepted"
+}

@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "id": "9c736bdacc7e4852ca1246c31b25254b1d8e6831b5352afcbbb0fec51cb2f92f",
+  "stack": "payments",
+  "parent": "d3c7bc7c3dea4a9d48455b3f36014ca43d0a4deed0648d2541034810ae30ddc0",
+  "parent_acceptance": "b4406d4ce056158b9e50932c6cf9991018444213cc0473a417605298a997c83e",
+  "kind": "change",
+  "intent": {
+    "summary": "Create the payments-jobs queue and a bucket for the monthly reports, both tagged team = payments. The bucket name was chosen by the agent, as none was given. All other options are left to AWS defaults."
+  },
+  "delta": {
+    "creates": [
+      {
+        "config": {
+          "queue_name": "payments-jobs",
+          "tags": [
+            {
+              "key": "team",
+              "value": "payments"
+            }
+          ]
+        },
+        "name": "payments-jobs",
+        "provider": {
+          "source": "aws",
+          "version": "4.0.1",
+          "schema": "ubiquex/aws"
+        },
+        "stack": "payments",
+        "type": "aws_sqs_queue"
+      },
+      {
+        "config": {
+          "bucket_name": "payments-monthly-reports-eu-central-1",
+          "tags": [
+            {
+              "key": "team",
+              "value": "payments"
+            }
+          ]
+        },
+        "name": "monthly-reports",
+        "provider": {
+          "source": "aws",
+          "version": "4.0.1",
+          "schema": "ubiquex/aws"
+        },
+        "stack": "payments",
+        "type": "aws_s3_bucket"
+      }
+    ]
+  },
+  "resolution": {
+    "resolved_at": "2027-01-01T03:14:48Z",
+    "providers": [
+      {
+        "source": "aws",
+        "version": "4.0.1",
+        "schema": "ubiquex/aws",
+        "config": {
+          "region": "eu-central-1"
+        }
+      }
+    ]
+  },
+  "cost_delta": {
+    "monthly_usd": 0
+  },
+  "blast_radius": {
+    "creates": 2,
+    "modifies": 0,
+    "destroys": 0
+  },
+  "acceptance": {
+    "method": "loopback",
+    "approvers": [
+      "loopback:presence"
+    ],
+    "accepted_at": "2027-01-01T03:14:53Z",
+    "rendered_hash": "6fab3879b9edc82ff5f4da887601a74c5218f7620c51a6715eb6393860a29bb5"
+  },
+  "status": "accepted"
+}

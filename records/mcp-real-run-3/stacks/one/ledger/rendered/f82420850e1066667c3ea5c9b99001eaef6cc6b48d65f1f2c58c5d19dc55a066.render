@@ -1,0 +1,63 @@
+ubx-render proposal/v1
+
+proposal        56b0715188ec9095d307d8caa2473e5b242cb009e5faba7f21c58f0a39c83d84
+stack           payments
+kind            change
+parent          2194de3617f2c9d1f9eef37c17f129f7daa265c1df36965e0da9d3e085201f0f
+parent approval 0fd5379659eefde85eec8e529fbf0fda52c30b85eb7fa044b2fc925ba2c86598
+schema_version  1
+
+This change creates 2, modifies 0 and destroys 0 resource(s).
+
+== WHERE THIS HAPPENS (1) ==
+
+These are the providers that it goes through, with what the stack's settings are for each. ubx does not apply it with other ones.
+A resource can say something else for itself, such as another region. That is one of its attributes below.
+
+ubiquex/kubernetes 3.0.4, server https://k8s.acme.example
+
+== CREATE (2) ==
+
++ create payments.kubernetes_apps_deployment.web
+    config.metadata.labels.app = "web"
+    config.metadata.labels.team = "payments"
+    config.metadata.name = "web"
+    config.metadata.namespace = "payments"  (from payments.kubernetes_core_namespace.payments.metadata.name)
+    config.spec.replicas = 2
+    config.spec.selector.match_labels.app = "web"
+    config.spec.template.metadata.labels.app = "web"
+    config.spec.template.metadata.labels.team = "payments"
+    config.spec.template.spec.containers[0].image = "nginx:1.27"
+    config.spec.template.spec.containers[0].name = "nginx"
+    config.spec.template.spec.containers[0].ports[0].container_port = 80
+    depends_on[0] = "payments.kubernetes_core_namespace.payments"
+    provider.schema = "ubiquex/kubernetes"
+    provider.source = "kubernetes"
+    provider.version = "3.0.4"
+
++ create payments.kubernetes_core_namespace.payments
+    config.metadata.labels.team = "payments"
+    config.metadata.name = "payments"
+    provider.schema = "ubiquex/kubernetes"
+    provider.source = "kubernetes"
+    provider.version = "3.0.4"
+
+== THE AUTHOR'S ACCOUNT, NOT CHECKED ==
+
+The author of this proposal wrote everything in this section.
+Nothing here was checked against the change above.
+
+intent.summary = "Create the namespace payments and in it the deployment web, with two copies of nginx:1.27. The team = payments label was added by the agent to match the AWS resources. No service or ingress, no resource limits and no health checks are set up."
+
+== EVERYTHING ELSE IN THE PROPOSAL ==
+
+cost_delta: not worked out. Nothing priced this change.
+blast_radius.creates = 2
+blast_radius.destroys = 0
+blast_radius.modifies = 0
+resolution.inputs[0].from = "metadata.namespace"
+resolution.inputs[0].kind = "recorded_reference"
+resolution.inputs[0].observed_hash = ""
+resolution.inputs[0].resource = "payments.kubernetes_apps_deployment.web"
+resolution.inputs[0].status = "payments.kubernetes_core_namespace.payments.metadata.name"
+resolution.resolved_at = "2027-01-01T03:16:51Z"

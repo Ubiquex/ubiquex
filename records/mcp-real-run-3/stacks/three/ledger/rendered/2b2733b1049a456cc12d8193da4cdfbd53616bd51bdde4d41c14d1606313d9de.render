@@ -1,0 +1,79 @@
+ubx-render proposal/v1
+
+proposal        6371e73b9e55fcdb9862fa6f65e5a95beb988dc64583d697883907a1b81f8e97
+stack           payments
+kind            settings
+parent          (none: the first proposal on this stack)
+schema_version  1
+
+This changes no infrastructure. It records the first settings of stack payments. The stack can't get another name after this.
+Approving it is all there is to it: nothing has to be applied. A plan that was made before that and is not approved yet can't be approved any more.
+
+== PROVIDERS THIS LETS IN (1) ==
+
+A provider is a program. ubx downloads it and runs it, on the machine that ubx runs on and as the same user.
+One of ubx's own gets only the variables that are named below, and those that every program needs, such as PATH and HOME.
+To plan with one, ubx downloads its schema and starts its own program on it, to check the settings. The program gets no login for that.
+
++ aws 4.0.1
+    The program github.com/Ubiquex/ubx-provider-dynamic, which is ubx's own. These settings do not fix its version.
+    It works from the schema github.com/ubiquex/ubx-schema-aws 4.0.1 from ubiquex.
+
+== WHAT UBX'S OWN PROVIDERS WORK WITH (1) ==
+
+The schema of each one declares where it sends requests and which variables it reads. ubx starts none whose schema declares something else than this.
+
+aws 4.0.1
+    Its settings: region eu-central-1
+    It sends requests only to:
+        every host under amazonaws.com
+        every host under amazonaws.com.cn
+        every host under amazonaws.eu
+        every host under signin.amazonaws-eusc.eu
+        every host under signin.amazonaws-us-gov.com
+        every host under signin.amazonaws.cn
+        every host under signin.aws.amazon.com
+        a host that one of its settings names
+    Variables that it gets, by name, without their values here:
+        AWS_ACCESS_KEY
+        AWS_ACCESS_KEY_ID
+        AWS_CONFIG_FILE
+        AWS_CONTAINER_AUTHORIZATION_TOKEN
+        AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE
+        AWS_CONTAINER_CREDENTIALS_FULL_URI
+        AWS_CONTAINER_CREDENTIALS_RELATIVE_URI
+        AWS_DEFAULT_PROFILE
+        AWS_EC2_METADATA_DISABLED
+        AWS_LOGIN_CACHE_DIRECTORY
+        AWS_PROFILE
+        AWS_ROLE_ARN
+        AWS_ROLE_SESSION_NAME
+        AWS_SECRET_ACCESS_KEY
+        AWS_SECRET_KEY
+        AWS_SESSION_TOKEN
+        AWS_SHARED_CREDENTIALS_FILE
+        AWS_WEB_IDENTITY_TOKEN_FILE
+    Settings that can't change while the stack has resources of it: account_id
+
+== SETTINGS ==
+
+providers.aws.config.region = "eu-central-1"
+providers.aws.kind = "ubx"
+providers.aws.name = "aws"
+providers.aws.source = "ubiquex/aws"
+providers.aws.version = "4.0.1"
+
+== THE AUTHOR'S ACCOUNT, NOT CHECKED ==
+
+The author of this proposal wrote everything in this section.
+Nothing here was checked against the change above.
+
+intent.summary = "Set up the new payments stack with the AWS provider in Frankfurt (eu-central-1). Creates no resources."
+
+== EVERYTHING ELSE IN THE PROPOSAL ==
+
+cost_delta: not worked out. Nothing priced this change.
+blast_radius.creates = 0
+blast_radius.destroys = 0
+blast_radius.modifies = 0
+resolution.resolved_at = "2027-01-01T03:32:10Z"

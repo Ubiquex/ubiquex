@@ -1,0 +1,87 @@
+ubx-render proposal/v1
+
+proposal        9b49e124479342efe637269769b9b85a659f3940e1bab22b5db9a277daf9f820
+stack           payments
+kind            change
+parent          5641ed168c7f80aec83daa9ccf2d796c64a3d037b5a4a2558dd4ac942bdf2395
+parent approval b65fd7aad0af78e0afb38c9f625f67c6e843f48542f847d13732d6ddc6926ee1
+schema_version  1
+
+This change creates 0, modifies 0 and destroys 1 resource(s).
+
+== WHERE THIS HAPPENS (1) ==
+
+These are the providers that it goes through, with what the stack's settings are for each. ubx does not apply it with other ones.
+A resource can say something else for itself, such as another region. That is one of its attributes below.
+
+ubiquex/aws 4.0.1, region eu-central-1
+
+== DESTROY (1) ==
+
+- destroy payments.aws_s3_bucket.monthly-reports
+    No other stack was checked for anything that depends on this resource. If one does, this destroy breaks it.
+    provider.schema = "ubiquex/aws"
+    provider.source = "aws"
+    provider.version = "4.0.1"
+    state.abac_status = null
+    state.accelerate_configuration = null
+    state.access_control = null
+    state.analytics_configurations = null
+    state.arn = "arn:aws:s3:::payments-monthly-reports"
+    state.aws_region = "eu-central-1"
+    state.bucket_encryption.server_side_encryption_configuration[0].blocked_encryption_types = null
+    state.bucket_encryption.server_side_encryption_configuration[0].bucket_key_enabled = false
+    state.bucket_encryption.server_side_encryption_configuration[0].server_side_encryption_by_default.kmsmaster_key_id = null
+    state.bucket_encryption.server_side_encryption_configuration[0].server_side_encryption_by_default.ssealgorithm = "AES256"
+    state.bucket_name = "payments-monthly-reports"
+    state.bucket_name_prefix = null
+    state.bucket_namespace = null
+    state.cors_configuration = null
+    state.domain_name = "payments-monthly-reports.s3.amazonaws.com"
+    state.dual_stack_domain_name = "payments-monthly-reports.s3.dualstack.eu-central-1.amazonaws.com"
+    state.intelligent_tiering_configurations = null
+    state.inventory_configurations = null
+    state.lifecycle_configuration = null
+    state.logging_configuration = null
+    state.metadata_configuration = null
+    state.metadata_table_configuration = null
+    state.metrics_configurations = null
+    state.notification_configuration = null
+    state.object_lock_configuration = null
+    state.object_lock_enabled = null
+    state.ownership_controls.rules[0].object_ownership = "BucketOwnerEnforced"
+    state.public_access_block_configuration.block_public_acls = true
+    state.public_access_block_configuration.block_public_policy = true
+    state.public_access_block_configuration.ignore_public_acls = true
+    state.public_access_block_configuration.restrict_public_buckets = true
+    state.regional_domain_name = "payments-monthly-reports.s3.eu-central-1.amazonaws.com"
+    state.replication_configuration = null
+    state.tags[0].key = "team"
+    state.tags[0].value = "payments"
+    state.versioning_configuration = null
+    state.website_configuration = null
+    state.website_url = "http://payments-monthly-reports.s3-website.eu-central-1.amazonaws.com"
+
+== THE AUTHOR'S ACCOUNT, NOT CHECKED ==
+
+The author of this proposal wrote everything in this section.
+Nothing here was checked against the change above.
+
+intent.summary = "Step 1 of 2 in moving the reports bucket to Ireland: destroy payments-monthly-reports in Frankfurt, so it can be created again in eu-west-1."
+
+== EVERYTHING ELSE IN THE PROPOSAL ==
+
+cost_delta: not worked out. Nothing priced this change.
+blast_radius.creates = 0
+blast_radius.destroys = 1
+blast_radius.modifies = 0
+resolution.inputs[0].kind = "destroy_target"
+resolution.inputs[0].lookup.aws_region = "eu-central-1"
+resolution.inputs[0].lookup.bucket_name = "payments-monthly-reports"
+resolution.inputs[0].observed_hash = "94524482c96cf1ace470655e227e0d25d17de302280719e5c81abeafbc8b002a"
+resolution.inputs[0].resource = "payments.aws_s3_bucket.monthly-reports"
+resolution.inputs[1].kind = "cross_stack_orphan_check"
+resolution.inputs[1].observed_hash = ""
+resolution.inputs[1].resource = "payments.aws_s3_bucket.monthly-reports"
+resolution.inputs[1].status = "not_performed"
+resolution.resolved_at = "2027-01-01T03:15:17Z"

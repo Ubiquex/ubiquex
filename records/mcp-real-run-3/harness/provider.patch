@@ -1,0 +1,731 @@
+diff -ruN a/cmd/closed/main.go b/cmd/closed/main.go
+--- a/cmd/closed/main.go	1970-01-01 00:00:00.000000000 +0000
++++ b/cmd/closed/main.go	2027-01-01 12:34:58.927746458 +0000
+@@ -0,0 +1,483 @@
++// closed <mirror> <socket>: a network without a way out (internal/offline), with the
++// stand-ins of the clouds at their real addresses. It runs until it is stopped, and
++// writes the id of the process inside to <socket>.pid, for nsenter.
++//
++// The socket answers GET /log (what the clouds were asked), GET /tried (what nobody
++// stands in for), and POST /by-hand with a change that nobody tells ubx about.
++package main
++
++import (
++	"bytes"
++	"crypto/sha256"
++	"encoding/json"
++	"fmt"
++	"io"
++	"net"
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"strings"
++	"sync"
++	"time"
++
++	"github.com/ubiquex/ubx-provider-dynamic/internal/offline"
++	"github.com/ubiquex/ubx-provider-dynamic/internal/snapshot"
++	"github.com/ubiquex/ubx-provider-dynamic/internal/standin"
++)
++
++const account = "481203957716"
++
++func must[T any](v T, err error) T {
++	if err != nil {
++		panic(err)
++	}
++	return v
++}
++
++var (
++	mu  sync.Mutex
++	log []string
++)
++
++type m = map[string]any
++
++func main() { os.Exit(offline.Open(inside)) }
++
++func inside() {
++	mirror, socket := os.Args[1], os.Args[2]
++	must(0, os.WriteFile(socket+".ca", offline.CA(), 0o644))
++
++	// The answers of the two places that say which versions there are.
++	versions := func(pub string) map[string][]string {
++		out := map[string][]string{}
++		dirs, _ := filepath.Glob(filepath.Join(mirror, pub, "*", "*"))
++		for _, d := range dirs {
++			out[filepath.Base(filepath.Dir(d))] = append(out[filepath.Base(filepath.Dir(d))], filepath.Base(d))
++		}
++		return out
++	}
++	offline.Stand("registry.opentofu.org", note(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		// Terraform's own, so that the agent could choose one. Nothing can be downloaded.
++		v := map[string]string{"aws": "6.28.0", "kubernetes": "2.38.0", "azurerm": "4.57.0", "google": "7.14.0", "random": "3.7.2"}
++		p := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
++		if len(p) == 5 && p[2] == "hashicorp" && p[4] == "versions" && v[p[3]] != "" {
++			write(w, 200, m{"versions": []m{{"version": v[p[3]], "protocols": []string{"5.0"}, "platforms": []m{{"os": "linux", "arch": "amd64"}}}}})
++			return
++		}
++		write(w, 404, m{"errors": []string{"Not Found"}})
++	})))
++	offline.Stand("api.github.com", note(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		p := strings.Split(strings.ToLower(strings.Trim(r.URL.Path, "/")), "/")
++		if len(p) == 4 && p[1] == "ubiquex" && p[3] == "releases" {
++			var out []m
++			for _, v := range versions("ubiquex")[strings.TrimPrefix(p[2], "ubx-schema-")] {
++				out = append(out, m{"tag_name": "v" + v, "assets": []m{{"name": "snapshot.tar.gz"}, {"name": "SHA256SUMS"}}})
++			}
++			if out != nil {
++				write(w, 200, out)
++				return
++			}
++		}
++		if r.Header.Get("Authorization") == "" {
++			write(w, 401, m{"message": "Requires authentication"})
++			return
++		}
++		write(w, 404, m{"message": "Not Found"})
++	})))
++
++	one := func(name string, members ...string) *snapshot.Snapshot {
++		dir := filepath.Join(mirror, "ubiquex", name, versions("ubiquex")[name][0])
++		snap := &snapshot.Snapshot{Provider: name, Members: map[string]*snapshot.MemberSnapshot{}}
++		for _, x := range members {
++			mem := &snapshot.MemberSnapshot{}
++			must(0, json.Unmarshal(must(os.ReadFile(filepath.Join(dir, "members", x+".json"))), mem))
++			snap.Members[x] = mem
++		}
++		return snap
++	}
++
++	// AWS: a Cloud Control in each region, where a type can have more than one thing.
++	var types map[string]json.RawMessage
++	must(0, json.Unmarshal(one("aws", "aws").Members["aws"].RawSpec, &types))
++	regions := map[string]*region{}
++	for _, r := range []string{"us-east-1", "us-east-2", "us-west-1", "us-west-2", "eu-central-1", "eu-central-2", "eu-west-1", "eu-west-2", "eu-west-3", "eu-north-1", "eu-south-1", "ap-southeast-1", "ap-northeast-1"} {
++		regions[r] = &region{name: r, types: types}
++		offline.Stand("cloudcontrolapi."+r+".amazonaws.com", note(login(regions[r])))
++		offline.Stand("sts."+r+".amazonaws.com", note(login(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
++			w.Header().Set("Content-Type", "text/xml")
++			fmt.Fprintf(w, `<GetCallerIdentityResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/"><GetCallerIdentityResult><Arn>arn:aws:iam::%[1]s:user/made-up</Arn><UserId>AIDAMADEUP</UserId><Account>%[1]s</Account></GetCallerIdentityResult><ResponseMetadata><RequestId>made-up</RequestId></ResponseMetadata></GetCallerIdentityResponse>`, account)
++		}))))
++	}
++
++	api := func(name, member string) *standin.Standin {
++		s := standin.New(must(standin.Read(one(name, member).Members[member].RawSpec)))
++		s.Lean = true
++		return s
++	}
++	k8s := api("kubernetes", "kubernetes")
++	k8s.More = kubernetes
++	offline.Stand("k8s.acme.example", note(login(conflicts(k8s))))
++
++	azure := api("azure", os.Getenv("AZURE_MEMBER"))
++	azure.More = func(_, path string, _, out map[string]any) {
++		out["id"], out["type"], out["name"] = path, "Microsoft.Resources/resourceGroups", filepath.Base(path)
++		out["properties"] = m{"provisioningState": "Succeeded"}
++	}
++	offline.Stand("management.azure.com", note(login(withTLS(azure))))
++	offline.Stand("login.microsoftonline.com", note(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		if strings.HasSuffix(r.URL.Path, "/.well-known/openid-configuration") || strings.Contains(r.URL.Path, "/discovery/instance") {
++			t := "https://login.microsoftonline.com/" + strings.Split(r.URL.Path, "/")[1]
++			write(w, 200, m{"token_endpoint": t + "/oauth2/v2.0/token", "authorization_endpoint": t + "/oauth2/v2.0/authorize", "issuer": t + "/v2.0", "tenant_discovery_endpoint": t + "/v2.0/.well-known/openid-configuration", "metadata": []any{}})
++			return
++		}
++		write(w, 200, m{"access_token": "made-up-by-the-login", "token_type": "Bearer", "expires_in": 3600})
++	})))
++
++	os.Remove(socket)
++	l := must(net.Listen("unix", socket))
++	mux := http.NewServeMux()
++	mux.HandleFunc("GET /log", func(w http.ResponseWriter, _ *http.Request) {
++		mu.Lock()
++		defer mu.Unlock()
++		write(w, 200, log)
++	})
++	mux.HandleFunc("GET /kubernetes", func(w http.ResponseWriter, _ *http.Request) {
++		var out []string
++		for _, e := range k8s.Log() {
++			if !strings.Contains(e.Path, "/secrets") {
++				out = append(out, e.Method+" "+e.Path+" "+e.Body)
++			}
++		}
++		write(w, 200, out)
++	})
++	mux.HandleFunc("GET /tried", func(w http.ResponseWriter, _ *http.Request) { write(w, 200, offline.Tried()) })
++	mux.HandleFunc("GET /aws", func(w http.ResponseWriter, _ *http.Request) {
++		out := m{}
++		for name, r := range regions {
++			for _, t := range r.things {
++				if id := t.ID(); id != "" {
++					out[name+" "+t.what+" "+id] = t.Model()
++				}
++			}
++		}
++		write(w, 200, out)
++	})
++	mux.HandleFunc("POST /by-hand", func(w http.ResponseWriter, r *http.Request) {
++		var in struct {
++			Region, Type, Has string // AWS: the thing with this in its identifier
++			Set               m
++			Method, Path      string // Kubernetes: a request of somebody else
++			Body              m
++		}
++		must(0, json.NewDecoder(r.Body).Decode(&in))
++		if in.Path != "" {
++			raw, _ := json.Marshal(in.Body)
++			req := httptest.NewRequest(in.Method, in.Path, bytes.NewReader(raw))
++			req.Header.Set("Content-Type", "application/merge-patch+json")
++			rec := httptest.NewRecorder()
++			k8s.ServeHTTP(rec, req)
++			fmt.Fprintln(w, rec.Code)
++			return
++		}
++		for _, t := range regions[in.Region].things {
++			if t.what == in.Type && t.ID() != "" && strings.Contains(t.ID(), in.Has) {
++				t.ByHand(func(model map[string]any) {
++					for k, v := range in.Set {
++						if v == nil {
++							delete(model, k)
++						} else {
++							model[k] = v
++						}
++					}
++				})
++				fmt.Fprintln(w, "done", t.ID())
++				return
++			}
++		}
++		http.Error(w, "nothing like that", 404)
++	})
++	must(0, os.WriteFile(socket+".pid", []byte(fmt.Sprint(hostPid())), 0o644))
++	fmt.Println("closed: ready")
++	must(0, http.Serve(l, mux))
++}
++
++// hostPid is this process: the network is another one, and the processes aren't.
++func hostPid() int { return os.Getpid() }
++
++func write(w http.ResponseWriter, status int, v any) {
++	w.Header().Set("Content-Type", "application/json")
++	w.WriteHeader(status)
++	json.NewEncoder(w).Encode(v)
++}
++
++// note writes down what a cloud was asked. Not the headers and the body, which can
++// have a login or a password.
++func note(h http.Handler) http.Handler {
++	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		rec := &status{ResponseWriter: w, code: 200}
++		h.ServeHTTP(rec, r)
++		mu.Lock()
++		defer mu.Unlock()
++		what := r.Header.Get("X-Amz-Target")
++		log = append(log, strings.TrimSpace(fmt.Sprintf("%s %s https://%s%s %d %s", time.Now().UTC().Format("15:04:05"), r.Method, r.Host, r.URL.Path, rec.code, what)))
++	})
++}
++
++type status struct {
++	http.ResponseWriter
++	code int
++}
++
++func (s *status) WriteHeader(code int) { s.code = code; s.ResponseWriter.WriteHeader(code) }
++
++func login(h http.Handler) http.Handler {
++	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		if r.Header.Get("Authorization") == "" {
++			write(w, 401, m{"message": "no login"})
++			return
++		}
++		h.ServeHTTP(w, r)
++	})
++}
++
++// region has a stand-in of its own for each thing, because one of them holds one thing
++// of a type.
++type region struct {
++	name   string
++	types  map[string]json.RawMessage
++	mu     sync.Mutex
++	things []*thing
++}
++
++type thing struct {
++	*standin.Controlled
++	h    http.Handler
++	what string
++	sent string
++}
++
++func (r *region) ServeHTTP(w http.ResponseWriter, req *http.Request) {
++	r.mu.Lock()
++	defer r.mu.Unlock()
++	raw, _ := io.ReadAll(req.Body)
++	var in map[string]string
++	_ = json.Unmarshal(raw, &in)
++	fail := func(kind, text string) { write(w, 400, m{"__type": kind, "message": text}) }
++	var t *thing
++	n := 0
++	switch {
++	case in["RequestToken"] != "":
++		token, no, _ := strings.Cut(in["RequestToken"], " #")
++		if _, err := fmt.Sscan(no, &n); err != nil || n >= len(r.things) {
++			fail("RequestTokenNotFoundException", "there is no such request")
++			return
++		}
++		t, in["RequestToken"] = r.things[n], token
++	case strings.HasSuffix(req.Header.Get("X-Amz-Target"), ".CreateResource"):
++		if r.types[in["TypeName"]] == nil {
++			fail("TypeNotFoundException", "no type "+in["TypeName"])
++			return
++		}
++		for i, had := range r.things { // the same request again
++			if in["ClientToken"] != "" && had.sent == in["ClientToken"] {
++				t, n = had, i
++			}
++		}
++		if t == nil {
++			c := must(standin.NewCloudControl(must(json.Marshal(map[string]json.RawMessage{in["TypeName"]: r.types[in["TypeName"]]}))))
++			n = len(r.things)
++			t = &thing{Controlled: c.Type(in["TypeName"]), h: c, what: in["TypeName"], sent: in["ClientToken"]}
++			t.Real = func(sent map[string]any) map[string]any { return real(in["TypeName"], r.name, n, sent) }
++			r.things = append(r.things, t)
++		}
++	default:
++		for i, had := range r.things {
++			if had.what == in["TypeName"] && had.ID() == in["Identifier"] && in["Identifier"] != "" {
++				t, n = had, i
++			}
++		}
++		if t == nil {
++			fail("com.amazonaws.cloudcontrol#ResourceNotFoundException", fmt.Sprintf("Resource of type '%s' with identifier '%s' was not found.", in["TypeName"], in["Identifier"]))
++			return
++		}
++	}
++	raw, _ = json.Marshal(in)
++	to := req.Clone(req.Context())
++	to.Body = io.NopCloser(bytes.NewReader(raw))
++	rec := httptest.NewRecorder()
++	t.h.ServeHTTP(rec, to)
++	var out map[string]any
++	_ = json.Unmarshal(rec.Body.Bytes(), &out)
++	if e, ok := out["ProgressEvent"].(map[string]any); ok {
++		e["RequestToken"] = fmt.Sprintf("%v #%d", e["RequestToken"], n)
++	}
++	write(w, rec.Code, out)
++}
++
++// real is what AWS says of a thing besides what was sent, for the types that a request of
++// the run can lead to. Any other type has the made-up values of the stand-in for what is
++// only for reading.
++func real(typ, region string, n int, sent map[string]any) map[string]any {
++	name := func(key, otherwise string) string {
++		if s, ok := sent[key].(string); ok && s != "" {
++			return s
++		}
++		return fmt.Sprintf("%s-%06d", otherwise, 417000+n)
++	}
++	arn := func(service, what string) string {
++		return fmt.Sprintf("arn:aws:%s:%s:%s:%s", service, region, account, what)
++	}
++	switch typ {
++	case "AWS::SQS::Queue":
++		q := name("QueueName", "queue")
++		return m{"QueueName": q, "QueueUrl": "https://sqs." + region + ".amazonaws.com/" + account + "/" + q, "Arn": arn("sqs", q),
++			"DelaySeconds": 0, "MaximumMessageSize": 1048576, "MessageRetentionPeriod": 345600, "ReceiveMessageWaitTimeSeconds": 0, "VisibilityTimeout": 30, "SqsManagedSseEnabled": true}
++	case "AWS::S3::Bucket":
++		b := name("BucketName", "bucket")
++		return m{"BucketName": b, "Arn": "arn:aws:s3:::" + b, "DomainName": b + ".s3.amazonaws.com", "RegionalDomainName": b + ".s3." + region + ".amazonaws.com",
++			"DualStackDomainName": b + ".s3.dualstack." + region + ".amazonaws.com", "WebsiteURL": "http://" + b + ".s3-website." + region + ".amazonaws.com",
++			"BucketEncryption":               m{"ServerSideEncryptionConfiguration": []any{m{"BucketKeyEnabled": false, "ServerSideEncryptionByDefault": m{"SSEAlgorithm": "AES256"}}}},
++			"OwnershipControls":              m{"Rules": []any{m{"ObjectOwnership": "BucketOwnerEnforced"}}},
++			"PublicAccessBlockConfiguration": m{"BlockPublicAcls": true, "BlockPublicPolicy": true, "IgnorePublicAcls": true, "RestrictPublicBuckets": true}}
++	case "AWS::SNS::Topic":
++		t := name("TopicName", "topic")
++		return m{"TopicName": t, "TopicArn": arn("sns", t)}
++	case "AWS::RDS::DBInstance":
++		i := name("DBInstanceIdentifier", "db")
++		out := m{"DBInstanceIdentifier": i, "DBInstanceArn": arn("rds", "db:"+i), "DbiResourceId": fmt.Sprintf("db-%X", sha256.Sum256([]byte(i+region)))[:29], "DBInstanceStatus": "available",
++			"Endpoint": m{"Address": i + ".c8k2mq0ugy4t." + region + ".rds.amazonaws.com", "Port": "5432", "HostedZoneId": "Z1RLNUO7B9Q6NB"},
++			"MultiAZ":  false, "PubliclyAccessible": false, "StorageEncrypted": false, "BackupRetentionPeriod": 1, "AutoMinorVersionUpgrade": true,
++			"StorageType": "gp2", "DeletionProtection": false}
++		if sent["ManageMasterUserPassword"] == true {
++			out["MasterUserSecret"] = m{"SecretArn": arn("secretsmanager", "secret:rds!db-"+uuid(make([]byte, 16))+"-Xk29Lq")}
++		}
++		return out
++	case "AWS::SecretsManager::Secret":
++		s := name("Name", "secret")
++		return m{"Name": s, "Id": arn("secretsmanager", "secret:"+s+"-AbCdEf")}
++	}
++	return nil
++}
++
++// kubernetes adds what an API server sets, and its defaults for a deployment.
++func kubernetes(method, path string, sent, out map[string]any) {
++	meta, _ := out["metadata"].(map[string]any)
++	if meta == nil {
++		if sent["metadata"] == nil {
++			return
++		}
++		meta = m{}
++		out["metadata"] = meta
++	}
++	name := fmt.Sprint(meta["name"])
++	if method == "POST" {
++		path += "/" + name
++	}
++	sum := sha256.Sum256([]byte(path))
++	meta["uid"] = uuid(sum[:])
++	meta["creationTimestamp"] = since(path)
++	raw, _ := json.Marshal(sent)
++	now := sha256.Sum256(raw)
++	meta["resourceVersion"] = fmt.Sprint(int(now[0])<<8 + int(now[1]) + 1000)
++	p := strings.Split(strings.Trim(path, "/"), "/")
++	for i, x := range p {
++		if x == "namespaces" && i+2 < len(p) {
++			meta["namespace"] = p[i+1]
++		}
++	}
++	def := func(in map[string]any, more m) {
++		for k, v := range more {
++			if in[k] == nil {
++				in[k] = v
++			}
++		}
++	}
++	if strings.Contains(path, "/namespaces/") && len(p) == 4 {
++		out["status"] = m{"phase": "Active"}
++		out["spec"] = m{"finalizers": []any{"kubernetes"}}
++		l, _ := meta["labels"].(map[string]any)
++		if l == nil {
++			l = m{}
++			meta["labels"] = l
++		}
++		l["kubernetes.io/metadata.name"] = name
++	}
++	spec, _ := out["spec"].(map[string]any)
++	if strings.Contains(path, "/deployments/") && spec != nil {
++		meta["generation"] = 1
++		def(spec, m{"replicas": 1, "revisionHistoryLimit": 10, "progressDeadlineSeconds": 600, "strategy": m{"type": "RollingUpdate", "rollingUpdate": m{"maxSurge": "25%", "maxUnavailable": "25%"}}})
++		if t, _ := spec["template"].(map[string]any); t != nil {
++			if pod, _ := t["spec"].(map[string]any); pod != nil {
++				def(pod, m{"restartPolicy": "Always", "terminationGracePeriodSeconds": 30, "dnsPolicy": "ClusterFirst", "schedulerName": "default-scheduler", "securityContext": m{}})
++				list, _ := pod["containers"].([]any)
++				for _, c := range list {
++					if c, _ := c.(map[string]any); c != nil {
++						def(c, m{"imagePullPolicy": "IfNotPresent", "terminationMessagePath": "/dev/termination-log", "terminationMessagePolicy": "File", "resources": m{}})
++					}
++				}
++			}
++		}
++		out["status"] = m{"observedGeneration": 1, "replicas": spec["replicas"], "readyReplicas": spec["replicas"], "availableReplicas": spec["replicas"], "updatedReplicas": spec["replicas"]}
++	}
++}
++
++func uuid(b []byte) string {
++	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
++	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:16])
++}
++
++var made = map[string]string{}
++
++// since is when the thing at path was seen first.
++func since(path string) string {
++	mu.Lock()
++	defer mu.Unlock()
++	if made[path] == "" {
++		made[path] = time.Now().UTC().Format(time.RFC3339)
++	}
++	return made[path]
++}
++
++// withTLS: the stand-in writes the addresses in its answers with http, and here it is
++// behind TLS.
++func withTLS(h http.Handler) http.Handler {
++	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		rec := httptest.NewRecorder()
++		h.ServeHTTP(rec, r)
++		for k, v := range rec.Header() {
++			for _, x := range v {
++				w.Header().Add(k, strings.Replace(x, "http://"+r.Host, "https://"+r.Host, 1))
++			}
++		}
++		w.WriteHeader(rec.Code)
++		w.Write(rec.Body.Bytes())
++	})
++}
++
++// conflicts refuses a change that names another resourceVersion than the thing has now,
++// as an API server does:
++// https://kubernetes.io/docs/reference/using-api/api-concepts/#resource-versions
++func conflicts(h http.Handler) http.Handler {
++	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		raw, _ := io.ReadAll(r.Body)
++		r.Body = io.NopCloser(bytes.NewReader(raw))
++		version := func(raw []byte) string {
++			var in struct {
++				Metadata struct{ ResourceVersion string }
++			}
++			_ = json.Unmarshal(raw, &in)
++			return in.Metadata.ResourceVersion
++		}
++		if want := version(raw); want != "" && (r.Method == "PATCH" || r.Method == "PUT") {
++			rec := httptest.NewRecorder()
++			h.ServeHTTP(rec, httptest.NewRequest("GET", r.URL.Path, nil))
++			if is := version(rec.Body.Bytes()); is != want {
++				write(w, 409, m{"kind": "Status", "apiVersion": "v1", "status": "Failure", "reason": "Conflict", "code": 409,
++					"message": fmt.Sprintf("Operation cannot be fulfilled on %q: the object has been modified; please apply your changes to the latest version and try again", filepath.Base(r.URL.Path))})
++				return
++			}
++		}
++		h.ServeHTTP(w, r)
++	})
++}
+diff -ruN a/cmd/remake/main.go b/cmd/remake/main.go
+--- a/cmd/remake/main.go	1970-01-01 00:00:00.000000000 +0000
++++ b/cmd/remake/main.go	2027-01-01 12:34:58.927771220 +0000
+@@ -0,0 +1,26 @@
++// remake <dir> <prev>: a group from the specs that the published one has, for the one
++// provider whose specs can't be fetched and read again today. identity.json and needs
++// are made by this program.
++package main
++
++import (
++	"fmt"
++	"os"
++
++	"github.com/ubiquex/ubx-provider-dynamic/internal/snapshot"
++)
++
++func main() {
++	prev, err := snapshot.LoadSplit(os.Args[2])
++	if err == nil {
++		var snap *snapshot.Snapshot
++		if snap, err = snapshot.AssembleGroup(prev.Provider, prev, prev.Members, nil, prev.Exclude, snapshot.ForceBinaryVersionBump()); err == nil {
++			err = snapshot.SaveSplit(os.Args[1], snap)
++			fmt.Println(snap.Provider, snap.Version)
++		}
++	}
++	if err != nil {
++		fmt.Fprintln(os.Stderr, err)
++		os.Exit(1)
++	}
++}
+diff -ruN a/internal/offline/open_linux.go b/internal/offline/open_linux.go
+--- a/internal/offline/open_linux.go	1970-01-01 00:00:00.000000000 +0000
++++ b/internal/offline/open_linux.go	2027-01-01 12:34:58.941493014 +0000
+@@ -0,0 +1,36 @@
++package offline
++
++import (
++	"net/http"
++	"os"
++	"strings"
++)
++
++// Open runs f in the closed network, as Main runs the tests of a package.
++func Open(f func()) int {
++	if os.Getenv(inside) == "" {
++		code, ok := again()
++		if !ok {
++			panic(why)
++		}
++		return code
++	}
++	if err := begin(); err != nil {
++		panic(err)
++	}
++	f()
++	return 0
++}
++
++// Stand is Serve without a test.
++func Stand(at string, h http.Handler) {
++	host, plain := strings.CutPrefix(at, "http://")
++	port := "443"
++	if plain {
++		port = "80"
++	}
++	mu.Lock()
++	defer mu.Unlock()
++	hosts[host+":"+port] = h
++	may[host+":"+port], ever[host+":"+port] = true, true
++}
+diff -ruN a/internal/offline/serve_linux.go b/internal/offline/serve_linux.go
+--- a/internal/offline/serve_linux.go	2027-01-01 12:34:58.593924076 +0000
++++ b/internal/offline/serve_linux.go	2027-01-01 12:34:58.941480223 +0000
+@@ -23,7 +23,7 @@
+ )
+ 
+ var (
+-	ca    = &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "a test"}, NotAfter: time.Now().Add(time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
++	ca    = &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "a test"}, NotAfter: time.Now().Add(24 * time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
+ 	key   *ecdsa.PrivateKey
+ 	caPEM []byte
+ 	hosts = map[string]http.Handler{} // by host:port
+@@ -87,7 +87,7 @@
+ 
+ // Certificate is one for a host that CA has signed.
+ func Certificate(host string) (*tls.Certificate, error) {
+-	leaf := &x509.Certificate{SerialNumber: big.NewInt(time.Now().UnixNano()), NotAfter: time.Now().Add(time.Hour), DNSNames: []string{host}}
++	leaf := &x509.Certificate{SerialNumber: big.NewInt(time.Now().UnixNano()), NotAfter: time.Now().Add(24 * time.Hour), DNSNames: []string{host}}
+ 	if ip := net.ParseIP(host); ip != nil {
+ 		leaf.DNSNames, leaf.IPAddresses = nil, []net.IP{ip}
+ 	}
+diff -ruN a/internal/standin/cloudcontrol.go b/internal/standin/cloudcontrol.go
+--- a/internal/standin/cloudcontrol.go	2027-01-01 12:34:58.592355915 +0000
++++ b/internal/standin/cloudcontrol.go	2027-01-01 12:34:58.940117526 +0000
+@@ -60,6 +60,10 @@
+ 	id      string
+ 	pending *pending
+ 	token   string // of the last create
++
++	// Real is what this type answers with besides what was sent, by its name there. Nil
++	// is that everything of the schema is filled with made-up values.
++	Real func(sent map[string]any) map[string]any
+ }
+ 
+ type pending struct {
+@@ -584,12 +588,27 @@
+ func (t *Controlled) make(sent map[string]any) {
+ 	t.model = asMap(t.spec.full(t.schema))
+ 	all := asMap(clone(t.model))
++	if t.Real != nil {
++		t.model = map[string]any{}
++	}
+ 	maps.Copy(t.model, sent)
+-	t.again(all, t.readOnly)
++	var is map[string]any
++	if t.Real != nil {
++		is = t.Real(sent)
++	}
++	if is == nil {
++		t.again(all, t.readOnly)
++	}
++	for name, v := range is {
++		if t.readOnly[name] || t.model[name] == nil || t.readOnly[name+"/Address"] {
++			t.model[name] = v
++		}
++	}
+ 	var parts []string
+ 	for _, name := range t.identifier {
+ 		path := strings.Split(name, "/")
+-		if sh, _ := t.spec.at(t.schema, path); t.readOnly[name] && sh.kind == "string" {
++		if t.Real != nil && valueAt(t.model, path) != nil {
++		} else if sh, _ := t.spec.at(t.schema, path); t.readOnly[name] && sh.kind == "string" {
+ 			put(t.model, path, strings.ToLower(path[len(path)-1])+"-"+newNumber)
+ 		} else if t.readOnly[name] {
+ 			put(t.model, path, json.Number(newNumber))
+@@ -649,3 +668,26 @@
+ 	}
+ 	return fmt.Errorf("there is nothing at %s", name)
+ }
++
++// ID is the identifier of what there is, or "".
++func (t *Controlled) ID() string {
++	t.mu.Lock()
++	defer t.mu.Unlock()
++	if t.model == nil {
++		return ""
++	}
++	return t.id
++}
++
++// Model is what there is. ByHand changes it, and nobody is told.
++func (t *Controlled) Model() map[string]any {
++	t.mu.Lock()
++	defer t.mu.Unlock()
++	return asMap(clone(t.model))
++}
++
++func (t *Controlled) ByHand(change func(map[string]any)) {
++	t.mu.Lock()
++	defer t.mu.Unlock()
++	change(t.model)
++}
+diff -ruN a/internal/standin/standin.go b/internal/standin/standin.go
+--- a/internal/standin/standin.go	2027-01-01 12:34:58.592650285 +0000
++++ b/internal/standin/standin.go	2027-01-01 12:34:58.940266707 +0000
+@@ -103,6 +103,10 @@
+ 	// property that a client may write it in.
+ 	Adopt   string
+ 	adoptAs string
++	// Lean is that an answer has what was sent, what is required and what only the API
++	// sets, and not a made-up value for all the rest. More adds to it.
++	Lean bool
++	More func(method, path string, sent, out map[string]any)
+ 	// Spell is how a name is written in an answer if Names is forgiven.
+ 	Spell func(string) string
+ }
+@@ -632,6 +636,67 @@
+ // answer is what an operation says about a thing: everything that the spec has
+ // for the answer, with what was sent and the ID in it.
+ func (s *Standin) answer(o *operation, t *thing, e *Exchange) any {
++	out := s.fullAnswer(o, t, e)
++	if m := asMap(out); s.Lean && m != nil && o.answer != nil {
++		if o.method != "DELETE" {
++			s.prune(m, t.body, o.answer, true)
++		}
++		if s.More != nil {
++			path, _, _ := strings.Cut(e.Path, "?")
++			s.More(o.method, path, t.body, m)
++		}
++	}
++	return out
++}
++
++// prune leaves of an answer what was sent, what the API sets, and, in what is there anyhow,
++// what is required.
++func (s *Standin) prune(out, sent map[string]any, schema any, there bool) {
++	sh := s.spec.shape(schema)
++	props := s.spec.allProps(schema)
++	for name, v := range out {
++		had, was := sent[name]
++		p := props[name]
++		if p == nil {
++			if !was {
++				delete(out, name)
++			}
++			continue
++		}
++		ps := s.spec.shape(p)
++		if !was && !(there && sh.required[name]) && !ps.readOnly {
++			if in := asMap(v); in != nil && len(s.spec.allProps(p)) > 0 {
++				s.prune(in, nil, p, false)
++				if len(in) > 0 {
++					continue
++				}
++			}
++			delete(out, name)
++			continue
++		}
++		switch v := v.(type) {
++		case map[string]any:
++			if len(s.spec.allProps(p)) > 0 {
++				s.prune(v, asMap(had), p, true)
++			} else if was {
++				out[name] = clone(had)
++			}
++		case []any:
++			list, _ := had.([]any)
++			for i := range v {
++				if in := asMap(v[i]); in != nil && ps.items != nil {
++					var one map[string]any
++					if i < len(list) {
++						one = asMap(list[i])
++					}
++					s.prune(in, one, ps.items, true)
++				}
++			}
++		}
++	}
++}
++
++func (s *Standin) fullAnswer(o *operation, t *thing, e *Exchange) any {
+ 	e.Status = o.status
+ 	if o.answer == nil && s.Forgive[NoAnswer] && o.method != "DELETE" && t.home != nil {
+ 		o = t.home.ops["GET"]

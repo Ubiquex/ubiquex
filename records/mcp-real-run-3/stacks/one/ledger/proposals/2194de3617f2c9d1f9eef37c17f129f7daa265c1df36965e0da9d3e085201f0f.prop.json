@@ -1,0 +1,147 @@
+{
+  "schema_version": 1,
+  "id": "2194de3617f2c9d1f9eef37c17f129f7daa265c1df36965e0da9d3e085201f0f",
+  "stack": "payments",
+  "parent": "3fc1860b7d6d1dc721f57adef40fd8c03baa0fcd23f275d8c582f92435a0fe7d",
+  "parent_acceptance": "40efb31ce5b4e640def9dd40f82449aee6b1726ed6e10a850d89261ec06c324d",
+  "kind": "settings",
+  "intent": {
+    "summary": "Add ubx's own Kubernetes provider to the payments stack, for the cluster at https://k8s.acme.example, the address the user gave from their kubeconfig. Creates nothing in the cluster. The AWS provider stays as it is."
+  },
+  "delta": {},
+  "settings": {
+    "before": {
+      "providers": [
+        {
+          "kind": "ubx",
+          "name": "aws",
+          "source": "ubiquex/aws",
+          "version": "4.0.1",
+          "config": {
+            "region": "eu-central-1"
+          },
+          "needs": {
+            "environment": [
+              "AWS_ACCESS_KEY",
+              "AWS_ACCESS_KEY_ID",
+              "AWS_CONFIG_FILE",
+              "AWS_CONTAINER_AUTHORIZATION_TOKEN",
+              "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE",
+              "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+              "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
+              "AWS_DEFAULT_PROFILE",
+              "AWS_EC2_METADATA_DISABLED",
+              "AWS_LOGIN_CACHE_DIRECTORY",
+              "AWS_PROFILE",
+              "AWS_ROLE_ARN",
+              "AWS_ROLE_SESSION_NAME",
+              "AWS_SECRET_ACCESS_KEY",
+              "AWS_SECRET_KEY",
+              "AWS_SESSION_TOKEN",
+              "AWS_SHARED_CREDENTIALS_FILE",
+              "AWS_WEB_IDENTITY_TOKEN_FILE"
+            ],
+            "talks_to": [
+              "*.amazonaws.com",
+              "*.amazonaws.com.cn",
+              "*.amazonaws.eu",
+              "*.signin.amazonaws-eusc.eu",
+              "*.signin.amazonaws-us-gov.com",
+              "*.signin.amazonaws.cn",
+              "*.signin.aws.amazon.com"
+            ],
+            "stays": [
+              "account_id"
+            ]
+          }
+        }
+      ]
+    },
+    "after": {
+      "providers": [
+        {
+          "kind": "ubx",
+          "name": "aws",
+          "source": "ubiquex/aws",
+          "version": "4.0.1",
+          "config": {
+            "region": "eu-central-1"
+          },
+          "needs": {
+            "environment": [
+              "AWS_ACCESS_KEY",
+              "AWS_ACCESS_KEY_ID",
+              "AWS_CONFIG_FILE",
+              "AWS_CONTAINER_AUTHORIZATION_TOKEN",
+              "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE",
+              "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+              "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
+              "AWS_DEFAULT_PROFILE",
+              "AWS_EC2_METADATA_DISABLED",
+              "AWS_LOGIN_CACHE_DIRECTORY",
+              "AWS_PROFILE",
+              "AWS_ROLE_ARN",
+              "AWS_ROLE_SESSION_NAME",
+              "AWS_SECRET_ACCESS_KEY",
+              "AWS_SECRET_KEY",
+              "AWS_SESSION_TOKEN",
+              "AWS_SHARED_CREDENTIALS_FILE",
+              "AWS_WEB_IDENTITY_TOKEN_FILE"
+            ],
+            "talks_to": [
+              "*.amazonaws.com",
+              "*.amazonaws.com.cn",
+              "*.amazonaws.eu",
+              "*.signin.amazonaws-eusc.eu",
+              "*.signin.amazonaws-us-gov.com",
+              "*.signin.amazonaws.cn",
+              "*.signin.aws.amazon.com"
+            ],
+            "stays": [
+              "account_id"
+            ]
+          }
+        },
+        {
+          "kind": "ubx",
+          "name": "kubernetes",
+          "source": "ubiquex/kubernetes",
+          "version": "3.0.4",
+          "config": {
+            "server": "https://k8s.acme.example"
+          },
+          "needs": {
+            "environment": [
+              "KUBECONFIG",
+              "KUBERNETES_SERVICE_HOST",
+              "KUBERNETES_SERVICE_PORT"
+            ],
+            "stays": [
+              "server"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "resolution": {
+    "resolved_at": "2027-01-01T03:16:26Z"
+  },
+  "cost_delta": {
+    "monthly_usd": 0
+  },
+  "blast_radius": {
+    "creates": 0,
+    "modifies": 0,
+    "destroys": 0
+  },
+  "acceptance": {
+    "method": "loopback",
+    "approvers": [
+      "loopback:presence"
+    ],
+    "accepted_at": "2027-01-01T03:16:30Z",
+    "rendered_hash": "4d9effb36019022c4430cdcc11590961bd135de7703a5fb153da856b9b61ffd4"
+  },
+  "status": "accepted"
+}

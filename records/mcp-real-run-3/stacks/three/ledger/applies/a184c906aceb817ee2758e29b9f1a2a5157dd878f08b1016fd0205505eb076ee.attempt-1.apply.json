@@ -1,0 +1,162 @@
+{
+  "schema_version": 1,
+  "id": "f546fdd717b801631344977213213eeb393ac658b576ea12de088c0fe040519a",
+  "proposal": "a184c906aceb817ee2758e29b9f1a2a5157dd878f08b1016fd0205505eb076ee",
+  "parent": "",
+  "attempt": 1,
+  "acceptance_tier": "loopback_render_checked",
+  "acceptance_hash": "b30359fa300314fa33e6c06fa4c6ae03b9f9b95ef5c36c46d789f01b94a3deca",
+  "provider_programs": {
+    "aws": {
+      "program": "ubx-provider-dynamic",
+      "version": "1.5.0",
+      "note": "from UBX_DYNAMIC_PROVIDER_MIRROR, where nothing checks that it is that release"
+    }
+  },
+  "resources": [
+    {
+      "address": {
+        "stack": "payments",
+        "type": "aws_s3_bucket",
+        "name": "monthly_reports"
+      },
+      "transitions": [
+        {
+          "state": "pending",
+          "at": "2027-01-01T03:32:39Z"
+        },
+        {
+          "state": "in_flight",
+          "at": "2027-01-01T03:32:39Z"
+        },
+        {
+          "state": "applied",
+          "at": "2027-01-01T03:32:44Z"
+        }
+      ],
+      "provider_result": {
+        "abac_status": null,
+        "accelerate_configuration": null,
+        "access_control": null,
+        "analytics_configurations": null,
+        "arn": "arn:aws:s3:::payments-monthly-reports-eu-central-1",
+        "aws_region": "eu-central-1",
+        "bucket_encryption": {
+          "server_side_encryption_configuration": [
+            {
+              "blocked_encryption_types": null,
+              "bucket_key_enabled": false,
+              "server_side_encryption_by_default": {
+                "kmsmaster_key_id": null,
+                "ssealgorithm": "AES256"
+              }
+            }
+          ]
+        },
+        "bucket_name": "payments-monthly-reports-eu-central-1",
+        "bucket_name_prefix": null,
+        "bucket_namespace": null,
+        "cors_configuration": null,
+        "domain_name": "payments-monthly-reports-eu-central-1.s3.amazonaws.com",
+        "dual_stack_domain_name": "payments-monthly-reports-eu-central-1.s3.dualstack.eu-central-1.amazonaws.com",
+        "intelligent_tiering_configurations": null,
+        "inventory_configurations": null,
+        "lifecycle_configuration": null,
+        "logging_configuration": null,
+        "metadata_configuration": null,
+        "metadata_table_configuration": null,
+        "metrics_configurations": null,
+        "notification_configuration": null,
+        "object_lock_configuration": null,
+        "object_lock_enabled": null,
+        "ownership_controls": {
+          "rules": [
+            {
+              "object_ownership": "BucketOwnerEnforced"
+            }
+          ]
+        },
+        "public_access_block_configuration": {
+          "block_public_acls": true,
+          "block_public_policy": true,
+          "ignore_public_acls": true,
+          "restrict_public_buckets": true
+        },
+        "regional_domain_name": "payments-monthly-reports-eu-central-1.s3.eu-central-1.amazonaws.com",
+        "replication_configuration": null,
+        "tags": [
+          {
+            "key": "team",
+            "value": "payments"
+          }
+        ],
+        "versioning_configuration": null,
+        "website_configuration": null,
+        "website_url": "http://payments-monthly-reports-eu-central-1.s3-website.eu-central-1.amazonaws.com"
+      },
+      "lookup": {
+        "aws_region": "eu-central-1",
+        "bucket_name": "payments-monthly-reports-eu-central-1"
+      }
+    },
+    {
+      "address": {
+        "stack": "payments",
+        "type": "aws_sqs_queue",
+        "name": "payments_jobs"
+      },
+      "transitions": [
+        {
+          "state": "pending",
+          "at": "2027-01-01T03:32:39Z"
+        },
+        {
+          "state": "in_flight",
+          "at": "2027-01-01T03:32:39Z"
+        },
+        {
+          "state": "applied",
+          "at": "2027-01-01T03:32:44Z"
+        }
+      ],
+      "provider_result": {
+        "arn": "arn:aws:sqs:eu-central-1:481203957716:payments-jobs",
+        "aws_region": "eu-central-1",
+        "content_based_deduplication": null,
+        "deduplication_scope": null,
+        "delay_seconds": 0,
+        "fifo_queue": null,
+        "fifo_throughput_limit": null,
+        "kms_data_key_reuse_period_seconds": null,
+        "kms_master_key_id": null,
+        "maximum_message_size": 1048576,
+        "message_retention_period": 345600,
+        "queue_name": "payments-jobs",
+        "queue_url": "https://sqs.eu-central-1.amazonaws.com/481203957716/payments-jobs",
+        "receive_message_wait_time_seconds": 0,
+        "redrive_allow_policy": null,
+        "redrive_policy": null,
+        "sqs_managed_sse_enabled": true,
+        "tags": [
+          {
+            "key": "team",
+            "value": "payments"
+          }
+        ],
+        "visibility_timeout": 30
+      },
+      "lookup": {
+        "aws_region": "eu-central-1",
+        "queue_url": "https://sqs.eu-central-1.amazonaws.com/481203957716/payments-jobs"
+      }
+    }
+  ],
+  "summary": {
+    "outcome": "applied",
+    "started_at": "2027-01-01T03:32:37Z",
+    "finished_at": "2027-01-01T03:32:44Z",
+    "resources_applied": 2,
+    "resources_failed": 0,
+    "resources_still_unknown": 0
+  }
+}

@@ -1,0 +1,56 @@
+ubx-render proposal/v1
+
+proposal        badc268eaea52f1c50c005ae86f87381a69c98a6a82aafd8c3e76790668af058
+stack           payments
+kind            drift_revert
+parent          47945eff559385faac0b09a67d0cc52ff811dc9e3dc53196aa7098a2031a6952
+parent approval 4132e5f310c4140c2646f36ba77bc1435c2d25b24bc08e048f1aec6be33d0cab
+schema_version  1
+
+This change creates 0, modifies 1 and destroys 0 resource(s).
+
+== WHERE THIS HAPPENS (1) ==
+
+These are the providers that it goes through, with what the stack's settings are for each. ubx does not apply it with other ones.
+A resource can say something else for itself, such as another region. That is one of its attributes below.
+
+ubiquex/kubernetes 3.0.4, server https://k8s.acme.example
+
+== UNDO (1) ==
+
+~ undo payments.kubernetes_apps_deployment.web
+    What the ledger recorded wins: applying this puts it back, and overwrites what somebody changed outside ubx.
+    metadata.resource_version: recorded "18259", live "59571"
+    spec.replicas: recorded 2, live 5
+    status.available_replicas: recorded 2, live 5
+    status.ready_replicas: recorded 2, live 5
+    status.replicas: recorded 2, live 5
+    status.updated_replicas: recorded 2, live 5
+
+== THE AUTHOR'S ACCOUNT, NOT CHECKED ==
+
+The author of this proposal wrote everything in this section.
+Nothing here was checked against the change above.
+
+intent.summary = "Put the deployment web back to 2 copies. Somebody or something scaled it to 5 outside ubx, and the user says nobody needs that."
+
+== EVERYTHING ELSE IN THE PROPOSAL ==
+
+cost_delta: not worked out. Nothing priced this change.
+blast_radius.creates = 0
+blast_radius.destroys = 0
+blast_radius.modifies = 1
+resolution.inputs[0].kind = "live_state"
+resolution.inputs[0].lookup.metadata.name = "web"
+resolution.inputs[0].lookup.metadata.namespace = "payments"
+resolution.inputs[0].observed_hash = "2594ce9322f235151a698142310597d1ea8b5270c753a775220d4f4bd753ead3"
+resolution.inputs[0].provider.schema = "ubiquex/kubernetes"
+resolution.inputs[0].provider.source = "kubernetes"
+resolution.inputs[0].provider.version = "3.0.4"
+resolution.inputs[0].resource = "payments.kubernetes_apps_deployment.web"
+resolution.inputs[1].from = "kubernetes"
+resolution.inputs[1].kind = "reconcile"
+resolution.inputs[1].observed_hash = ""
+resolution.inputs[1].resource = "payments.kubernetes_apps_deployment.web"
+resolution.inputs[1].status = "undo"
+resolution.resolved_at = "2027-01-01T03:18:41Z"

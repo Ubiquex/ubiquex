@@ -1,0 +1,12 @@
+verify: 7 proposal(s) checked
+chain: intact
+acceptance: 7 re-derived, 0 convenience-tier (local), 0 inconclusive
+  41e8fb872f3fee226de164ddb64f2b38b82662e96649417c0b0a281028d0546a (loopback): VERIFIED -- the stored render is intact and is exactly what this proposal renders to; it attests presence at the machine, not identity
+  a4103eaa4007463c69c9259cc8969572d07f8247d71eb6b4e682a11baf5c41ca (loopback): VERIFIED -- the stored render is intact and is exactly what this proposal renders to; it attests presence at the machine, not identity
+  151e1948c0038fcea08c43f40e905150fb94ad43057b08784f822da1d9228de5 (loopback): VERIFIED -- the stored render is intact and is exactly what this proposal renders to; it attests presence at the machine, not identity
+  d826b45c788fd4bb6237e167bd3d8b5544313fa00e1d360b8a025fed8060e717 (loopback): VERIFIED -- the stored render is intact and is exactly what this proposal renders to; it attests presence at the machine, not identity
+  058b5b112335765bd505061bd88fbbfbb1bb2c16df0e520cbc7366559ef81093 (loopback): VERIFIED -- the stored render is intact and is exactly what this proposal renders to; it attests presence at the machine, not identity
+  5229abfc09da305e404d4178277076078550a49e8de149031c6d590158726791 (loopback): VERIFIED -- the stored render is intact and is exactly what this proposal renders to; it attests presence at the machine, not identity
+  3471d637820fd27872f223829cd864b31a4f8c714c0b338837e00f063884068a (loopback): VERIFIED -- the stored render is intact and is exactly what this proposal renders to; it attests presence at the machine, not identity
+Nothing covers the approval of the newest entry, 3471d637820fd27872f223829cd864b31a4f8c714c0b338837e00f063884068a, yet. Until something comes after it or it is applied, verify can't say whether that approval was changed.
+exit 0

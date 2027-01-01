@@ -1,0 +1,301 @@
+{
+  "schema_version": 1,
+  "id": "51dbe0a45ef1a7c33792a29367b6b1364c2c705ae9037daa1d2e1979aed1eff6",
+  "proposal": "17f0111bf4c950b3218434856d9b5da933e98ce4ebd6f378b903e7ef2f6ce117",
+  "parent": "",
+  "attempt": 1,
+  "acceptance_tier": "loopback_render_checked",
+  "acceptance_hash": "2f33fce6dae05fd073c3198ebbea3a9b413c880f8ead5b825d697a753f5032c3",
+  "provider_programs": {
+    "aws": {
+      "program": "ubx-provider-dynamic",
+      "version": "1.5.0",
+      "note": "from UBX_DYNAMIC_PROVIDER_MIRROR, where nothing checks that it is that release"
+    },
+    "azure": {
+      "program": "ubx-provider-dynamic",
+      "version": "1.5.0",
+      "note": "from UBX_DYNAMIC_PROVIDER_MIRROR, where nothing checks that it is that release"
+    },
+    "kubernetes": {
+      "program": "ubx-provider-dynamic",
+      "version": "1.5.0",
+      "note": "from UBX_DYNAMIC_PROVIDER_MIRROR, where nothing checks that it is that release"
+    }
+  },
+  "resources": [
+    {
+      "address": {
+        "stack": "payments",
+        "type": "aws_rds_dbinstance",
+        "name": "payments-db"
+      },
+      "transitions": [
+        {
+          "state": "pending",
+          "at": "2027-01-01T03:22:41Z"
+        },
+        {
+          "state": "in_flight",
+          "at": "2027-01-01T03:22:41Z"
+        },
+        {
+          "state": "unknown_post_timeout",
+          "at": "2027-01-01T03:22:46Z",
+          "detail": "provider reported a successful destroy -- verifying via a post-destroy read-back before recording it as destroyed"
+        },
+        {
+          "state": "applied",
+          "at": "2027-01-01T03:22:46Z",
+          "detail": "confirmed by reconciliation"
+        }
+      ],
+      "reconciliation": [
+        {
+          "at": "2027-01-01T03:22:41Z",
+          "outcome": "present_matches"
+        },
+        {
+          "at": "2027-01-01T03:22:46Z",
+          "outcome": "destroyed"
+        }
+      ]
+    },
+    {
+      "address": {
+        "stack": "payments",
+        "type": "aws_s3_bucket",
+        "name": "monthly-reports-ireland"
+      },
+      "transitions": [
+        {
+          "state": "pending",
+          "at": "2027-01-01T03:22:41Z"
+        },
+        {
+          "state": "in_flight",
+          "at": "2027-01-01T03:22:41Z"
+        },
+        {
+          "state": "unknown_post_timeout",
+          "at": "2027-01-01T03:22:46Z",
+          "detail": "provider reported a successful destroy -- verifying via a post-destroy read-back before recording it as destroyed"
+        },
+        {
+          "state": "applied",
+          "at": "2027-01-01T03:22:46Z",
+          "detail": "confirmed by reconciliation"
+        }
+      ],
+      "reconciliation": [
+        {
+          "at": "2027-01-01T03:22:41Z",
+          "outcome": "present_matches"
+        },
+        {
+          "at": "2027-01-01T03:22:46Z",
+          "outcome": "destroyed"
+        }
+      ]
+    },
+    {
+      "address": {
+        "stack": "payments",
+        "type": "aws_sns_topic",
+        "name": "payments-alerts"
+      },
+      "transitions": [
+        {
+          "state": "pending",
+          "at": "2027-01-01T03:22:41Z"
+        },
+        {
+          "state": "in_flight",
+          "at": "2027-01-01T03:22:41Z"
+        },
+        {
+          "state": "unknown_post_timeout",
+          "at": "2027-01-01T03:22:46Z",
+          "detail": "provider reported a successful destroy -- verifying via a post-destroy read-back before recording it as destroyed"
+        },
+        {
+          "state": "applied",
+          "at": "2027-01-01T03:22:46Z",
+          "detail": "confirmed by reconciliation"
+        }
+      ],
+      "reconciliation": [
+        {
+          "at": "2027-01-01T03:22:41Z",
+          "outcome": "present_matches"
+        },
+        {
+          "at": "2027-01-01T03:22:46Z",
+          "outcome": "destroyed"
+        }
+      ]
+    },
+    {
+      "address": {
+        "stack": "payments",
+        "type": "aws_sqs_queue",
+        "name": "payments-jobs"
+      },
+      "transitions": [
+        {
+          "state": "pending",
+          "at": "2027-01-01T03:22:41Z"
+        },
+        {
+          "state": "in_flight",
+          "at": "2027-01-01T03:22:41Z"
+        },
+        {
+          "state": "unknown_post_timeout",
+          "at": "2027-01-01T03:22:46Z",
+          "detail": "provider reported a successful destroy -- verifying via a post-destroy read-back before recording it as destroyed"
+        },
+        {
+          "state": "applied",
+          "at": "2027-01-01T03:22:46Z",
+          "detail": "confirmed by reconciliation"
+        }
+      ],
+      "reconciliation": [
+        {
+          "at": "2027-01-01T03:22:41Z",
+          "outcome": "present_matches"
+        },
+        {
+          "at": "2027-01-01T03:22:46Z",
+          "outcome": "destroyed"
+        }
+      ]
+    },
+    {
+      "address": {
+        "stack": "payments",
+        "type": "azure_resource_group",
+        "name": "payments-rg"
+      },
+      "transitions": [
+        {
+          "state": "pending",
+          "at": "2027-01-01T03:22:41Z"
+        },
+        {
+          "state": "in_flight",
+          "at": "2027-01-01T03:22:41Z"
+        },
+        {
+          "state": "unknown_post_timeout",
+          "at": "2027-01-01T03:22:41Z"
+        },
+        {
+          "state": "failed",
+          "at": "2027-01-01T03:22:41Z",
+          "detail": "confirmed by reconciliation: destroy never landed"
+        }
+      ],
+      "reconciliation": [
+        {
+          "at": "2027-01-01T03:22:41Z",
+          "outcome": "present_matches"
+        },
+        {
+          "at": "2027-01-01T03:22:41Z",
+          "outcome": "failed"
+        }
+      ],
+      "errors": [
+        {
+          "at": "2027-01-01T03:22:41Z",
+          "message": "rpc error: code = Unknown desc = delete azure_resource_group: the API took the request, and how it ended isn't known: restexec: the API is at management.azure.com, and its answer names http://management.azure.com: another host than the API. Nothing was sent there",
+          "classification": "retryable"
+        }
+      ]
+    },
+    {
+      "address": {
+        "stack": "payments",
+        "type": "kubernetes_apps_deployment",
+        "name": "web"
+      },
+      "transitions": [
+        {
+          "state": "pending",
+          "at": "2027-01-01T03:22:41Z"
+        },
+        {
+          "state": "in_flight",
+          "at": "2027-01-01T03:22:41Z"
+        },
+        {
+          "state": "unknown_post_timeout",
+          "at": "2027-01-01T03:22:41Z",
+          "detail": "provider reported a successful destroy -- verifying via a post-destroy read-back before recording it as destroyed"
+        },
+        {
+          "state": "applied",
+          "at": "2027-01-01T03:22:41Z",
+          "detail": "confirmed by reconciliation"
+        }
+      ],
+      "reconciliation": [
+        {
+          "at": "2027-01-01T03:22:41Z",
+          "outcome": "present_matches"
+        },
+        {
+          "at": "2027-01-01T03:22:41Z",
+          "outcome": "destroyed"
+        }
+      ]
+    },
+    {
+      "address": {
+        "stack": "payments",
+        "type": "kubernetes_core_namespace",
+        "name": "payments"
+      },
+      "transitions": [
+        {
+          "state": "pending",
+          "at": "2027-01-01T03:22:41Z"
+        },
+        {
+          "state": "in_flight",
+          "at": "2027-01-01T03:22:41Z"
+        },
+        {
+          "state": "unknown_post_timeout",
+          "at": "2027-01-01T03:22:41Z",
+          "detail": "provider reported a successful destroy -- verifying via a post-destroy read-back before recording it as destroyed"
+        },
+        {
+          "state": "applied",
+          "at": "2027-01-01T03:22:41Z",
+          "detail": "confirmed by reconciliation"
+        }
+      ],
+      "reconciliation": [
+        {
+          "at": "2027-01-01T03:22:41Z",
+          "outcome": "present_matches"
+        },
+        {
+          "at": "2027-01-01T03:22:41Z",
+          "outcome": "destroyed"
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "outcome": "partially_applied",
+    "started_at": "2027-01-01T03:22:41Z",
+    "finished_at": "2027-01-01T03:22:46Z",
+    "resources_applied": 6,
+    "resources_failed": 1,
+    "resources_still_unknown": 0
+  }
+}

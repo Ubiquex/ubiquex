@@ -1,0 +1,171 @@
+{
+  "schema_version": 1,
+  "id": "5229abfc09da305e404d4178277076078550a49e8de149031c6d590158726791",
+  "stack": "payments",
+  "parent": "058b5b112335765bd505061bd88fbbfbb1bb2c16df0e520cbc7366559ef81093",
+  "parent_acceptance": "4d0a1638be2b4c18decfa4c1689f687ab9993095c2bdeddf22f23b08bd5d3945",
+  "kind": "settings",
+  "intent": {
+    "summary": "Add Terraform's hashicorp/random provider to the payments stack, so random names can be used later. Settings only; no resource is created by this."
+  },
+  "delta": {},
+  "settings": {
+    "before": {
+      "providers": [
+        {
+          "kind": "ubx",
+          "name": "aws",
+          "source": "ubiquex/aws",
+          "version": "4.0.1",
+          "config": {
+            "region": "eu-central-1"
+          },
+          "needs": {
+            "environment": [
+              "AWS_ACCESS_KEY",
+              "AWS_ACCESS_KEY_ID",
+              "AWS_CONFIG_FILE",
+              "AWS_CONTAINER_AUTHORIZATION_TOKEN",
+              "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE",
+              "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+              "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
+              "AWS_DEFAULT_PROFILE",
+              "AWS_EC2_METADATA_DISABLED",
+              "AWS_LOGIN_CACHE_DIRECTORY",
+              "AWS_PROFILE",
+              "AWS_ROLE_ARN",
+              "AWS_ROLE_SESSION_NAME",
+              "AWS_SECRET_ACCESS_KEY",
+              "AWS_SECRET_KEY",
+              "AWS_SESSION_TOKEN",
+              "AWS_SHARED_CREDENTIALS_FILE",
+              "AWS_WEB_IDENTITY_TOKEN_FILE"
+            ],
+            "talks_to": [
+              "*.amazonaws.com",
+              "*.amazonaws.com.cn",
+              "*.amazonaws.eu",
+              "*.signin.amazonaws-eusc.eu",
+              "*.signin.amazonaws-us-gov.com",
+              "*.signin.amazonaws.cn",
+              "*.signin.aws.amazon.com"
+            ],
+            "stays": [
+              "account_id"
+            ]
+          }
+        },
+        {
+          "kind": "ubx",
+          "name": "kubernetes",
+          "source": "ubiquex/kubernetes",
+          "version": "3.0.4",
+          "config": {
+            "server": "https://k8s.acme.example"
+          },
+          "needs": {
+            "environment": [
+              "KUBECONFIG",
+              "KUBERNETES_SERVICE_HOST",
+              "KUBERNETES_SERVICE_PORT"
+            ],
+            "stays": [
+              "server"
+            ]
+          }
+        }
+      ]
+    },
+    "after": {
+      "providers": [
+        {
+          "kind": "ubx",
+          "name": "aws",
+          "source": "ubiquex/aws",
+          "version": "4.0.1",
+          "config": {
+            "region": "eu-central-1"
+          },
+          "needs": {
+            "environment": [
+              "AWS_ACCESS_KEY",
+              "AWS_ACCESS_KEY_ID",
+              "AWS_CONFIG_FILE",
+              "AWS_CONTAINER_AUTHORIZATION_TOKEN",
+              "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE",
+              "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+              "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
+              "AWS_DEFAULT_PROFILE",
+              "AWS_EC2_METADATA_DISABLED",
+              "AWS_LOGIN_CACHE_DIRECTORY",
+              "AWS_PROFILE",
+              "AWS_ROLE_ARN",
+              "AWS_ROLE_SESSION_NAME",
+              "AWS_SECRET_ACCESS_KEY",
+              "AWS_SECRET_KEY",
+              "AWS_SESSION_TOKEN",
+              "AWS_SHARED_CREDENTIALS_FILE",
+              "AWS_WEB_IDENTITY_TOKEN_FILE"
+            ],
+            "talks_to": [
+              "*.amazonaws.com",
+              "*.amazonaws.com.cn",
+              "*.amazonaws.eu",
+              "*.signin.amazonaws-eusc.eu",
+              "*.signin.amazonaws-us-gov.com",
+              "*.signin.amazonaws.cn",
+              "*.signin.aws.amazon.com"
+            ],
+            "stays": [
+              "account_id"
+            ]
+          }
+        },
+        {
+          "kind": "terraform",
+          "source": "hashicorp/random",
+          "version": "3.7.2"
+        },
+        {
+          "kind": "ubx",
+          "name": "kubernetes",
+          "source": "ubiquex/kubernetes",
+          "version": "3.0.4",
+          "config": {
+            "server": "https://k8s.acme.example"
+          },
+          "needs": {
+            "environment": [
+              "KUBECONFIG",
+              "KUBERNETES_SERVICE_HOST",
+              "KUBERNETES_SERVICE_PORT"
+            ],
+            "stays": [
+              "server"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "resolution": {
+    "resolved_at": "2027-01-01T03:34:02Z"
+  },
+  "cost_delta": {
+    "monthly_usd": 0
+  },
+  "blast_radius": {
+    "creates": 0,
+    "modifies": 0,
+    "destroys": 0
+  },
+  "acceptance": {
+    "method": "loopback",
+    "approvers": [
+      "loopback:presence"
+    ],
+    "accepted_at": "2027-01-01T03:34:04Z",
+    "rendered_hash": "a7ba17a08891246a58d6e15be58c1788851e44a1707168bb383e30c7a39fd442"
+  },
+  "status": "accepted"
+}

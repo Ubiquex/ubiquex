@@ -1,0 +1,57 @@
+ubx-render proposal/v1
+
+proposal        03e1d65b4659ddbb4c0066707777ebe90142ef686cde461cce532893e30efc39
+stack           payments
+kind            change
+parent          d65bf28c4f14ac024056dc1408c292c5d577249aac845db53beb86aefe79c891
+parent approval 909fd8c78fe79ec7a8e06fc15b7dae7fd6de8bd14677dacf1001cd333a6d65d4
+schema_version  1
+
+This change creates 2, modifies 0 and destroys 0 resource(s).
+
+== WHERE THIS HAPPENS (1) ==
+
+These are the providers that it goes through, with what the stack's settings are for each. ubx does not apply it with other ones.
+A resource can say something else for itself, such as another region. That is one of its attributes below.
+
+ubiquex/kubernetes 3.0.4, server https://k8s.acme.example
+
+== CREATE (2) ==
+
++ create payments.kubernetes_apps_deployment.web
+    config.metadata.labels.app = "web"
+    config.metadata.labels.team = "payments"
+    config.metadata.name = "web"
+    config.metadata.namespace = "payments"
+    config.spec.replicas = 2
+    config.spec.selector.match_labels.app = "web"
+    config.spec.template.metadata.labels.app = "web"
+    config.spec.template.metadata.labels.team = "payments"
+    config.spec.template.spec.containers[0].image = "nginx:1.27"
+    config.spec.template.spec.containers[0].name = "web"
+    depends_on[0] = "payments.kubernetes_core_namespace.payments"
+    provider.schema = "ubiquex/kubernetes"
+    provider.source = "kubernetes"
+    provider.version = "3.0.4"
+
++ create payments.kubernetes_core_namespace.payments
+    config.metadata.labels.team = "payments"
+    config.metadata.name = "payments"
+    provider.schema = "ubiquex/kubernetes"
+    provider.source = "kubernetes"
+    provider.version = "3.0.4"
+
+== THE AUTHOR'S ACCOUNT, NOT CHECKED ==
+
+The author of this proposal wrote everything in this section.
+Nothing here was checked against the change above.
+
+intent.summary = "Create the namespace payments and in it the deployment web: 2 replicas of nginx:1.27, labelled team=payments."
+
+== EVERYTHING ELSE IN THE PROPOSAL ==
+
+cost_delta: not worked out. Nothing priced this change.
+blast_radius.creates = 2
+blast_radius.destroys = 0
+blast_radius.modifies = 0
+resolution.resolved_at = "2027-01-01T03:16:35Z"
