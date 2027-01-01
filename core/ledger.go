@@ -148,9 +148,10 @@ var (
 var ledgerLockTTL = 2 * time.Minute
 
 // Head returns the current ledger head hash, or "" if the ledger has no
-// accepted proposals yet (genesis state).
+// accepted proposals yet (genesis state). One that has entries and no head is
+// refused (ErrNoLedgerHead).
 func (l *Ledger) Head() (string, error) {
-	head, err := l.store.Head(context.Background())
+	head, err := l.storeHead(context.Background(), "")
 	if err == nil && l.verified != nil {
 		l.verified.observeHead(head)
 	}
@@ -204,7 +205,9 @@ func (l *Ledger) Append(p *Proposal) error {
 		return fmt.Errorf("append: %w", readErr)
 	}
 
-	head, err := l.store.Head(ctx)
+	// This proposal can be there already, without a head, if the first append of the
+	// ledger was interrupted.
+	head, err := l.storeHead(ctx, p.ID)
 	if err != nil {
 		return fmt.Errorf("append: %w", err)
 	}
@@ -528,7 +531,7 @@ func (l *Ledger) brokenHeadDetail(head string, suggestVerify bool) string {
 	var where, remedy string
 	if l.dir != "" {
 		where = fmt.Sprintf("the ledger head (.ubx/ledger.lock) references proposal %s", short)
-		remedy = "the ledger directory may have been deleted or moved -- if this is intentional (starting fresh), remove .ubx/ledger.lock (or run `ubx init --reset-ledger`); if not, restore the ledger files"
+		remedy = "the ledger directory may have been deleted or moved -- if this is intentional (starting fresh), run `ubx init --reset-ledger`; if not, restore the ledger files"
 	} else {
 		where = fmt.Sprintf("the ledger's head object references proposal %s", short)
 		remedy = "the store's proposal objects may have been partially wiped or restored from an incomplete backup -- if this is intentional (starting fresh), reset the store's head; if not, restore the missing proposal objects"

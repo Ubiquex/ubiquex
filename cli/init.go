@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -94,7 +95,7 @@ Settings that a stack has already are changed with an agent, through the plan to
 	cmd.Flags().StringArrayVar(&set, "set", nil, "a setting of a provider, as <setting>=<value>, such as region=eu-central-1 (repeatable). "+
 		"If more than one provider can have it, as <provider>.<setting>=<value>, such as aws.region=eu-central-1")
 	cmd.Flags().StringVar(&out, "out", "", "without a terminal, write the proposal here too (required then for a ledger in a remote store, which has no directory for plans)")
-	cmd.Flags().BoolVar(&resetLedger, "reset-ledger", false, "do nothing but the documented reset of a broken ledger in a directory: clears its ledger head and stale plan drafts, preserves the salt. Refuses without --force if the ledger still looks healthy")
+	cmd.Flags().BoolVar(&resetLedger, "reset-ledger", false, "do nothing but the documented reset of a broken ledger in a directory: clears its ledger head and stale plan drafts, moves its entries out of the way, preserves the salt. Refuses without --force if the ledger still looks healthy")
 	cmd.Flags().BoolVar(&force, "force", false, "with --reset-ledger, reset even a ledger that looks healthy")
 	return cmd
 }
@@ -142,9 +143,6 @@ func proposeFirstSettings(cmd *cobra.Command, at ledgerPlace, name string, sourc
 	}
 	if has != nil {
 		return fmt.Errorf("the ledger at %s has the settings of stack %q already. To change them, start `ubx mcp --serve %s` and have an agent plan it", at, has.Stack, at.arg())
-	}
-	if err := checkNewRoot(at); err != nil {
-		return err
 	}
 	inTerminal := isTerminal(cmd.InOrStdin())
 	if !inTerminal && at.remote() && outFile == "" {
@@ -265,12 +263,9 @@ func settingsFromFlags(sources, set []string) (map[string]any, []saidSetting, er
 //     ledger/proposals files remain on disk meaningful, and losing it
 //     gains nothing a reset needs (core/salt.go's own "never part of any
 //     hashed content" already means it's harmless to keep).
-//   - ledger/proposals, ledger/applies: real accepted history. Not
-//     deleted -- only orphaned (unreachable once the head is genesis) --
-//     since deleting genuine ledger content is a materially bigger, more
-//     dangerous decision than this ticket's own "start fresh" need, and
-//     the motivating scenario already has these gone by the time anyone
-//     would reach for this flag.
+//   - ledger/: real accepted history. Not deleted, but moved beside
+//     itself whole: left where it is, without a head, it would be a ledger
+//     that has lost its head, and refused everywhere.
 func runResetLedger(cmd *cobra.Command, dir string, force bool) error {
 	out := cmd.OutOrStdout()
 	ledger := core.Open(dir)
@@ -279,7 +274,11 @@ func runResetLedger(cmd *cobra.Command, dir string, force bool) error {
 	}
 
 	head, headErr := ledger.Head()
-	healthy := false
+	// One that only lost its head has its history still.
+	healthy := errors.Is(headErr, core.ErrNoLedgerHead)
+	if healthy && !force {
+		return &ExitCodeError{Code: 2, Err: fmt.Errorf("init --reset-ledger: %w. Or start over with --force, which moves the entries out of the way", headErr)}
+	}
 	if headErr == nil && head != "" {
 		if _, rerr := ledger.Read(head); rerr == nil {
 			healthy = true
@@ -287,11 +286,21 @@ func runResetLedger(cmd *cobra.Command, dir string, force bool) error {
 	}
 	if healthy && !force {
 		return &ExitCodeError{Code: 2, Err: fmt.Errorf(
-			"init --reset-ledger: the ledger head resolves to a real, readable proposal -- this looks like a healthy ledger, not a broken one; resetting it would orphan its real history (the proposal files themselves aren't deleted, but nothing will chain to them from a fresh head again). Re-run with --force if you really mean to start over, or run `ubx verify` first to confirm whether the chain is actually broken")}
+			"init --reset-ledger: the ledger head resolves to a real, readable proposal -- this looks like a healthy ledger, not a broken one; resetting it would orphan its real history (the proposal files are moved out of the way, not deleted, but nothing will chain to them from a fresh head again). Re-run with --force if you really mean to start over, or run `ubx verify` first to confirm whether the chain is actually broken")}
 	}
 
 	headPath := filepath.Join(dir, ".ubx", "ledger.lock")
 	hadHead := headErr != nil || head != ""
+
+	// The entries without the head would be a ledger that lost it, which everything
+	// refuses (core.ErrNoLedgerHead). So they go beside it, all of them.
+	keptAt := ""
+	if ledger.Exists() {
+		keptAt = filepath.Join(dir, "ledger-before-"+time.Now().UTC().Format("20060102T150405.000Z"))
+		if err := os.Rename(filepath.Join(dir, "ledger"), keptAt); err != nil {
+			return &ExitCodeError{Code: 2, Err: fmt.Errorf("init --reset-ledger: %w", err)}
+		}
+	}
 	if err := os.Remove(headPath); err != nil && !os.IsNotExist(err) {
 		return &ExitCodeError{Code: 2, Err: fmt.Errorf("init --reset-ledger: %w", err)}
 	}
@@ -307,7 +316,10 @@ func runResetLedger(cmd *cobra.Command, dir string, force bool) error {
 		return &ExitCodeError{Code: 2, Err: fmt.Errorf("init --reset-ledger: %w", err)}
 	}
 
-	if !hadHead && nPlans == 0 {
+	if keptAt != "" {
+		_, _ = fmt.Fprintf(out, "what the ledger had is in %s now\n", keptAt)
+	}
+	if !hadHead && nPlans == 0 && keptAt == "" {
 		fmt.Fprintf(out, "no ledger head or plan drafts found at %s -- nothing to reset (salt, if any, left untouched)\n", dir)
 		return nil
 	}

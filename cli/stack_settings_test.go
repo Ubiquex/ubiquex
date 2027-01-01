@@ -17,6 +17,8 @@ import (
 	"strings"
 	"testing"
 
+	"gocloud.dev/blob"
+
 	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/ledgerstore"
 )
@@ -31,6 +33,7 @@ type recordedStack struct {
 	ledger func() *core.Ledger
 	at     string            // what --ledger takes for it: root, or an address
 	kept   map[string]string // the files of the plans, by hash, if at is an address
+	bucket *blob.Bucket      // and what is there
 
 	startedLog, configuredLog string
 
@@ -215,7 +218,7 @@ func readAndRemove(t *testing.T, path string) string {
 func (s *recordedStack) inARemoteStore(t *testing.T) {
 	t.Helper()
 	address, bucket := remoteStoreFixture(t)
-	s.at, s.kept = address, map[string]string{}
+	s.at, s.kept, s.bucket = address, map[string]string{}, bucket
 	s.ledger = func() *core.Ledger { return core.OpenStoreAt(ledgerstore.New(bucket), address) }
 }
 

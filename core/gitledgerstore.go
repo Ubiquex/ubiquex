@@ -84,6 +84,23 @@ func (g *gitLedgerStore) WriteProposalIfAbsent(ctx context.Context, id string, d
 	return replaceFile(path, data)
 }
 
+func (g *gitLedgerStore) ListProposals(ctx context.Context) ([]string, error) {
+	entries, err := os.ReadDir(g.proposalsDir())
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, e := range entries {
+		if id, ok := strings.CutSuffix(e.Name(), ".prop.json"); ok {
+			ids = append(ids, id)
+		}
+	}
+	return ids, nil
+}
+
 func (g *gitLedgerStore) ReadRendered(ctx context.Context, hash string) ([]byte, error) {
 	b, err := os.ReadFile(g.renderedPath(hash))
 	if errors.Is(err, os.ErrNotExist) {

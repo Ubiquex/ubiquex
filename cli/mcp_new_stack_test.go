@@ -421,7 +421,7 @@ func TestNewStack_WaysToStart(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(noHead, "ledger", "proposals"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(noHead, "ledger", "proposals", strings.Repeat("a", 64)+".json"), "{}")
+	writeFile(t, filepath.Join(noHead, "ledger", "proposals", strings.Repeat("a", 64)+".prop.json"), "{")
 	if err := os.Mkdir(withEquals, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -452,7 +452,7 @@ func TestNewStack_WaysToStart(t *testing.T) {
 		"one directory twice, once with a name": {serve: []string{"web=" + one, one}, refused: []string{"have one ledger"}},
 		"a directory that is not there":         {serve: []string{filepath.Join(one, "no")}, refused: []string{"does not exist", "make the directory first"}},
 		"a file":                                {serve: []string{isFile}, refused: []string{"is not a directory"}},
-		"a ledger without its head":             {serve: []string{noHead}, refused: []string{"no .ubx/ledger.lock"}},
+		"a ledger without its head":             {serve: []string{noHead}, refused: []string{"there is no .ubx/ledger.lock", "nothing here says which hash"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			served, page, err := startServing(c.serve, "127.0.0.1:0", &bytes.Buffer{})
