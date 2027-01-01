@@ -40,18 +40,17 @@ const RendererVersion = "ubx-render proposal/v1"
 //     JSON, so object keys arrive sorted and delta elements arrive in
 //     canonical (stack, type, name) order. No map iteration order, clock or
 //     environment reaches the output.
-//   - It renders every value the proposal holds. Nothing is summarised,
-//     truncated or redacted. Secrets are references by construction
-//     (ubiquex-knowledge/docs/engine/schema.md, value encoding), so a $secret marker renders as the
-//     reference it is. A render showing less than the ledger stores would
-//     have a human approving a summary while the record holds the real
-//     thing. A plan that keeps or undoes somebody's change is the one
-//     exception (UBI-352): of a sensitive value in it the page says that it
-//     changed, and leaves out the fingerprint, which tells nobody anything. Fields this renderer has no layout for still render, in the
-//     last section, so a field added to the proposal later can never be
-//     silently missing from what an approver saw. The one value not
-//     shown as it is stored is the cost of a change nothing priced: that
-//     is stored as 0, and reads "not worked out".
+//   - It renders every value the proposal holds. Nothing is summarised or
+//     truncated, because a human would approve a summary while the record holds
+//     the real thing. What stands for a value is in words (words.go), so a secret,
+//     which is a reference by construction (ubiquex-knowledge/docs/engine/schema.md,
+//     value encoding), is its name. Two values are not shown as they are stored.
+//     Of a sensitive one that the ledger has only a fingerprint of, the page says
+//     that, and leaves out the fingerprint, which tells nobody anything
+//     (UBI-352, UBI-431). The cost of a change nothing priced is stored as 0, and
+//     reads "not worked out". Fields this renderer has no layout for still
+//     render, in the last section, so a field added to the proposal later can
+//     never be silently missing from what an approver saw.
 //   - The change itself comes first and reads on its own. The author's
 //     account (intent) comes after it, labelled as the author's and
 //     unchecked, because the author writes it and can write anything there.
@@ -224,6 +223,13 @@ func renderProposalOnce(p *Proposal, hash string) ([]byte, error) {
 		}
 	}
 
+	for _, in := range inputsOf(doc, inputKindReference) {
+		// Where a $join was put together from is JSON in a text.
+		from, _ := in["status"].(string)
+		if line, ok := renderJoin(sourceMarker(from), ""); ok {
+			in["status"] = inWords(line)
+		}
+	}
 	var explained []string
 	if len(gone) > 0 && len(gone) == len(destroys) {
 		explained = takeGoneCounts(doc)
@@ -462,7 +468,7 @@ func flattenFrom(prefix, path string, v interface{}, from map[string]string) []s
 		}
 	default:
 		out = append(out, prefix+" = "+renderValue(t)+it)
-		for _, s := range append(joinsIn(t), in...) {
+		for _, s := range in {
 			out = append(out, "    "+s)
 		}
 		return out
@@ -580,7 +586,6 @@ func renderModify(r *renderBuf, el interface{}, on map[string][]string, from map
 				it, in = cameFrom(references, k)
 			}
 			r.line("      after   " + renderSide(after, k) + it)
-			in = append(joinsIn(after[k]), in...)
 			for _, s := range in {
 				r.line("              " + s)
 			}
@@ -778,7 +783,7 @@ func flattenObject(obj map[string]interface{}) []string {
 // flatten renders v as one "path = value" line per leaf. Objects descend by
 // key, arrays by index. A marker object ($secret, $computed and the other
 // single-key "$" envelopes from ubiquex-knowledge/docs/engine/schema.md's value encoding) is a leaf:
-// it renders whole, as the reference it is, rather than as its parts.
+// it renders whole, in words, rather than as its parts.
 // Empty objects and arrays render as {} and [], so their presence is not
 // lost.
 func flatten(prefix string, v interface{}) []string {
@@ -802,11 +807,7 @@ func flatten(prefix string, v interface{}) []string {
 		}
 		return out
 	default:
-		out := []string{prefix + " = " + renderValue(t)}
-		for _, s := range joinsIn(t) {
-			out = append(out, "    "+s)
-		}
-		return out
+		return []string{prefix + " = " + renderValue(t)}
 	}
 }
 
@@ -874,20 +875,9 @@ func renderHeaderValue(v interface{}) string {
 }
 
 // renderValue renders a value as canonical JSON with non-printable runes
-// escaped. Strings are always quoted, so "59" and 59 never look alike.
-func renderValue(v interface{}) string {
-	if line, ok := RenderJoin(v); ok {
-		return line
-	}
-	b, err := CanonicalJSON(v)
-	if err != nil {
-		// Unreachable for content that already hashed, since Hash runs the
-		// same canonicalisation first. Rendered rather than dropped all the
-		// same, so a failure here can never make a value disappear.
-		return "(unrenderable: " + escapeNonPrintable(err.Error()) + ")"
-	}
-	return escapeNonPrintable(string(b))
-}
+// escaped, and a marker in words. Strings are always quoted, so "59" and 59 never
+// look alike.
+func renderValue(v interface{}) string { return ValueText(v) }
 
 func quoteForDisplay(s string) string {
 	b, _ := json.Marshal(s) // a string always marshals

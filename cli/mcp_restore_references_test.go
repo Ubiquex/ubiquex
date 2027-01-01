@@ -58,7 +58,7 @@ func TestPlanRestore_ReferencesInOneChange(t *testing.T) {
 	seen := 0
 	did(t, &seen)
 	p := h.restored(t, created)
-	saysAll(t, "the page", p.Render, []string{`config.note = {"$computed":{"from":"payments.fake_vault.a.id"}}`, `depends_on[0] = "payments.fake_vault.a"`})
+	saysAll(t, "the page", p.Render, []string{"config.note = <payments.fake_vault.a.id, known after that is applied>\n", `depends_on[0] = "payments.fake_vault.a"`})
 	if strings.Contains(p.Render, was) {
 		t.Errorf("the page has the old id:\n%s", p.Render)
 	}
@@ -167,7 +167,7 @@ func TestPlanRestore_StillThere(t *testing.T) {
 			seen := 0
 			did(t, &seen)
 			p := h.restored(t, created)
-			if radius(p) != [3]int64{1, 1, 0} || !strings.Contains(p.Render, `after   {"$computed":{"from":"payments.fake_vault.a.id"}}`) {
+			if radius(p) != [3]int64{1, 1, 0} || !strings.Contains(p.Render, "after   <payments.fake_vault.a.id, known after that is applied>\n") {
 				t.Errorf("%s", p.Render)
 			}
 			if got := inAPIAs(t, "b")["note"]; got != idOf(t, "a") {

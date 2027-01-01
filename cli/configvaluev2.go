@@ -10,22 +10,19 @@ import (
 
 // formatConfigValueV2 renders raw (one config attribute's value from a
 // resolved Delta.Creates node) for ubiquex-knowledge/records/retired/cli-output-spec.md §v2's own
-// receipt format (UBI-63): a resolved $computed marker renders as the
-// friendly `$ref:<stack>.<type>.<name>.<attr>` notation the founder's
-// markup specifies (never the raw {"$computed":{"from":"..."}}
-// envelope), a JSON-encoded string value (an IAM/trust policy document)
+// receipt format (UBI-63): a resolved $computed marker, and every other one,
+// renders in the words of the approval page (core.MarkerText), never as the
+// raw {"$computed":{"from":"..."}} envelope, a JSON-encoded string value (an
+// IAM/trust policy document)
 // renders as a formatted, multi-line JSON block instead of an escaped
 // single-line string, and everything else renders as ordinary indented
 // JSON -- recursing into a JSON-embedded string exactly like core/
 // resolver's own JSON-embedded-refs mechanism (ubiquex-knowledge/docs/engine/schema.md's UBI-63
-// amendment) walks one, so a $ref/$computed buried inside a policy
+// amendment) walks one, so a $computed buried inside a policy
 // document's own string content gets the identical friendly rendering.
 func formatConfigValueV2(indent string, raw json.RawMessage) string {
 	if raw == nil {
 		return "(absent)"
-	}
-	if core.IsRedactedValue(raw) {
-		return "(redacted)"
 	}
 	v, err := core.DecodeEmbedded(string(raw))
 	if err != nil {
@@ -34,38 +31,12 @@ func formatConfigValueV2(indent string, raw json.RawMessage) string {
 	return formatValueV2(indent, v)
 }
 
-// computedFromV2 reports the `from` address a resolved $computed marker
-// ({"$computed": {"from": "<address>.<path>"}}, ubiquex-knowledge/docs/engine/resolver.md) names,
-// if v is exactly that shape.
-func computedFromV2(v interface{}) (string, bool) {
-	m, ok := v.(map[string]interface{})
-	if !ok || len(m) != 1 {
-		return "", false
-	}
-	inner, ok := m["$computed"]
-	if !ok {
-		return "", false
-	}
-	innerMap, ok := inner.(map[string]interface{})
-	if !ok {
-		return "", false
-	}
-	from, ok := innerMap["from"].(string)
-	return from, ok
-}
-
 // formatValueV2 is formatConfigValueV2's own recursive core -- indent is
 // the CURRENT node's own indentation (a nested object/array's closing
 // brace lines up with it; child entries get one level deeper).
 func formatValueV2(indent string, v interface{}) string {
-	if from, ok := computedFromV2(v); ok {
-		return "$ref:" + from
-	}
-	if name, ok := core.SecretName(v); ok {
-		return "$secret:" + name
-	}
-	if line, ok := core.RenderJoin(v); ok {
-		return line
+	if words, ok := core.MarkerText(v); ok {
+		return words
 	}
 	switch t := v.(type) {
 	case string:

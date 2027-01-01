@@ -411,7 +411,7 @@ func TestPlanRestore_SecretsAreSetByTheirNames(t *testing.T) {
 				t.Setenv(pwVar, rotated)
 				p := h.restored(t, created)
 				t.Setenv(pwVar, pwValue)
-				saysAll(t, what, p.Render, []string{`{"$secret":{"name":"db_password"}}`, `It sets something from "db_password"`, "The value sent is the one that the name has now, which may not be the one that the resource had then."})
+				saysAll(t, what, p.Render, []string{"<the secret db_password>", `It sets something from "db_password"`, "The value sent is the one that the name has now, which may not be the one that the resource had then."})
 				want, _ := json.Marshal(pwValue)
 				now, _ := json.Marshal(rotated)
 				if got := asHeld(t, inAPI(t)); got != strings.ReplaceAll(then, string(want), string(now)) || got == then {
@@ -589,7 +589,7 @@ func TestPlanRestore_NotReturned(t *testing.T) {
 		created := appliedWith(t, h, change("add b", vault("create", obj{"note": "one", "password": ref("db_password")})), map[string]core.SecretUse{"password": sentFrom("db_password")}, gives("one"))
 		appliedWith(t, h, change("another", vault("modify", obj{"note": "one", "password": ref("other")})), map[string]core.SecretUse{"password": sentFrom("other")}, gives("one"))
 		p := h.planRestore(t, created)
-		saysAll(t, "the page", p.Render, []string{`after   {"$secret":{"name":"db_password"}}`, `"other"`})
+		saysAll(t, "the page", p.Render, []string{"after   <the secret db_password>", "set from <the secret other>"})
 	})
 	t.Run("none then", func(t *testing.T) {
 		h := vaultStack(t)

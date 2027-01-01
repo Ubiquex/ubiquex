@@ -122,7 +122,7 @@ func (s *settingsPage) render(r *renderBuf) {
 			r.line("There are none.")
 		}
 		for _, d := range s.diffs {
-			r.line(d.Setting + " = " + renderSetting(d.After))
+			r.line(d.Setting + " = " + renderSettingOf(d.Setting, d.After))
 		}
 	} else {
 		for _, d := range s.diffs {
@@ -132,15 +132,15 @@ func (s *settingsPage) render(r *renderBuf) {
 			}
 			r.blank()
 			r.line(d.Setting)
-			r.line("  before  " + renderSetting(d.Before))
-			r.line("  after   " + renderSetting(d.After))
+			r.line("  before  " + renderSettingOf(d.Setting, d.Before))
+			r.line("  after   " + renderSettingOf(d.Setting, d.After))
 		}
 	}
 	if len(stay) > 0 {
 		r.blank()
 		r.line("These stay as they are:")
 		for _, d := range stay {
-			r.line("    " + d.Setting + " = " + renderSetting(d.After))
+			r.line("    " + d.Setting + " = " + renderSettingOf(d.Setting, d.After))
 		}
 	}
 	for _, d := range s.diffs {
@@ -330,7 +330,20 @@ func renderSetting(raw []byte) string {
 	if raw == nil {
 		return "(not set)"
 	}
-	return escapeNonPrintable(string(raw))
+	return RawText(raw)
+}
+
+// renderSettingOf is the value of a setting. A list of names that only ubx uses is the
+// names.
+func renderSettingOf(setting string, raw []byte) string {
+	var names []string
+	if (setting == "secrets" || setting == "known_dependents") && json.Unmarshal(raw, &names) == nil && len(names) > 0 {
+		for i, name := range names {
+			names[i] = quoteForDisplay(name)
+		}
+		return strings.Join(names, ", ")
+	}
+	return renderSetting(raw)
 }
 
 // SettingsText is what the approval page says about c, for a command that

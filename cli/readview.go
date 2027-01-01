@@ -34,12 +34,8 @@ func deltaCounts(st *styler, creates, modifies, destroys int64) string {
 // number does not gain any: the quoting is what tells a reader which is
 // which.
 func flattenAttrs(prefix string, v any, out map[string]string) {
-	if name, ok := core.SecretName(v); ok {
-		out[prefix] = "$secret:" + name
-		return
-	}
-	if line, ok := core.RenderJoin(v); ok {
-		out[prefix] = line
+	if words, ok := core.MarkerText(v); ok {
+		out[prefix] = words
 		return
 	}
 	switch t := v.(type) {
@@ -60,7 +56,7 @@ func flattenAttrs(prefix string, v any, out map[string]string) {
 			flattenAttrs(fmt.Sprintf("%s[%d]", prefix, i), sub, out)
 		}
 	default:
-		out[prefix] = compactJSON(v)
+		out[prefix] = core.ValueText(v)
 	}
 }
 
@@ -81,18 +77,6 @@ func writeAttrs(w io.Writer, st *styler, indent string, attrs map[string]string)
 	for _, k := range sortedFlatKeys(attrs) {
 		fmt.Fprintf(w, "%s%s\n", indent, st.Attr(k, attrs[k]))
 	}
-}
-
-// compactJSON renders one leaf value the way a reader expects to see it:
-// a string keeps its quotes, everything else does not. Marshaling rather
-// than fmt.Sprint, so a string containing a quote or a newline comes out
-// escaped instead of breaking the line it is on.
-func compactJSON(v any) string {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return fmt.Sprint(v)
-	}
-	return string(b)
 }
 
 // flattenRaw is flattenAttrs over raw JSON, the shape most callers
@@ -135,14 +119,9 @@ func sortedRawKeys(m map[string]json.RawMessage) []string {
 // read. formatConfigValueV2 already knew how to decode and pretty-print
 // it, so strings defer to it.
 //
-// A resolved $computed marker is a third case formatConfigValueV2 owns,
-// rendering the friendly $ref:<address> notation.
+// A marker is a third case formatConfigValueV2 owns, rendering it in words.
 func renderConfigAttr(w io.Writer, st *styler, indent, key string, raw []byte) {
 	val := formatConfigValueV2(indent, raw)
-	if strings.HasPrefix(strings.TrimSpace(val), "$ref:") {
-		fmt.Fprintf(w, "%s%s\n", indent, st.Attr(key, strings.TrimSpace(val)))
-		return
-	}
 	var probe any
 	if err := decimal.Unmarshal(raw, &probe); err == nil {
 		switch probe.(type) {

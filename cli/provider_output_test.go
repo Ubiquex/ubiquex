@@ -451,8 +451,8 @@ func TestProviderOutput_OfAScan(t *testing.T) {
 	}
 	for what, text := range drift {
 		noValue(what, text)
-		if what != "ubx render" && what != "ubx scan --propose" && what != "ubx scan --all --tfstate" && !strings.Contains(text, "redacted") {
-			t.Errorf("%s shows no fingerprint:\n%s", what, text)
+		if what != "ubx render" && what != "ubx scan --propose" && what != "ubx scan --all --tfstate" && !strings.Contains(text, "redacted") && !strings.Contains(text, "<sensitive, not shown>") {
+			t.Errorf("%s does not say that there is a value:\n%s", what, text)
 		}
 	}
 	var p planJSON

@@ -414,7 +414,7 @@ func TestReconcile_Sensitive(t *testing.T) {
 		if got := lineWith(t, p.Render, "password:"); got != "password: changed. It is sensitive, so no value is shown" {
 			t.Errorf("%s", got)
 		}
-		saysAll(t, "the page", p.Render, []string{"A later change to this resource may have to set it from a declared secret", `was set from {"$secret":{"name":"db_password"}}`})
+		saysAll(t, "the page", p.Render, []string{"A later change to this resource may have to set it from a declared secret", "was set from <the secret db_password>"})
 		saysAll(t, "next", p.Next, []string{"a sensitive value changed too", "no secret for it"})
 		if strings.Contains(p.Render, core.RedactedMarkerKey) {
 			t.Errorf("the page shows a fingerprint:\n%s", p.Render)
@@ -437,7 +437,7 @@ func TestReconcile_Sensitive(t *testing.T) {
 	t.Run("undo", func(t *testing.T) {
 		h := setUp(t)
 		p := h.reconcile(t, "undo")
-		if got := lineWith(t, p.Render, "password:"); got != `password: changed. It is sensitive, and is set again from {"$secret":{"name":"db_password"}}` {
+		if got := lineWith(t, p.Render, "password:"); got != `password: changed. It is sensitive, and is set again from <the secret db_password>` {
 			t.Errorf("%s", got)
 		}
 		saysAll(t, "the page", p.Render, []string{"the value"})

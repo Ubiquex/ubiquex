@@ -57,8 +57,7 @@ func renderCreates(out io.Writer, st *styler, creates []json.RawMessage, indent 
 		// object-valued attribute, so three tags cost six lines and the
 		// reader tracked indentation to know which key they were under.
 		//
-		// A resolved $computed marker still renders as the friendly
-		// $ref:<address> notation, which formatConfigValueV2 owns and
+		// A marker renders in words, which formatConfigValueV2 owns and
 		// this defers to for any value it recognises.
 		for _, k := range sortedRawKeys(node.Config) {
 			renderConfigAttr(out, st, attrIndent, k, node.Config[k])
@@ -78,7 +77,7 @@ func renderCreates(out io.Writer, st *styler, creates []json.RawMessage, indent 
 // <address>: <path>: <before> -> <after>" line per changed attribute,
 // with no header/body structure at all -- the one asymmetry left once
 // create/destroy both got their own header+body shape (UBI-27/30/78). A
-// $redacted value (UBI-23) renders "(redacted)" via rawOrAbsent, the same
+// $redacted value (UBI-23) renders "<sensitive, not shown>" via rawOrAbsent, the same
 // rule revert-plan's own printPlan uses -- so a proposal involving a
 // sensitive attribute change is visibly a change without ever surfacing
 // the salted hash next to a human-readable attribute name. One empty line

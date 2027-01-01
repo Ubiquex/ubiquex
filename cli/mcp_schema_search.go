@@ -41,7 +41,7 @@ func searchSchemas(stack, search string, loaded []stackSchema) (schemaSearchJSON
 	if len(words) == 0 {
 		return out, fmt.Errorf("search has no word in it: %q", search)
 	}
-	s := typeSearch{words: words, seen: map[*provider.Attribute]attrsFound{}}
+	s := typeSearch{words: words, plain: strings.Join(plainWords(search), ""), seen: map[*provider.Attribute]attrsFound{}}
 	out.ResourceTypes, out.ResourceTypesFound = s.best(loaded)
 	switch {
 	case out.ResourceTypesFound == 0:
@@ -56,11 +56,15 @@ func searchSchemas(stack, search string, loaded []stackSchema) (schemaSearchJSON
 
 // searchWords are the words of s, in small letters and without a plural s.
 func searchWords(s string) []string {
-	var out []string
-	for _, w := range strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
-		out = append(out, singular(w))
+	out := plainWords(s)
+	for i, w := range out {
+		out[i] = singular(w)
 	}
 	return out
+}
+
+func plainWords(s string) []string {
+	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 }
 
 func singular(w string) string {
@@ -70,8 +74,32 @@ func singular(w string) string {
 	return w
 }
 
+// calledAs is what comes before the other names of a type in its description, as
+// ubx's own providers write it: "Also called GKE cluster, GKE or K8s cluster."
+const calledAs = "Also called "
+
+// otherNames are the names after calledAs in says, each as searchWords has it.
+func otherNames(says string) [][]string {
+	_, names, ok := strings.Cut(says, calledAs)
+	if !ok {
+		return nil
+	}
+	names, _, _ = strings.Cut(strings.TrimSuffix(names, "."), ". ")
+	if i := strings.LastIndex(names, " or "); i >= 0 {
+		names = names[:i] + ", " + names[i+len(" or "):]
+	}
+	var out [][]string
+	for _, n := range strings.Split(names, ", ") {
+		if words := searchWords(n); len(words) > 0 {
+			out = append(out, words)
+		}
+	}
+	return out
+}
+
 type typeSearch struct {
 	words []string
+	plain string                             // the search in small letters, with nothing between its words
 	seen  map[*provider.Attribute]attrsFound // the same attributes are in many types
 }
 
@@ -79,6 +107,7 @@ type typeSearch struct {
 type textFound struct {
 	each   []float64
 	phrase bool // all the words, one after the other
+	begins bool // and the text begins with them, after an article
 	says   string
 }
 
@@ -95,6 +124,7 @@ func (s *typeSearch) text(text string) textFound {
 		all := searchWords(text)
 		for i := 0; i+len(s.words) <= len(all) && !out.phrase; i++ {
 			out.phrase = slices.Equal(all[i:i+len(s.words)], s.words)
+			out.begins = out.phrase && (i == 0 || i == 1 && slices.Contains([]string{"a", "an", "the"}, all[0]))
 		}
 	}
 	return out
@@ -169,6 +199,37 @@ func (s *typeSearch) attrs(attrs []provider.Attribute, deeper int) attrsFound {
 	return out
 }
 
+// isNamed reports whether the search is a name of the type and nothing else: the
+// one that its provider gives it, or one that people use. The provider can stand
+// before either. nearly is a search that is one of those when the words of the
+// type's own name are left out of both: "vpc" for the network that is also called
+// VPC network, and "postgres database" for the database that is also called Postgres.
+func (s *typeSearch) isNamed(name, says string) (whole, nearly bool) {
+	parts := strings.Split(name, "_")
+	words := s.words
+	if len(words) > 1 && words[0] == parts[0] {
+		words = words[1:]
+	}
+	own := searchWords(strings.Join(parts[1:], " "))
+	// singular makes "cosmo" of the "cosmos db" that the name has as cosmosdb.
+	if sameWords(own, words) || s.plain == strings.Join(parts[1:], "") {
+		return true, false
+	}
+	others := otherNames(says)
+	if slices.ContainsFunc(others, func(n []string) bool { return sameWords(n, words) }) {
+		return true, false
+	}
+	rest := func(words []string) string {
+		return strings.Join(slices.DeleteFunc(slices.Clone(words), func(w string) bool { return slices.Contains(own, w) }), " ")
+	}
+	left := rest(words)
+	return false, left != "" && slices.ContainsFunc(others, func(n []string) bool { return rest(n) == left })
+}
+
+// sameWords reports whether a and b are the same, wherever the spaces are: somebody
+// writes "load balancer", and the name has loadbalancer.
+func sameWords(a, b []string) bool { return strings.Join(a, "") == strings.Join(b, "") }
+
 // name is how well the name of a type has each word, and how much of the name
 // they are.
 func (s *typeSearch) name(name string) (each []float64, phrase bool, part float64) {
@@ -231,16 +292,41 @@ func (s *typeSearch) best(loaded []stackSchema) ([]schemaFoundJSON, int) {
 			for i := range c.each {
 				c.each[i] = max(c.each[i], 4*whole.each[i], in.each[i])
 			}
-			if whole.phrase {
-				c.factor += 1
-			}
 			// What a type is called in words says more than the same words here and
-			// there in its name.
+			// there in its name, and what it says of itself more than what its
+			// attributes say.
+			if whole.phrase {
+				for i := range c.each {
+					c.each[i] = max(c.each[i], 6)
+				}
+				if c.factor += 2; whole.begins {
+					c.factor++
+				}
+			}
 			if in.phrases > 0 {
 				for i := range c.each {
 					c.each[i] = max(c.each[i], 5)
 				}
 				c.factor += 0.6 * float64(min(in.phrases, 3))
+			}
+			// The last word of a name is what the type is: a disk, and not the
+			// snapshot that is also called disk snapshot.
+			if len(s.words) == 1 && strings.HasSuffix(singular(name), "_"+s.words[0]) {
+				c.factor++
+			}
+			switch is, nearly := s.isNamed(name, schema.Block.Description); {
+			case is:
+				for i := range c.each {
+					c.each[i] = 8
+				}
+				c.factor = 10
+			case nearly:
+				for i := range c.each {
+					c.each[i] = 8
+				}
+				if c.factor = max(c.factor, 2); len(s.words) > 1 {
+					c.factor = max(c.factor, 5)
+				}
 			}
 			if strings.Contains(name, "alpha") || strings.Contains(name, "beta") {
 				c.factor *= 0.9

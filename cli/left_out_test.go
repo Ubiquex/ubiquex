@@ -608,7 +608,7 @@ func TestLeftOut_Secrets(t *testing.T) {
 	if got := jsonOf(t, mod.After["named"]); !strings.Contains(got, `"key":{"$secret":{"name":"db_password"}}`) || strings.Contains(got, "$redacted") {
 		t.Errorf("after: %s", got)
 	}
-	saysAll(t, "the page", p.Render, []string{`named.1.key = {"$redacted"`, core.WhyLeftOutKept + ":\n      named.2.key\n"})
+	saysAll(t, "the page", p.Render, []string{"named.1.key = <sensitive, not shown>\n", core.WhyLeftOutKept + ":\n      named.2.key\n"})
 	c.applied(t, p)
 	sent := c.sent(t)
 	if at(t, sent, "named.2.key") != jsonOf(t, pwValue) || at(t, sent, "named.1.key") != "null" || at(t, sent, "named.0.key") != "null" {
@@ -625,7 +625,7 @@ func TestLeftOut_Secrets(t *testing.T) {
 	// What was set in the resource stays there too, and is taken out by its name.
 	config["named"] = []any{obj{"name": "x", "key": nil}}
 	p, _ = c.modify(t, config)
-	saysAll(t, "the page", p.Render, []string{"named.0 = the whole element with name \"new\"", "named.2.key = {"})
+	saysAll(t, "the page", p.Render, []string{"named.0 = the whole element with name \"new\"", "named.2.key = <sensitive, not shown>"})
 }
 
 // TestLeftOut_Undo: undo puts back what a person changed in an object, takes out

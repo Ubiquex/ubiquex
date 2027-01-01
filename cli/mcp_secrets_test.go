@@ -430,7 +430,7 @@ func TestSecrets_LaterChanges(t *testing.T) {
 	p = h.plan(t, change("the other password", renamed))
 	_, page := getPage(t, p.ApprovalURL)
 	saysAll(t, "the page", html.UnescapeString(page), []string{
-		`set from {"$secret":{"name":"db_password"}}`, `after   {"$secret":{"name":"other"}}`, `It sets something from "other"`,
+		"set from <the secret db_password>", "after   <the secret other>", `It sets something from "other"`,
 		"You approve the names, not the values", "whoever controls that environment decides what is sent"})
 	modified := apply(change("the other password", renamed))
 	if c := h.why(t, map[string]any{"subject": modified}).Records[0].Changes[0].Attributes; !slices.ContainsFunc(c, func(a whyServedAttrChange) bool {
@@ -535,7 +535,7 @@ func TestCLI_SecretsBeforeApproval(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "intent.json")
 	writeFile(t, file, string(raw))
 	planned, err := runUbx(t, nil, "plan", file, "--ledger", h.root)
-	if err != nil || !strings.Contains(planned, "$secret:other") {
+	if err != nil || !strings.Contains(planned, "password: <the secret other>") {
 		t.Fatalf("ubx plan: %v\n%s", err, planned)
 	}
 	head := ledgerHead(t, h.root)

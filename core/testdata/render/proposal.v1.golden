@@ -55,10 +55,10 @@ The value sent is the one that the name has now, which may not be the one that t
     config.instance_class = "db.r6g.large"
     config.kms_key_id = "k-1"  (from payments.aws_kms_key.main.key_id)
     config.parameter_overrides = {}
-    config.password = {"$secret":{"name":"db_password"}}
+    config.password = <the secret db_password>
     config.policy = "{\"Resource\":\"b-1\"}"
         Resource in it is from payments.aws_s3_bucket.payments-logs.tags["a.b"]
-    config.replicate_source_db = {"$computed":{"from":"payments.aws_db_instance.payments-db.identifier"}}
+    config.replicate_source_db = <payments.aws_db_instance.payments-db.identifier, known after that is applied>
     config.tags.Environment = "prod"
     config.tags.Owner = "payments-team"
     config.zones[0] = "a"
@@ -215,11 +215,11 @@ This changes no infrastructure. It records what is there now for 1 resource(s) t
     What is there now wins: the ledger records it. The resource is not touched, and nothing has to be applied.
     labels["a.b"]: recorded "was", live "c"
     password: changed. It is sensitive, so no value is shown
-              was set from {"$secret":{"name":"db_password"}}
+              was set from <the secret db_password>
     size: recorded 1, live (not set)
     tags.env: recorded "prod", live "test"
     tags.owner: recorded (not set), live "me"
-    users: recorded [{"name":"a","password":"(sensitive)"}], live [{"name":"b","password":"(sensitive)"}]. Something sensitive in it changed too
+    users: recorded [{"name":"a","password":<sensitive, not shown>}], live [{"name":"b","password":<sensitive, not shown>}]. Something sensitive in it changed too
     The ledger keeps only a fingerprint of a sensitive value that is there now, and knows no secret for it. A later change to this resource may have to set it from a declared secret.
     The provider returned no value for these sensitive attributes, so nobody knows whether they were changed too. This leaves them as the ledger has them:
       master_key
@@ -277,7 +277,7 @@ The value sent is the one that the name has now, which may not be the one that t
 
 ~ undo payments.aws_db_instance.db
     What the ledger recorded wins: applying this puts it back, and overwrites what somebody changed outside ubx.
-    password: changed. It is sensitive, and is set again from {"$secret":{"name":"db_password"}}
+    password: changed. It is sensitive, and is set again from <the secret db_password>
     size: recorded 1, live (not set)
     tags.env: recorded "prod", live "test"
     tags.owner: recorded (not set), live "me"
@@ -286,7 +286,7 @@ The value sent is the one that the name has now, which may not be the one that t
     The provider returned no value for these sensitive attributes, so nobody knows whether they were changed too. This leaves them as the ledger has them:
       master_key
     These stay as they are. If the provider does not return one when this is applied, ubx sends its secret again, unchanged, because a provider that writes the whole resource would clear it otherwise. ubx does that only while the secret has the value that was sent before.
-      replica_password  {"$secret":{"name":"replica_password"}}
+      replica_password  <the secret replica_password>
 
 == THE AUTHOR'S ACCOUNT, NOT CHECKED ==
 
@@ -406,21 +406,21 @@ kubernetes 1.4.0
 
 == SETTINGS ==
 
-known_dependents = ["s3://acme-ledgers/web"]
+known_dependents = "s3://acme-ledgers/web"
 providers.kubernetes.kind = "ubx"
 providers.kubernetes.name = "kubernetes"
 providers.kubernetes.source = "ubiquex/kubernetes"
 providers.kubernetes.version = "1.4.0"
 providers["hashicorp/aws"].config.assume_role = [{"role_arn":"arn:aws:iam::123456789012:role/ubx"}]
 providers["hashicorp/aws"].config.region = "eu-west-1"
-providers["hashicorp/aws"].config.secret_key = {"$secret":{"name":"aws_secret_key"}}
+providers["hashicorp/aws"].config.secret_key = <the secret aws_secret_key>
 providers["hashicorp/aws"].kind = "terraform"
 providers["hashicorp/aws"].source = "hashicorp/aws"
 providers["hashicorp/aws"].version = "5.60.0"
 providers["hashicorp/random"].kind = "terraform"
 providers["hashicorp/random"].source = "hashicorp/random"
 providers["hashicorp/random"].version = "3.6.2"
-secrets = ["aws_secret_key","db_password"]
+secrets = "aws_secret_key", "db_password"
 
 A secret is only a name here. Its value is not on this page and not in the ledger.
 
@@ -537,15 +537,15 @@ providers["hashicorp/random"].version
   after   (not set)
 
 secrets
-  before  ["aws_secret_key","db_password"]
-  after   ["aws_secret_key"]
+  before  "aws_secret_key", "db_password"
+  after   "aws_secret_key"
 
 These stay as they are:
-    known_dependents = ["s3://acme-ledgers/web"]
+    known_dependents = "s3://acme-ledgers/web"
     providers.kubernetes.kind = "ubx"
     providers.kubernetes.name = "kubernetes"
     providers.kubernetes.source = "ubiquex/kubernetes"
-    providers["hashicorp/aws"].config.secret_key = {"$secret":{"name":"aws_secret_key"}}
+    providers["hashicorp/aws"].config.secret_key = <the secret aws_secret_key>
     providers["hashicorp/aws"].kind = "terraform"
     providers["hashicorp/aws"].source = "hashicorp/aws"
     providers["hashicorp/aws"].version = "5.60.0"
@@ -585,11 +585,11 @@ This changes no infrastructure. It records what is there now for 1 resource(s) t
     What is there now wins: the ledger records it. The resource is not touched, and nothing has to be applied.
     labels["a.b"]: recorded "was", live "c"
     password: changed. It is sensitive, so no value is shown
-              was set from {"$secret":{"name":"db_password"}}
+              was set from <the secret db_password>
     size: recorded 1, live (not set)
     tags.env: recorded "prod", live "test"
     tags.owner: recorded (not set), live "me"
-    users: recorded [{"name":"a","password":"(sensitive)"}], live [{"name":"b","password":"(sensitive)"}]. Something sensitive in it changed too
+    users: recorded [{"name":"a","password":<sensitive, not shown>}], live [{"name":"b","password":<sensitive, not shown>}]. Something sensitive in it changed too
     The ledger keeps only a fingerprint of a sensitive value that is there now, and knows no secret for it. A later change to this resource may have to set it from a declared secret.
     The provider returned no value for these sensitive attributes, so nobody knows whether they were changed too. This leaves them as the ledger has them:
       master_key

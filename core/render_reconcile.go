@@ -181,15 +181,11 @@ func sideWithoutSensitive(v any, there bool) string {
 	return renderValue(withoutSensitive(v))
 }
 
-// withoutSensitive is v with a word in the place of every fingerprint. A
-// string that is itself a document with one in it is replaced whole.
+// withoutSensitive is v with words in the place of every string that is itself a
+// document with a fingerprint in it. Any other fingerprint is words anyway.
 func withoutSensitive(v any) any {
-	const word = "(sensitive)"
 	switch t := v.(type) {
 	case map[string]any:
-		if isRedactedMarker(t) {
-			return word
-		}
 		out := make(map[string]any, len(t))
 		for k, el := range t {
 			out[k] = withoutSensitive(el)
@@ -203,7 +199,7 @@ func withoutSensitive(v any) any {
 		return out
 	case string:
 		if strings.Contains(t, `"`+RedactedMarkerKey+`"`) {
-			return word
+			return inWords(notShown)
 		}
 	}
 	return v
@@ -215,7 +211,7 @@ func fingerprintsIn(v any) []string {
 	switch t := v.(type) {
 	case map[string]any:
 		if isMarkerOf(t, RedactedMarkerKey) {
-			return []string{renderValue(t)}
+			return []string{jsonText(t)}
 		}
 		var all []string
 		for _, k := range sortedKeys(t) {
