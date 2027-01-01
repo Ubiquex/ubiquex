@@ -87,7 +87,10 @@ func newMarkerCheck(l *core.Ledger, providers []DeclaredProvider, intent *Intent
 	for _, di := range intent.DataSources {
 		types[di.Type] = true
 	}
-	here := map[core.Address]bool{}
+	here, reads := map[core.Address]bool{}, map[core.Address]bool{}
+	for _, di := range intent.DataSources {
+		reads[core.Address{Stack: intent.Stack, Type: di.Type, Name: di.Name}] = true
+	}
 	for _, ri := range intent.Resources {
 		here[core.Address{Stack: intent.Stack, Type: ri.Type, Name: ri.Name}] = true
 	}
@@ -98,7 +101,7 @@ func newMarkerCheck(l *core.Ledger, providers []DeclaredProvider, intent *Intent
 		_, found, err := l.FoldState(addr)
 		return err == nil && found
 	}
-	return markerCheck{stack: intent.Stack, has: has, secrets: secrets, knows: func(typeName string) bool {
+	return markerCheck{stack: intent.Stack, has: has, reads: reads, secrets: secrets, knows: func(typeName string) bool {
 		return types[typeName] || slices.ContainsFunc(providers, func(p DeclaredProvider) bool { return p.hasType(typeName) || p.NotLoaded != nil && p.mayHave(typeName) })
 	}}
 }
@@ -233,6 +236,7 @@ type markerCheck struct {
 	secrets []string
 	knows   func(typeName string) bool
 	has     func(addr core.Address) bool // whether the stack has it, or gets it
+	reads   map[core.Address]bool        // the data sources of this change
 
 	addr   core.Address
 	schema SchemaInspector

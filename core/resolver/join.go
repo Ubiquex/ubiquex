@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/ubiquex/ubiquex/core"
@@ -119,11 +120,15 @@ func (c *markerCheck) likeJoin(t map[string]interface{}, p place) bool {
 var (
 	templated = regexp.MustCompile(`\$\{([^{}]*)\}`)
 	inText    = regexp.MustCompile(`\{\s*"\$(?:ref|cross)"\s*:`)
+	// printed is what Go's fmt makes of a *Computed of the SDK: "&{payments.aws_vpc.main.id}",
+	// with "address:" in it for %+v, and as sdk.Computed{address:"..."} for %#v.
+	printed = regexp.MustCompile(`(?:&|sdk\.Computed)\{(?:address:)?([^{}]*)\}`)
 )
 
 // template refuses s if it has a reference in the middle of it that nobody fills in:
-// "${payments.aws_vpc.main.id}", or the JSON of a $ref or a $cross. The first two only
-// count with an attribute of a resource that the stack has, or gets with this change.
+// "${payments.aws_vpc.main.id}", the JSON of a $ref or a $cross, or what a Go program gets
+// that puts a reference into a text with fmt.Sprintf. All but a $cross only count with a
+// resource that the stack has, or gets with this change.
 // Every other text is sent as it is.
 func (c *markerCheck) template(s string, p place) {
 	to := ""
@@ -155,6 +160,18 @@ func (c *markerCheck) template(s string, p place) {
 			}
 		}
 	}
+	for _, m := range printed.FindAllStringSubmatch(s, -1) {
+		at := m[1]
+		if text, err := strconv.Unquote(at); err == nil {
+			at = text
+		}
+		if to == "" && c.isPrinted(at) {
+			c.say(p, ErrMarkerShape, "a reference can't be put into a text with fmt.Sprintf, which writes %q and not its value. Write %s, in Go as map[string]any{\"$join\": []any{\"<text>\", reference, \"<text>\"}}. "+
+				"If the text has to have exactly this in it, write it as a $join of two texts that are each a part of it",
+				p.shows(m[0]), strings.Replace(JoinForm, RefForm, c.refForm(p.shows(at)), 1))
+			return
+		}
+	}
 	if to != "" {
 		c.say(p, ErrMarkerShape, "a reference in the middle of a text stays as it is, because ubx has no templates. Write %s. "+
 			"If the text has to have exactly this in it, write it as a $join of two texts that are each a part of it",
@@ -171,6 +188,14 @@ func (c *markerCheck) isThere(s string) bool {
 	at, _, err := splitRefTarget(full)
 	addr, ok := core.ParseAddress(at)
 	return err == nil && ok && c.has(addr)
+}
+
+// isPrinted reports whether s is the address of a *Computed: of a resource of the stack or
+// of a data source that the program reads, with an attribute or without.
+func (c *markerCheck) isPrinted(s string) bool {
+	parts := strings.SplitN(s, ".", 4)
+	addr, ok := core.ParseAddress(strings.Join(parts[:min(3, len(parts))], "."))
+	return ok && addr.Stack == c.stack && (c.reads[addr] || c.has(addr))
 }
 
 func isContainer(v interface{}) bool {

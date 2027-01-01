@@ -335,3 +335,55 @@ func TestResolve_ShortFormLeavesTheIntent(t *testing.T) {
 		t.Errorf("the config is %s", got)
 	}
 }
+
+// TestResolve_PrintedReference: what Go's fmt makes of a *Computed of the SDK is refused
+// if it names something of the stack. Every other text is sent as it is.
+func TestResolve_PrintedReference(t *testing.T) {
+	schema := secretSchema()
+	schema.types["data_fake_widget"] = true
+	plan := func(text string) (*core.Proposal, error) {
+		intent := intentFile("payments", ri("aws_vpc", "main", OpCreate, `{"cidr":"10.0.0.0/16"}`), ri("aws_db_instance", "db", OpCreate, `{"text":`+quoted(text)+`}`))
+		intent.DataSources = []DataSourceIntent{ds("data_fake_widget", "w", `{"id":"x"}`)}
+		return Resolve(core.Open(t.TempDir()), dataSourceProvider(schema, &fakeDataSourceReader{knownTypes: map[string]bool{"data_fake_widget": true}, state: json.RawMessage(`{"id":"x"}`)}), intent, nil)
+	}
+	for text, form := range map[string]string{
+		"arn:&{payments.aws_vpc.main.id}/*":                         "payments.aws_vpc.main.id",
+		"&{address:payments.aws_vpc.main.id}":                       "payments.aws_vpc.main.id",
+		`&sdk.Computed{address:"payments.aws_vpc.main.id"}`:         "payments.aws_vpc.main.id",
+		`sdk.Computed{address:"payments.aws_vpc.main.id"}`:          "payments.aws_vpc.main.id",
+		`&{"payments.aws_vpc.main.id"}`:                             "payments.aws_vpc.main.id",
+		"[%!s(*sdk.Computed=&{payments.aws_vpc.main.id})]":          "payments.aws_vpc.main.id",
+		"&{other.aws_vpc.main.id} &{payments.aws_vpc.main.id}":      "payments.aws_vpc.main.id",
+		"&{payments.aws_vpc.main}":                                  "payments.aws_vpc.main.<attribute>",
+		"&{payments.data_fake_widget.w.id}":                         "payments.data_fake_widget.w.id",
+		`{"Resource":["\u0026{payments.aws_vpc.main.id}/*"],"n":1}`: "payments.aws_vpc.main.id",
+	} {
+		if _, err := plan(text); !errors.Is(err, ErrMarkerShape) || !strings.Contains(err.Error(), `Write {"$join": ["<text>", {"$ref": {"to": "`+form+`"}}, "<text>"]}`) {
+			t.Errorf("%s: %v", text, err)
+		}
+	}
+	for _, text := range []string{
+		"&{payments.aws_vpc.other.id}", "&{network.aws_vpc.main.id}", "&{}", "&{main}", "a=1&{id}", "&{{payments.aws_vpc.main.id}}", "{payments.aws_vpc.main.id}",
+		"& payments.aws_vpc.main.id", "&{payments.aws_vpc}", "struct{address:payments.aws_vpc.main.id}",
+	} {
+		p, err := plan(text)
+		if err != nil {
+			t.Errorf("%s: %v", text, err)
+			continue
+		}
+		var db struct{ Config map[string]string }
+		if err := json.Unmarshal(p.Delta.Creates[1], &db); err != nil || db.Config["text"] != text {
+			t.Errorf("%s is sent as %s (%v)", text, db.Config["text"], err)
+		}
+	}
+	// In a sensitive attribute, nothing is repeated.
+	if _, err := resolveMarkers(t, `{"master_password":"&{payments.aws_vpc.main.`+typedValue+`}"}`); err == nil || strings.Contains(err.Error(), typedValue) {
+		t.Errorf("sensitive: %v", err)
+	}
+	schema.sensitive["data_fake_widget.token"] = true
+	intent := intentFile("payments", ri("aws_vpc", "main", OpCreate, `{"cidr":"10.0.0.0/16"}`))
+	intent.DataSources = []DataSourceIntent{ds("data_fake_widget", "w", `{"token":"&{payments.aws_vpc.main.`+typedValue+`}"}`)}
+	if _, err := Resolve(core.Open(t.TempDir()), dataSourceProvider(schema, &fakeDataSourceReader{knownTypes: schema.types}), intent, nil); !errors.Is(err, ErrMarkerShape) || strings.Contains(err.Error(), typedValue) {
+		t.Errorf("sensitive, in a lookup: %v", err)
+	}
+}

@@ -198,7 +198,7 @@ func TestPlan_ExamplesOfReferences(t *testing.T) {
 func TestMalformedRefs_Restore(t *testing.T) {
 	h := vaultStack(t)
 	groups, note := obj{"ref": obj{"$ref": "payments.fake_vault.a.id"}, "cross": obj{"$cross": "network.fake_vault.a.id"}}, `{"Resource":{"$ref":"payments.fake_vault.a.id"}}`
-	vaultApplied(t, h, change("add b", vault("create", obj{"note": "one"})))
+	vaultApplied(t, h, change("add a and b", vaultAs("a", "create", nil), vault("create", obj{"note": "one"})))
 	setInAPI(t, "groups", groups)
 	setInAPI(t, "note", note)
 	then := accepted(t, h, scanProposal(t, h))
@@ -208,9 +208,9 @@ func TestMalformedRefs_Restore(t *testing.T) {
 	if !reflect.DeepEqual(b["groups"], groups) || b["note"] != note {
 		t.Errorf("groups is %v, and note %v", b["groups"], b["note"])
 	}
-	// The same as a change that somebody writes is refused.
+	// In a change that somebody writes, both $ref are references, and the $cross is refused.
 	msg := planError(t, h, change("by hand", vault("modify", obj{"note": note, "groups": groups})))
-	if strings.Count(msg, "malformed reference") != 3 {
+	if strings.Count(msg, "malformed reference") != 1 || !strings.Contains(msg, "groups.cross: ") {
 		t.Errorf("the refusal: %s", msg)
 	}
 }

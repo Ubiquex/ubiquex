@@ -300,3 +300,75 @@ func TestResolveFromCode_RequiresOneOrTheOther(t *testing.T) {
 		t.Fatalf("expected a requires-a-file-argument error, got: %v", err)
 	}
 }
+
+// TestResolveFromCode_Go_ReferenceInAText: fmt.Sprintf writes the struct of a *Computed
+// into a text, whatever the verb is, and nobody would see that before the cloud has it.
+// What the refusal says to write is planned.
+func TestResolveFromCode_Go_ReferenceInAText(t *testing.T) {
+	requireHermeticSandbox(t)
+	bindings, err := os.ReadFile(filepath.Join("testdata", "sdk_resolve_go", "bindings.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sdk, err := filepath.Abs(filepath.Join("..", "sdk", "go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolve := func(t *testing.T, tags string) (string, error) {
+		program, ledger := t.TempDir(), t.TempDir()
+		withSettings(t, ledger, "payments")
+		writeFile(t, filepath.Join(program, "go.mod"), "module a\n\ngo 1.23\n\nrequire github.com/ubiquex/ubx-sdk-go v0.0.0\n\nreplace github.com/ubiquex/ubx-sdk-go => "+sdk+"\n")
+		writeFile(t, filepath.Join(program, "bindings.go"), string(bindings))
+		writeFile(t, filepath.Join(program, "main.go"), `package main
+
+import (
+	"encoding/json"
+	"fmt"
+
+	sdk "github.com/ubiquex/ubx-sdk-go/runtime"
+)
+
+func asJSON(v any) string { b, _ := json.Marshal(v); return string(b) }
+
+func main() {
+	sdk.Main(sdk.Stack("payments", func() {
+		sdk.Intent(sdk.IntentInfo{Summary: "two"})
+		a := sdk.Resource(FakeWidget, "a", FakeWidgetConfig{Name: "a"})
+		id := a.Field("id")
+		_, _, _ = fmt.Sprint(id), asJSON(id), a
+		sdk.Resource(FakeWidget, "b", FakeWidgetConfig{Name: "b", Tags: map[string]any{`+tags+`}})
+	}))
+}
+`)
+		out := filepath.Join(ledger, "resolved.json")
+		if printed, err := runUbx(t, []string{"FAKEPROVIDER_MODE=ok-v6"}, "resolve", "--from-code", filepath.Join(program, "main.go"), "--ledger", ledger, "--out", out, "--timeout", "60s"); err != nil {
+			return printed, err
+		}
+		b, err := os.ReadFile(out)
+		return string(b), err
+	}
+
+	_, err = resolve(t, `
+		"s": fmt.Sprintf("arn:%s/*", id), "v": fmt.Sprintf("arn:%v/*", id), "plus": fmt.Sprintf("%+v", id), "sharp": fmt.Sprintf("%#v", id),
+		"q": fmt.Sprintf("%q", id), "sprint": fmt.Sprint("arn:", id), "list": fmt.Sprintf("%s", []any{id}), "whole": fmt.Sprint(a),
+		"policy": asJSON(map[string]any{"Resource": fmt.Sprintf("%s/*", id)}),`)
+	if err == nil {
+		t.Fatal("it is planned")
+	}
+	right := `Write {"$join": ["<text>", {"$ref": {"to": "payments.fake_widget.a.id"}}, "<text>"]}, in Go as map[string]any{"$join": []any{"<text>", reference, "<text>"}}`
+	for _, tag := range []string{"s", "v", "plus", "sharp", "q", "sprint", "list", "policy"} {
+		at := "payments.fake_widget.b: tags." + tag
+		_, rest, found := strings.Cut(err.Error(), at)
+		if line, _, _ := strings.Cut(rest, "\n"); !found || !strings.Contains(line, right) {
+			t.Errorf("%s: the refusal: %s", at, line)
+		}
+	}
+	if !strings.Contains(err.Error(), `tags.whole: a reference can't be put into a text with fmt.Sprintf, which writes "&{payments.fake_widget.a}" and not its value`) {
+		t.Errorf("the refusal: %v", err)
+	}
+
+	got, err := resolve(t, `"arn": map[string]any{"$join": []any{"arn:", id, "/*"}}`)
+	if err != nil || !strings.Contains(got, `"$join"`) || !strings.Contains(got, `"payments.fake_widget.a.id"`) {
+		t.Errorf("what it says to write: %v\n%s", err, got)
+	}
+}
