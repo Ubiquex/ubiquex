@@ -557,6 +557,12 @@ func renderModify(r *renderBuf, el interface{}, on map[string][]string, from map
 		sort.Strings(names)
 		for _, k := range names {
 			r.line("    " + renderKeys(k))
+			if changed := changedInList(k, before[k], after[k]); len(changed) > 0 {
+				r.line("      what changes in it:")
+				for _, s := range changed {
+					r.line("        " + s)
+				}
+			}
 			r.line("      before  " + renderSide(before, k))
 			renderBeforeSecrets(r, obj, k, "set from ")
 			var it string

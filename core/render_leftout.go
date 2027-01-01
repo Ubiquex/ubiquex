@@ -2,6 +2,7 @@ package core
 
 import (
 	"maps"
+	"reflect"
 	"slices"
 	"strconv"
 
@@ -48,6 +49,66 @@ func renderLeftOutElsewhere(r *renderBuf, doc map[string]interface{}, modifies [
 	}
 }
 
+// changedInList is a line for each attribute that after has another value for than
+// before, and for each element that is new, if the two are lists of objects. One
+// attribute of one element makes a change of the whole list, and it is hard to find
+// in two long lines. goneFromList has what after lacks.
+func changedInList(path string, before, after interface{}) []string {
+	b, _ := before.([]interface{})
+	a, _ := after.([]interface{})
+	isObject := func(v interface{}) bool { _, ok := plainObject(v); return ok }
+	if len(a) == 0 || !slices.ContainsFunc(b, isObject) {
+		return nil
+	}
+	var out []string
+	var walk func(at string, before, after interface{})
+	walk = func(at string, before, after interface{}) {
+		if after == nil || reflect.DeepEqual(before, after) {
+			return
+		}
+		b, wasObject := plainObject(before)
+		a, isObject := plainObject(after)
+		if wasObject && isObject {
+			for _, k := range sortedKeys(a) {
+				walk(attrpath.Join(at, k), b[k], a[k])
+			}
+			return
+		}
+		was, wasList := before.([]interface{})
+		now, isList := after.([]interface{})
+		if wasList && isList {
+			for i, j := range elements.Same(now, was) {
+				el := attrpath.Join(at, strconv.Itoa(i))
+				if j >= 0 {
+					walk(el, was[j], now[i])
+					continue
+				}
+				out = append(out, renderKeys(el)+" is new: "+wholeElement(now[i]))
+			}
+			return
+		}
+		from := "(not set)"
+		if before != nil {
+			from = renderValue(before)
+		}
+		out = append(out, renderKeys(at)+": "+from+" -> "+renderValue(after))
+	}
+	walk(path, b, a)
+	return out
+}
+
+// wholeElement is an element of a list, by its name if it has one.
+func wholeElement(el interface{}) string {
+	if m, ok := plainObject(el); ok {
+		for _, attr := range elements.Identities {
+			if id, ok := m[attr].(string); ok && id != "" {
+				return "the whole element with " + attr + " " + renderValue(id)
+			}
+		}
+	}
+	return renderValue(el)
+}
+
 // goneFromList is a line for each element of the lists in before that after
 // doesn't have, and for each attribute that an element lost. A list is one value on
 // the page, and what is missing in a long one is hard to see.
@@ -86,16 +147,7 @@ func goneFromList(path string, before, after interface{}) []string {
 				out = append(out, goneFromList(at, b[j], a[i])...)
 				continue
 			}
-			what := renderValue(b[j])
-			if m, ok := plainObject(b[j]); ok {
-				for _, attr := range elements.Identities {
-					if id, ok := m[attr].(string); ok && id != "" {
-						what = "the whole element with " + attr + " " + renderValue(id)
-						break
-					}
-				}
-			}
-			out = append(out, renderKeys(at)+" = "+what)
+			out = append(out, renderKeys(at)+" = "+wholeElement(b[j]))
 		}
 		return out
 	}
