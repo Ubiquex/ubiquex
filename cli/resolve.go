@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -166,6 +167,7 @@ hash, run "ubx plan --full-hashes" instead: it resolves the same input and print
 			if err := askAhead(ctx, ledger, cfg, started, nil, p); err != nil {
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("resolve: %w", err)}
 			}
+			sayNotLoaded(cmd.ErrOrStderr(), providers)
 			if note := notAskedNote(p); note != "" {
 				fmt.Fprintf(cmd.ErrOrStderr(), "note: %s\n", note)
 			}
@@ -314,9 +316,15 @@ type stackSchema struct {
 	Schemas      *provider.Schemas
 
 	whyNotOffered func(ctx context.Context, typeName string) string // resolver.DeclaredProvider.WhyNotOffered
+
+	// notLoaded is why the provider couldn't be loaded. There is no schema then.
+	notLoaded error
 }
 
 func (l stackSchema) declared() resolver.DeclaredProvider {
+	if l.notLoaded != nil {
+		return resolver.DeclaredProvider{Source: l.Source, Version: l.Version, SchemaSource: l.SchemaSource, NotLoaded: l.notLoaded}
+	}
 	return resolver.DeclaredProvider{Source: l.Source, Version: l.Version, SchemaSource: l.SchemaSource, Schema: newSchemaInspector(l.Source, l.Schemas), WhyNotOffered: l.whyNotOffered}
 }
 
@@ -326,6 +334,10 @@ func (l stackSchema) declared() resolver.DeclaredProvider {
 //
 // started keeps the providers that had to be started for it.
 //
+// One that can't be loaded is in the answer too, with the reason as notLoaded, and
+// doesn't stop the others (UBI-423). It is an error if none can be, if ctx ends, and if
+// the settings have a secret written out, whichever provider that is for.
+//
 // Order is the declared keys sorted, so two calls over the same settings always
 // agree.
 func loadStackSchemas(ctx context.Context, cfg *Config, secrets *stackSecrets, kept *schemaCache, started *startedProviders) ([]stackSchema, error) {
@@ -334,35 +346,39 @@ func loadStackSchemas(ctx context.Context, cfg *Config, secrets *stackSecrets, k
 	}
 	resolved := resolveProviderPrecedence(cfg)
 	var out []stackSchema
+	var failed []error
 	for _, key := range slices.Sorted(maps.Keys(resolved)) {
 		r := resolved[key]
+		l := stackSchema{Source: r.Source, Version: r.Version}
+		at := r.Source // what refuseWrittenOut calls it
+		var err error
 		if r.Dynamic {
-			schemas, err := fetchDynamicSchema(ctx, r.Key, r.Params, secrets, kept, started)
-			if err != nil {
-				return nil, err
+			l.Source, at = r.Key, ownSourcePrefix+r.Key
+			l.SchemaSource, l.Version = pinnedSchema(r.Params)
+			l.Schemas, err = fetchDynamicSchema(ctx, r.Key, r.Params, secrets, kept, started)
+			l.whyNotOffered = func(ctx context.Context, typeName string) string {
+				return askWhyNotOffered(ctx, r.Key, r.Params, secrets, kept, l.Schemas, typeName)
 			}
-			if schemas.Provider != nil {
-				if err := refuseWrittenOut(ownSourcePrefix+r.Key, schemas.Provider.Block, cfg.ProviderConfigs[r.Key]); err != nil {
-					return nil, err
-				}
+		} else {
+			l.Schemas, err = fetchThirdpartySchema(ctx, r.Source, r.Version, secrets, kept, started)
+		}
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, fmt.Errorf("provider %s: %w", l.Source, err)
 			}
-			schema, version := pinnedSchema(r.Params)
-			out = append(out, stackSchema{Source: r.Key, Version: version, SchemaSource: schema, Schemas: schemas,
-				whyNotOffered: func(ctx context.Context, typeName string) string {
-					return askWhyNotOffered(ctx, r.Key, r.Params, secrets, kept, schemas, typeName)
-				}})
+			failed = append(failed, err)
+			out = append(out, stackSchema{Source: l.Source, Version: l.Version, SchemaSource: l.SchemaSource, notLoaded: err})
 			continue
 		}
-		schemas, err := fetchThirdpartySchema(ctx, r.Source, r.Version, secrets, kept, started)
-		if err != nil {
-			return nil, err
-		}
-		if schemas.Provider != nil {
-			if err := refuseWrittenOut(r.Source, schemas.Provider.Block, cfg.ProviderConfigs[r.Source]); err != nil {
+		if l.Schemas.Provider != nil {
+			if err := refuseWrittenOut(at, l.Schemas.Provider.Block, cfg.ProviderConfigs[l.Source]); err != nil {
 				return nil, err
 			}
 		}
-		out = append(out, stackSchema{Source: r.Source, Version: r.Version, Schemas: schemas})
+		out = append(out, l)
+	}
+	if len(failed) == len(out) {
+		return nil, errors.Join(failed...)
 	}
 	return out, nil
 }

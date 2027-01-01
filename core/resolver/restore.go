@@ -199,7 +199,7 @@ func (r *restorer) workOut(addr core.Address) (*old, *ResourceIntent, error) {
 			return nil, nil, core.NoStateError(addr, why)
 		}
 	}
-	provider, err := InferProvider(r.providers, addr.Type, nil)
+	provider, err := inferFor(r.l, r.providers, addr, nil)
 	if err != nil {
 		return nil, nil, err
 	}

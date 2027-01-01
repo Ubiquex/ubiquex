@@ -33,15 +33,19 @@ func providerSays(name, reason string) string {
 // withReasons is err, and if that is about a type that no provider of the stack
 // has, also what the providers say about it.
 func withReasons(ctx context.Context, err error, providers []resolver.DeclaredProvider) error {
-	var unknown *resolver.UnknownTypeError
-	if !errors.As(err, &unknown) {
+	typeName := ""
+	if unknown := new(resolver.UnknownTypeError); errors.As(err, &unknown) {
+		typeName = unknown.Type
+	} else if not := new(resolver.NotLoadedError); errors.As(err, &not) && not.Owner == "" {
+		typeName = not.Type
+	} else {
 		return err
 	}
 	for _, p := range providers {
 		if p.WhyNotOffered == nil {
 			continue
 		}
-		if why := p.WhyNotOffered(ctx, unknown.Type); why != "" {
+		if why := p.WhyNotOffered(ctx, typeName); why != "" {
 			err = fmt.Errorf("%w. %s", err, why)
 		}
 	}

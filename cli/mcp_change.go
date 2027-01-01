@@ -250,6 +250,7 @@ var planToolDescription = "Propose a change to a served stack. This is the one p
 	"No setting can name a program on the computer, or say which variable a secret has its value from. A secret in a config is only named, as {\"$secret\": {\"name\": \"...\"}}, and a value written into a setting whose name says that it is a secret is refused and not repeated. " +
 	"The approval is all there is to do: the settings count from the next call on. If they are as you ask for already, plan says so, with nothing_to_plan. " +
 	"unapplied_changes and next then name the approved changes that apply would refuse with the new settings, because a provider has another version, other settings or is gone, and secrets_not_set the declared secrets without a value here. " +
+	"If a provider of the stack can't be loaded, a change that doesn't need it is planned all the same, and next names that provider. A type that it may have is refused, and the refusal names it with the reason. To take a provider out, or give it another version, plan settings: that loads none that the stack has. " +
 	"A plan changes the named stack only: a destroy or override naming another stack's address is refused, whether or not that stack is served. " +
 	"No infrastructure is changed, nothing is added to the ledger, and no acceptance is created: a human has to open approval_url " +
 	whereToOpen + ", and approve it there. You cannot approve it, and no tool can. " +
@@ -446,7 +447,7 @@ func registerPlanTool(server *mcp.Server, served *servedStacks, channel approval
 
 			SecretsNotSetMaybeNeeded: maybe,
 			DroppedPlans:             append(renamed, dropped...),
-			Next:                     planNext(st, p, handle.URL, pruned, dropped, unapplied, notSet, maybe, declinedBeforeNext(declinedBefore)+renamedNext(renamed)+note),
+			Next:                     planNext(st, p, handle.URL, pruned, dropped, unapplied, notSet, maybe, declinedBeforeNext(declinedBefore)+renamedNext(renamed)+notLoadedNext(loaded)+note),
 			Render:                   string(render),
 		}, nil
 	})

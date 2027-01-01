@@ -120,10 +120,11 @@ func secretForm(declared []string) string {
 
 // checkIntentSecrets is checkSecrets for every resource of intent. One whose
 // type or config can't be read is left for resolveOnce to report.
-func checkIntentSecrets(providers []DeclaredProvider, intent *IntentFile, opts resolveOptions) error {
+func checkIntentSecrets(l *core.Ledger, providers []DeclaredProvider, intent *IntentFile, opts resolveOptions) error {
 	var errs []error
 	for _, ri := range intent.Resources {
-		prov, err := InferProvider(providers, ri.Type, ri.Provider)
+		addr := core.Address{Stack: intent.Stack, Type: ri.Type, Name: ri.Name}
+		prov, err := inferFor(l, providers, addr, ri.Provider)
 		if err != nil {
 			continue
 		}
@@ -131,7 +132,7 @@ func checkIntentSecrets(providers []DeclaredProvider, intent *IntentFile, opts r
 		if decimal.Unmarshal(ri.Config, &config) != nil {
 			continue
 		}
-		errs = append(errs, checkSecrets(core.Address{Stack: intent.Stack, Type: ri.Type, Name: ri.Name}, ri.Type, config, prov.Schema, opts)...)
+		errs = append(errs, checkSecrets(addr, ri.Type, config, prov.Schema, opts)...)
 	}
 	return errors.Join(errs...)
 }

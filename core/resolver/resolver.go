@@ -120,6 +120,10 @@ type DeclaredProvider struct {
 	// SchemaSource is core.ProviderRef.Schema.
 	SchemaSource string
 
+	// NotLoaded is why the provider couldn't be loaded, and nil if it was. Without
+	// it there is no Schema, and InferProvider says what that means for a type.
+	NotLoaded error
+
 	// WhyNotOffered asks the provider why it doesn't offer a type, and is a
 	// sentence, or "" if it says nothing more than that. It is nil if the
 	// provider can't be asked. It can take as long as the provider needs to
@@ -193,7 +197,8 @@ func (e *UnknownTypeError) Unwrap() error { return ErrUnknownType }
 // unless hint names one of the actual owners (ErrProviderHintUnknown if
 // hint's source isn't declared at all; ErrProviderHintDoesNotOwnType if
 // it's declared but doesn't genuinely own typeName -- the hint can only
-// select among real owners, never manufacture ownership).
+// select among real owners, never manufacture ownership). If a provider could
+// not be loaded, withNotLoaded says when that makes it a NotLoadedError.
 //
 // Exported (2026-07-18, UBI-43 session 5) for `ubx scan`'s and
 // `ubx scan --all`'s own multi-provider fleet-grouping (cli/scanfleet.go,
@@ -204,9 +209,12 @@ func (e *UnknownTypeError) Unwrap() error { return ErrUnknownType }
 func InferProvider(providers []DeclaredProvider, typeName string, hint *ProviderHint) (DeclaredProvider, error) {
 	var owners []DeclaredProvider
 	for _, p := range providers {
-		if p.Schema.HasType(typeName) {
+		if p.hasType(typeName) {
 			owners = append(owners, p)
 		}
+	}
+	if chosen, err, ok := withNotLoaded(providers, owners, typeName, hint); ok {
+		return chosen, err
 	}
 	switch len(owners) {
 	case 0:
@@ -974,7 +982,7 @@ func Resolve(l *core.Ledger, providers []DeclaredProvider, intent *IntentFile, k
 	dsCache := newDataSourceReadCache()
 	o := applyResolveOptions(opts)
 	// First, because the errors of what follows quote parts of a config.
-	if err := errors.Join(checkIntentSecrets(providers, intent, o), checkIntentMarkers(providers, intent, o)); err != nil {
+	if err := errors.Join(checkIntentSecrets(l, providers, intent, o), checkIntentMarkers(l, providers, intent, o)); err != nil {
 		return nil, err
 	}
 	// A $cross outside the scope is refused here, before any resource is
@@ -1039,14 +1047,14 @@ func resolveOnce(l *core.Ledger, providers []DeclaredProvider, intent *IntentFil
 	order := make([]string, 0, len(intent.Resources)+len(intent.DataSources))
 
 	for _, ri := range intent.Resources {
-		prov, err := InferProvider(providers, ri.Type, ri.Provider)
+		addr := core.Address{Stack: intent.Stack, Type: ri.Type, Name: ri.Name}
+		prov, err := inferFor(l, providers, addr, ri.Provider)
 		if err != nil {
 			return nil, err
 		}
 		if ri.Op != OpCreate && ri.Op != OpModify {
 			return nil, fmt.Errorf("%w: %q (resource %s.%s)", ErrInvalidOp, ri.Op, ri.Type, ri.Name)
 		}
-		addr := core.Address{Stack: intent.Stack, Type: ri.Type, Name: ri.Name}
 		key := addr.String()
 		if _, dup := batch[key]; dup {
 			return nil, fmt.Errorf("%w: %s", ErrDuplicateResource, addr)
@@ -1197,6 +1205,9 @@ func resolveOnce(l *core.Ledger, providers []DeclaredProvider, intent *IntentFil
 		resolvedVal, inputs, err := resolveValue(raw, "", e.typeName(), e.addr.String(), l, e.provider.Schema, batch, destroySet, opts.scope)
 		if err != nil {
 			return nil, fmt.Errorf("resolve %s: %w", e.addr, opts.secretInstead(err))
+		}
+		if err := checkReferences(l, providers, e, batch); err != nil {
+			return nil, fmt.Errorf("resolve %s: %w", e.addr, err)
 		}
 		resolvedMap, ok := resolvedVal.(map[string]interface{})
 		if !ok {

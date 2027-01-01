@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -212,22 +213,25 @@ func (p *providerPool) Close() error {
 // cli/scanall.go, UBI-43 session 5). Called lazily -- only once the walk
 // actually hits its first such entry -- so a stack where every resource
 // already carries its own recorded provider never pays for this at all.
-// Sorted names keep the result (and therefore any ErrAmbiguousType's own
+// One that can't be started or asked is among them as not loaded, as in
+// loadStackSchemas. Sorted names keep the result (and therefore any ErrAmbiguousType's own
 // "checked:" listing) in reproducible order.
 func declaredProvidersForInference(ctx context.Context, pool *providerPool, stack core.StackProviders) ([]resolver.DeclaredProvider, error) {
 	if len(stack) == 0 {
 		return nil, errNoProviderInSettings
 	}
 	declared := make([]resolver.DeclaredProvider, 0, len(stack))
+	var failed []error
 	for _, name := range slices.Sorted(maps.Keys(stack)) {
 		ref := stack[name]
-		app, _, err := pool.Get(ctx, name, ref.Version)
+		app, resourceSchemas, err := typesOf(ctx, pool, name, ref.Version)
 		if err != nil {
-			return nil, fmt.Errorf("declared providers: %w", err)
-		}
-		_, resourceSchemas, err := app.Schema(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("declared providers: %s: schema: %w", name, err)
+			if ctx.Err() != nil {
+				return nil, fmt.Errorf("declared providers: %w", err)
+			}
+			failed = append(failed, err)
+			declared = append(declared, resolver.DeclaredProvider{Source: name, Version: ref.Version, SchemaSource: ref.Schema, NotLoaded: err})
+			continue
 		}
 		var why func(ctx context.Context, typeName string) string
 		if e, ok := app.(core.NotOfferedExplainer); ok {
@@ -241,7 +245,23 @@ func declaredProvidersForInference(ctx context.Context, pool *providerPool, stac
 			Schema:        resourceTypeSchemaInspector{resourceSchemas: resourceSchemas},
 		})
 	}
+	if len(failed) == len(declared) {
+		return nil, fmt.Errorf("declared providers: %w", errors.Join(failed...))
+	}
 	return declared, nil
+}
+
+// typesOf starts a provider, unless it runs, and asks it for its schema.
+func typesOf(ctx context.Context, pool *providerPool, name, version string) (executor.Applier, map[string]any, error) {
+	app, _, err := pool.Get(ctx, name, version)
+	if err != nil {
+		return nil, nil, err
+	}
+	_, resourceSchemas, err := app.Schema(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s: schema: %w", name, err)
+	}
+	return app, resourceSchemas, nil
 }
 
 // resolvedProviderSource is one real, precedence-resolved entry for a
