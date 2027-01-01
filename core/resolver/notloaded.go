@@ -159,13 +159,15 @@ func checkReferences(l *core.Ledger, providers []DeclaredProvider, e *batchEntry
 		return err
 	}
 	for _, r := range refs {
-		to, _, err := splitRefTarget(r.From)
-		if err != nil {
-			return err
-		}
-		if addr, ok := core.ParseAddress(to); ok && batch[to] == nil {
-			if err := knowsSensitive(l, providers, addr); err != nil {
+		for _, from := range r.Sources() {
+			to, _, err := splitRefTarget(from)
+			if err != nil {
 				return err
+			}
+			if addr, ok := core.ParseAddress(to); ok && batch[to] == nil {
+				if err := knowsSensitive(l, providers, addr); err != nil {
+					return err
+				}
 			}
 		}
 	}

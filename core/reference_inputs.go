@@ -17,14 +17,20 @@ import (
 // <stack>.<type>.<name>.<path> (UBI-361). The path goes on into a string that
 // holds JSON. A value that is not known until the change is applied has a
 // $computed marker in its place instead.
+//
+// Status is a $join as JSON if the value is a text that was put together (UBI-429),
+// with a $computed for each attribute in it, also for one that was known.
 const inputKindReference = "recorded_reference"
 
 // Reference is one attribute that takes its value from another resource's.
 type Reference struct {
 	Resource Address
 	Path     string
-	From     string // <stack>.<type>.<name>.<path>
+	From     string // <stack>.<type>.<name>.<path>, or a $join (SourceText)
 }
+
+// Sources is each attribute that r's value is from, as From has it without a $join.
+func (r Reference) Sources() []string { return ComputedFrom(sourceMarker(r.From)) }
 
 func (r Reference) input() ResolutionInput {
 	return ResolutionInput{Kind: inputKindReference, Resource: r.Resource.String(), From: r.Path, Status: r.From}
@@ -84,8 +90,13 @@ func (l *Ledger) addInputs(p *Proposal, inputs []ResolutionInput) error {
 		if err != nil {
 			return fmt.Errorf("references: %w", err)
 		}
-		if wrong == "" && !slices.ContainsFunc(p.Resolution.Inputs, in.sameUse) {
+		if wrong != "" {
+			continue
+		}
+		if i := slices.IndexFunc(p.Resolution.Inputs, in.sameUse); i < 0 {
 			p.Resolution.Inputs = append(p.Resolution.Inputs, in)
+		} else if len(in.uses()) > len(p.Resolution.Inputs[i].uses()) {
+			p.Resolution.Inputs[i] = in // it knows of more that the same text has in it
 		}
 	}
 	return nil
@@ -177,13 +188,31 @@ func (l *Ledger) checkReferences(p *Proposal) error {
 		if says == "" && slices.ContainsFunc(p.Resolution.Inputs[:i], in.sameUse) {
 			says = "it names " + in.From + " twice"
 		}
-		if use, ok := in.use(); ok && (says == "" || set != nil || use.attr == "") {
-			since, err := planned.changed(use, set)
+		_, isJoin := JoinParts(sourceMarker(in.Status))
+		for _, use := range in.uses() {
+			if says != "" && set == nil && use.attr != "" {
+				continue
+			}
+			want := set
+			if isJoin {
+				if slices.Contains(ComputedFrom(set), use.from()) {
+					continue // one of inside
+				}
+				// What the source had when p was planned. If the text has something else
+				// now, somebody edited it, and says has that.
+				source, err := planned.of(use.source)
+				if err != nil {
+					return fmt.Errorf("verify plan: %w", err)
+				}
+				want, _ = AttributeAt(source, use.attr)
+			}
+			since, err := planned.changed(use, want)
 			if err != nil {
 				return fmt.Errorf("verify plan: %w", err)
 			}
 			if since != "" {
 				says = since
+				break
 			}
 		}
 		if err := say(in.Resource, says); err != nil {
@@ -206,16 +235,33 @@ func (l *Ledger) checkReferences(p *Proposal) error {
 		ErrDisagreesWithLedger, strings.Join(wrong, "; "))
 }
 
-// use is what in, a reference or a depends_on, says that its resource needs.
-func (in ResolutionInput) use() (sourceUse, bool) {
+// uses is what in, a reference or a depends_on, says that its resource needs. It is
+// empty if in can't be read.
+func (in ResolutionInput) uses() []sourceUse {
 	resource, ok := ParseAddress(in.Resource)
-	if in.Kind == inputKindDependsOn {
-		on, isAddress := ParseAddress(in.From)
-		return sourceUse{resource: resource, source: on}, ok && isAddress
+	if !ok {
+		return nil
 	}
-	source, attr, isSource := splitSource(in.Status)
-	from, isAddress := ParseAddress(source)
-	return sourceUse{resource: resource, source: from, path: in.From, attr: attr}, ok && isSource && isAddress && attr != ""
+	if in.Kind == inputKindDependsOn {
+		if on, ok := ParseAddress(in.From); ok {
+			return []sourceUse{{resource: resource, source: on}}
+		}
+		return nil
+	}
+	marker := sourceMarker(in.Status)
+	if text, err := SourceText(marker); err != nil || text != in.Status {
+		return nil // a $join that is written in another way is not one of ubx's
+	}
+	var out []sourceUse
+	for _, from := range ComputedFrom(marker) {
+		source, attr, isSource := splitSource(from)
+		addr, isAddress := ParseAddress(source)
+		if !isSource || !isAddress || attr == "" {
+			return nil
+		}
+		out = append(out, sourceUse{resource: resource, source: addr, path: in.From, attr: attr})
+	}
+	return out
 }
 
 func (l *Ledger) hasApplied(p *Proposal, resource string) (bool, error) {
@@ -258,46 +304,102 @@ func (l *Ledger) plannedOn(p *Proposal) (*plannedStates, error) {
 // disagreement is what is wrong with in, one of p's references or a depends_on,
 // or "". set is the value that a reference is about, as p has it.
 func (s *plannedStates) disagreement(in ResolutionInput) (says string, set any, err error) {
-	use, ok := in.use()
+	uses := in.uses()
+	if len(uses) == 0 {
+		uses = []sourceUse{{}}
+		uses[0].resource, _ = ParseAddress(in.Resource)
+	}
+	for _, use := range uses {
+		if says, err = s.cantUse(in, use); err != nil || says != "" {
+			return says, nil, err
+		}
+	}
+	if in.Kind == inputKindDependsOn {
+		return "", nil, nil
+	}
+	has, err := s.of(uses[0].resource)
+	if err != nil {
+		return "", nil, err
+	}
+	set, there := valueThrough(has, in.From)
+	if there && set != nil {
+		want, known, err := s.wanted(in, set)
+		if err != nil {
+			return "", nil, err
+		}
+		if known {
+			if same, err := s.same(set, want); err != nil || same {
+				return "", set, err
+			}
+		}
+	}
+	return fmt.Sprintf("it does not have at %s what %s had", in.From, in.sourceName()), set, nil
+}
+
+// wanted is what in, a reference, says that the value it is about has to be. set is
+// what it is. known is false if nothing of it was known when p was planned, because
+// then there is nothing for in to say.
+func (s *plannedStates) wanted(in ResolutionInput, set any) (want any, known bool, err error) {
+	pending := []string{}
+	_, isJoin := JoinParts(sourceMarker(in.Status))
+	if isJoin {
+		pending = ComputedFrom(set)
+	}
+	want, ok := FillComputed(sourceMarker(in.Status), func(from string) (any, bool) {
+		if slices.Contains(pending, from) {
+			return computedMarker(from), true
+		}
+		source, attr, _ := splitSource(from)
+		addr, _ := ParseAddress(source)
+		var state map[string]any
+		if state, err = s.of(addr); err != nil {
+			return nil, false
+		}
+		v, has := AttributeAt(state, attr)
+		if !has || holdsMarker(v) {
+			return nil, false
+		}
+		known = true
+		return v, true
+	})
+	return want, known && ok, err
+}
+
+// sourceName is where in says that a value is from, for a person.
+func (in ResolutionInput) sourceName() string {
+	if line, ok := renderJoin(sourceMarker(in.Status), ""); ok {
+		return line
+	}
+	return in.Status
+}
+
+// cantUse is why in can't be about use, or "".
+func (s *plannedStates) cantUse(in ResolutionInput, use sourceUse) (says string, err error) {
+	ok := use.source != (Address{})
 	op := s.p.opOn(use.resource)
 	sets := op == OpCreate || op == OpModify
 	source := use.source.String()
 	switch dependsOn := in.Kind == inputKindDependsOn; {
 	case dependsOn && !sets:
-		return "it says what it depends on, and the change does nothing to it", nil, nil
+		return "it says what it depends on, and the change does nothing to it", nil
 	case !sets:
-		return "it says where a value came from, and does not set one there", nil, nil
+		return "it says where a value came from, and does not set one there", nil
 	case dependsOn && (!ok || use.source.Stack != use.resource.Stack || use.source == use.resource):
-		return "what it depends on is not another resource of the stack", nil, nil
+		return "what it depends on is not another resource of the stack", nil
 	case !ok || use.source.Stack != use.resource.Stack || use.source == use.resource:
-		return fmt.Sprintf("%s does not name an attribute of another resource of the stack", in.From), nil, nil
+		return fmt.Sprintf("%s does not name an attribute of another resource of the stack", in.From), nil
 	case dependsOn && s.p.destroys(source):
-		return fmt.Sprintf("it depends on %s, which the change destroys", source), nil, nil
+		return fmt.Sprintf("it depends on %s, which the change destroys", source), nil
 	case s.p.destroys(source):
-		return fmt.Sprintf("%s comes from %s, which the change destroys", in.From, source), nil, nil
+		return fmt.Sprintf("%s comes from %s, which the change destroys", in.From, source), nil
 	case dependsOn:
 		fold, err := s.l.foldStateOverChain(s.chain, use.source)
 		if err != nil || fold.Found {
-			return "", nil, err
+			return "", err
 		}
-		return fmt.Sprintf("it depends on %s, which was not there when the change was planned", source), nil, nil
+		return fmt.Sprintf("it depends on %s, which was not there when the change was planned", source), nil
 	}
-	has, err := s.of(use.resource)
-	if err != nil {
-		return "", nil, err
-	}
-	other, err := s.of(use.source)
-	if err != nil {
-		return "", nil, err
-	}
-	set, there := valueThrough(has, in.From)
-	want, known := AttributeAt(other, use.attr)
-	if there && known && set != nil && !holdsMarker(want) {
-		if same, err := s.same(set, want); err != nil || same {
-			return "", set, err
-		}
-	}
-	return fmt.Sprintf("it does not have at %s what %s had", in.From, in.Status), set, nil
+	return "", nil
 }
 
 // of is what addr has once p is applied, or nil if it is not there.
@@ -480,7 +582,7 @@ func everReferred(chain []*Proposal, targets map[string]int) map[Address]bool {
 			if in.Kind != inputKindReference && in.Kind != inputKindDependsOn {
 				continue
 			}
-			if use, ok := in.use(); ok {
+			for _, use := range in.uses() {
 				refers(use.resource, []string{use.source.String()}, nil)
 			}
 		}
@@ -601,17 +703,25 @@ func setKeysThrough(v any, keys []string, to any) (any, bool) {
 }
 
 // EachReference calls visit for every $computed marker in v, with its path
-// below at, which goes on into a string of JSON.
+// below at, which goes on into a string of JSON. One in a $join has the path of that.
 func EachReference(v any, at string, visit func(path, from string)) {
-	eachComputed(v, at, func(path string, marker any) {
-		if s, is := marker.(string); is {
-			if doc, err := DecodeEmbedded(s); err == nil {
-				EachReference(doc, path, visit)
-			}
-			return
-		}
+	EachSource(v, at, func(path string, marker any) {
 		for _, from := range ComputedFrom(marker) {
 			visit(path, from)
 		}
+	})
+}
+
+// EachSource is EachReference with the whole marker: a $computed, or the $join that
+// it is in.
+func EachSource(v any, at string, visit func(path string, marker any)) {
+	eachComputed(v, at, func(path string, marker any) {
+		if s, is := marker.(string); is {
+			if doc, err := DecodeEmbedded(s); err == nil {
+				EachSource(doc, path, visit)
+			}
+			return
+		}
+		visit(path, marker)
 	})
 }

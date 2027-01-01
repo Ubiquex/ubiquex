@@ -50,6 +50,11 @@ func (s schemaInspectorAdapter) TakesKey(typeName, path, key string) bool {
 	return s.schemas.Resources[typeName].TakesKey(path, key)
 }
 
+// IsText satisfies resolver.TextPlacer.
+func (s schemaInspectorAdapter) IsText(typeName, path string) bool {
+	return s.schemas.Resources[typeName].IsText(path)
+}
+
 func (s schemaInspectorAdapter) IsSensitive(typeName, attrPath string) bool {
 	rs, ok := s.schemas.Resources[typeName]
 	if !ok {

@@ -41,8 +41,11 @@ func (o *old) refer() (err error) {
 		}
 		// What another resource has already is sent as a value, and where it
 		// came from goes with it (UBI-361).
-		core.EachReference(marker, path, func(at, from string) {
-			if values[from] != nil && len(core.ComputedFrom(values[from])) == 0 {
+		core.EachSource(marker, path, func(at string, source any) {
+			known := slices.ContainsFunc(core.ComputedFrom(source), func(from string) bool {
+				return values[from] != nil && len(core.ComputedFrom(values[from])) == 0
+			})
+			if from, err := core.SourceText(source); known && err == nil {
 				o.used = append(o.used, core.Reference{Resource: o.addr, Path: at, From: from})
 			}
 		})

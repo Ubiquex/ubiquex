@@ -19,7 +19,7 @@ import (
 // (UBI-374). It would be an ordinary value to everything after this, and go to
 // the provider as it is.
 //
-// An object is ubx's if it has one of the keys $cross, $secret, $computed and
+// An object is ubx's if it has one of the keys $cross, $join, $secret, $computed and
 // $ephemeral. No kind of document that we know of uses those.
 //
 // $ref is also a keyword of JSON Schema and OpenAPI, so there it depends on
@@ -84,7 +84,18 @@ func checkIntentMarkers(l *core.Ledger, providers []DeclaredProvider, intent *In
 	for _, di := range intent.DataSources {
 		types[di.Type] = true
 	}
-	c := markerCheck{stack: intent.Stack, secrets: opts.secrets, knows: func(typeName string) bool {
+	here := map[core.Address]bool{}
+	for _, ri := range intent.Resources {
+		here[core.Address{Stack: intent.Stack, Type: ri.Type, Name: ri.Name}] = true
+	}
+	has := func(addr core.Address) bool {
+		if here[addr] {
+			return true
+		}
+		_, found, err := l.FoldState(addr)
+		return err == nil && found
+	}
+	c := markerCheck{stack: intent.Stack, has: has, secrets: opts.secrets, knows: func(typeName string) bool {
 		return types[typeName] || slices.ContainsFunc(providers, func(p DeclaredProvider) bool { return p.hasType(typeName) || p.NotLoaded != nil && p.mayHave(typeName) })
 	}}
 	check := func(typeName, name string, hint *ProviderHint, raw json.RawMessage) {
@@ -111,6 +122,7 @@ type markerCheck struct {
 	stack   string
 	secrets []string
 	knows   func(typeName string) bool
+	has     func(addr core.Address) bool // whether the stack has it, or gets it
 
 	addr   core.Address
 	schema SchemaInspector
@@ -162,7 +174,7 @@ func (c *markerCheck) walk(v interface{}, p place) {
 	}
 	switch t := v.(type) {
 	case map[string]interface{}:
-		if c.marker(t, p) {
+		if c.marker(t, p) || c.likeJoin(t, p) {
 			return
 		}
 		for _, k := range sortedMapKeys(t) {
@@ -203,6 +215,7 @@ func (c *markerCheck) literal(s string, p place) {
 		c.say(p, ErrMarkerStringLiteral, "a string that starts with %q is not a reference. Write %s", key+":", form)
 		return
 	}
+	c.template(s, p)
 }
 
 // marker refuses t if it is a marker, or was meant as one, and can't be in a
@@ -245,12 +258,21 @@ func (c *markerCheck) marker(t map[string]interface{}, p place) (done bool) {
 		c.unread(p, markerCross, wrong, crossForm(p.shows(to)))
 		return true
 	}
-	v, has := t[markerRef]
-	if !has || !c.ownsRef(t, p) {
+	if _, has := t[markerJoin]; has {
+		c.join(t, p)
+		return true
+	}
+	if _, has := t[markerRef]; !has || !c.ownsRef(t, p) {
 		return false
 	}
-	to, _ := v.(string)
-	inner, _ := v.(map[string]interface{})
+	c.ref(t, p)
+	return true
+}
+
+// ref refuses t, which has a $ref of ubx's, if that can't be read.
+func (c *markerCheck) ref(t map[string]interface{}, p place) {
+	to, _ := t[markerRef].(string)
+	inner, _ := t[markerRef].(map[string]interface{})
 	if inner != nil {
 		to = c.target(inner)
 	}
@@ -259,7 +281,6 @@ func (c *markerCheck) marker(t map[string]interface{}, p place) (done bool) {
 		wrong = `"to" has to start with the stack`
 	}
 	c.unread(p, markerRef, wrong, c.refForm(p.shows(to)))
-	return true
 }
 
 func (c *markerCheck) unread(p place, key, wrong, form string) {

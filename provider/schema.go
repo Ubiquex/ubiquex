@@ -214,22 +214,63 @@ func (s *Schema) IsComputedAt(path string) bool {
 	return computed
 }
 
+// CanLack reports whether a resource can be without the attribute at path, because that
+// or what it is in is optional and the provider puts nothing there itself.
+func (s *Schema) CanLack(path string) bool {
+	keys, err := attrpath.Split(path)
+	if s == nil || err != nil {
+		return false
+	}
+	attrs := s.Block.Attributes
+	for _, k := range keys {
+		i := slices.IndexFunc(attrs, func(a Attribute) bool { return a.Name == k })
+		if i < 0 {
+			return false
+		}
+		if a := attrs[i]; a.Optional && !a.Computed && !a.Required {
+			return true
+		}
+		attrs = attrs[i].NestedAttributes
+	}
+	return false
+}
+
 // TakesKey reports whether what is at path can be an object with key in it. It
 // is false only where the schema rules that out: in an attribute that takes a
 // string, for example, or a block that has no such attribute. path is what
 // IsComputedAt takes.
 func (s *Schema) TakesKey(path, key string) bool {
-	if s == nil {
+	at, ok := s.typeAt(path)
+	if !ok {
 		return true
+	}
+	if at.IsListType() || at.IsSetType() {
+		at = at.ElementType()
+	}
+	return !at.IsPrimitiveType() && (!at.IsObjectType() || at.HasAttribute(key))
+}
+
+// IsText reports whether what is at path is a text, a number or a boolean. It is
+// true if the schema does not say.
+func (s *Schema) IsText(path string) bool {
+	at, ok := s.typeAt(path)
+	return !ok || at.IsPrimitiveType() || at == cty.DynamicPseudoType
+}
+
+// typeAt is the type of what is at path, as IsComputedAt takes it. ok is false if the
+// schema does not say.
+func (s *Schema) typeAt(path string) (at cty.Type, ok bool) {
+	if s == nil {
+		return at, false
 	}
 	at, err := blockObjectType(s.Block)
 	if err != nil {
-		return true
+		return at, false
 	}
 	var keys []string
 	if path != "" {
 		if keys, err = attrpath.Split(path); err != nil {
-			return true
+			return at, false
 		}
 	}
 	for _, k := range keys {
@@ -246,13 +287,10 @@ func (s *Schema) TakesKey(path, key string) bool {
 		case at.IsObjectType() && at.HasAttribute(k):
 			at = at.AttributeType(k)
 		default:
-			return true
+			return at, false
 		}
 	}
-	if at.IsListType() || at.IsSetType() {
-		at = at.ElementType()
-	}
-	return !at.IsPrimitiveType() && (!at.IsObjectType() || at.HasAttribute(key))
+	return at, true
 }
 
 // CtyType is the type of a's value.

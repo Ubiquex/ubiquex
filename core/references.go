@@ -132,24 +132,49 @@ func ComputedFrom(v any) []string {
 	var out []string
 	FillComputed(v, func(from string) (any, bool) {
 		out = append(out, from)
-		return nil, true
+		return "", true
 	})
 	return out
 }
 
 // FillComputed is v with value(from) in place of each $computed marker. ok is
 // false if value has nothing for one of them. A string of JSON is only written
-// again if it has a marker in it.
+// again if it has a marker in it. A $join is put together, if what its parts have is
+// something that a text can have in it. A part that value has a marker for stays one.
 func FillComputed(v any, value func(from string) (any, bool)) (filled any, ok bool) {
+	return fillComputed(v, value, func(any) (any, bool) { return nil, false })
+}
+
+// fillComputed is FillComputed, with joined(v) in place of a $join v, if it has
+// something for it. That can have markers in it too.
+func fillComputed(v any, value func(from string) (any, bool), joined func(v any) (any, bool)) (filled any, ok bool) {
 	switch t := v.(type) {
 	case map[string]any:
 		if inner, is := t[ComputedMarkerKey].(map[string]any); is && len(t) == 1 {
 			from, _ := inner["from"].(string)
 			return value(from)
 		}
+		if parts, is := joinedParts(t); is {
+			if as, has := joined(t); has {
+				if _, done := as.(string); done {
+					return as, true
+				}
+				return FillComputed(as, value)
+			}
+			filled := slices.Clone(parts)
+			for i, part := range parts {
+				if _, text := part.(string); text {
+					continue // whatever is in it
+				}
+				if filled[i], ok = FillComputed(part, value); !ok {
+					return nil, false
+				}
+			}
+			return Join(filled)
+		}
 		out := make(map[string]any, len(t))
 		for k, el := range t {
-			if out[k], ok = FillComputed(el, value); !ok {
+			if out[k], ok = fillComputed(el, value, joined); !ok {
 				return nil, false
 			}
 		}
@@ -157,7 +182,7 @@ func FillComputed(v any, value func(from string) (any, bool)) (filled any, ok bo
 	case []any:
 		out := make([]any, len(t))
 		for i, el := range t {
-			if out[i], ok = FillComputed(el, value); !ok {
+			if out[i], ok = fillComputed(el, value, joined); !ok {
 				return nil, false
 			}
 		}
@@ -170,7 +195,7 @@ func FillComputed(v any, value func(from string) (any, bool)) (filled any, ok bo
 		if err != nil || len(ComputedFrom(in)) == 0 {
 			return t, true
 		}
-		if in, ok = FillComputed(in, value); !ok {
+		if in, ok = fillComputed(in, value, joined); !ok {
 			return nil, false
 		}
 		raw, err := json.Marshal(in)
@@ -186,7 +211,9 @@ func eachComputed(v any, at string, visit func(path string, v any)) {
 		switch t := el.(type) {
 		case map[string]any:
 			if _, is := t[ComputedMarkerKey]; !is || len(t) != 1 {
-				return true
+				if _, is := JoinParts(t); !is {
+					return true
+				}
 			}
 			visit(path, el)
 			return false
@@ -241,10 +268,10 @@ func (l *Ledger) createdRefs(p *Proposal, addr Address, node, state map[string]a
 	known := map[string]any{}
 	if recorded := p.recordedReferences(addr); len(recorded) > 0 {
 		config = cloneValue(config)
-		for path, from := range recorded {
+		for path, source := range recorded {
 			v, ok := valueThrough(config, path)
-			if marked, set := setThrough(config, path, computedMarker(from)); ok && set {
-				known[from], config = v, marked
+			if marked, set := setThrough(config, path, sourceMarker(source)); ok && set {
+				known[source], config = v, marked
 			}
 		}
 	}
@@ -270,17 +297,19 @@ func (l *Ledger) modifiedRefs(refs trackedRefs, p *Proposal, mod *Modification, 
 	if err := l.placeRefs(&out, p, mod.Target, markers, nil, append(slices.Clone(mod.DependsOn), p.recordedDependencies(mod.Target)...), state); err != nil {
 		return out, err
 	}
-	for path, from := range p.recordedReferences(mod.Target) {
+	for path, source := range p.recordedReferences(mod.Target) {
 		at := leafOn(state, path)
 		is, ok := valueAt(state, at)
 		if !ok {
 			continue
 		}
-		if t, has := out.computed[at]; has && !t.rewritten && at != path {
+		t, has := out.computed[at]
+		if has && !t.rewritten && at != path {
 			is = t.marker // it can have more than one in it
 		}
-		if marked, set := setThrough(is, attrpath.Rel(path, at), computedMarker(from)); set {
-			out.computed[at] = trackedRef{marker: marked, by: p}
+		if marked, set := setThrough(is, attrpath.Rel(path, at), sourceMarker(source)); set {
+			// A $join of which a part was not known is there already, and as what.
+			out.computed[at] = trackedRef{marker: marked, by: p, rewritten: has && t.rewritten && at == path}
 		}
 	}
 	return out, nil
@@ -288,7 +317,8 @@ func (l *Ledger) modifiedRefs(refs trackedRefs, p *Proposal, mod *Modification, 
 
 // placeRefs adds to refs the markers in sent, what p set by path, by where
 // state has what they were sent as, and what p had the resource wait for.
-// known is what is sent for a marker that p itself did not make a value for.
+// known is what is sent for a marker that p itself did not make a value for, by its
+// SourceText.
 //
 // A provider can give a list back in another order. In a sensitive attribute the
 // state has a fingerprint, so what is set there is rewritten.
@@ -306,7 +336,7 @@ func (l *Ledger) placeRefs(refs *trackedRefs, p *Proposal, addr Address, sent, k
 		}
 	}
 	for _, from := range p.recordedReferences(addr) {
-		if source, _, ok := splitSource(from); ok {
+		for _, source := range sourcesIn(sourceMarker(from)) {
 			shown[source] = true
 		}
 	}
@@ -328,9 +358,14 @@ func (l *Ledger) placeRefs(refs *trackedRefs, p *Proposal, addr Address, sent, k
 		}
 		return applied(from)
 	}
+	joined := func(v any) (any, bool) {
+		source, err := SourceText(v)
+		as, ok := known[source]
+		return as, ok && err == nil
+	}
 	moved := map[string]any{} // what each was sent as that is not where it was sent
 	for path, marker := range found {
-		was, ok := FillComputed(marker, value)
+		was, ok := fillComputed(marker, value, joined)
 		if now, there := valueAt(state, path); ok && there && was != nil && sameValue(now, was) {
 			refs.computed[path] = trackedRef{marker: marker, by: p}
 		} else {

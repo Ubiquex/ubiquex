@@ -42,6 +42,8 @@ func WithSecrets(declared []string) ResolveOption {
 func (o resolveOptions) secretInstead(err error) error {
 	which := ""
 	switch {
+	case errors.Is(err, ErrJoin):
+		return err // it says so itself
 	case errors.Is(err, ErrRefToSensitive):
 		which = "both"
 	case errors.Is(err, ErrRedactedValue):
