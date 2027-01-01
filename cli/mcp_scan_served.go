@@ -389,6 +389,21 @@ func (s *scanServedSummary) count(status string) {
 	}
 }
 
+// notThere is why err means that the thing at addr is gone, or "" if it can also be
+// that it couldn't be read. recorded is that it was looked for with the lookup in
+// the ledger.
+func notThere(err error, addr core.Address, recorded bool) string {
+	switch {
+	case recorded && errors.Is(err, core.ErrResourceUnreadable):
+		// The provider answered. The error's own text is about choosing a
+		// lookup, and here the ledger's was used.
+		return "the provider returned no state for the lookup the ledger recorded: the resource no longer exists, or that lookup no longer finds it"
+	case errors.Is(err, core.ErrNothingThere):
+		return "the provider finds nothing there, and the lookup has everything that identifies a " + addr.Type + ". It looked only where the settings of the provider, or the lookup, say, such as in one region or account"
+	}
+	return ""
+}
+
 // readTarget reads one resource and fills in what r says about it. An
 // error is the reason it is unreadable. res is nil if the provider answered
 // and has no such resource.
@@ -413,16 +428,8 @@ func readTarget(ctx context.Context, ledger *core.Ledger, readers *stackReaders,
 		ProviderSource: prov.Source,
 		Through:        prov.Through,
 	})
-	if target.recorded && errors.Is(err, core.ErrResourceUnreadable) {
-		// The provider answered. The error's own text is about choosing a
-		// lookup, and here the ledger's was used.
-		r.Status = scanNotFound
-		r.Reason = "the provider returned no state for the lookup the ledger recorded: the resource no longer exists, or that lookup no longer finds it"
-		return nil, prov, nil
-	}
-	if errors.Is(err, core.ErrNothingThere) {
-		r.Status = scanNotFound
-		r.Reason = "the provider finds nothing there, and the lookup has everything that identifies a " + target.addr.Type + ". It looked only where the settings of the provider, or the lookup, say, such as in one region or account"
+	if reason := notThere(err, target.addr, target.recorded); reason != "" {
+		r.Status, r.Reason = scanNotFound, reason
 		return nil, prov, nil
 	}
 	if err != nil {

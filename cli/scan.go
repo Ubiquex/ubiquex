@@ -239,12 +239,12 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 			// wins if given explicitly. Fixes the asymmetry where
 			// a scan of the stack could find a URL-identified resource's
 			// drift but per-resource scan went blind on the exact same address.
-			currentState := json.RawMessage(lookup)
+			currentState, recordedLookup := json.RawMessage(lookup), false
 			if !cmd.Flags().Changed("lookup") {
 				if recorded, found, lerr := ledger.LastLookup(addr); lerr != nil {
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan %s: %w", addr, lerr)}
 				} else if found {
-					currentState = recorded
+					currentState, recordedLookup = recorded, true
 				}
 			}
 
@@ -255,6 +255,9 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 				ProviderSource: prov.Source,
 				Through:        prov.Through,
 			})
+			if gone := notThere(err, addr, recordedLookup); gone != "" {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan %s: not found: %s", addr, gone)}
+			}
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: err}
 			}

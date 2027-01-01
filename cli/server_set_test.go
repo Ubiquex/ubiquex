@@ -210,3 +210,51 @@ func TestMadeAnew_NothingTells(t *testing.T) {
 		t.Errorf("a scan says %s", jsonOf(t, got))
 	}
 }
+
+// TestScan_GoneIsNotFound: what is gone is not found for every way to scan it, as it
+// is for the scan tool.
+func TestScan_GoneIsNotFound(t *testing.T) {
+	c := ownCloudStack(t, "fake_deployment", byPath)
+	c.create(t, deployment("b", 1))
+	scan := func(args ...string) string {
+		t.Helper()
+		out, err := runUbx(t, nil, append(append([]string{"scan"}, args...), "--ledger", c.root, "--no-attribution")...)
+		if exitCode(err) != 2 {
+			t.Errorf("ubx scan %q: %v", args, err)
+		}
+		return out + errText(err)
+	}
+	const nobody = `{"metadata":{"name":"nobody","namespace":"default"}}`
+	for _, args := range [][]string{{"--name", "x", "--lookup", nobody}, {"--name", "x", "--lookup", nobody, "--propose", "adopt"}, {"--name", "b", "--lookup", nobody, "--propose", "both"}} {
+		if said := scan(append([]string{"--type", c.typ}, args...)...); !strings.Contains(said, "not found: the provider finds nothing there") || strings.Contains(said, "unreadable") {
+			t.Errorf("ubx scan %q says %s", args, said)
+		}
+	}
+	// A lookup that lacks something can't say that.
+	if said := scan("--type", c.typ, "--name", "x", "--lookup", `{"metadata":{"name":"nobody"}}`); !strings.Contains(said, "unreadable") || strings.Contains(said, "not found") {
+		t.Errorf("without the namespace: %s", said)
+	}
+
+	// Terraform's providers return nothing for it, which says enough with the lookup of
+	// the ledger.
+	gone := func(name string, c cloud) {
+		t.Helper()
+		if err := os.Remove(c.file()); err != nil {
+			t.Fatal(err)
+		}
+		for _, args := range [][]string{{"--propose", "both"}, {"--type", c.typ, "--name", "b", "--propose", "adopt"}} {
+			out, err := runUbx(t, nil, append(append([]string{"scan"}, args...), "--ledger", c.root, "--no-attribution")...)
+			said := out + errText(err)
+			if exitCode(err) != 2 || !strings.Contains(said, "not found: ") || !strings.Contains(said, "the resource no longer exists") || strings.Contains(said, "unreadable") {
+				t.Errorf("%s, ubx scan %q: %v\n%s", name, args, err, said)
+			}
+			if args[0] == "--propose" {
+				saysAll(t, "the count", said, []string{"1 resource(s) scanned, 0 drifted, 0 proposal(s) saved, 1 not found"})
+			}
+		}
+	}
+	gone("ubx's own", c)
+	c = cloudStack(t, "fake_deployment")
+	c.create(t, deployment("b", 1))
+	gone("Terraform's", c)
+}
