@@ -88,3 +88,34 @@ func TestRenderCreatesAndModifies_AgreeOnProvenance(t *testing.T) {
 		}
 	}
 }
+
+// TestRenderModifies_InAList (UBI-426): the terminal says what changes in a list, as
+// the approval page does, and not for anything else.
+func TestRenderModifies_InAList(t *testing.T) {
+	render := func(path, before, after string) string {
+		var buf bytes.Buffer
+		renderModifies(&buf, &styler{}, []core.Modification{{
+			Target: core.Address{Stack: "payments", Type: "fake_deployment", Name: "web"},
+			Before: map[string]json.RawMessage{path: json.RawMessage(before)},
+			After:  map[string]json.RawMessage{path: json.RawMessage(after)},
+		}}, "")
+		return buf.String()
+	}
+	const was = `[{"name":"web","image":"web:1","cpu":1},{"name":"log","image":"log:1"}]`
+	for _, c := range []struct{ name, after, want string }{
+		{"one attribute", `[{"name":"web","image":"web:2","cpu":1},{"name":"log","image":"log:1"}]`,
+			"    what changes in spec.containers:\n      spec.containers.0.image: \"web:1\" -> \"web:2\"\n    spec.containers: ["},
+		{"a new one", `[{"name":"web","image":"web:1","cpu":1},{"name":"log","image":"log:1"},{"name":"db"}]`,
+			"    what changes in spec.containers:\n      spec.containers.2 is new: the whole element with name \"db\"\n    spec.containers: ["},
+		{"one less", `[{"name":"web","image":"web:1","cpu":1}]`, "change\n    taken out of spec.containers:\n      "},
+	} {
+		if got := render("spec.containers", was, c.after); !strings.Contains(got, c.want) {
+			t.Errorf("%s:\n%s", c.name, got)
+		}
+	}
+	for path, v := range map[string][2]string{"cidrs": {`["a"]`, `["b"]`}, "image": {`"a"`, `"b"`}, "tags": {`{"a":"b"}`, `{"a":"c"}`}} {
+		if got := render(path, v[0], v[1]); strings.Count(got, "\n") != 2 {
+			t.Errorf("%s:\n%s", path, got)
+		}
+	}
+}

@@ -110,6 +110,19 @@ func renderModifies(out io.Writer, st *styler, modifies []core.Modification, ind
 			if was, ok := m.BeforeSecrets[path]; ok {
 				before += " " + rawOrAbsent(was)
 			}
+			// The whole list is one line, in which one change is hard to find.
+			changed, gone := core.InList(m, path)
+			for _, in := range []struct {
+				head  string
+				lines []string
+			}{{"what changes in ", changed}, {"taken out of ", gone}} {
+				if len(in.lines) > 0 {
+					_, _ = fmt.Fprintf(out, "%s%s%s:\n", attrIndent, in.head, path)
+				}
+				for _, line := range in.lines {
+					_, _ = fmt.Fprintln(out, attrIndent+"  "+line)
+				}
+			}
 			fmt.Fprintln(out, attrIndent+st.AttrChange(path, before, rawOrAbsent(m.After[path])))
 		}
 		if len(m.UnchangedSecrets) > 0 {
