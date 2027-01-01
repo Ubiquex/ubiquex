@@ -407,13 +407,22 @@ func sourcesOfValues(doc map[string]interface{}) map[string]map[string]string {
 // taken from another resource itself, or that something in it was.
 func cameFrom(from map[string]string, path string) (it string, in []string) {
 	for _, at := range slices.Sorted(maps.Keys(from)) {
+		where := renderFrom(from[at])
 		if at == path {
-			it = "  (from " + renderSource(from[at]) + ")"
+			it = "  (" + where + ")"
 		} else if attrpath.Within(at, path) {
-			in = append(in, renderKeys(attrpath.Rel(at, path))+" in it is from "+renderSource(from[at]))
+			in = append(in, renderKeys(attrpath.Rel(at, path))+" in it is "+where)
 		}
 	}
 	return it, in
+}
+
+// renderFrom says where a value was taken from, or what it was put together from.
+func renderFrom(from string) string {
+	if line, ok := renderJoin(sourceMarker(from), ""); ok {
+		return "put together: " + line
+	}
+	return "from " + renderSource(from)
 }
 
 func renderSource(from string) string {
@@ -453,7 +462,7 @@ func flattenFrom(prefix, path string, v interface{}, from map[string]string) []s
 		}
 	default:
 		out = append(out, prefix+" = "+renderValue(t)+it)
-		for _, s := range in {
+		for _, s := range append(joinsIn(t), in...) {
 			out = append(out, "    "+s)
 		}
 		return out
@@ -571,6 +580,7 @@ func renderModify(r *renderBuf, el interface{}, on map[string][]string, from map
 				it, in = cameFrom(references, k)
 			}
 			r.line("      after   " + renderSide(after, k) + it)
+			in = append(joinsIn(after[k]), in...)
 			for _, s := range in {
 				r.line("              " + s)
 			}
@@ -586,7 +596,7 @@ func renderModify(r *renderBuf, el interface{}, on map[string][]string, from map
 		for _, path := range slices.Sorted(maps.Keys(references)) {
 			if _, changed := oneIn(after, path); !changed {
 				r.line("    " + renderKeys(path))
-				r.line("      stays as it is" + "  (from " + renderSource(references[path]) + ")")
+				r.line("      stays as it is" + "  (" + renderFrom(references[path]) + ")")
 			}
 		}
 	}
@@ -792,7 +802,11 @@ func flatten(prefix string, v interface{}) []string {
 		}
 		return out
 	default:
-		return []string{prefix + " = " + renderValue(t)}
+		out := []string{prefix + " = " + renderValue(t)}
+		for _, s := range joinsIn(t) {
+			out = append(out, "    "+s)
+		}
+		return out
 	}
 }
 
@@ -862,6 +876,9 @@ func renderHeaderValue(v interface{}) string {
 // renderValue renders a value as canonical JSON with non-printable runes
 // escaped. Strings are always quoted, so "59" and 59 never look alike.
 func renderValue(v interface{}) string {
+	if line, ok := RenderJoin(v); ok {
+		return line
+	}
 	b, err := CanonicalJSON(v)
 	if err != nil {
 		// Unreachable for content that already hashed, since Hash runs the

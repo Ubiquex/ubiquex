@@ -15,6 +15,8 @@ type sourceUse struct {
 	path, attr       string // "" for a depends_on
 }
 
+func (u sourceUse) from() string { return u.source.String() + "." + u.attr }
+
 func (u sourceUse) says(what string) string {
 	if u.attr == "" {
 		return fmt.Sprintf("it depends on %s, and %s", u.source, what)

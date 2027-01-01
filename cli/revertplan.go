@@ -154,6 +154,9 @@ func rawOrAbsent(raw json.RawMessage) string {
 		if name, ok := core.SecretName(v); ok {
 			return "$secret:" + name
 		}
+		if line, ok := core.RenderJoin(v); ok {
+			return line
+		}
 	}
 	var buf bytes.Buffer
 	if err := json.Compact(&buf, raw); err != nil {

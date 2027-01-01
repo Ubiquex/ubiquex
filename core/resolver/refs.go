@@ -43,7 +43,7 @@ func isAnyMarkerShape(v interface{}) bool {
 			return true
 		}
 	}
-	return isEphemeralMarker(v)
+	return isEphemeralMarker(v) || isJoin(v)
 }
 
 // containsMarker reports whether v (an already-decoded JSON value)
@@ -392,6 +392,9 @@ func resolveValue(v interface{}, path, typeName, from string, l *core.Ledger, sc
 		if inner, ok := asMarker(t, markerCross); ok {
 			return resolveCross(inner, from, l, scope)
 		}
+		if parts, ok := asJoin(t); ok {
+			return resolveJoin(parts, from, l, batch, destroyAddrs, scope)
+		}
 		if inner, ok := asMarker(t, markerSecret); ok {
 			if !schema.IsSensitive(typeName, path) {
 				return nil, nil, fmt.Errorf("%w: %s.%s", ErrSecretNotSensitive, typeName, path)
@@ -539,7 +542,7 @@ func resolveRef(inner map[string]interface{}, batch map[string]*batchEntry, dest
 		if !ok {
 			return nil, nil, noAttribute(addrStr, attrPath, target.resolvedConfig)
 		}
-		if isComputedMarker(val) {
+		if isComputedMarker(val) || isJoin(val) {
 			return nil, nil, fmt.Errorf("%w: %s.%s resolved to $computed, but %s's own schema says this attribute is concrete",
 				ErrComputedWhereConcreteRequired, addrStr, attrPath, target.typeName())
 		}
@@ -589,6 +592,13 @@ func referencesIn(e *batchEntry, batch map[string]*batchEntry) ([]core.Reference
 					out = append(out, core.Reference{Resource: e.addr, Path: path, From: addr + "." + attr})
 				}
 				return nil
+			}
+			if isJoin(t) {
+				from, err := e.joinedFrom(t)
+				if from != "" {
+					out = append(out, core.Reference{Resource: e.addr, Path: path, From: from})
+				}
+				return err
 			}
 			if isAnyMarkerShape(t) {
 				return nil

@@ -711,7 +711,7 @@ func clearParts(v any) (clear, refers bool) {
 }
 
 // markersInState are the keys of the objects that stand for a value.
-var markersInState = []string{RedactedMarkerKey, SecretMarkerKey, "$computed", "$ephemeral"}
+var markersInState = []string{RedactedMarkerKey, SecretMarkerKey, "$computed", "$ephemeral", JoinMarkerKey}
 
 // placesUnder is what is sensitive in the value at path, relative to it.
 func placesUnder(places [][]string, path string) [][]string {

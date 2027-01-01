@@ -124,21 +124,23 @@ func TestPlan_DocumentsWithRefs(t *testing.T) {
 	}
 }
 
-// TestPlan_ExamplesOfReferences: the examples of $ref and $cross in plan's
+// TestPlan_ExamplesOfReferences: the examples of $ref, $cross and $join in plan's
 // description are planned, with what the tools return in them.
 func TestPlan_ExamplesOfReferences(t *testing.T) {
 	payments, _ := servedFixtureStack(t)
 	h := newChangeHarnessForRoots(t, payments, billingStack(t))
-	examples := regexp.MustCompile(`\{"\$(?:ref|cross)": \{[^{}]*\}\}`).FindAllString(toolDescription(t, h.session, "plan"), -1)
-	if !slices.Equal(examples, []string{resolver.RefForm, crossExample}) {
+	rest := strings.Replace(toolDescription(t, h.session, "plan"), resolver.JoinForm, "", 1)
+	examples := regexp.MustCompile(`\{"\$(?:ref|cross|join)": [\[{][^{}]*\}\}`).FindAllString(rest, -1)
+	if !slices.Equal(examples, []string{resolver.RefForm, crossExample}) || rest == toolDescription(t, h.session, "plan") {
 		t.Fatalf("plan's description has to give each form once, and has %q", examples)
 	}
+	examples = append(examples, strings.ReplaceAll(resolver.JoinForm, "<text>", "a text"))
 	var listed stacksJSON
 	callToolJSON(t, h.session, "stacks", obj{}, &listed)
 	resources := []any{}
 	for i, example := range examples {
-		// Of payments itself for the $ref, and of billing for the $cross.
-		at := slices.IndexFunc(listed.Stacks, func(s stackEntryJSON) bool { return s.Name == []string{"payments", "billing"}[i] })
+		// Of billing for the $cross, and of payments itself for the others.
+		at := slices.IndexFunc(listed.Stacks, func(s stackEntryJSON) bool { return s.Name == []string{"payments", "billing", "payments"}[i] })
 		filled := strings.NewReplacer("<ledger>", listed.Stacks[at].Ledger, "<stack>.<type>.<name>", listed.Stacks[at].Resources[0], "<attribute>", "name").Replace(example)
 		var marker obj
 		if err := json.Unmarshal([]byte(filled), &marker); err != nil || strings.Contains(filled, "<") {

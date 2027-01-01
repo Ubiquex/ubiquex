@@ -758,8 +758,9 @@ type batchEntry struct {
 	ri             ResourceIntent
 	di             *DataSourceIntent // non-nil for a data_sources[] entry; ri is then the zero value, never read directly -- use typeName()/rawValue()/sources() instead
 	addr           core.Address
-	provider       DeclaredProvider // which declared provider owns ri.Type/di.Type, set before any value resolution (ubiquex-knowledge/docs/engine/resolver.md's own amendment)
-	rawEdges       []string         // canonical addresses this entry's raw $ref targets, restricted to this batch
+	provider       DeclaredProvider  // which declared provider owns ri.Type/di.Type, set before any value resolution (ubiquex-knowledge/docs/engine/resolver.md's own amendment)
+	rawEdges       []string          // canonical addresses this entry's raw $ref targets, restricted to this batch
+	joins          map[string]string // where the text of each $join is from (core.SourceText), by the $join as JSON
 	resolvedConfig map[string]interface{}
 }
 
@@ -1720,6 +1721,26 @@ func resolveDroppedComputed(l *core.Ledger, v interface{}, dropped map[string]bo
 				return nil, fmt.Errorf("%w: %s", ErrRefNotFound, addr)
 			}
 			return recordedIn(l, state, addr, attrPath)
+		}
+		if parts, ok := asJoin(t); ok {
+			filled := make([]interface{}, len(parts))
+			for i, part := range parts {
+				filled[i] = part
+				if _, text := part.(string); text {
+					continue
+				}
+				v, err := resolveDroppedComputed(l, part, dropped)
+				if err != nil {
+					return nil, err
+				}
+				if !isComputedMarker(v) {
+					if err := canJoin(strings.Join(core.ComputedFrom(part), ""), v); err != nil {
+						return nil, err
+					}
+				}
+				filled[i] = v
+			}
+			return joinUp(filled)
 		}
 		out := make(map[string]interface{}, len(t))
 		for k, sub := range t {

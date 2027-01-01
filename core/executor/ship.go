@@ -331,6 +331,10 @@ var (
 	// isn't a well-formed "<stack>.<type>.<name>.<path>" address.
 	ErrMalformedComputedMarker = errors.New("ship: malformed $computed marker")
 
+	// ErrNotAText means that a $join has something in it that can't be a part of a
+	// text, such as an object that the provider returned.
+	ErrNotAText = errors.New("ship: a text can't be put together")
+
 	// ErrDependencyOutputMissing means a $computed marker's "from" path
 	// doesn't exist anywhere in the dependency's own real applied result --
 	// the schema promised it, but the provider's actual response doesn't
@@ -1411,6 +1415,9 @@ func containsComputedMarker(v interface{}) bool {
 			if _, ok := t[computedMarkerKey]; ok {
 				return true
 			}
+			if _, ok := core.JoinParts(t); ok {
+				return true
+			}
 		}
 		for _, vv := range t {
 			if containsComputedMarker(vv) {
@@ -1482,6 +1489,9 @@ func substituteComputed(v interface{}, resultsByAddr map[string]json.RawMessage)
 				}
 				return out, nil
 			}
+			if _, is := t[core.JoinMarkerKey]; is {
+				return substituteJoin(t, resultsByAddr)
+			}
 		}
 		out := make(map[string]interface{}, len(t))
 		for k, vv := range t {
@@ -1519,6 +1529,34 @@ func substituteComputed(v interface{}, resultsByAddr map[string]json.RawMessage)
 	default:
 		return v, nil
 	}
+}
+
+// substituteJoin is the text of a $join, once what it refers to is known.
+func substituteJoin(join map[string]interface{}, resultsByAddr map[string]json.RawMessage) (interface{}, error) {
+	parts, ok := core.JoinParts(join)
+	if !ok {
+		return nil, fmt.Errorf("%w: this is no $join of a plan", ErrNotAText)
+	}
+	texts := make([]interface{}, len(parts))
+	for i, part := range parts {
+		texts[i] = part
+		if _, is := part.(string); is {
+			continue // whatever is in it
+		}
+		v, err := substituteComputed(part, resultsByAddr)
+		if err != nil {
+			return nil, err
+		}
+		if _, is := core.TextOf(v); !is {
+			return nil, fmt.Errorf("%w: %s is no text, number or boolean", ErrNotAText, strings.Join(core.ComputedFrom(part), ""))
+		}
+		texts[i] = v
+	}
+	text, ok := core.Join(texts)
+	if !ok {
+		return nil, ErrNotAText
+	}
+	return text, nil
 }
 
 // substituteModificationComputed returns a copy of m with every $computed

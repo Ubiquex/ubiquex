@@ -399,7 +399,11 @@ func notThere(err error, addr core.Address, recorded bool) string {
 		// lookup, and here the ledger's was used.
 		return "the provider returned no state for the lookup the ledger recorded: the resource no longer exists, or that lookup no longer finds it"
 	case errors.Is(err, core.ErrNothingThere):
-		return "the provider finds nothing there, and the lookup has everything that identifies a " + addr.Type + ". It looked only where the settings of the provider, or the lookup, say, such as in one region or account"
+		says := "the provider finds nothing there, and the lookup has everything that identifies a " + addr.Type + ". It looked only where the settings of the provider, or the lookup, say, such as in one region or account"
+		if with := core.OnlyWith(err); with != "" {
+			says += ". " + with
+		}
+		return says
 	}
 	return ""
 }

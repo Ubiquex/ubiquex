@@ -205,6 +205,8 @@ var planToolDescription = "Propose a change to a served stack. This is the one p
 	"If one of those has no value here, secrets_not_set_maybe_needed and next say so. Apply then refuses only a resource that turns out to need it. " +
 	"If an attribute keeps its secret's name and only the value behind the name has changed, the plan cannot see that and has no change for it. " +
 	"To use an attribute of another resource of the stack, write this in place of the value: " + resolver.RefForm + ". For one of another served stack: " + crossExample + ", with the ledger that stacks returns. " +
+	"To have one inside a text, write the parts: " + resolver.JoinForm + ". They are put together with nothing in between, and if all of them are known already, the plan has the finished text. " +
+	"A part is a text, a $ref or a $cross, and what it refers to has to be a text, a number or a boolean. A secret or a sensitive attribute in it is refused. There are no templates: ${...} in a text is sent as it is, and refused if it names an attribute of a resource of the stack. " +
 	"What looks like one of these and is not in this form is refused, and the refusal lists all of them. A $ref of an OpenAPI or JSON Schema document, such as \"#/components/schemas/Pet\", goes to the provider unchanged. " +
 	"A $ref to a sensitive attribute is refused: set both from the same declared secret. " +
 	"render says next to a value that was taken with $ref which attribute of which resource it came from, and the ledger keeps that. It is never guessed from two values being equal. " +

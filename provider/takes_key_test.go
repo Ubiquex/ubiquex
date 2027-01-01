@@ -30,3 +30,29 @@ func TestTakesKey(t *testing.T) {
 		t.Error("no schema")
 	}
 }
+
+// TestWhatAPlaceHas: IsText and CanLack, for a $join and for a lookup (UBI-429).
+func TestWhatAPlaceHas(t *testing.T) {
+	str := []byte(`"string"`)
+	s := &Schema{Block: Block{
+		Attributes: []Attribute{
+			{Name: "role", Type: str, Required: true}, {Name: "id", Type: str, Computed: true}, {Name: "zone", Type: str, Optional: true, Computed: true},
+			{Name: "ports", Type: []byte(`["list","number"]`), Optional: true}, {Name: "any", Type: []byte(`"dynamic"`), Required: true},
+			{Name: "condition", Nesting: NestingSingle, Optional: true, NestedAttributes: []Attribute{{Name: "title", Type: str, Required: true}}},
+			{Name: "metadata", Nesting: NestingSingle, Required: true, NestedAttributes: []Attribute{{Name: "name", Type: str, Required: true}, {Name: "note", Type: str, Optional: true}}},
+		},
+		NestedBlocks: []NestedBlock{{TypeName: "login", Nesting: NestingList, Block: Block{Attributes: []Attribute{{Name: "user", Type: str, Optional: true}}}}},
+	}}
+	for path, want := range map[string]struct{ text, lack bool }{
+		"role": {true, false}, "id": {true, false}, "zone": {true, false}, "ports": {false, true}, "ports.0": {true, true}, "any": {true, false},
+		"condition": {false, true}, "condition.title": {true, true}, "metadata": {false, false}, "metadata.name": {true, false}, "metadata.note": {true, true},
+		"login": {false, false}, "login.0.user": {true, false}, "none": {true, false}, "a[": {true, false},
+	} {
+		if text, lack := s.IsText(path), s.CanLack(path); text != want.text || lack != want.lack {
+			t.Errorf("%q: text %v, can lack %v", path, text, lack)
+		}
+	}
+	if none := (*Schema)(nil); !none.IsText("a") || none.CanLack("a") {
+		t.Error("no schema")
+	}
+}

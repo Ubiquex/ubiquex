@@ -38,6 +38,10 @@ func flattenAttrs(prefix string, v any, out map[string]string) {
 		out[prefix] = "$secret:" + name
 		return
 	}
+	if line, ok := core.RenderJoin(v); ok {
+		out[prefix] = line
+		return
+	}
 	switch t := v.(type) {
 	case map[string]any:
 		if len(t) == 0 {

@@ -186,15 +186,22 @@ func FitState(block Block, state json.RawMessage) json.RawMessage {
 // redactedMarkerKey already establishes for "$redacted".
 const computedMarkerKey = "$computed"
 
+// joinMarkerKey is the key of a text that has such a value in it (UBI-429). None of
+// it can be sent before all of it is known.
+const joinMarkerKey = "$join"
+
 // isComputedMarker reports whether v -- a decoded-generic JSON value -- is
 // exactly {"$computed": {...}}, mirroring core/resolver's own
-// isComputedMarker (refs.go).
+// isComputedMarker (refs.go), or the $join of a text with one in it.
 func isComputedMarker(v interface{}) bool {
 	m, ok := v.(map[string]interface{})
 	if !ok || len(m) != 1 {
 		return false
 	}
 	_, ok = m[computedMarkerKey]
+	if !ok {
+		_, ok = m[joinMarkerKey]
+	}
 	return ok
 }
 

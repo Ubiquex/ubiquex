@@ -204,7 +204,7 @@ const whyServedToolDescription = "Answer \"is this what someone approved, and wh
 	"applied is about the whole proposal: its outcome, the outcome of each attempt (runs), and steps, what each attempt recorded for each resource: the states it went through, what ubx read back, and every error. " +
 	"words explains each word in the answer that is not plain, such as unknown_post_timeout, which does not mean that anything timed out. " +
 	"In an error the provider returned, a sensitive value that ubx had sent it or read from it is replaced by " + provider.SecretMark + ". One the provider changed, shortened or made up itself can remain, and so can any in an error recorded before ubx did this. " +
-	"A create lists what was asked for, not what the provider computed; a value taken from a resource created in the same proposal is a $computed reference. " +
+	"A create lists what was asked for, not what the provider computed; a value taken from a resource created in the same proposal is a $computed reference, and a text with one in it a $join of its parts. " +
 	"A sensitive value is returned as a fingerprint. That includes one that the ledger holds in the clear, because somebody typed it into a plan file, or the provider's schema did not call the attribute sensitive then, once a scan or plan of this stack has found it; until then it is returned as stored. " +
 	"Long answers are limited, and say so: attributes_omitted on a change is how many attributes were left out because the values did not fit; " +
 	"steps_omitted on applied is the same for its steps; to get either, pass that record's proposal id as subject with the resource as address. records_omitted lists the ids of an address's older records that were left out; pass one the same way. " +
