@@ -1,0 +1,167 @@
+{
+  "schema_version": 1,
+  "id": "5aa50edc0f0c1d4b160d02a139212f58b7f5b2e938b4ccffb3e00e0bf37152f2",
+  "proposal": "a73bcb40a1b4f45e4bc2926ffa580448989be21b2b041f71a732751a49f6d12f",
+  "parent": "",
+  "attempt": 1,
+  "acceptance_tier": "loopback_render_checked",
+  "acceptance_hash": "84b2df10dc72b398ea7b604587304db8a85d477e86e7df6eadd73d024396b325",
+  "provider_programs": {
+    "aws": {
+      "program": "ubx-provider-dynamic",
+      "version": "1.5.0",
+      "note": "from UBX_DYNAMIC_PROVIDER_MIRROR, where nothing checks that it is that release"
+    }
+  },
+  "resources": [
+    {
+      "address": {
+        "stack": "payments",
+        "type": "aws_rds_dbinstance",
+        "name": "payments-db"
+      },
+      "transitions": [
+        {
+          "state": "pending",
+          "at": "2027-01-01T03:21:32Z"
+        },
+        {
+          "state": "in_flight",
+          "at": "2027-01-01T03:21:33Z"
+        },
+        {
+          "state": "applied",
+          "at": "2027-01-01T03:21:38Z"
+        }
+      ],
+      "provider_result": {
+        "additional_storage_volumes": null,
+        "allocated_storage": "20",
+        "allow_major_version_upgrade": null,
+        "apply_immediately": null,
+        "associated_roles": null,
+        "auto_minor_version_upgrade": true,
+        "automatic_backup_replication_kms_key_id": null,
+        "automatic_backup_replication_region": null,
+        "automatic_backup_replication_retention_period": null,
+        "automatic_restart_time": null,
+        "availability_zone": null,
+        "aws_region": "eu-central-1",
+        "backup_retention_period": 7,
+        "backup_target": null,
+        "cacertificate_identifier": null,
+        "certificate_details": null,
+        "certificate_rotation_restart": null,
+        "character_set_name": null,
+        "copy_tags_to_snapshot": null,
+        "custom_iaminstance_profile": null,
+        "database_insights_mode": null,
+        "dbcluster_identifier": null,
+        "dbcluster_snapshot_identifier": null,
+        "dbi_resource_id": "db-761935EAC84B296819EF3812A3",
+        "dbinstance_arn": "arn:aws:rds:eu-central-1:481203957716:db:payments-db",
+        "dbinstance_class": "db.t4g.micro",
+        "dbinstance_identifier": "payments-db",
+        "dbinstance_status": "available",
+        "dbname": null,
+        "dbparameter_group_name": null,
+        "dbsecurity_groups": null,
+        "dbsnapshot_identifier": null,
+        "dbsubnet_group_name": null,
+        "dbsystem_id": null,
+        "dedicated_log_volume": null,
+        "delete_automated_backups": null,
+        "deletion_protection": false,
+        "domain": null,
+        "domain_auth_secret_arn": null,
+        "domain_dns_ips": null,
+        "domain_fqdn": null,
+        "domain_iamrole_name": null,
+        "domain_ou": null,
+        "enable_cloudwatch_logs_exports": null,
+        "enable_iamdatabase_authentication": null,
+        "enable_performance_insights": null,
+        "endpoint": {
+          "address": "payments-db.c8k2mq0ugy4t.eu-central-1.rds.amazonaws.com",
+          "hosted_zone_id": "Z1RLNUO7B9Q6NB",
+          "port": "5432"
+        },
+        "engine": "postgres",
+        "engine_lifecycle_support": null,
+        "engine_version": null,
+        "instance_create_time": null,
+        "iops": null,
+        "is_storage_config_upgrade_available": null,
+        "kms_key_id": null,
+        "latest_restorable_time": null,
+        "license_model": null,
+        "listener_endpoint": null,
+        "manage_master_user_password": true,
+        "master_user_authentication_type": null,
+        "master_user_password": null,
+        "master_user_secret": {
+          "kms_key_id": null,
+          "secret_arn": "arn:aws:secretsmanager:eu-central-1:481203957716:secret:rds!db-00000000-0000-4000-8000-000000000000-Xk29Lq"
+        },
+        "master_username": "payments_admin",
+        "max_allocated_storage": null,
+        "monitoring_interval": null,
+        "monitoring_role_arn": null,
+        "multi_az": false,
+        "nchar_character_set_name": null,
+        "network_type": null,
+        "option_group_name": null,
+        "percent_progress": null,
+        "performance_insights_kmskey_id": null,
+        "performance_insights_retention_period": null,
+        "port": null,
+        "preferred_backup_window": null,
+        "preferred_maintenance_window": null,
+        "processor_features": null,
+        "promotion_tier": null,
+        "publicly_accessible": false,
+        "read_replica_dbcluster_identifiers": null,
+        "read_replica_dbinstance_identifiers": null,
+        "replica_mode": null,
+        "restore_time": null,
+        "resume_full_automation_mode_time": null,
+        "secondary_availability_zone": null,
+        "source_dbcluster_identifier": null,
+        "source_dbi_resource_id": null,
+        "source_dbinstance_automated_backups_arn": null,
+        "source_dbinstance_identifier": null,
+        "source_region": null,
+        "status_infos": null,
+        "storage_encrypted": true,
+        "storage_operation_percent_progress": null,
+        "storage_operation_status": null,
+        "storage_throughput": null,
+        "storage_type": "gp2",
+        "tags": [
+          {
+            "key": "team",
+            "value": "payments"
+          }
+        ],
+        "tde_credential_arn": null,
+        "tde_credential_password": null,
+        "timezone": null,
+        "use_default_processor_features": null,
+        "use_latest_restorable_time": null,
+        "vpcsecurity_groups": null
+      },
+      "lookup": {
+        "aws_region": "eu-central-1",
+        "dbinstance_identifier": "payments-db"
+      }
+    }
+  ],
+  "summary": {
+    "outcome": "applied",
+    "started_at": "2027-01-01T03:21:31Z",
+    "finished_at": "2027-01-01T03:21:38Z",
+    "resources_applied": 1,
+    "resources_failed": 0,
+    "resources_still_unknown": 0
+  }
+}

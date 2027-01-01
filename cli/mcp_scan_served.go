@@ -113,7 +113,7 @@ const providerFromStackClaim = "The provider it launches, and that provider's co
 
 const scanToolDescription = "Compare a served stack with live infrastructure. With stack alone it reads every live resource the stack's ledger holds; with address, that one. " +
 	"Each comes back clean (live state matches the ledger); drifted, with diff (before is what the ledger holds, after is live) and attribution " +
-	"(who changed it); not_found (the provider answered, and has no state for the lookup the ledger recorded); or unreadable, with the reason " +
+	"(who changed it); not_found (the provider answered, and has no state for the lookup); or unreadable, with the reason " +
 	"(the provider failed, the scan ran out of time, or the ledger recorded no lookup). " +
 	"clean covers only what the provider returned. not_known names the sensitive attributes that the ledger holds and the provider returned no value for: nothing says whether one of those changed, so say so when you report clean. " +
 	"A read of a live resource sends the provider the recorded state, without its sensitive values, and an ordinary attribute that the provider does not return can come back just as it was sent. A change to one of those is not seen, and nothing here tells which they are. " +
@@ -127,7 +127,8 @@ const scanToolDescription = "Compare a served stack with live infrastructure. Wi
 	"If that one carries managed_as, the destroy did not fail: the stack has live resources of the same type, recorded with the same lookup, at the addresses listed there, and what was found is theirs. " +
 	"Only this stack is checked for that, so without managed_as the resource may still belong to another stack. " +
 	"A scan of the whole stack leaves destroyed resources out. " +
-	"To look at a resource the ledger does not know, pass type, name and lookup instead of address: it comes back unmanaged, with its live state, or unreadable, also when the lookup finds nothing. " +
+	"To look at a resource the ledger does not know, pass type, name and lookup instead of address: it comes back unmanaged, with its live state, or not_found if the lookup has everything that identifies one of that type and the provider finds nothing. " +
+	"It is unreadable if the lookup lacks some of that, and for one of Terraform's providers also when nothing is there, because those don't say what identifies a resource. " +
 	"If that one carries managed_as, the stack already manages it, at the addresses listed there: it has live resources of the same type, recorded with exactly this lookup. " +
 	"Without managed_as, this stack may still manage it under a lookup with other attributes, and another stack may manage it. " +
 	"This makes real network reads. It creates no proposal, never ships or accepts anything, and adds nothing to the ledger. " +
@@ -411,6 +412,11 @@ func readTarget(ctx context.Context, ledger *core.Ledger, readers *stackReaders,
 		// lookup, and here the ledger's was used.
 		r.Status = scanNotFound
 		r.Reason = "the provider returned no state for the lookup the ledger recorded: the resource no longer exists, or that lookup no longer finds it"
+		return nil, prov, nil
+	}
+	if errors.Is(err, core.ErrNothingThere) {
+		r.Status = scanNotFound
+		r.Reason = "the provider finds nothing there, and the lookup has everything that identifies a " + target.addr.Type + ". It looked only where the settings of the provider, or the lookup, say, such as in one region or account"
 		return nil, prov, nil
 	}
 	if err != nil {

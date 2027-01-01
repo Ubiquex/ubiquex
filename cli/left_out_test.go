@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -478,6 +479,26 @@ func TestLeftOut_Lists(t *testing.T) {
 			c.settled(t, config)
 		})
 	}
+}
+
+// TestLeftOut_OneImage: of a list, which is sent and shown as a whole, the page says
+// which attribute of which element changes, and what is new.
+func TestLeftOut_OneImage(t *testing.T) {
+	c := cloudStack(t, "fake_deployment")
+	config := shapes()["fake_deployment"].config()
+	c.create(t, config)
+	pod := config["spec"].(obj)["template"].(obj)["spec"].(obj)
+	first := pod["containers"].([]any)[0].(obj)
+	was := first["image"]
+	first["image"] = "web:2"
+	p, _ := c.modify(t, config)
+	saysAll(t, "the page", p.Render, []string{fmt.Sprintf("    spec.template.spec.containers\n      what changes in it:\n        spec.template.spec.containers.0.image: %q -> \"web:2\"\n      before  [", was)})
+	c.applied(t, p)
+	pod["containers"] = append(pod["containers"].([]any), obj{"name": "log", "image": "log:1"})
+	p, _ = c.modify(t, config)
+	saysAll(t, "the page", p.Render, []string{"what changes in it:\n        spec.template.spec.containers.2 is new: the whole element with name \"log\"\n      before  ["})
+	c.applied(t, p)
+	c.settled(t, config)
 }
 
 // TestLeftOut_Sidecar: a container that is left out of a deployment is gone, and

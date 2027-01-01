@@ -1,0 +1,75 @@
+{
+  "schema_version": 1,
+  "id": "706b13a16fbd6f97cf16f5afa4fa112a98273c84c09093f0a126be1720ac209a",
+  "proposal": "a8a33530e0fa866e4a8691838cc61eec738645307b4978d0b41a145903175f70",
+  "parent": "",
+  "attempt": 1,
+  "acceptance_tier": "loopback_render_checked",
+  "acceptance_hash": "0da5f0621358ee0fdf6cd483a25d3d9a432e8dc260d59af04f219a7717946b7d",
+  "provider_programs": {
+    "azure": {
+      "program": "ubx-provider-dynamic",
+      "version": "1.5.0",
+      "note": "from UBX_DYNAMIC_PROVIDER_MIRROR, where nothing checks that it is that release"
+    }
+  },
+  "resources": [
+    {
+      "address": {
+        "stack": "payments",
+        "type": "azure_resource_group",
+        "name": "payments_rg"
+      },
+      "transitions": [
+        {
+          "state": "pending",
+          "at": "2027-01-01T03:35:51Z"
+        },
+        {
+          "state": "in_flight",
+          "at": "2027-01-01T03:35:51Z"
+        },
+        {
+          "state": "applied",
+          "at": "2027-01-01T03:35:51Z"
+        }
+      ],
+      "provider_result": {
+        "id": "/subscriptions/7c9e2b14-5d38-4f0a-9b61-2e8f4a7d1c05/resourcegroups/payments-rg",
+        "location": "westeurope",
+        "managed_by": null,
+        "name": "payments-rg",
+        "properties": {
+          "provisioning_state": "Succeeded"
+        },
+        "resourceGroupName": "payments-rg",
+        "subscriptionId": "7c9e2b14-5d38-4f0a-9b61-2e8f4a7d1c05",
+        "system_data": {
+          "created_at": null,
+          "created_by": null,
+          "created_by_type": null,
+          "last_modified_at": null,
+          "last_modified_by": null,
+          "last_modified_by_type": null
+        },
+        "tags": {
+          "team": "payments"
+        },
+        "type": "Microsoft.Resources/resourceGroups"
+      },
+      "lookup": {
+        "id": "/subscriptions/7c9e2b14-5d38-4f0a-9b61-2e8f4a7d1c05/resourcegroups/payments-rg",
+        "resourceGroupName": "payments-rg",
+        "subscriptionId": "7c9e2b14-5d38-4f0a-9b61-2e8f4a7d1c05"
+      }
+    }
+  ],
+  "summary": {
+    "outcome": "applied",
+    "started_at": "2027-01-01T03:35:46Z",
+    "finished_at": "2027-01-01T03:35:51Z",
+    "resources_applied": 1,
+    "resources_failed": 0,
+    "resources_still_unknown": 0
+  }
+}

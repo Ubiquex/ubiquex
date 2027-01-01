@@ -443,7 +443,7 @@ func TestSchema_Search(t *testing.T) {
 		}
 	}
 	out, err := searchSchemas("payments", "app service", loaded)
-	if err != nil || out.ResourceTypesFound != 2 || out.ResourceTypes[0].Says != "x1: Configuration of an App Service app." || out.DataSourceTypesFound != 1 {
+	if err != nil || out.ResourceTypesFound != 2 || out.ResourceTypes[0].Says != "x1: Configuration of an App Service app." {
 		t.Errorf("%+v, %v", out, err)
 	}
 	if out, err = searchSchemas("payments", "filler", loaded); err != nil || out.ResourceTypesFound != 3000 || len(out.ResourceTypes) != foundTypes || !strings.HasPrefix(out.Next, "Only the best are here") {
@@ -456,7 +456,7 @@ func TestSchema_Search(t *testing.T) {
 		t.Error("no words, and no error")
 	}
 
-	list := schemaListJSON{Format: 1, Stack: "payments", Providers: []schemaProviderJSON{{Source: "cloud", ResourceTypes: sortedSchemaKeys(resources), DataSourceTypes: []string{}}}, Secrets: []string{"pw"}}
+	list := schemaListJSON{Format: 1, Stack: "payments", Providers: []schemaProviderJSON{{Source: "cloud", ResourceTypes: sortedSchemaKeys(resources)}}, Secrets: []string{"pw"}}
 	raw, err := fitAnswer(list, placeInput{}, maxAnswer)
 	if err != nil {
 		t.Fatal(err)

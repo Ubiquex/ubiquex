@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "id": "5641ed168c7f80aec83daa9ccf2d796c64a3d037b5a4a2558dd4ac942bdf2395",
+  "stack": "payments",
+  "parent": "6d6e762d2226dcb20b64f42b3e062bcc97db78ea1dca41bb80e4dac744b85594",
+  "parent_acceptance": "f95e619049c642b2a77ee9e0a80dcb9d4c25173ace89f2267e776e7f1eded78c",
+  "kind": "change",
+  "intent": {
+    "summary": "Create the SQS queue payments-jobs and the S3 bucket payments-monthly-reports for monthly reports, both tagged team=payments."
+  },
+  "delta": {
+    "creates": [
+      {
+        "config": {
+          "queue_name": "payments-jobs",
+          "tags": [
+            {
+              "key": "team",
+              "value": "payments"
+            }
+          ]
+        },
+        "name": "payments-jobs",
+        "provider": {
+          "source": "aws",
+          "version": "4.0.1",
+          "schema": "ubiquex/aws"
+        },
+        "stack": "payments",
+        "type": "aws_sqs_queue"
+      },
+      {
+        "config": {
+          "bucket_name": "payments-monthly-reports",
+          "tags": [
+            {
+              "key": "team",
+              "value": "payments"
+            }
+          ]
+        },
+        "name": "monthly-reports",
+        "provider": {
+          "source": "aws",
+          "version": "4.0.1",
+          "schema": "ubiquex/aws"
+        },
+        "stack": "payments",
+        "type": "aws_s3_bucket"
+      }
+    ]
+  },
+  "resolution": {
+    "resolved_at": "2027-01-01T03:14:45Z",
+    "providers": [
+      {
+        "source": "aws",
+        "version": "4.0.1",
+        "schema": "ubiquex/aws",
+        "config": {
+          "region": "eu-central-1"
+        }
+      }
+    ]
+  },
+  "cost_delta": {
+    "monthly_usd": 0
+  },
+  "blast_radius": {
+    "creates": 2,
+    "modifies": 0,
+    "destroys": 0
+  },
+  "acceptance": {
+    "method": "loopback",
+    "approvers": [
+      "loopback:presence"
+    ],
+    "accepted_at": "2027-01-01T03:14:48Z",
+    "rendered_hash": "2bb32bef75926d72e59456bed72bebd72c2e75a2bd62a4a36bd4225b024a3459"
+  },
+  "status": "accepted"
+}

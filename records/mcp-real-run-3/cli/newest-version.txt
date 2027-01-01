@@ -1,0 +1,11 @@
+$ ubx init --name payments --provider ubiquex/aws
++ aws 4.0.0
+note: you gave no version of aws, and the plan has the newest one, 4.0.0.
+
+$ ubx init --name payments --provider ubiquex/aws --set region=eu-central-1
+init: nothing was planned: --set region: none of the providers has a setting region
+
+$ ubx init --name payments --provider hashicorp/aws --set region=eu-central-1
++ hashicorp/aws 6.75.0
+    The program terraform-provider-aws 6.75.0 from hashicorp, downloaded from registry.opentofu.org.
+note: you gave no version of hashicorp/aws, and the plan has the newest one, 6.75.0.

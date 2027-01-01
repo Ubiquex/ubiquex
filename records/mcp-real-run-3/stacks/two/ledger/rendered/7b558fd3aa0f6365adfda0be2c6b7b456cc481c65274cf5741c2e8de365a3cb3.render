@@ -1,0 +1,47 @@
+ubx-render proposal/v1
+
+proposal        650a18dd0c106b3be77dfea2092f74cd4056ef893e58a04a26cdff56bf3151e4
+stack           payments
+kind            change
+parent          03e1d65b4659ddbb4c0066707777ebe90142ef686cde461cce532893e30efc39
+parent approval 44e656acf9a0c8f8568e621dec6e67e811c813a9d0f35c1005454a4423f7ac76
+schema_version  1
+
+This change creates 0, modifies 1 and destroys 0 resource(s).
+
+== WHERE THIS HAPPENS (1) ==
+
+These are the providers that it goes through, with what the stack's settings are for each. ubx does not apply it with other ones.
+A resource can say something else for itself, such as another region. That is one of its attributes below.
+
+ubiquex/kubernetes 3.0.4, server https://k8s.acme.example
+
+== MODIFY (1) ==
+
+~ modify payments.kubernetes_apps_deployment.web
+    spec.template.spec.containers
+      before  [{"args":null,"command":null,"env":null,"env_from":null,"image":"nginx:1.27","image_pull_policy":"IfNotPresent","lifecycle":null,"liveness_probe":null,"name":"web","ports":null,"readiness_probe":null,"resize_policy":null,"resources":{"claims":null,"limits":null,"requests":null},"restart_policy":null,"restart_policy_rules":null,"security_context":null,"startup_probe":null,"stdin":null,"stdin_once":null,"termination_message_path":"/dev/termination-log","termination_message_policy":"File","tty":null,"volume_devices":null,"volume_mounts":null,"working_dir":null}]
+      after   [{"args":null,"command":null,"env":null,"env_from":null,"image":"nginx:1.28","image_pull_policy":"IfNotPresent","lifecycle":null,"liveness_probe":null,"name":"web","ports":null,"readiness_probe":null,"resize_policy":null,"resources":{"claims":null,"limits":null,"requests":null},"restart_policy":null,"restart_policy_rules":null,"security_context":null,"startup_probe":null,"stdin":null,"stdin_once":null,"termination_message_path":"/dev/termination-log","termination_message_policy":"File","tty":null,"volume_devices":null,"volume_mounts":null,"working_dir":null}]
+    provider.schema = "ubiquex/kubernetes"
+    provider.source = "kubernetes"
+    provider.version = "3.0.4"
+
+== THE AUTHOR'S ACCOUNT, NOT CHECKED ==
+
+The author of this proposal wrote everything in this section.
+Nothing here was checked against the change above.
+
+intent.summary = "Change the image of the web deployment from nginx:1.27 to nginx:1.28. Nothing else changes."
+
+== EVERYTHING ELSE IN THE PROPOSAL ==
+
+cost_delta: not worked out. Nothing priced this change.
+blast_radius.creates = 0
+blast_radius.destroys = 0
+blast_radius.modifies = 1
+resolution.inputs[0].kind = "live_state"
+resolution.inputs[0].lookup.metadata.name = "web"
+resolution.inputs[0].lookup.metadata.namespace = "payments"
+resolution.inputs[0].observed_hash = "39ae0d3ab083aff50eef64675ee7bf661abd201d184b46f05e73f575e321d20a"
+resolution.inputs[0].resource = "payments.kubernetes_apps_deployment.web"
+resolution.resolved_at = "2027-01-01T03:17:10Z"

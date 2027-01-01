@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "id": "85c73c855ff2a9c58f9d8bd993a10b269da55a38f77b336145861f0c48dff39c",
+  "proposal": "43bad34823fda1cc8a1da3082ecfe3109c97deca7c1b82e41b184984c75a53a3",
+  "parent": "",
+  "attempt": 1,
+  "acceptance_tier": "loopback_render_checked",
+  "acceptance_hash": "5a027ee843e0aa835be73448b20adeede5c189d98058ad92ab975c58c532991c",
+  "provider_programs": {
+    "github": {
+      "program": "ubx-provider-dynamic",
+      "version": "1.5.0",
+      "note": "from UBX_DYNAMIC_PROVIDER_MIRROR, where nothing checks that it is that release"
+    }
+  },
+  "resources": [
+    {
+      "address": {
+        "stack": "payments",
+        "type": "github_repository",
+        "name": "payments-infra"
+      },
+      "transitions": [
+        {
+          "state": "pending",
+          "at": "2027-01-01T03:20:20Z"
+        },
+        {
+          "state": "in_flight",
+          "at": "2027-01-01T03:20:21Z"
+        },
+        {
+          "state": "failed",
+          "at": "2027-01-01T03:20:21Z",
+          "detail": "no request to change anything was sent, so nothing was changed"
+        }
+      ],
+      "errors": [
+        {
+          "at": "2027-01-01T03:20:21Z",
+          "message": "provider returned 1 diagnostic error(s): create resource: the read that says who acme-payments is failed. Nothing was sent. no login for GitHub: GH_TOKEN and GITHUB_TOKEN aren't set, and there is no program gh. Run `gh auth login`, or set GH_TOKEN. For a GitHub Enterprise Server run `gh auth login --hostname \u003cserver\u003e`, or set GH_ENTERPRISE_TOKEN",
+          "classification": "terminal"
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "outcome": "failed",
+    "started_at": "2027-01-01T03:20:19Z",
+    "finished_at": "2027-01-01T03:20:21Z",
+    "resources_applied": 0,
+    "resources_failed": 1,
+    "resources_still_unknown": 0
+  }
+}

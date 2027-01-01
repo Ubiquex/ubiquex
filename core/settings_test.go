@@ -192,7 +192,8 @@ func TestSettings_NoSecretIsWrittenOut(t *testing.T) {
 		return err
 	}
 	for _, name := range []string{"password", "db_password", "masterPassword", "PASSWORD", "token", "api_token", "tokens", "secret", "client_secret", "secret_key", "clientSecret",
-		"api_key", "apiKey", "APIKey", "apikey", "application_key", "private_key", "access_key", "access_key_id", "shared_access_key", "credentials", "passphrase", "auth_token", "authorization", "connection_string", "token_value"} {
+		"api_key", "apiKey", "APIKey", "apikey", "application_key", "private_key", "access_key", "access_key_id", "shared_access_key", "credentials", "passphrase", "auth_token", "authorization", "connection_string", "token_value",
+		"private_key_pem", "private_key_base64", "client_key_data", "credentials_json", "hmac_key", "pat", "secret_id", "aws_access_key_id", "access_key_secret", "session_token", "oidc_request_token", "client_certificate_password"} {
 		for _, config := range []ProviderSettings{{name: value}, {"nested": []any{map[string]any{name: value}}}, {name: map[string]any{"any": value}}, {name: []any{value}}, {name: 1234}} {
 			err := propose(config)
 			if err == nil || !strings.Contains(err.Error(), name) || strings.Contains(err.Error(), value) || strings.Contains(err.Error(), "1234") {
@@ -203,7 +204,9 @@ func TestSettings_NoSecretIsWrittenOut(t *testing.T) {
 			t.Errorf("%s from a secret: %v", name, err)
 		}
 	}
-	for _, name := range []string{"region", "profile", "token_url", "shared_credentials_files", "secret_name", "key_id", "api_key_id", "kms_key_arn", "max_session_duration", "token_ttl", "passport", "author", "compass", "skip_credentials_validation", "tokenizer", "key"} {
+	for _, name := range []string{"region", "profile", "token_url", "shared_credentials_files", "secret_name", "key_id", "api_key_id", "kms_key_arn", "max_session_duration", "token_ttl", "passport", "author", "compass", "skip_credentials_validation", "tokenizer", "key",
+		"token_id", "private_key_id", "api_token_id", "client_id", "password_policy", "password_authentication", "secret_arn", "secret_version", "secrets_engine", "secret_prefix", "token_audience", "token_scopes", "token_issuer",
+		"token_endpoint", "token_server", "token_format", "token_expiry", "credential_source", "credential_process", "credentials_profile", "max_password_age", "oidc_token_file_path", "private_key_path", "data", "value"} {
 		v := any(value)
 		if name == "skip_credentials_validation" {
 			v = true

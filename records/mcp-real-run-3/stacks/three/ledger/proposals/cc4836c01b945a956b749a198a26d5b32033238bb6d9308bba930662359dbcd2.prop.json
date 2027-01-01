@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "id": "cc4836c01b945a956b749a198a26d5b32033238bb6d9308bba930662359dbcd2",
+  "stack": "payments",
+  "parent": "249403d16936000f222d6b452afdd0e1c88538292f0ab98b653adc5424fae887",
+  "parent_acceptance": "b9677647f169009e0d1e983fbd0a0aec9b2866ad6fef4235f46234092812ce15",
+  "kind": "change",
+  "intent": {
+    "summary": "Create the namespace payments in the cluster at https://k8s.acme.example, and in it a deployment called web that runs two copies of nginx 1.27."
+  },
+  "delta": {
+    "creates": [
+      {
+        "config": {
+          "metadata": {
+            "name": "payments"
+          }
+        },
+        "name": "payments",
+        "provider": {
+          "source": "kubernetes",
+          "version": "3.0.4",
+          "schema": "ubiquex/kubernetes"
+        },
+        "stack": "payments",
+        "type": "kubernetes_core_namespace"
+      },
+      {
+        "config": {
+          "metadata": {
+            "labels": {
+              "app": "web"
+            },
+            "name": "web",
+            "namespace": "payments"
+          },
+          "spec": {
+            "replicas": 2,
+            "selector": {
+              "match_labels": {
+                "app": "web"
+              }
+            },
+            "template": {
+              "metadata": {
+                "labels": {
+                  "app": "web"
+                }
+              },
+              "spec": {
+                "containers": [
+                  {
+                    "image": "nginx:1.27",
+                    "name": "nginx"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "depends_on": [
+          "payments.kubernetes_core_namespace.payments"
+        ],
+        "name": "web",
+        "provider": {
+          "source": "kubernetes",
+          "version": "3.0.4",
+          "schema": "ubiquex/kubernetes"
+        },
+        "stack": "payments",
+        "type": "kubernetes_apps_deployment"
+      }
+    ]
+  },
+  "resolution": {
+    "resolved_at": "2027-01-01T03:33:14Z",
+    "providers": [
+      {
+        "source": "kubernetes",
+        "version": "3.0.4",
+        "schema": "ubiquex/kubernetes",
+        "config": {
+          "server": "https://k8s.acme.example"
+        }
+      }
+    ]
+  },
+  "cost_delta": {
+    "monthly_usd": 0
+  },
+  "blast_radius": {
+    "creates": 2,
+    "modifies": 0,
+    "destroys": 0
+  },
+  "acceptance": {
+    "method": "loopback",
+    "approvers": [
+      "loopback:presence"
+    ],
+    "accepted_at": "2027-01-01T03:33:17Z",
+    "rendered_hash": "480a4a9dea4718ec92f64579af128ee138055696b6411a723e576f578b31e079"
+  },
+  "status": "accepted"
+}

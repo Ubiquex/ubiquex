@@ -12,6 +12,7 @@ import (
 
 	"github.com/ubiquex/ubiquex/core/lookuphints"
 
+	"github.com/ubiquex/ubiquex/internal/attrpath"
 	"github.com/ubiquex/ubiquex/internal/attrplace"
 	"github.com/ubiquex/ubiquex/internal/elements"
 )
@@ -21,6 +22,11 @@ var (
 	// but returned no state (nil or JSON null) — the provider couldn't find
 	// the resource, as opposed to a transport/protocol error.
 	ErrResourceUnreadable = errors.New("resource unreadable: provider returned no state")
+
+	// ErrNothingThere is the ErrResourceUnreadable of a lookup that has all of what
+	// the provider says identifies a resource of that type. So nothing is there, and
+	// no other lookup helps.
+	ErrNothingThere = fmt.Errorf("%w, and the lookup has everything that identifies the resource", ErrResourceUnreadable)
 
 	// ErrUnknownResourceType means the requested resource type isn't in the
 	// provider's schema at all.
@@ -402,7 +408,7 @@ func isJSONNull(raw json.RawMessage) bool {
 // the schema does not call it sensitive (UBI-351).
 func ReadAndFingerprint(ctx context.Context, prov StateReader, l *Ledger, addr Address, providerSource string, providerConfig, lookup json.RawMessage) (*Observation, error) {
 	o := &Observation{}
-	observed, err := readWith(ctx, prov, l, addr, providerSource, providerConfig, func(resourceSchema any) (json.RawMessage, error) {
+	observed, err := readWith(ctx, prov, l, addr, providerSource, providerConfig, lookup, func(resourceSchema any) (json.RawMessage, error) {
 		o.ResourceSchema = resourceSchema
 		return l.stateToSend(prov, resourceSchema, addr, lookup)
 	})
@@ -431,8 +437,9 @@ func ReadAndFingerprint(ctx context.Context, prov StateReader, l *Ledger, addr A
 	return o, nil
 }
 
-// readWith is the read itself, with what toSend says as the current state.
-func readWith(ctx context.Context, prov StateReader, l *Ledger, addr Address, providerSource string, providerConfig json.RawMessage, toSend func(resourceSchema any) (json.RawMessage, error)) (observed json.RawMessage, err error) {
+// readWith is the read itself, with what toSend says as the current state. That is
+// made of lookup.
+func readWith(ctx context.Context, prov StateReader, l *Ledger, addr Address, providerSource string, providerConfig, lookup json.RawMessage, toSend func(resourceSchema any) (json.RawMessage, error)) (observed json.RawMessage, err error) {
 	providerSchema, resourceSchemas, err := prov.Schema(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("fetch schema: %w", err)
@@ -465,9 +472,36 @@ func readWith(ctx context.Context, prov StateReader, l *Ledger, addr Address, pr
 		return nil, fmt.Errorf("read resource: %w", err)
 	}
 	if len(observed) == 0 || string(observed) == "null" {
+		if attrs := identifiedBy(prov, addr.Type, lookup); len(attrs) > 0 {
+			return nil, fmt.Errorf("%w: %s is identified by %s", ErrNothingThere, addr.Type, quotedList(attrs))
+		}
 		return nil, fmt.Errorf("%w: %s", ErrResourceUnreadable, lookupHintText(prov, providerSource, addr.Type))
 	}
 	return l.fingerprintAsRecorded(addr, observed)
+}
+
+// identifiedBy is what identifies a resource of the type, if prov says that and
+// lookup has all of it.
+func identifiedBy(prov StateReader, resourceType string, lookup json.RawMessage) []string {
+	pub, ok := prov.(ResourceIdentityPublisher)
+	if !ok {
+		return nil
+	}
+	attrs, _ := pub.IdentityAttributes(resourceType)
+	var has any
+	if len(attrs) == 0 || json.Unmarshal(lookup, &has) != nil {
+		return nil
+	}
+	for _, path := range attrs {
+		keys, err := attrpath.Split(path)
+		if err != nil {
+			return nil
+		}
+		if v, there := valueAtKeys(has, keys); !there || v == nil || v == "" {
+			return nil
+		}
+	}
+	return attrs
 }
 
 // lookupHintText builds ErrResourceUnreadable's teaching-error suffix

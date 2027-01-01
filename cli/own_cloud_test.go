@@ -227,6 +227,29 @@ func TestIdentityPath_AnOldLookup(t *testing.T) {
 	c.destroyed(t)
 }
 
+// TestOwnScan_NothingThere: one of ubx's own providers says what identifies a
+// resource. So a lookup that has all of that and finds nothing means that nothing
+// is there, and one that lacks some of it is answered with what it takes.
+func TestOwnScan_NothingThere(t *testing.T) {
+	c := ownCloudStack(t, "fake_deployment", byPath)
+	c.create(t, deployment("b", 1))
+	look := func(lookup string) scanServedResource {
+		out, _ := scanCall(t, c.session, map[string]any{"type": "fake_deployment", "name": "x", "lookup": lookup})
+		return out.Resources[0]
+	}
+	if got := look(`{"metadata":{"name":"nobody","namespace":"default"}}`); got.Status != scanNotFound || !strings.Contains(got.Reason, "has everything that identifies a fake_deployment") || strings.Contains(got.Reason, "--lookup") {
+		t.Errorf("nothing there: %+v", got)
+	}
+	for _, lookup := range []string{`{"metadata":{"name":"nobody"}}`, `{"metadata":{"name":"nobody","namespace":""}}`} {
+		if got := look(lookup); got.Status != scanUnreadable || !strings.Contains(got.Reason, `"metadata.name" and "metadata.namespace"`) {
+			t.Errorf("%s: %+v", lookup, got)
+		}
+	}
+	if got := look(inPaths); got.Status != scanUnmanaged {
+		t.Errorf("what is there: %+v", got)
+	}
+}
+
 // TestPlanToFind: what a resource is found by if its state can't be recorded.
 func TestPlanToFind(t *testing.T) {
 	planned := json.RawMessage(`{"name":"b","n":1.5,"list":["x"],"metadata":{"name":"b","labels":{"a":"b"},"token":{"$secret":"pw"}}}`)

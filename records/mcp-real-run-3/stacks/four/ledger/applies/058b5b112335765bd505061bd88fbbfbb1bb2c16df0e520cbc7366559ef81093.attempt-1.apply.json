@@ -1,0 +1,219 @@
+{
+  "schema_version": 1,
+  "id": "9f49d3214e11d61d86d326d51c6b120792418ee8ecdf63b6d5725174b4ae419b",
+  "proposal": "058b5b112335765bd505061bd88fbbfbb1bb2c16df0e520cbc7366559ef81093",
+  "parent": "",
+  "attempt": 1,
+  "acceptance_tier": "loopback_render_checked",
+  "acceptance_hash": "4d0a1638be2b4c18decfa4c1689f687ab9993095c2bdeddf22f23b08bd5d3945",
+  "provider_programs": {
+    "kubernetes": {
+      "program": "ubx-provider-dynamic",
+      "version": "1.5.0",
+      "note": "from UBX_DYNAMIC_PROVIDER_MIRROR, where nothing checks that it is that release"
+    }
+  },
+  "resources": [
+    {
+      "address": {
+        "stack": "payments",
+        "type": "kubernetes_apps_deployment",
+        "name": "web"
+      },
+      "transitions": [
+        {
+          "state": "pending",
+          "at": "2027-01-01T03:33:35Z"
+        },
+        {
+          "state": "in_flight",
+          "at": "2027-01-01T03:33:35Z"
+        },
+        {
+          "state": "applied",
+          "at": "2027-01-01T03:33:36Z"
+        }
+      ],
+      "provider_result": {
+        "api_version": null,
+        "kind": null,
+        "metadata": {
+          "annotations": null,
+          "creation_timestamp": "2027-01-01T03:33:19Z",
+          "deletion_grace_period_seconds": null,
+          "deletion_timestamp": null,
+          "finalizers": null,
+          "generate_name": null,
+          "generation": 1,
+          "labels": {
+            "app": "web"
+          },
+          "managed_fields": null,
+          "name": "web",
+          "namespace": "payments",
+          "owner_references": null,
+          "resource_version": "56204",
+          "self_link": null,
+          "uid": "0db091ea-ac15-44b6-8340-86903bd2d11f"
+        },
+        "spec": {
+          "min_ready_seconds": null,
+          "paused": null,
+          "progress_deadline_seconds": 600,
+          "replicas": 2,
+          "revision_history_limit": 10,
+          "selector": {
+            "match_expressions": null,
+            "match_labels": {
+              "app": "web"
+            }
+          },
+          "strategy": {
+            "rolling_update": {
+              "max_surge": "25%",
+              "max_unavailable": "25%"
+            },
+            "type": "RollingUpdate"
+          },
+          "template": {
+            "metadata": {
+              "annotations": null,
+              "creation_timestamp": null,
+              "deletion_grace_period_seconds": null,
+              "deletion_timestamp": null,
+              "finalizers": null,
+              "generate_name": null,
+              "generation": null,
+              "labels": {
+                "app": "web"
+              },
+              "managed_fields": null,
+              "name": null,
+              "namespace": null,
+              "owner_references": null,
+              "resource_version": null,
+              "self_link": null,
+              "uid": null
+            },
+            "spec": {
+              "active_deadline_seconds": null,
+              "affinity": null,
+              "automount_service_account_token": null,
+              "containers": [
+                {
+                  "args": null,
+                  "command": null,
+                  "env": null,
+                  "env_from": null,
+                  "image": "nginx:1.28",
+                  "image_pull_policy": "IfNotPresent",
+                  "lifecycle": null,
+                  "liveness_probe": null,
+                  "name": "nginx",
+                  "ports": null,
+                  "readiness_probe": null,
+                  "resize_policy": null,
+                  "resources": {
+                    "claims": null,
+                    "limits": null,
+                    "requests": null
+                  },
+                  "restart_policy": null,
+                  "restart_policy_rules": null,
+                  "security_context": null,
+                  "startup_probe": null,
+                  "stdin": null,
+                  "stdin_once": null,
+                  "termination_message_path": "/dev/termination-log",
+                  "termination_message_policy": "File",
+                  "tty": null,
+                  "volume_devices": null,
+                  "volume_mounts": null,
+                  "working_dir": null
+                }
+              ],
+              "dns_config": null,
+              "dns_policy": "ClusterFirst",
+              "enable_service_links": null,
+              "ephemeral_containers": null,
+              "eviction_responders": null,
+              "host_aliases": null,
+              "host_ipc": null,
+              "host_network": null,
+              "host_pid": null,
+              "host_users": null,
+              "hostname": null,
+              "hostname_override": null,
+              "image_pull_secrets": null,
+              "init_containers": null,
+              "node_name": null,
+              "node_selector": null,
+              "os": null,
+              "overhead": null,
+              "preemption_policy": null,
+              "priority": null,
+              "priority_class_name": null,
+              "readiness_gates": null,
+              "resource_claims": null,
+              "resources": null,
+              "restart_policy": "Always",
+              "runtime_class_name": null,
+              "scheduler_name": "default-scheduler",
+              "scheduling_gates": null,
+              "scheduling_group": null,
+              "security_context": {
+                "app_armor_profile": null,
+                "fs_group": null,
+                "fs_group_change_policy": null,
+                "run_as_group": null,
+                "run_as_non_root": null,
+                "run_as_user": null,
+                "se_linux_change_policy": null,
+                "se_linux_options": null,
+                "seccomp_profile": null,
+                "supplemental_groups": null,
+                "supplemental_groups_policy": null,
+                "sysctls": null,
+                "windows_options": null
+              },
+              "service_account": null,
+              "service_account_name": null,
+              "set_hostname_as_fqdn": null,
+              "share_process_namespace": null,
+              "subdomain": null,
+              "termination_grace_period_seconds": 30,
+              "tolerations": null,
+              "topology_spread_constraints": null,
+              "volumes": null
+            }
+          }
+        },
+        "status": {
+          "available_replicas": 2,
+          "collision_count": null,
+          "conditions": null,
+          "observed_generation": 1,
+          "ready_replicas": 2,
+          "replicas": 2,
+          "terminating_replicas": null,
+          "unavailable_replicas": null,
+          "updated_replicas": 2
+        }
+      },
+      "lookup": {
+        "metadata": {
+          "name": "web",
+          "namespace": "payments"
+        }
+      }
+    }
+  ],
+  "summary": {
+    "outcome": "applied",
+    "started_at": "2027-01-01T03:33:35Z",
+    "finished_at": "2027-01-01T03:33:36Z",
+    "resources_applied": 1,
+    "resources_failed": 0,
+    "resources_still_unknown": 0
+  }
+}

@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/ProtonMail/go-crypto/openpgp"
@@ -320,6 +321,10 @@ func TestAcquire_MissingPlatform(t *testing.T) {
 		WithCacheRoot(t.TempDir()), WithPlatform("plan9", "arm"))
 	if !errors.Is(err, ErrPlatformNotFound) {
 		t.Fatalf("got %v, want ErrPlatformNotFound", err)
+	}
+	src := testSource()
+	if want := fmt.Sprintf("%s, where ubx downloads from, has no %s/%s 1.0.0 for plan9/arm", strings.TrimPrefix(srv.URL, "http://"), src.Namespace, src.Type); !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), defaultRegistryHost) {
+		t.Errorf("%q, want %q", err, want)
 	}
 }
 

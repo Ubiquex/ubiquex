@@ -11,22 +11,17 @@ import (
 	"github.com/ubiquex/ubiquex/provider"
 )
 
-// How many types a search answers with, the best first.
-const (
-	foundTypes       = 20
-	foundDataSources = 10
-)
+// foundTypes is how many types a search answers with, the best first.
+const foundTypes = 20
 
 type schemaSearchJSON struct {
 	Format int    `json:"format"`
 	Stack  string `json:"stack"`
 	Search string `json:"search"`
 	Next   string `json:"next"`
-	// The numbers are of all that fit, and the lists have the best of them.
-	ResourceTypesFound   int               `json:"resource_types_found"`
-	ResourceTypes        []schemaFoundJSON `json:"resource_types"`
-	DataSourceTypesFound int               `json:"data_source_types_found"`
-	DataSourceTypes      []schemaFoundJSON `json:"data_source_types"`
+	// The number is of all that fit, and the list has the best of them.
+	ResourceTypesFound int               `json:"resource_types_found"`
+	ResourceTypes      []schemaFoundJSON `json:"resource_types"`
 }
 
 type schemaFoundJSON struct {
@@ -45,12 +40,11 @@ func searchSchemas(stack, search string, loaded []stackSchema) (schemaSearchJSON
 		return out, fmt.Errorf("search has no word in it: %q", search)
 	}
 	s := typeSearch{words: words, seen: map[*provider.Attribute]attrsFound{}}
-	out.ResourceTypes, out.ResourceTypesFound = s.best(loaded, func(p *provider.Schemas) map[string]*provider.Schema { return p.Resources }, foundTypes)
-	out.DataSourceTypes, out.DataSourceTypesFound = s.best(loaded, func(p *provider.Schemas) map[string]*provider.Schema { return p.DataSources }, foundDataSources)
+	out.ResourceTypes, out.ResourceTypesFound = s.best(loaded)
 	switch {
-	case out.ResourceTypesFound+out.DataSourceTypesFound == 0:
+	case out.ResourceTypesFound == 0:
 		out.Next = "Nothing has any of these words, in its name or in the descriptions near its top. That does not mean that there is no such type: try the provider's own name for it, or fewer words."
-	case out.ResourceTypesFound > len(out.ResourceTypes) || out.DataSourceTypesFound > len(out.DataSourceTypes):
+	case out.ResourceTypesFound > len(out.ResourceTypes):
 		out.Next = "Only the best are here. If the right one is not, search with other words, such as the provider's own name for it."
 	default:
 		out.Next = "Call schema with one of resource_types as type to see what it takes."
@@ -212,7 +206,7 @@ func (s *typeSearch) name(name string) (each []float64, phrase bool, part float6
 	return each, phrase, float64(n) / float64(len(parts))
 }
 
-func (s *typeSearch) best(loaded []stackSchema, of func(*provider.Schemas) map[string]*provider.Schema, most int) ([]schemaFoundJSON, int) {
+func (s *typeSearch) best(loaded []stackSchema) ([]schemaFoundJSON, int) {
 	type candidate struct {
 		found  schemaFoundJSON
 		each   []float64
@@ -222,7 +216,7 @@ func (s *typeSearch) best(loaded []stackSchema, of func(*provider.Schemas) map[s
 	total := 0
 	has := make([]int, len(s.words)) // how many types have each word
 	for _, l := range loaded {
-		for name, schema := range of(l.Schemas) {
+		for name, schema := range l.Schemas.Resources {
 			total++
 			c := candidate{found: schemaFoundJSON{Type: name, Provider: l.Source}, factor: 1}
 			inName, phrase, part := s.name(name)
@@ -280,5 +274,5 @@ func (s *typeSearch) best(loaded []stackSchema, of func(*provider.Schemas) map[s
 	slices.SortFunc(out, func(a, b schemaFoundJSON) int {
 		return cmp.Or(cmp.Compare(b.score, a.score), cmp.Compare(len(a.Type), len(b.Type)), cmp.Compare(a.Type, b.Type), cmp.Compare(a.Provider, b.Provider))
 	})
-	return out[:min(most, len(out))], len(out)
+	return out[:min(foundTypes, len(out))], len(out)
 }

@@ -1,0 +1,153 @@
+{
+  "schema_version": 1,
+  "id": "47ee9236e97de66305f0a96468236114fe10a7366c98b4994325d77d80a80085",
+  "proposal": "17f0111bf4c950b3218434856d9b5da933e98ce4ebd6f378b903e7ef2f6ce117",
+  "parent": "51dbe0a45ef1a7c33792a29367b6b1364c2c705ae9037daa1d2e1979aed1eff6",
+  "attempt": 2,
+  "acceptance_tier": "loopback_render_checked",
+  "acceptance_hash": "2f33fce6dae05fd073c3198ebbea3a9b413c880f8ead5b825d697a753f5032c3",
+  "provider_programs": {
+    "azure": {
+      "program": "ubx-provider-dynamic",
+      "version": "1.5.0",
+      "note": "from UBX_DYNAMIC_PROVIDER_MIRROR, where nothing checks that it is that release"
+    }
+  },
+  "resources": [
+    {
+      "address": {
+        "stack": "payments",
+        "type": "aws_rds_dbinstance",
+        "name": "payments-db"
+      },
+      "transitions": [
+        {
+          "state": "applied",
+          "at": "2027-01-01T03:23:03Z",
+          "detail": "already applied in a prior attempt"
+        }
+      ]
+    },
+    {
+      "address": {
+        "stack": "payments",
+        "type": "aws_s3_bucket",
+        "name": "monthly-reports-ireland"
+      },
+      "transitions": [
+        {
+          "state": "applied",
+          "at": "2027-01-01T03:23:03Z",
+          "detail": "already applied in a prior attempt"
+        }
+      ]
+    },
+    {
+      "address": {
+        "stack": "payments",
+        "type": "aws_sns_topic",
+        "name": "payments-alerts"
+      },
+      "transitions": [
+        {
+          "state": "applied",
+          "at": "2027-01-01T03:23:03Z",
+          "detail": "already applied in a prior attempt"
+        }
+      ]
+    },
+    {
+      "address": {
+        "stack": "payments",
+        "type": "aws_sqs_queue",
+        "name": "payments-jobs"
+      },
+      "transitions": [
+        {
+          "state": "applied",
+          "at": "2027-01-01T03:23:03Z",
+          "detail": "already applied in a prior attempt"
+        }
+      ]
+    },
+    {
+      "address": {
+        "stack": "payments",
+        "type": "azure_resource_group",
+        "name": "payments-rg"
+      },
+      "transitions": [
+        {
+          "state": "pending",
+          "at": "2027-01-01T03:23:03Z"
+        },
+        {
+          "state": "in_flight",
+          "at": "2027-01-01T03:23:03Z"
+        },
+        {
+          "state": "unknown_post_timeout",
+          "at": "2027-01-01T03:23:03Z"
+        },
+        {
+          "state": "failed",
+          "at": "2027-01-01T03:23:03Z",
+          "detail": "confirmed by reconciliation: destroy never landed"
+        }
+      ],
+      "reconciliation": [
+        {
+          "at": "2027-01-01T03:23:03Z",
+          "outcome": "present_matches"
+        },
+        {
+          "at": "2027-01-01T03:23:03Z",
+          "outcome": "failed"
+        }
+      ],
+      "errors": [
+        {
+          "at": "2027-01-01T03:23:03Z",
+          "message": "provider returned 1 diagnostic error(s): destroy resource: DELETE /subscriptions/7c9e2b14-5d38-4f0a-9b61-2e8f4a7d1c05/resourcegroups/payments-rg?api-version=2025-04-01: HTTP 409: {\"message\":\"another operation on it is in progress\"}",
+          "classification": "terminal"
+        }
+      ]
+    },
+    {
+      "address": {
+        "stack": "payments",
+        "type": "kubernetes_apps_deployment",
+        "name": "web"
+      },
+      "transitions": [
+        {
+          "state": "applied",
+          "at": "2027-01-01T03:23:03Z",
+          "detail": "already applied in a prior attempt"
+        }
+      ]
+    },
+    {
+      "address": {
+        "stack": "payments",
+        "type": "kubernetes_core_namespace",
+        "name": "payments"
+      },
+      "transitions": [
+        {
+          "state": "applied",
+          "at": "2027-01-01T03:23:03Z",
+          "detail": "already applied in a prior attempt"
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "outcome": "partially_applied",
+    "started_at": "2027-01-01T03:23:03Z",
+    "finished_at": "2027-01-01T03:23:03Z",
+    "resources_applied": 6,
+    "resources_failed": 1,
+    "resources_still_unknown": 0
+  }
+}

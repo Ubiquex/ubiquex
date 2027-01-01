@@ -22,8 +22,14 @@ import (
 // downloaded or started before a person has approved it. The settings of ubx's own are
 // checked against their schema (ownSettings).
 
-// settingsInputShape is the member settings in the words a refusal shows it.
-const settingsInputShape = `{"providers": {"<publisher>/<name>": {"version": "1.2.3", "config": {...}}, "<name of one of ubx's own>": {"version": "1.2.3", "config": {...}}, "<one to take away>": null}, ` +
+// ownProviders says which providers ubx has itself. Without it agents take
+// Terraform's, which they know by heart (UBI-385).
+const ownProviders = "ubx has its own providers for aws, azure, cloudflare, datadog, digitalocean, github, google and kubernetes, called just that. " +
+	"Take those, unless the human wants one of Terraform's. "
+
+// settingsInputShape is the member settings in the words a refusal shows it. No
+// version is in it: with one there, agents fill in one that they remember.
+const settingsInputShape = `{"providers": {"<name of one of ubx's own>": {"config": {...}}, "<publisher>/<name> of one of Terraform's": {"config": {...}}, "<one to take away>": null}, ` +
 	`"secrets": {"add": ["<name>"], "remove": ["<name>"]}, "known_dependents": {"add": ["<ledger>"], "remove": ["<ledger>"]}, "k8s_audit": {"cluster": "...", "region": "...", "log_group": "..."}}`
 
 type planSettingsInput struct {

@@ -1,0 +1,715 @@
+{
+  "schema_version": 1,
+  "id": "f86da597dd7e3b36c4a61d6c2af4c91de8f94d530c9e09a0b149811f8b686755",
+  "stack": "payments",
+  "parent": "a73bcb40a1b4f45e4bc2926ffa580448989be21b2b041f71a732751a49f6d12f",
+  "parent_acceptance": "84b2df10dc72b398ea7b604587304db8a85d477e86e7df6eadd73d024396b325",
+  "kind": "change",
+  "intent": {
+    "summary": "Take down everything in the payments stack, as the user asked: the database, queue, bucket and topic in AWS, the resource group in Azure, and the deployment and namespace in Kubernetes. Whatever is in them is lost."
+  },
+  "delta": {
+    "destroys": [
+      {
+        "address": {
+          "stack": "payments",
+          "type": "aws_rds_dbinstance",
+          "name": "payments-db"
+        },
+        "state": {
+          "additional_storage_volumes": null,
+          "allocated_storage": "20",
+          "allow_major_version_upgrade": null,
+          "apply_immediately": null,
+          "associated_roles": null,
+          "auto_minor_version_upgrade": true,
+          "automatic_backup_replication_kms_key_id": null,
+          "automatic_backup_replication_region": null,
+          "automatic_backup_replication_retention_period": null,
+          "automatic_restart_time": null,
+          "availability_zone": null,
+          "aws_region": "eu-central-1",
+          "backup_retention_period": 7,
+          "backup_target": null,
+          "cacertificate_identifier": null,
+          "certificate_details": null,
+          "certificate_rotation_restart": null,
+          "character_set_name": null,
+          "copy_tags_to_snapshot": null,
+          "custom_iaminstance_profile": null,
+          "database_insights_mode": null,
+          "dbcluster_identifier": null,
+          "dbcluster_snapshot_identifier": null,
+          "dbi_resource_id": "db-761935EAC84B296819EF3812A3",
+          "dbinstance_arn": "arn:aws:rds:eu-central-1:481203957716:db:payments-db",
+          "dbinstance_class": "db.t4g.micro",
+          "dbinstance_identifier": "payments-db",
+          "dbinstance_status": "available",
+          "dbname": null,
+          "dbparameter_group_name": null,
+          "dbsecurity_groups": null,
+          "dbsnapshot_identifier": null,
+          "dbsubnet_group_name": null,
+          "dbsystem_id": null,
+          "dedicated_log_volume": null,
+          "delete_automated_backups": null,
+          "deletion_protection": false,
+          "domain": null,
+          "domain_auth_secret_arn": null,
+          "domain_dns_ips": null,
+          "domain_fqdn": null,
+          "domain_iamrole_name": null,
+          "domain_ou": null,
+          "enable_cloudwatch_logs_exports": null,
+          "enable_iamdatabase_authentication": null,
+          "enable_performance_insights": null,
+          "endpoint": {
+            "address": "payments-db.c8k2mq0ugy4t.eu-central-1.rds.amazonaws.com",
+            "hosted_zone_id": "Z1RLNUO7B9Q6NB",
+            "port": "5432"
+          },
+          "engine": "postgres",
+          "engine_lifecycle_support": null,
+          "engine_version": null,
+          "instance_create_time": null,
+          "iops": null,
+          "is_storage_config_upgrade_available": null,
+          "kms_key_id": null,
+          "latest_restorable_time": null,
+          "license_model": null,
+          "listener_endpoint": null,
+          "manage_master_user_password": true,
+          "master_user_authentication_type": null,
+          "master_user_password": null,
+          "master_user_secret": {
+            "kms_key_id": null,
+            "secret_arn": "arn:aws:secretsmanager:eu-central-1:481203957716:secret:rds!db-00000000-0000-4000-8000-000000000000-Xk29Lq"
+          },
+          "master_username": "payments_admin",
+          "max_allocated_storage": null,
+          "monitoring_interval": null,
+          "monitoring_role_arn": null,
+          "multi_az": false,
+          "nchar_character_set_name": null,
+          "network_type": null,
+          "option_group_name": null,
+          "percent_progress": null,
+          "performance_insights_kmskey_id": null,
+          "performance_insights_retention_period": null,
+          "port": null,
+          "preferred_backup_window": null,
+          "preferred_maintenance_window": null,
+          "processor_features": null,
+          "promotion_tier": null,
+          "publicly_accessible": false,
+          "read_replica_dbcluster_identifiers": null,
+          "read_replica_dbinstance_identifiers": null,
+          "replica_mode": null,
+          "restore_time": null,
+          "resume_full_automation_mode_time": null,
+          "secondary_availability_zone": null,
+          "source_dbcluster_identifier": null,
+          "source_dbi_resource_id": null,
+          "source_dbinstance_automated_backups_arn": null,
+          "source_dbinstance_identifier": null,
+          "source_region": null,
+          "status_infos": null,
+          "storage_encrypted": true,
+          "storage_operation_percent_progress": null,
+          "storage_operation_status": null,
+          "storage_throughput": null,
+          "storage_type": "gp2",
+          "tags": [
+            {
+              "key": "team",
+              "value": "payments"
+            }
+          ],
+          "tde_credential_arn": null,
+          "tde_credential_password": null,
+          "timezone": null,
+          "use_default_processor_features": null,
+          "use_latest_restorable_time": null,
+          "vpcsecurity_groups": null
+        },
+        "provider": {
+          "source": "aws",
+          "version": "4.0.1",
+          "schema": "ubiquex/aws"
+        }
+      },
+      {
+        "address": {
+          "stack": "payments",
+          "type": "aws_s3_bucket",
+          "name": "monthly-reports-ireland"
+        },
+        "state": {
+          "abac_status": null,
+          "accelerate_configuration": null,
+          "access_control": null,
+          "analytics_configurations": null,
+          "arn": "arn:aws:s3:::payments-monthly-reports-eu-west-1",
+          "aws_region": "eu-west-1",
+          "bucket_encryption": {
+            "server_side_encryption_configuration": [
+              {
+                "blocked_encryption_types": null,
+                "bucket_key_enabled": false,
+                "server_side_encryption_by_default": {
+                  "kmsmaster_key_id": null,
+                  "ssealgorithm": "AES256"
+                }
+              }
+            ]
+          },
+          "bucket_name": "payments-monthly-reports-eu-west-1",
+          "bucket_name_prefix": null,
+          "bucket_namespace": null,
+          "cors_configuration": null,
+          "domain_name": "payments-monthly-reports-eu-west-1.s3.amazonaws.com",
+          "dual_stack_domain_name": "payments-monthly-reports-eu-west-1.s3.dualstack.eu-west-1.amazonaws.com",
+          "intelligent_tiering_configurations": null,
+          "inventory_configurations": null,
+          "lifecycle_configuration": null,
+          "logging_configuration": null,
+          "metadata_configuration": null,
+          "metadata_table_configuration": null,
+          "metrics_configurations": null,
+          "notification_configuration": null,
+          "object_lock_configuration": null,
+          "object_lock_enabled": null,
+          "ownership_controls": {
+            "rules": [
+              {
+                "object_ownership": "BucketOwnerEnforced"
+              }
+            ]
+          },
+          "public_access_block_configuration": {
+            "block_public_acls": true,
+            "block_public_policy": true,
+            "ignore_public_acls": true,
+            "restrict_public_buckets": true
+          },
+          "regional_domain_name": "payments-monthly-reports-eu-west-1.s3.eu-west-1.amazonaws.com",
+          "replication_configuration": null,
+          "tags": [
+            {
+              "key": "team",
+              "value": "payments"
+            }
+          ],
+          "versioning_configuration": null,
+          "website_configuration": null,
+          "website_url": "http://payments-monthly-reports-eu-west-1.s3-website.eu-west-1.amazonaws.com"
+        },
+        "provider": {
+          "source": "aws",
+          "version": "4.0.1",
+          "schema": "ubiquex/aws"
+        }
+      },
+      {
+        "address": {
+          "stack": "payments",
+          "type": "aws_sns_topic",
+          "name": "payments-alerts"
+        },
+        "state": {
+          "archive_policy": null,
+          "aws_region": "eu-north-1",
+          "content_based_deduplication": null,
+          "data_protection_policy": null,
+          "delivery_status_logging": null,
+          "display_name": null,
+          "fifo_throughput_scope": null,
+          "fifo_topic": null,
+          "kms_master_key_id": null,
+          "signature_version": null,
+          "subscription": null,
+          "tags": [
+            {
+              "key": "team",
+              "value": "payments"
+            }
+          ],
+          "topic_arn": "arn:aws:sns:eu-north-1:481203957716:payments-alerts",
+          "topic_name": "payments-alerts",
+          "tracing_config": null
+        },
+        "provider": {
+          "source": "aws",
+          "version": "4.0.1",
+          "schema": "ubiquex/aws"
+        }
+      },
+      {
+        "address": {
+          "stack": "payments",
+          "type": "aws_sqs_queue",
+          "name": "payments-jobs"
+        },
+        "state": {
+          "arn": "arn:aws:sqs:eu-central-1:481203957716:payments-jobs",
+          "aws_region": "eu-central-1",
+          "content_based_deduplication": null,
+          "deduplication_scope": null,
+          "delay_seconds": 0,
+          "fifo_queue": null,
+          "fifo_throughput_limit": null,
+          "kms_data_key_reuse_period_seconds": null,
+          "kms_master_key_id": null,
+          "maximum_message_size": 1048576,
+          "message_retention_period": 345600,
+          "queue_name": "payments-jobs",
+          "queue_url": "https://sqs.eu-central-1.amazonaws.com/481203957716/payments-jobs",
+          "receive_message_wait_time_seconds": 0,
+          "redrive_allow_policy": null,
+          "redrive_policy": null,
+          "sqs_managed_sse_enabled": true,
+          "tags": [
+            {
+              "key": "team",
+              "value": "payments"
+            }
+          ],
+          "visibility_timeout": 30
+        },
+        "provider": {
+          "source": "aws",
+          "version": "4.0.1",
+          "schema": "ubiquex/aws"
+        }
+      },
+      {
+        "address": {
+          "stack": "payments",
+          "type": "azure_resource_group",
+          "name": "payments-rg"
+        },
+        "state": {
+          "id": "/subscriptions/7c9e2b14-5d38-4f0a-9b61-2e8f4a7d1c05/resourcegroups/payments-rg",
+          "location": "westeurope",
+          "managed_by": null,
+          "name": "payments-rg",
+          "properties": {
+            "provisioning_state": "Succeeded"
+          },
+          "resourceGroupName": "payments-rg",
+          "subscriptionId": "7c9e2b14-5d38-4f0a-9b61-2e8f4a7d1c05",
+          "system_data": {
+            "created_at": null,
+            "created_by": null,
+            "created_by_type": null,
+            "last_modified_at": null,
+            "last_modified_by": null,
+            "last_modified_by_type": null
+          },
+          "tags": {
+            "team": "payments"
+          },
+          "type": "Microsoft.Resources/resourceGroups"
+        },
+        "provider": {
+          "source": "azure",
+          "version": "3.0.0",
+          "schema": "ubiquex/azure"
+        }
+      },
+      {
+        "address": {
+          "stack": "payments",
+          "type": "kubernetes_apps_deployment",
+          "name": "web"
+        },
+        "state": {
+          "api_version": null,
+          "kind": null,
+          "metadata": {
+            "annotations": null,
+            "creation_timestamp": "2027-01-01T03:16:56Z",
+            "deletion_grace_period_seconds": null,
+            "deletion_timestamp": null,
+            "finalizers": null,
+            "generate_name": null,
+            "generation": 1,
+            "labels": {
+              "app": "web",
+              "team": "payments"
+            },
+            "managed_fields": null,
+            "name": "web",
+            "namespace": "payments",
+            "owner_references": null,
+            "resource_version": "18259",
+            "self_link": null,
+            "uid": "0db091ea-ac15-44b6-8340-86903bd2d11f"
+          },
+          "spec": {
+            "min_ready_seconds": null,
+            "paused": null,
+            "progress_deadline_seconds": 600,
+            "replicas": 2,
+            "revision_history_limit": 10,
+            "selector": {
+              "match_expressions": null,
+              "match_labels": {
+                "app": "web"
+              }
+            },
+            "strategy": {
+              "rolling_update": {
+                "max_surge": "25%",
+                "max_unavailable": "25%"
+              },
+              "type": "RollingUpdate"
+            },
+            "template": {
+              "metadata": {
+                "annotations": null,
+                "creation_timestamp": null,
+                "deletion_grace_period_seconds": null,
+                "deletion_timestamp": null,
+                "finalizers": null,
+                "generate_name": null,
+                "generation": null,
+                "labels": {
+                  "app": "web",
+                  "team": "payments"
+                },
+                "managed_fields": null,
+                "name": null,
+                "namespace": null,
+                "owner_references": null,
+                "resource_version": null,
+                "self_link": null,
+                "uid": null
+              },
+              "spec": {
+                "active_deadline_seconds": null,
+                "affinity": null,
+                "automount_service_account_token": null,
+                "containers": [
+                  {
+                    "args": null,
+                    "command": null,
+                    "env": null,
+                    "env_from": null,
+                    "image": "nginx:1.28",
+                    "image_pull_policy": "IfNotPresent",
+                    "lifecycle": null,
+                    "liveness_probe": null,
+                    "name": "nginx",
+                    "ports": [
+                      {
+                        "container_port": 80,
+                        "host_ip": null,
+                        "host_port": null,
+                        "name": null,
+                        "protocol": null
+                      }
+                    ],
+                    "readiness_probe": null,
+                    "resize_policy": null,
+                    "resources": {
+                      "claims": null,
+                      "limits": null,
+                      "requests": null
+                    },
+                    "restart_policy": null,
+                    "restart_policy_rules": null,
+                    "security_context": null,
+                    "startup_probe": null,
+                    "stdin": null,
+                    "stdin_once": null,
+                    "termination_message_path": "/dev/termination-log",
+                    "termination_message_policy": "File",
+                    "tty": null,
+                    "volume_devices": null,
+                    "volume_mounts": null,
+                    "working_dir": null
+                  }
+                ],
+                "dns_config": null,
+                "dns_policy": "ClusterFirst",
+                "enable_service_links": null,
+                "ephemeral_containers": null,
+                "eviction_responders": null,
+                "host_aliases": null,
+                "host_ipc": null,
+                "host_network": null,
+                "host_pid": null,
+                "host_users": null,
+                "hostname": null,
+                "hostname_override": null,
+                "image_pull_secrets": null,
+                "init_containers": null,
+                "node_name": null,
+                "node_selector": null,
+                "os": null,
+                "overhead": null,
+                "preemption_policy": null,
+                "priority": null,
+                "priority_class_name": null,
+                "readiness_gates": null,
+                "resource_claims": null,
+                "resources": null,
+                "restart_policy": "Always",
+                "runtime_class_name": null,
+                "scheduler_name": "default-scheduler",
+                "scheduling_gates": null,
+                "scheduling_group": null,
+                "security_context": {
+                  "app_armor_profile": null,
+                  "fs_group": null,
+                  "fs_group_change_policy": null,
+                  "run_as_group": null,
+                  "run_as_non_root": null,
+                  "run_as_user": null,
+                  "se_linux_change_policy": null,
+                  "se_linux_options": null,
+                  "seccomp_profile": null,
+                  "supplemental_groups": null,
+                  "supplemental_groups_policy": null,
+                  "sysctls": null,
+                  "windows_options": null
+                },
+                "service_account": null,
+                "service_account_name": null,
+                "set_hostname_as_fqdn": null,
+                "share_process_namespace": null,
+                "subdomain": null,
+                "termination_grace_period_seconds": 30,
+                "tolerations": null,
+                "topology_spread_constraints": null,
+                "volumes": null
+              }
+            }
+          },
+          "status": {
+            "available_replicas": 2,
+            "collision_count": null,
+            "conditions": null,
+            "observed_generation": 1,
+            "ready_replicas": 2,
+            "replicas": 2,
+            "terminating_replicas": null,
+            "unavailable_replicas": null,
+            "updated_replicas": 2
+          }
+        },
+        "provider": {
+          "source": "kubernetes",
+          "version": "3.0.4",
+          "schema": "ubiquex/kubernetes"
+        }
+      },
+      {
+        "address": {
+          "stack": "payments",
+          "type": "kubernetes_core_namespace",
+          "name": "payments"
+        },
+        "state": {
+          "api_version": null,
+          "kind": null,
+          "metadata": {
+            "annotations": null,
+            "creation_timestamp": "2027-01-01T03:16:56Z",
+            "deletion_grace_period_seconds": null,
+            "deletion_timestamp": null,
+            "finalizers": null,
+            "generate_name": null,
+            "generation": null,
+            "labels": {
+              "kubernetes.io/metadata.name": "payments",
+              "team": "payments"
+            },
+            "managed_fields": null,
+            "name": "payments",
+            "namespace": null,
+            "owner_references": null,
+            "resource_version": "56357",
+            "self_link": null,
+            "uid": "ad867920-2b62-4d79-ae3a-f5a13badacdb"
+          },
+          "spec": {
+            "finalizers": [
+              "kubernetes"
+            ]
+          },
+          "status": {
+            "conditions": null,
+            "phase": "Active"
+          }
+        },
+        "depends_on": [
+          "payments.kubernetes_apps_deployment.web"
+        ],
+        "provider": {
+          "source": "kubernetes",
+          "version": "3.0.4",
+          "schema": "ubiquex/kubernetes"
+        }
+      }
+    ]
+  },
+  "resolution": {
+    "resolved_at": "2027-01-01T03:22:03Z",
+    "inputs": [
+      {
+        "kind": "destroy_target",
+        "resource": "payments.aws_rds_dbinstance.payments-db",
+        "observed_hash": "945f3c6458e3ac87f69cf6c8533c19bdee55a04b1f79b0fa851060c1383e3073",
+        "lookup": {
+          "aws_region": "eu-central-1",
+          "dbinstance_identifier": "payments-db"
+        }
+      },
+      {
+        "kind": "cross_stack_orphan_check",
+        "resource": "payments.aws_rds_dbinstance.payments-db",
+        "observed_hash": "",
+        "status": "not_performed"
+      },
+      {
+        "kind": "destroy_target",
+        "resource": "payments.aws_s3_bucket.monthly-reports-ireland",
+        "observed_hash": "b47d15decfced884bf1de70608879667e16f53565cb7a4f20f797e5df750220f",
+        "lookup": {
+          "aws_region": "eu-west-1",
+          "bucket_name": "payments-monthly-reports-eu-west-1"
+        }
+      },
+      {
+        "kind": "cross_stack_orphan_check",
+        "resource": "payments.aws_s3_bucket.monthly-reports-ireland",
+        "observed_hash": "",
+        "status": "not_performed"
+      },
+      {
+        "kind": "destroy_target",
+        "resource": "payments.aws_sns_topic.payments-alerts",
+        "observed_hash": "e3f50f57df3c66333fcda78bccd6d33779abc4f2cef40a9479c0b34666200149",
+        "lookup": {
+          "aws_region": "eu-north-1",
+          "topic_arn": "arn:aws:sns:eu-north-1:481203957716:payments-alerts"
+        }
+      },
+      {
+        "kind": "cross_stack_orphan_check",
+        "resource": "payments.aws_sns_topic.payments-alerts",
+        "observed_hash": "",
+        "status": "not_performed"
+      },
+      {
+        "kind": "destroy_target",
+        "resource": "payments.aws_sqs_queue.payments-jobs",
+        "observed_hash": "22d0e890c1c39d4f11745c3e164f159046cc57864af209929c8d38f12142a010",
+        "lookup": {
+          "aws_region": "eu-central-1",
+          "queue_url": "https://sqs.eu-central-1.amazonaws.com/481203957716/payments-jobs"
+        }
+      },
+      {
+        "kind": "cross_stack_orphan_check",
+        "resource": "payments.aws_sqs_queue.payments-jobs",
+        "observed_hash": "",
+        "status": "not_performed"
+      },
+      {
+        "kind": "destroy_target",
+        "resource": "payments.azure_resource_group.payments-rg",
+        "observed_hash": "721f036f9e53bea6d0f606321ea28443fed2c4038bc5d2d9c9f2af12d37872b6",
+        "lookup": {
+          "id": "/subscriptions/7c9e2b14-5d38-4f0a-9b61-2e8f4a7d1c05/resourcegroups/payments-rg",
+          "resourceGroupName": "payments-rg",
+          "subscriptionId": "7c9e2b14-5d38-4f0a-9b61-2e8f4a7d1c05"
+        }
+      },
+      {
+        "kind": "cross_stack_orphan_check",
+        "resource": "payments.azure_resource_group.payments-rg",
+        "observed_hash": "",
+        "status": "not_performed"
+      },
+      {
+        "kind": "destroy_target",
+        "resource": "payments.kubernetes_apps_deployment.web",
+        "observed_hash": "55f62ee44d0f768d3f9ce8bf630b00f1efd2eb1c06149ffffc32da78b6f9feeb",
+        "lookup": {
+          "metadata": {
+            "name": "web",
+            "namespace": "payments"
+          }
+        }
+      },
+      {
+        "kind": "cross_stack_orphan_check",
+        "resource": "payments.kubernetes_apps_deployment.web",
+        "observed_hash": "",
+        "status": "not_performed"
+      },
+      {
+        "kind": "destroy_target",
+        "resource": "payments.kubernetes_core_namespace.payments",
+        "observed_hash": "002fce75fee45a0d76d205d9ba765ae2286ebdf08b44b33230a0694de25b933b",
+        "lookup": {
+          "metadata": {
+            "name": "payments"
+          }
+        }
+      },
+      {
+        "kind": "cross_stack_orphan_check",
+        "resource": "payments.kubernetes_core_namespace.payments",
+        "observed_hash": "",
+        "status": "not_performed"
+      }
+    ],
+    "providers": [
+      {
+        "source": "aws",
+        "version": "4.0.1",
+        "schema": "ubiquex/aws",
+        "config": {
+          "region": "eu-central-1"
+        }
+      },
+      {
+        "source": "azure",
+        "version": "3.0.0",
+        "schema": "ubiquex/azure",
+        "config": {
+          "subscription_id": "7c9e2b14-5d38-4f0a-9b61-2e8f4a7d1c05"
+        }
+      },
+      {
+        "source": "kubernetes",
+        "version": "3.0.4",
+        "schema": "ubiquex/kubernetes",
+        "config": {
+          "server": "https://k8s.acme.example"
+        }
+      }
+    ]
+  },
+  "cost_delta": {
+    "monthly_usd": 0
+  },
+  "blast_radius": {
+    "creates": 0,
+    "modifies": 0,
+    "destroys": 7
+  },
+  "acceptance": {
+    "method": "loopback",
+    "approvers": [
+      "loopback:presence"
+    ],
+    "accepted_at": "2027-01-01T03:22:10Z",
+    "rendered_hash": "4ccfa3fa279e3d514f75bc9893f570a46077f7f56eb62e698b81aa35fb41b307"
+  },
+  "status": "accepted"
+}

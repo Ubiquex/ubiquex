@@ -30,6 +30,15 @@ func (s Source) String() string {
 	return s.Hostname + "/" + s.Namespace + "/" + s.Type
 }
 
+// shown is s as an error says it. ubx downloads from another registry than the one
+// that String names for a source without any.
+func (s Source) shown() string {
+	if s.Hostname == defaultRegistryHost {
+		return s.Namespace + "/" + s.Type
+	}
+	return s.String()
+}
+
 // ParseSource parses a canonical provider source address. Both
 // "registry.terraform.io/hashicorp/aws" (fully qualified) and the
 // shorthand "hashicorp/aws" (hostname defaults to registry.terraform.io,

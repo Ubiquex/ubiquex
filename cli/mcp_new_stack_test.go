@@ -181,6 +181,11 @@ func TestNewStack_NothingElseWorksYet(t *testing.T) {
 			if got := h.stacks(t)[0]; !got.New || (got.Name == "payments") != named {
 				t.Errorf("%+v", got)
 			}
+			// An agent that isn't told takes hashicorp/aws, in a version that it remembers.
+			saysAll(t, "next", next, []string{"ubx has its own providers for aws, azure, ", "Take those, unless the human wants one of Terraform's", "the newest release"})
+			if strings.Contains(next, `"version"`) {
+				t.Errorf("it shows a version: %s", next)
+			}
 			hash := strings.Repeat("a", 64)
 			for tool, args := range map[string]obj{
 				"state": {}, "schema": {}, "history": {}, "scan": {}, "why": {"subject": hash}, "apply": {"proposal_hash": hash},

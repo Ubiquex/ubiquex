@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "id": "1b315a9d6db6460c3846bb588cb089f675c5305136e698dcdc0b9943bd4d8462",
+  "stack": "payments",
+  "parent": "ab0049cd33441614cdb9e86b5f9114c58412129349fa781f72d2137c81777a47",
+  "parent_acceptance": "14d9ab6369d20a8a288e1df6a1e3db51ff5e134428c0c00e90e53111068d1053",
+  "kind": "drift_revert",
+  "intent": {
+    "summary": "Put the web deployment back from 5 copies to 2. It was scaled outside ubx and nobody needs the extra copies."
+  },
+  "delta": {
+    "modifies": [
+      {
+        "target": {
+          "stack": "payments",
+          "type": "kubernetes_apps_deployment",
+          "name": "web"
+        },
+        "before": {
+          "metadata.resource_version": "38549",
+          "spec.replicas": 5,
+          "status.available_replicas": 5,
+          "status.ready_replicas": 5,
+          "status.replicas": 5,
+          "status.updated_replicas": 5
+        },
+        "after": {
+          "metadata.resource_version": "56204",
+          "spec.replicas": 2,
+          "status.available_replicas": 2,
+          "status.ready_replicas": 2,
+          "status.replicas": 2,
+          "status.updated_replicas": 2
+        }
+      }
+    ]
+  },
+  "resolution": {
+    "resolved_at": "2027-01-01T03:34:29Z",
+    "inputs": [
+      {
+        "kind": "live_state",
+        "resource": "payments.kubernetes_apps_deployment.web",
+        "observed_hash": "0f873affa293d121bb04bb471535869937aef2ba8ce873737f353aaa1b70cb21",
+        "lookup": {
+          "metadata": {
+            "name": "web",
+            "namespace": "payments"
+          }
+        },
+        "provider": {
+          "source": "kubernetes",
+          "version": "3.0.4",
+          "schema": "ubiquex/kubernetes"
+        }
+      },
+      {
+        "kind": "reconcile",
+        "resource": "payments.kubernetes_apps_deployment.web",
+        "from": "kubernetes",
+        "observed_hash": "",
+        "status": "undo"
+      }
+    ],
+    "providers": [
+      {
+        "source": "kubernetes",
+        "version": "3.0.4",
+        "schema": "ubiquex/kubernetes",
+        "config": {
+          "server": "https://k8s.acme.example"
+        }
+      }
+    ]
+  },
+  "cost_delta": {
+    "monthly_usd": 0
+  },
+  "blast_radius": {
+    "creates": 0,
+    "modifies": 1,
+    "destroys": 0
+  },
+  "acceptance": {
+    "method": "loopback",
+    "approvers": [
+      "loopback:presence"
+    ],
+    "accepted_at": "2027-01-01T03:34:33Z",
+    "rendered_hash": "966c53a87e5c5b8887c9ef5892c2b61a42f71c25efc16f108caa862bc1e18b4b"
+  },
+  "status": "accepted"
+}
