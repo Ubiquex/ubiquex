@@ -49,6 +49,18 @@ func renderLeftOutElsewhere(r *renderBuf, doc map[string]interface{}, modifies [
 	}
 }
 
+// InList is what the approval page says of a change of the list at path, which is
+// shown as a whole: what changes in it, and what was in it and is taken out. Both
+// are empty for anything but a list of objects that stays one.
+func InList(m Modification, path string) (changed, gone []string) {
+	before, after := decodeSide(m.Before, path), decodeSide(m.After, path)
+	changed = changedInList(path, before, after)
+	if list, ok := before.([]interface{}); ok && after != nil {
+		gone = goneFromList(path, list, after)
+	}
+	return changed, gone
+}
+
 // changedInList is a line for each attribute that after has another value for than
 // before, and for each element that is new, if the two are lists of objects. One
 // attribute of one element makes a change of the whole list, and it is hard to find

@@ -239,12 +239,12 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 			// wins if given explicitly. Fixes the asymmetry where
 			// a scan of the stack could find a URL-identified resource's
 			// drift but per-resource scan went blind on the exact same address.
-			currentState := json.RawMessage(lookup)
+			currentState, recordedLookup := json.RawMessage(lookup), false
 			if !cmd.Flags().Changed("lookup") {
 				if recorded, found, lerr := ledger.LastLookup(addr); lerr != nil {
 					return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan %s: %w", addr, lerr)}
 				} else if found {
-					currentState = recorded
+					currentState, recordedLookup = recorded, true
 				}
 			}
 
@@ -255,6 +255,9 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 				ProviderSource: prov.Source,
 				Through:        prov.Through,
 			})
+			if gone := notThere(err, addr, recordedLookup); gone != "" {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan %s: not found: %s", addr, gone)}
+			}
 			if err != nil {
 				return &ExitCodeError{Code: 2, Err: err}
 			}
@@ -264,6 +267,7 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 			out2 := cmd.OutOrStdout()
 			if !jsonOut && res.Outcome == core.ScanDrifted {
 				noteNotKnown(out2, addr, res.NotKnown)
+				noteServerSet(out2, addr, res.ServerSet)
 			}
 			if res.Outcome == core.ScanUnchanged {
 				if jsonOut {
@@ -273,6 +277,7 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 						Outcome:      "unchanged",
 						ObservedHash: res.ObservedHash,
 						NotKnown:     res.NotKnown,
+						ServerSet:    res.ServerSet,
 					}
 					if err := writeJSON(out2, payload); err != nil {
 						return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan %s: %w", addr, err)}
@@ -281,6 +286,7 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 				}
 				fmt.Fprintf(out2, "no drift: %s matches the ledger (observed_hash %s)\n", addr, res.ObservedHash)
 				noteNotKnown(out2, addr, res.NotKnown)
+				noteServerSet(out2, addr, res.ServerSet)
 				return nil
 			}
 
@@ -352,6 +358,9 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 			if res.StateMissing != "" && !jsonOut {
 				fmt.Fprintln(out2, neverRecorded(addr, res.StateMissing))
 			}
+			if len(res.Another) > 0 && !jsonOut {
+				_, _ = fmt.Fprintln(out2, core.AnotherThing(addr, res.Another))
+			}
 
 			if jsonOut {
 				if out != "" {
@@ -372,6 +381,8 @@ checkout without it, a scan that only looks says that it doesn't know whether th
 					ObservedHash: res.ObservedHash,
 					NotKnown:     res.NotKnown,
 					StateMissing: res.StateMissing,
+					ServerSet:    res.ServerSet,
+					MadeAnew:     res.Another,
 					Proposals:    proposals,
 				}
 				if err := writeJSON(out2, payload); err != nil {
@@ -486,6 +497,8 @@ type scanJSON struct {
 	Proposals    []*core.Proposal `json:"proposals,omitempty"`
 	NotKnown     []string         `json:"not_known,omitempty"`     // sensitive attributes that Outcome says nothing about
 	StateMissing string           `json:"state_missing,omitempty"` // core.ScanResult.StateMissing
+	ServerSet    []string         `json:"server_set,omitempty"`    // core.ScanResult.ServerSet
+	MadeAnew     []string         `json:"made_anew,omitempty"`     // core.ScanResult.Another
 }
 
 // neverRecorded says why a scan calls addr drifted when nobody changed it.

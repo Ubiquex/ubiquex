@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -319,21 +318,4 @@ func serveArg(v string) (name, where string) {
 		return "", v
 	}
 	return before, after
-}
-
-// checkNewRoot refuses a directory if there are entries of a ledger in it and
-// nothing says which is the newest. That is not a new stack. In a remote store it
-// can be one: it is what a first approval leaves that was cut off.
-func checkNewRoot(at ledgerPlace) error {
-	if at.remote() {
-		return nil
-	}
-	entries, err := os.ReadDir(filepath.Join(at.dir, "ledger", "proposals"))
-	if errors.Is(err, os.ErrNotExist) || err == nil && len(entries) == 0 {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	return fmt.Errorf("%s has the entries of a ledger in ledger/proposals, and no .ubx/ledger.lock, which says which one is the newest. Both belong to the stack, so restore the file from where the stack's directory is kept", at)
 }

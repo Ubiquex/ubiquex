@@ -76,6 +76,9 @@ func planReconcile(ctx context.Context, l *core.Ledger, st *stackInCall, provide
 	}
 	err = readLive(ctx, l, st.Cfg, st.secrets(), addr, func(r *reconcileRead) (err error) {
 		note = versionNote(r)
+		if r.res != nil && len(r.res.Another) > 0 {
+			note += core.AnotherThing(addr, r.res.Another) + ". Tell the human that. "
+		}
 		p, err = settle(ctx, l, st, providers, in.Action, summary, r, opts...)
 		return err
 	})
@@ -172,6 +175,9 @@ func nothingDiffers(r *reconcileRead) error {
 	next := "No plan was made: a read of " + r.found.Address + " has nothing that differs from the ledger, so there is nothing to keep or to undo. That covers what the provider returned. "
 	if known := r.found.NotKnown; len(known) > 0 {
 		next += "It returned no value for these sensitive attributes, and nothing says whether one of them changed: " + strings.Join(known, ", ") + ". "
+	}
+	if set := r.found.ServerSet; len(set) > 0 {
+		next += "These have another value now, which only the provider can set, and a later plan isn't refused for them: " + strings.Join(set, ", ") + ". "
 	}
 	return &errNothingToPlan{next + "An ordinary attribute that the provider does not return can come back just as ubx sent it, and a change to it is not seen. Tell the human both, if they expected a difference."}
 }

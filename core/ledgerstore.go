@@ -13,11 +13,11 @@ import (
 // pre-existing code before this was written, not designed from the
 // ubiquex-knowledge/records/retired/architecture.md sketch alone — every chain-walking read
 // (Chain/Fleet/ProposalsForAddress/LastObservedHash/FoldState) goes
-// through Head()+Read() repeatedly, never a directory listing; only
-// ApplyAttempts needs one. That absence of a "list every proposal"
-// requirement is deliberate and load-bearing: it's the one operation
-// object stores are worst at making cheap and strongly consistent, and
-// this interface never needs it.
+// through Head()+Read() repeatedly, never a directory listing. Only
+// ApplyAttempts needs one, and a ledger without a head, which is new only
+// if it has no entries either (ListProposals). That is a requirement and
+// not an optional capability, because a store that couldn't say it would
+// pass for a new one without anybody noticing.
 //
 // core stays dependency-free (same inversion as StateReader/EventLookup,
 // see core/accept.go/core/attribution.go): this file defines the
@@ -48,6 +48,11 @@ type LedgerStore interface {
 	// guarantee rather than something core.Ledger.Append alone enforces
 	// via a racy stat-then-write.
 	WriteProposalIfAbsent(ctx context.Context, id string, data []byte) error
+
+	// ListProposals returns the id of every proposal that is stored, in no
+	// particular order, whether or not the head leads to it. It is only asked
+	// for when there is no head.
+	ListProposals(ctx context.Context) ([]string, error)
 
 	// ReadRendered reads the bytes stored under hash by
 	// WriteRenderedIfAbsent: what was rendered to a human approving a

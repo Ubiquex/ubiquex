@@ -131,7 +131,8 @@ type ScanOutcome int
 
 const (
 	// ScanUnchanged means the resource's live state matches the ledger's
-	// last-recorded observed_hash — nothing to propose.
+	// last-recorded observed_hash, or differs only in what nobody but the
+	// provider can set. Nothing to propose.
 	ScanUnchanged ScanOutcome = iota
 	// ScanNew means the ledger has never recorded this address.
 	ScanNew
@@ -183,17 +184,29 @@ type ScanResult struct {
 	// it has one (Ledger.StateMissing). Then Outcome is ScanDrifted, and nobody
 	// has to have changed anything.
 	StateMissing string
+
+	// ServerSet are the attributes that have another value than the ledger has,
+	// and that only the provider can set, such as an etag or a status. They say
+	// nothing about anybody, so they are in no diff, and Outcome is ScanUnchanged if
+	// nothing else differs.
+	ServerSet []string
+
+	// Another are the attributes that say that this is another thing than the one in
+	// the ledger, made under the same name: its own ID, or when it was made. Then
+	// Outcome is ScanDrifted, and the diff leaves nothing out.
+	Another []string
 }
 
-// Diff is what differs between recorded, which is PreviousState, and Observed.
+// Diff is what differs between recorded, which is PreviousState, and Observed,
+// without ServerSet.
 // Where the state is missing that is everything, null too, because the proposal
 // that is made from it has to record all of it.
 func (r *ScanResult) Diff(recorded json.RawMessage) (before, after map[string]json.RawMessage, err error) {
 	if before, after, err = DiffAttributes(recorded, r.Observed); err != nil || r.StateMissing != "" {
 		return before, after, err
 	}
-	before, after = FilterNormalizationNoise(before, after, r.ResourceSchema)
-	return before, after, nil
+	d := DriftBetween(r.Address.Type, before, after, r.ResourceSchema)
+	return d.Before, d.After, nil
 }
 
 // ScanRequest describes one resource to scan.
@@ -291,13 +304,15 @@ func runScan(ctx context.Context, prov StateReader, l *Ledger, req ScanRequest) 
 		res.Outcome = ScanDrifted
 		// UBI-63 session 3/4: a candidate drift may be fully explained by
 		// null<->zero-value/materialization noise rather than a real
-		// change -- see FilterNormalizationNoise's own doc comment. Only
+		// change -- see FilterNormalizationNoise's own doc comment -- or by
+		// what only the provider sets (UBI-426). Only
 		// consulted on this rare path (the fast hash-equality check
 		// above already handled the common "genuinely unchanged" case),
 		// and only ever downgrades a verdict, never upgrades one.
 		if before, after, derr := DiffAttributes(foldedState, observed); derr == nil {
-			fb, fa := FilterNormalizationNoise(before, after, resourceSchema)
-			if len(fb) == 0 && len(fa) == 0 {
+			d := DriftBetween(req.Address.Type, before, after, resourceSchema)
+			res.ServerSet, res.Another = d.ServerSet, d.Another
+			if d.None() {
 				res.Outcome = ScanUnchanged
 			}
 		}
@@ -689,6 +704,9 @@ func GenerateProposal(l *Ledger, stack string, res *ScanResult) (*Proposal, erro
 		if res.StateMissing != "" {
 			p.Intent.Summary = fmt.Sprintf("record the state of %s, which was missing since it was created", res.Address)
 		}
+		if len(res.Another) > 0 {
+			p.Intent.Summary = fmt.Sprintf("record another %s, which was made under the same name after the one in the ledger was gone (by its %s)", res.Address, strings.Join(res.Another, " and "))
+		}
 		prevState, found, err := l.FoldState(res.Address)
 		if err != nil {
 			return nil, fmt.Errorf("generate proposal: %w", err)
@@ -917,9 +935,12 @@ func VerifyFreshness(ctx context.Context, prov StateReader, l *Ledger, addr Addr
 		}
 	} else if ferr == nil && ffound {
 		if before, after, derr := DiffAttributes(foldedState, observed); derr == nil {
-			fb, fa := FilterNormalizationNoise(before, after, resourceSchema)
-			if len(fb) == 0 && len(fa) == 0 {
+			d := DriftBetween(addr.Type, before, after, resourceSchema)
+			if d.None() {
 				return nil
+			}
+			if len(d.Another) > 0 {
+				return fmt.Errorf("%w: %s. %s", ErrStaleObservation, AnotherThing(addr, d.Another), "Look at it with a scan. If it should be this one from now on, have the ledger record what is there first, and then plan the change again")
 			}
 		}
 	}

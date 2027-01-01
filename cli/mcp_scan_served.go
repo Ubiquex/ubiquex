@@ -75,6 +75,9 @@ type scanServedResource struct {
 	// state, and says why (core.Ledger.StateMissing).
 	StateMissing string `json:"state_missing,omitempty"`
 
+	ServerSet []string `json:"server_set,omitempty"` // clean, drifted: core.ScanResult.ServerSet
+	MadeAnew  []string `json:"made_anew,omitempty"`  // drifted: core.ScanResult.Another
+
 	unsalted []string // those of NotKnown that only the ledger's missing salt keeps from being compared
 
 	// ManagedAs is set for what comes back unmanaged, a destroyed address
@@ -112,11 +115,14 @@ const providerFromStackClaim = "The provider it launches, and that provider's co
 	"exactly as for schema, plan and apply; no call can name a binary to run or supply provider configuration."
 
 const scanToolDescription = "Compare a served stack with live infrastructure. With stack alone it reads every live resource the stack's ledger holds; with address, that one. " +
-	"Each comes back clean (live state matches the ledger); drifted, with diff (before is what the ledger holds, after is live) and attribution " +
+	"Each comes back clean (live state matches the ledger, but for what only the provider can set); drifted, with diff (before is what the ledger holds, after is live) and attribution " +
 	"(who changed it); not_found (the provider answered, and has no state for the lookup); or unreadable, with the reason " +
 	"(the provider failed, the scan ran out of time, or the ledger recorded no lookup). " +
 	"clean covers only what the provider returned. not_known names the sensitive attributes that the ledger holds and the provider returned no value for: nothing says whether one of those changed, so say so when you report clean. " +
 	"A read of a live resource sends the provider the recorded state, without its sensitive values, and an ordinary attribute that the provider does not return can come back just as it was sent. A change to one of those is not seen, and nothing here tells which they are. " +
+	"server_set names the attributes that have another value now and that only the provider can set, such as an etag or a status. They are not in diff, a resource where nothing else differs is clean, and a change or a destroy that was planned before still goes through: nobody has to have done anything, and there is nothing to keep or to undo. " +
+	"made_anew, on a drifted one, names the attributes that say that this is another thing than the one in the ledger: its own ID, or when it was made. The one in the ledger is gone, and somebody made this one under the same name, so tell the person. A change or a destroy of it is refused until they have approved a keep. " +
+	"Without made_anew it can still be another one, if the provider returns nothing that would tell the two apart. " +
 	"state_missing, on a drifted one, says why the ledger never had its state: ubx created it, and what the provider answered then couldn't be recorded. diff is all that is there now, and nobody has to have changed anything, so nothing is looked up about who did. " +
 	"Reconcile it with keep, which records the state; undo is refused. " +
 	"attribution.result is found (with events: who, what and when, from the provider's audit log), nothing_found (that log was read and holds nothing about the resource), " +
@@ -383,6 +389,21 @@ func (s *scanServedSummary) count(status string) {
 	}
 }
 
+// notThere is why err means that the thing at addr is gone, or "" if it can also be
+// that it couldn't be read. recorded is that it was looked for with the lookup in
+// the ledger.
+func notThere(err error, addr core.Address, recorded bool) string {
+	switch {
+	case recorded && errors.Is(err, core.ErrResourceUnreadable):
+		// The provider answered. The error's own text is about choosing a
+		// lookup, and here the ledger's was used.
+		return "the provider returned no state for the lookup the ledger recorded: the resource no longer exists, or that lookup no longer finds it"
+	case errors.Is(err, core.ErrNothingThere):
+		return "the provider finds nothing there, and the lookup has everything that identifies a " + addr.Type + ". It looked only where the settings of the provider, or the lookup, say, such as in one region or account"
+	}
+	return ""
+}
+
 // readTarget reads one resource and fills in what r says about it. An
 // error is the reason it is unreadable. res is nil if the provider answered
 // and has no such resource.
@@ -407,16 +428,8 @@ func readTarget(ctx context.Context, ledger *core.Ledger, readers *stackReaders,
 		ProviderSource: prov.Source,
 		Through:        prov.Through,
 	})
-	if target.recorded && errors.Is(err, core.ErrResourceUnreadable) {
-		// The provider answered. The error's own text is about choosing a
-		// lookup, and here the ledger's was used.
-		r.Status = scanNotFound
-		r.Reason = "the provider returned no state for the lookup the ledger recorded: the resource no longer exists, or that lookup no longer finds it"
-		return nil, prov, nil
-	}
-	if errors.Is(err, core.ErrNothingThere) {
-		r.Status = scanNotFound
-		r.Reason = "the provider finds nothing there, and the lookup has everything that identifies a " + target.addr.Type + ". It looked only where the settings of the provider, or the lookup, say, such as in one region or account"
+	if reason := notThere(err, target.addr, target.recorded); reason != "" {
+		r.Status, r.Reason = scanNotFound, reason
 		return nil, prov, nil
 	}
 	if err != nil {
@@ -424,6 +437,9 @@ func readTarget(ctx context.Context, ledger *core.Ledger, readers *stackReaders,
 	}
 
 	r.NotKnown, r.StateMissing = res.NotKnown, res.StateMissing
+	if target.live {
+		r.ServerSet, r.MadeAnew = res.ServerSet, res.Another
+	}
 	switch {
 	case !target.live:
 		r.Status, r.State = scanUnmanaged, res.Observed

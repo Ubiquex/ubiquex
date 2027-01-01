@@ -1969,6 +1969,9 @@ func shipChange(ctx context.Context, l *core.Ledger, pool ApplierPool, p *core.P
 // drift, so the resource's own recorded baseline is what's actually true
 // by the time this ship call returns.
 //
+// What only the provider sets, such as that attachment_count, is no drift in any
+// scan since UBI-426, so it takes an attribute that a person could have set.
+//
 // Best-effort throughout: rec is already sealed and returned regardless
 // of what this finds, so a failure to re-observe or record any one
 // resource here never fails (or even surfaces from) the ship itself --
@@ -2034,8 +2037,8 @@ func reconcileSameBatchEffects(ctx context.Context, l *core.Ledger, pool Applier
 		if tooSlow {
 			return // the lock is held, and the next one would wait as long
 		}
-		if err != nil || res.Outcome != core.ScanDrifted {
-			continue
+		if err != nil || res.Outcome != core.ScanDrifted || len(res.Another) > 0 {
+			continue // another thing under the same name is for a person to see
 		}
 		reconcileProposal, err := core.GenerateProposal(l, p.Stack, res)
 		if err != nil {
@@ -2672,7 +2675,7 @@ func shipDestroyNode(ctx, ready context.Context, app Applier, providerSource str
 	if readErr != nil {
 		return rcd.stopped(ready, ra, hist, fmt.Sprintf("freshness recheck: %v", readErr), core.ErrorRetryable)
 	}
-	matches, diff := matchesApproved(ready, app, entry, expectedHash, read.State, read.Hash)
+	c := matchesApproved(ready, app, entry, expectedHash, read.State, read.Hash)
 	if ready.Err() != nil { // then it may not have been able to compare them
 		return rcd.stopped(ready, ra, hist, notStarted(ready), core.ErrorRetryable)
 	}
@@ -2680,20 +2683,18 @@ func shipDestroyNode(ctx, ready context.Context, app Applier, providerSource str
 	case p.RecordsGone(entry.Address):
 		record(OutcomeThere, "")
 		return rcd.stopped(ready, ra, hist, thereAfterAll, core.ErrorTerminal)
-	case matches && len(diff) > 0:
-		record(OutcomePresentMatches, "the provider writes these differently, with the same meaning: "+nameAttributes(diff))
-	case matches:
-		record(OutcomePresentMatches, "")
-	case first.found == firstReadExcused:
+	case c.matches:
+		record(OutcomePresentMatches, c.matched())
+	case len(c.Another) == 0 && first.found == firstReadExcused:
 		record(OutcomePresentDiffersExcused, fmt.Sprintf("differs from what was approved: %s. An earlier attempt ran %s, which can cause this. A change made by someone else since then would look the same",
-			nameAttributes(diff), strings.Join(ran, ", ")))
-	case first.found == firstReadMatches && len(ran) > 0:
+			c.differs(), strings.Join(ran, ", ")))
+	case len(c.Another) == 0 && first.found == firstReadMatches && len(ran) > 0:
 		record(OutcomePresentDiffersExcused, fmt.Sprintf("differs from what was approved: %s. It matched when this attempt began, and this change ran %s, which can cause this. A change made by someone else since then would look the same",
-			nameAttributes(diff), strings.Join(ran, ", ")))
+			c.differs(), strings.Join(ran, ", ")))
 	default:
-		record(OutcomePresentDrifted, "differs from what was approved: "+nameAttributes(diff))
+		record(OutcomePresentDrifted, "differs from what was approved: "+c.differs())
 		return rcd.stopped(ready, ra, hist, fmt.Sprintf("not destroyed: it is not what was approved for destruction any more (%s), and that changed after this attempt began. %s",
-			nameAttributes(diff), destroyAgainAdvice), core.ErrorTerminal)
+			c.differs(), destroyAgainAdvice), core.ErrorTerminal)
 	}
 
 	_, resourceSchemas, err := app.Schema(ready)

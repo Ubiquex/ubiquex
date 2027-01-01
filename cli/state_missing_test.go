@@ -223,7 +223,8 @@ func TestApply_DependsOnWhatHasNoRecordedState(t *testing.T) {
 	}
 }
 
-// A modify leaves what the ledger had, and the next scan finds what changed.
+// A modify leaves what the ledger had, and the next scan names what changed. Only the
+// provider can set that one.
 func TestApply_AModifyWithAnAnswerThatCantBeRecorded(t *testing.T) {
 	h := gaugeStack(t)
 	t.Setenv("FAKEPROVIDER_PIN", secretPin)
@@ -239,7 +240,7 @@ func TestApply_AModifyWithAnAnswerThatCantBeRecorded(t *testing.T) {
 	}
 	h.hasNoDrift(t)
 	t.Setenv("FAKEPROVIDER_READING", "2.5")
-	if text := toolTextContent(t, h.scan(t, nil)); !strings.Contains(text, `"after":2.5`) || strings.Contains(text, "state_missing") {
+	if text := toolTextContent(t, h.scan(t, nil)); !strings.Contains(text, `"status":"clean","server_set":["reading"]`) || strings.Contains(text, "state_missing") {
 		t.Errorf("a scan says %s", text)
 	}
 }

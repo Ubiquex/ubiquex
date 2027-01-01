@@ -228,7 +228,7 @@ func TestInit_OnALedgerOfAnother(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = runUbxTTY(t, "yes\n", nil, args...)
-	if exitCode(err) != 2 || !strings.Contains(errText(err), "restore the file") {
+	if exitCode(err) != 2 || !strings.Contains(errText(err), "there is no .ubx/ledger.lock") {
 		t.Errorf("%v", err)
 	}
 }

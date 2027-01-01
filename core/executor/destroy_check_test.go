@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/ubiquex/ubiquex/core"
 	"github.com/ubiquex/ubiquex/core/resolver"
+	"github.com/ubiquex/ubiquex/internal/attrplace"
 )
 
 // What a change destroys is checked before the change does anything
@@ -28,6 +30,25 @@ type hooked struct {
 	onApply  func(id string)
 	applyErr func(id string) error
 	applies  int
+	owned    []string // what only the provider can set
+}
+
+func (h *hooked) Schema(ctx context.Context) (any, map[string]any, error) {
+	all, types, err := h.fakeApplier.Schema(ctx)
+	if err != nil || h.owned == nil {
+		return all, types, err
+	}
+	out := map[string]any{}
+	for name := range types {
+		out[name] = ownedBy(h.owned)
+	}
+	return all, out, nil
+}
+
+type ownedBy []string
+
+func (o ownedBy) Place(path string) attrplace.Place {
+	return attrplace.Place{Named: true, Owned: slices.Contains(o, path), Computed: slices.Contains(o, path)}
 }
 
 func (h *hooked) ReadResource(ctx context.Context, schema any, typeName string, current json.RawMessage) (json.RawMessage, error) {
@@ -87,7 +108,7 @@ func newRoleStack(t *testing.T) *roleStack {
 	t.Helper()
 	w := &sharedAddress{t, core.Open(t.TempDir()), newFakeApplier()}
 	w.applies(w.accept(w.resolve(resolver.IntentFile{Resources: []resolver.ResourceIntent{
-		{Type: "fake_widget", Name: "role", Op: "create", Config: json.RawMessage(`{"value":"role","attachment_count":0}`)},
+		{Type: "fake_widget", Name: "role", Op: "create", Config: json.RawMessage(`{"value":"role","attachment_count":0,"uid":"1","etag":"1"}`)},
 		{Type: "fake_attachment", Name: "att", Op: "create", Config: json.RawMessage(`{"value":"att","role_id":{"$ref":{"to":"payments.fake_widget.role.id"}}}`)},
 		{Type: "fake_widget", Name: "queue", Op: "create", Config: json.RawMessage(`{"value":"queue"}`)},
 	}})))
@@ -262,6 +283,92 @@ func TestShipDestroy_ADependentsEffectIsExcusedAndRecorded(t *testing.T) {
 			}
 		}
 		w.wantOutcome(w.ship(w.accept(w.resolve(destroyRole))), roleAddr, core.ResourceApplied, OutcomePresentDiffersExcused+" destroyed")
+	})
+}
+
+// UBI-426: what only the provider sets is no reason to refuse a destroy or a modify,
+// and the record names it.
+func TestShip_WhatOnlyTheProviderSets(t *testing.T) {
+	w := newRoleStack(t)
+	w.h.owned = []string{"uid", "etag"}
+	role := w.id(roleAddr)
+	modify := w.accept(w.resolve(resolver.IntentFile{Resources: []resolver.ResourceIntent{{Type: "fake_widget", Name: "role", Op: "modify", Config: json.RawMessage(`{"value":"more"}`)}}}))
+	w.edit(role, "etag", "2")
+	if rec := w.ship(modify); rec.Summary.Outcome != "applied" {
+		t.Fatalf("the modify: %+v", rec)
+	}
+	destroy := w.accept(w.resolve(destroyBoth))
+	w.edit(role, "etag", "3")
+	rec := w.ship(destroy)
+	ra := resourceIn(t, rec, roleAddr)
+	if rec.Summary.Outcome != "applied" {
+		t.Fatalf("the destroy: %+v", ra)
+	}
+	if got := ra.Reconciliation[0].Detail; !strings.Contains(got, "etag") {
+		t.Errorf("the record says %q", got)
+	}
+}
+
+// Another thing under the same name isn't touched, also where this change ran a
+// dependent that could explain any other difference.
+func TestShip_AnotherOneUnderTheSameName(t *testing.T) {
+	anew := func(w *roleStack, role string) {
+		w.edit(role, "uid", "2")
+		w.edit(role, "etag", "2")
+	}
+	stack := func(t *testing.T) (*roleStack, string) {
+		w := newRoleStack(t)
+		w.h.owned = []string{"uid", "etag"}
+		return w, w.id(roleAddr)
+	}
+	refused := func(t *testing.T, w *roleStack, rec *core.ApplyRecord, role string) {
+		t.Helper()
+		ra := resourceIn(t, rec, roleAddr)
+		if outcomes(ra) != OutcomePresentDrifted || w.live(role) != "role" || !strings.Contains(ra.Errors[0].Message, "By its uid this is another one") {
+			t.Errorf("%+v", ra)
+		}
+	}
+	t.Run("before the destroy", func(t *testing.T) {
+		w, role := stack(t)
+		p := w.accept(w.resolve(destroyBoth))
+		anew(w, role)
+		refused(t, w, w.ship(p), role)
+		if w.h.applies != 0 {
+			t.Errorf("%d calls", w.h.applies)
+		}
+	})
+	t.Run("while it runs", func(t *testing.T) {
+		w, role := stack(t)
+		att := w.id(attAddr)
+		w.h.onApply = func(id string) {
+			if id == att {
+				anew(w, role)
+			}
+		}
+		refused(t, w, w.ship(w.accept(w.resolve(destroyBoth))), role)
+	})
+	t.Run("between two attempts", func(t *testing.T) {
+		w, role := stack(t)
+		p := w.accept(w.resolve(destroyBoth))
+		w.h.applyErr = func(id string) error {
+			if id == role {
+				return &TerminalError{Err: errors.New("no")}
+			}
+			return nil
+		}
+		w.ship(p)
+		w.h.applyErr = nil
+		anew(w, role)
+		refused(t, w, w.ship(p), role)
+	})
+	t.Run("before a modify", func(t *testing.T) {
+		w, role := stack(t)
+		p := w.accept(w.resolve(resolver.IntentFile{Resources: []resolver.ResourceIntent{{Type: "fake_widget", Name: "role", Op: "modify", Config: json.RawMessage(`{"value":"more"}`)}}}))
+		anew(w, role)
+		ra := resourceIn(t, w.ship(p), roleAddr)
+		if w.live(role) != "role" || len(ra.Errors) == 0 || !strings.Contains(ra.Errors[0].Message, "another value for uid") {
+			t.Errorf("%+v", ra)
+		}
 	})
 }
 

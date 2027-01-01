@@ -2,6 +2,7 @@ package ledgerstore
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"sort"
@@ -25,9 +26,7 @@ import (
 // Head()'s own best-effort cached hint: a stale or wrong hint here would
 // silently truncate the reachable set, making a genuinely-chained early
 // proposal look orphaned -- the one mistake this function must never
-// make. Head()'s own hint-shortcut exists purely as a read-path cost
-// optimization; nothing about correctness may ever depend on it, and
-// this function doesn't touch it at all.
+// make. What Head() says only ever adds to that set.
 //
 // Only proposals/ is ever considered -- heads/ (the edges themselves),
 // head-hint, lock, and salt are never candidates, and this function
@@ -47,32 +46,58 @@ func (s *Store) OrphanedProposals(ctx context.Context) ([]string, error) {
 	for _, id := range reachable {
 		reachableSet[id] = true
 	}
-
-	iter := s.bucket.List(&blob.ListOptions{Prefix: proposalsPrefix})
-	var orphans []string
-	for {
-		obj, err := iter.Next(ctx)
-		if err == io.EOF {
-			break
-		}
+	// And back from the head. A ledger whose edges were lost has its head from the
+	// hint alone, and none of its entries is an orphan (core.ErrNoLedgerHead).
+	head, err := s.Head(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("ledgerstore: %w", err)
+	}
+	for id := head; id != "" && !reachableSet[id]; {
+		reachableSet[id] = true
+		raw, err := s.ReadProposal(ctx, id)
 		if err != nil {
-			return nil, fmt.Errorf("ledgerstore: list proposals: %w", err)
+			return nil, fmt.Errorf("ledgerstore: walk back from the head: %s: %w", id, err)
 		}
-		id, ok := proposalIDFromKey(obj.Key)
-		if !ok {
-			// Listed under proposalsPrefix but doesn't match the real
-			// proposal-key shape -- never guess this is safe to delete;
-			// skip it and let a human look, the same "never a silent
-			// best-effort" posture ubiquex-knowledge/records/retired/sdk.md's own row 5 already holds
-			// the rest of this codebase to.
-			continue
+		var p struct {
+			Parent string `json:"parent"`
 		}
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return nil, fmt.Errorf("ledgerstore: walk back from the head: %s: %w", id, err)
+		}
+		id = p.Parent
+	}
+
+	ids, err := s.ListProposals(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("ledgerstore: list proposals: %w", err)
+	}
+	var orphans []string
+	for _, id := range ids {
 		if !reachableSet[id] {
 			orphans = append(orphans, id)
 		}
 	}
 	sort.Strings(orphans)
 	return orphans, nil
+}
+
+// ListProposals returns the id of every proposal object. One whose key has another
+// shape is left out, so that nobody takes it for safe to delete.
+func (s *Store) ListProposals(ctx context.Context) ([]string, error) {
+	iter := s.bucket.List(&blob.ListOptions{Prefix: proposalsPrefix})
+	var ids []string
+	for {
+		obj, err := iter.Next(ctx)
+		if err == io.EOF {
+			return ids, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		if id, ok := proposalIDFromKey(obj.Key); ok {
+			ids = append(ids, id)
+		}
+	}
 }
 
 // reachableProposalIDs walks every heads/ edge from genesis forward,

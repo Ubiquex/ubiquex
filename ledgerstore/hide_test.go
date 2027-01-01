@@ -82,6 +82,7 @@ func TestStore_EveryErrorIsHidden(t *testing.T) {
 		"WriteSaltIfAbsent":     func() error { return s.WriteSaltIfAbsent(ctx, nil) },
 		"ReadSensitivePlaces":   func() error { _, _, err := s.ReadSensitivePlaces(ctx); return err },
 		"WriteSensitivePlaces":  func() error { return s.WriteSensitivePlaces(ctx, nil) },
+		"ListProposals":         func() error { _, err := s.ListProposals(ctx); return err },
 		"OrphanedProposals":     func() error { _, err := s.OrphanedProposals(ctx); return err },
 		"DeleteProposal":        func() error { return s.DeleteProposal(ctx, id) },
 	} {

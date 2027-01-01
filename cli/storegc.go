@@ -79,6 +79,10 @@ listing alone.`,
 				return &ExitCodeError{Code: 2, Err: fmt.Errorf("store gc: %w", err)}
 			}
 
+			if _, err := core.OpenStoreAt(store, at.address).Head(); err != nil {
+				return &ExitCodeError{Code: 2, Err: fmt.Errorf("store gc: %w", err)}
+			}
+
 			out := cmd.OutOrStdout()
 			ctx := cmd.Context()
 

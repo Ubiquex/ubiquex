@@ -197,13 +197,19 @@ func (out *scanServedJSON) shorter() any {
 	}
 	short := scanShortJSON{Format: out.Format, Stack: out.Stack, Summary: out.Summary, Shortened: "This answer was too long. "}
 	var tell []scanServedResource
+	set := 0
 	for _, r := range out.Resources {
 		if r.Status != scanClean || len(r.NotKnown) > 0 || r.RecordedVersion != "" {
 			tell = append(tell, r)
+		} else if len(r.ServerSet) > 0 {
+			set++
 		}
 	}
 	if clean := len(out.Resources) - len(tell); clean > 0 {
 		short.Shortened += fmt.Sprintf("%d resources that came back clean, with nothing else to say about them, are not listed. ", clean)
+	}
+	if set > 0 {
+		short.Shortened += fmt.Sprintf("%d of those have a server_set. ", set)
 	}
 	n := fitCount(jsonSizes(out.RecordedInClear), maxAnswer/5)
 	short.RecordedInClear = out.RecordedInClear[:n]

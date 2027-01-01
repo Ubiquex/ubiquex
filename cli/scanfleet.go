@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/ubiquex/ubiquex/core"
 )
@@ -39,7 +40,7 @@ func runScanFleet(ctx context.Context, out io.Writer, st *styler, ledger *core.L
 		return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan stack %s: %w", stack, err)}
 	}
 
-	var driftedCount, unreadableCount, proposalCount int
+	var driftedCount, notFoundCount, unreadableCount, proposalCount int
 	unreadable := func(addr core.Address, reason string) {
 		unreadableCount++
 		fmt.Fprintf(out, "unreadable: %s: %s\n", addr, reason)
@@ -67,11 +68,17 @@ func runScanFleet(ctx context.Context, out io.Writer, st *styler, ledger *core.L
 			ProviderSource: prov.Source,
 			Through:        prov.Through,
 		})
+		if gone := notThere(err, e.Address, true); gone != "" {
+			notFoundCount++
+			_, _ = fmt.Fprintf(out, "not found: %s: %s\n", e.Address, gone)
+			continue
+		}
 		if err != nil {
 			unreadable(e.Address, err.Error())
 			continue
 		}
 		noteNotKnown(out, e.Address, res.NotKnown)
+		noteServerSet(out, e.Address, res.ServerSet)
 		if res.Outcome != core.ScanDrifted {
 			// ScanUnchanged: clean, nothing to do. ScanNew: shouldn't
 			// happen (Fleet only ever returns addresses it already
@@ -95,10 +102,20 @@ func runScanFleet(ctx context.Context, out io.Writer, st *styler, ledger *core.L
 	// per-count otherwise.
 	fmt.Fprintln(out)
 	switch {
-	case unreadableCount > 0:
+	case notFoundCount+unreadableCount > 0:
+		var counts, says []string
+		for _, c := range []struct {
+			n    int
+			what string
+		}{{notFoundCount, "not found"}, {unreadableCount, "unreadable"}} {
+			if c.n > 0 {
+				counts = append(counts, st.Red(fmt.Sprintf("%d %s", c.n, c.what)))
+				says = append(says, c.what)
+			}
+		}
 		fmt.Fprintln(out, st.forceBold(fmt.Sprintf("%d resource(s) scanned, %s, %d proposal(s) saved, %s",
-			len(fleet), st.Yellow(fmt.Sprintf("%d drifted", driftedCount)), proposalCount, st.Red(fmt.Sprintf("%d unreadable", unreadableCount)))))
-		return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan stack %s: %d resource(s) unreadable (see above)", stack, unreadableCount)}
+			len(fleet), st.Yellow(fmt.Sprintf("%d drifted", driftedCount)), proposalCount, strings.Join(counts, ", "))))
+		return &ExitCodeError{Code: 2, Err: fmt.Errorf("scan stack %s: %d resource(s) %s (see above)", stack, notFoundCount+unreadableCount, strings.Join(says, " or "))}
 	case driftedCount > 0:
 		fmt.Fprintln(out, st.forceBold(fmt.Sprintf("%d resource(s) scanned, %s, %d proposal(s) saved",
 			len(fleet), st.Yellow(fmt.Sprintf("%d drifted", driftedCount)), proposalCount)))
@@ -182,6 +199,9 @@ func generateProposeSaveAndRender(ctx context.Context, out io.Writer, st *styler
 	fmt.Fprintf(out, "%s  %s\n\n", header, addr)
 	if res.StateMissing != "" {
 		fmt.Fprintf(out, "%s\n\n", neverRecorded(addr, res.StateMissing))
+	}
+	if len(res.Another) > 0 {
+		_, _ = fmt.Fprintf(out, "%s\n\n", core.AnotherThing(addr, res.Another))
 	}
 
 	hashes := make([]string, 0, len(proposals))

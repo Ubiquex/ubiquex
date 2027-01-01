@@ -285,8 +285,7 @@ func expandTilde(p string) (string, error) {
 // new stack, and every tool says so (mcp_new_stack.go).
 //
 // Absolute, because it is what a $cross target is compared against
-// (servedStacks.ledgerScope). checkNewRoot refuses a directory that has the
-// entries of a ledger and not its head.
+// (servedStacks.ledgerScope).
 func resolveServed(v string) (ledgerPlace, error) {
 	at, err := placeOf(v)
 	if err != nil || at.remote() {
