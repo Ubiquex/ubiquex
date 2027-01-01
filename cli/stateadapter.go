@@ -542,3 +542,9 @@ func (a stateReaderAdapter) IdentityAttributes(resourceType string) ([]string, b
 	}
 	return attrs, true
 }
+
+// CanLack satisfies core.OptionalIdentity.
+func (a stateReaderAdapter) CanLack(resourceSchema any, path string) bool {
+	rs, _ := resourceSchema.(*provider.Schema)
+	return rs.CanLack(path)
+}

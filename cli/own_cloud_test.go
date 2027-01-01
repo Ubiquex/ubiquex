@@ -250,6 +250,27 @@ func TestOwnScan_NothingThere(t *testing.T) {
 	}
 }
 
+// TestOwnScan_OptionalIdentity: a lookup doesn't have to have what a resource can be
+// without, like the condition of a right at Google (UBI-429).
+func TestOwnScan_OptionalIdentity(t *testing.T) {
+	c := ownCloudStack(t, "fake_service", `{"fake_service":["metadata.name","metadata.namespace","spec.externalName"]}`)
+	look := func(lookup string) scanServedResource {
+		out, _ := scanCall(t, c.session, map[string]any{"type": "fake_service", "name": "x", "lookup": lookup})
+		return out.Resources[0]
+	}
+	const with = `One that has "spec.externalName" is only found if the lookup has that too`
+	if got := look(`{"metadata":{"name":"nobody","namespace":"default"}}`); got.Status != scanNotFound || !strings.HasSuffix(got.Reason, "account. "+with) {
+		t.Errorf("without it: %+v", got)
+	}
+	if got := look(`{"metadata":{"name":"nobody","namespace":"default"},"spec":{"externalName":"x"}}`); got.Status != scanNotFound || strings.Contains(got.Reason, with) {
+		t.Errorf("with it: %+v", got)
+	}
+	got := look(`{"metadata":{"name":"nobody"}}`)
+	saysAll(t, "without the namespace", got.Reason, []string{
+		`"metadata.name" and "metadata.namespace", and by "spec.externalName" if it has one`, `--lookup '{"metadata":{"name":"<name>","namespace":"<namespace>"}}'`,
+	})
+}
+
 // TestOwnScan_WrongLookup: a lookup with a wrong key, or without one that the type
 // needs, is answered with the keys and with a lookup that has them. For one of
 // Terraform's nothing is known.

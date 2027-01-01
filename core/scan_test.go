@@ -197,7 +197,7 @@ func TestRunScan_ResourceUnreadable_TeachesKnownType(t *testing.T) {
 func TestLookupHintText_HonestFallbackForUnknownType(t *testing.T) {
 	// A provider that publishes no identity map at all, which is every
 	// Terraform-registry provider: the fallback chain must still work.
-	got := lookupHintText(&fakeProvider{}, "hashicorp/aws", "aws_totally_unknown_type")
+	got := lookupHintText(identityOf(&fakeProvider{}, nil, "aws_totally_unknown_type"), "hashicorp/aws", "aws_totally_unknown_type")
 	if !strings.Contains(got, "check aws_totally_unknown_type's provider schema") {
 		t.Errorf("expected the honest fallback wording, got: %v", got)
 	}
@@ -554,7 +554,7 @@ func TestLookupHintText_NamesThePublishedIdentity(t *testing.T) {
 		"aws_sqs_queue": {"queue_url"},
 	}}
 
-	got := lookupHintText(prov, "ubiquex/aws", "aws_sqs_queue")
+	got := lookupHintText(identityOf(prov, nil, "aws_sqs_queue"), "ubiquex/aws", "aws_sqs_queue")
 
 	if !strings.Contains(got, "queue_url") {
 		t.Fatalf("the hint does not name the attribute the provider published: %v", got)
@@ -576,7 +576,7 @@ func TestLookupHintText_MultipleIdentityAttributes(t *testing.T) {
 	prov := &identityPublishingProvider{identity: map[string][]string{
 		"fake_thing": {"cluster", "name"},
 	}}
-	got := lookupHintText(prov, "ubiquex/fake", "fake_thing")
+	got := lookupHintText(identityOf(prov, nil, "fake_thing"), "ubiquex/fake", "fake_thing")
 	if !strings.Contains(got, `"cluster" and "name"`) {
 		t.Fatalf("prose does not read naturally for two attributes: %v", got)
 	}
@@ -597,7 +597,7 @@ func TestLookupHintText_PublishedIdentityBeatsLookuphints(t *testing.T) {
 	prov := &identityPublishingProvider{identity: map[string][]string{
 		"aws_s3_bucket": {"bucket"},
 	}}
-	got := lookupHintText(prov, "hashicorp/aws", "aws_s3_bucket")
+	got := lookupHintText(identityOf(prov, nil, "aws_s3_bucket"), "hashicorp/aws", "aws_s3_bucket")
 	if !strings.Contains(got, `--lookup '{"bucket":"<bucket>"}'`) {
 		t.Fatalf("expected the published identity to win: %v", got)
 	}
@@ -615,7 +615,7 @@ func TestLookupHintText_CannotSayFallsThrough(t *testing.T) {
 		prov := &identityPublishingProvider{identity: map[string][]string{
 			"aws_sqs_queue": {"queue_url"},
 		}}
-		got := lookupHintText(prov, "hashicorp/aws", "aws_s3_bucket")
+		got := lookupHintText(identityOf(prov, nil, "aws_s3_bucket"), "hashicorp/aws", "aws_s3_bucket")
 		// Falls through to lookuphints, which does know this one.
 		if !strings.Contains(got, `must include "id"`) {
 			t.Fatalf("expected the lookuphints answer for a type the map omits: %v", got)
@@ -623,7 +623,7 @@ func TestLookupHintText_CannotSayFallsThrough(t *testing.T) {
 	})
 
 	t.Run("provider publishes nothing", func(t *testing.T) {
-		got := lookupHintText(&fakeProvider{}, "hashicorp/aws", "aws_s3_bucket")
+		got := lookupHintText(identityOf(&fakeProvider{}, nil, "aws_s3_bucket"), "hashicorp/aws", "aws_s3_bucket")
 		if !strings.Contains(got, `must include "id"`) {
 			t.Fatalf("expected the lookuphints answer when nothing is published: %v", got)
 		}
@@ -633,7 +633,7 @@ func TestLookupHintText_CannotSayFallsThrough(t *testing.T) {
 		prov := &identityPublishingProvider{identity: map[string][]string{
 			"aws_totally_unknown_type": {},
 		}}
-		got := lookupHintText(prov, "hashicorp/aws", "aws_totally_unknown_type")
+		got := lookupHintText(identityOf(prov, nil, "aws_totally_unknown_type"), "hashicorp/aws", "aws_totally_unknown_type")
 		if !strings.Contains(got, "check aws_totally_unknown_type's provider schema") {
 			t.Fatalf("an empty list must mean cannot-say, not an assertion: %v", got)
 		}
@@ -759,6 +759,35 @@ func TestJoinAdoptions_SourcesStayWithTheirResource(t *testing.T) {
 	other.Parent = strings.Repeat("b", 64)
 	if _, err := JoinAdoptions([]*Proposal{found[0], &other}); err == nil {
 		t.Error("two adoptions that were made on different heads became one")
+	}
+}
+
+// someWithout is a provider of a type of which some have no condition.
+type someWithout struct{ identityPublishingProvider }
+
+func (*someWithout) CanLack(_ any, path string) bool { return strings.HasPrefix(path, "condition.") }
+
+// TestRunScan_OptionalIdentity: a lookup doesn't need what only some have, and the
+// answer says which that is (UBI-429).
+func TestRunScan_OptionalIdentity(t *testing.T) {
+	prov := &someWithout{identityPublishingProvider{identity: map[string][]string{"aws_s3_bucket": {"bucket", "member", "condition.title", "condition.expression"}}}}
+	read := func(lookup string) error {
+		_, err := RunScan(context.Background(), prov, Open(t.TempDir()), ScanRequest{Address: testAddr(), CurrentState: json.RawMessage(lookup)})
+		return err
+	}
+	const with = `One that has "condition.title" and "condition.expression" is only found if the lookup has that too`
+	for lookup, only := range map[string]string{
+		`{"bucket":"b","member":"m"}`: with, `{"bucket":"b","member":"m","condition":null}`: with,
+		`{"bucket":"b","member":"m","condition":{"title":"t","expression":"e"}}`: "",
+	} {
+		if err := read(lookup); !errors.Is(err, ErrNothingThere) || OnlyWith(err) != only {
+			t.Errorf("%s: %v, and %q", lookup, err, OnlyWith(err))
+		}
+	}
+	err := read(`{"bucket":"b"}`)
+	const says = `is identified by "bucket" and "member", and by "condition.title" and "condition.expression" if it has them -- pass --lookup '{"bucket":"<bucket>","member":"<member>"}'`
+	if errors.Is(err, ErrNothingThere) || OnlyWith(err) != "" || !strings.Contains(err.Error(), says) {
+		t.Errorf("%v", err)
 	}
 }
 

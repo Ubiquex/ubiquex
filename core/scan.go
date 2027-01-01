@@ -126,6 +126,28 @@ type ResourceIdentityPublisher interface {
 	IdentityAttributes(resourceType string) ([]string, bool)
 }
 
+// OptionalIdentity is an optional StateReader capability beside
+// ResourceIdentityPublisher: whether a resource can be without the attribute at path, so
+// that one is found without it too. A right at Google has a condition or it has none.
+type OptionalIdentity interface {
+	CanLack(resourceSchema any, path string) bool
+}
+
+// identity is what finds a resource of a type: needs is what each of them has, and
+// can what only some have.
+type identity struct{ needs, can []string }
+
+func (id identity) String() string {
+	if len(id.can) == 0 {
+		return quotedList(id.needs)
+	}
+	them := "it has them"
+	if len(id.can) == 1 {
+		them = "it has one"
+	}
+	return quotedList(id.needs) + ", and by " + quotedList(id.can) + " if " + them
+}
+
 // ScanOutcome classifies what a scan found for one resource address.
 type ScanOutcome int
 
@@ -489,27 +511,61 @@ func readWith(ctx context.Context, prov StateReader, l *Ledger, addr Address, pr
 	observed, err = prov.ReadResource(ctx, resourceSchema, addr.Type, sent)
 	if err != nil {
 		err = fmt.Errorf("read resource: %w", err)
-		if text := wrongLookupText(prov, l, addr, lookup, err); text != "" {
+		if text := wrongLookupText(prov, l, resourceSchema, addr, lookup, err); text != "" {
 			err = fmt.Errorf("%w. %s", err, text)
 		}
 		return nil, err
 	}
 	if len(observed) == 0 || string(observed) == "null" {
-		if attrs := identifiedBy(prov, addr.Type, lookup); len(attrs) > 0 {
-			return nil, fmt.Errorf("%w: %s is identified by %s", ErrNothingThere, addr.Type, quotedList(attrs))
+		id := identityOf(prov, resourceSchema, addr.Type)
+		if id.foundBy(lookup) {
+			return nil, &nothingThere{addr.Type, id, lookup}
 		}
-		return nil, fmt.Errorf("%w: %s", ErrResourceUnreadable, lookupHintText(prov, providerSource, addr.Type))
+		return nil, fmt.Errorf("%w: %s", ErrResourceUnreadable, lookupHintText(id, providerSource, addr.Type))
 	}
 	return l.fingerprintAsRecorded(addr, observed)
+}
+
+// nothingThere is ErrNothingThere for a lookup that has all that id needs.
+type nothingThere struct {
+	resourceType string
+	id           identity
+	lookup       json.RawMessage
+}
+
+func (e *nothingThere) Error() string {
+	return fmt.Sprintf("%v: %s is identified by %s", ErrNothingThere, e.resourceType, e.id)
+}
+
+func (e *nothingThere) Unwrap() error { return ErrNothingThere }
+
+// OnlyWith is what err, an ErrNothingThere, says about a resource that has what only
+// some of its type have, such as the condition of a right. The lookup had none of that,
+// or not all, and finds such a resource only with it. It is "" if there is nothing.
+func OnlyWith(err error) string {
+	var e *nothingThere
+	if !errors.As(err, &e) {
+		return ""
+	}
+	var without []string
+	for _, path := range e.id.can {
+		if !(identity{needs: []string{path}}).foundBy(e.lookup) {
+			without = append(without, path)
+		}
+	}
+	if len(without) == 0 {
+		return ""
+	}
+	return "One that has " + quotedList(without) + " is only found if the lookup has that too"
 }
 
 // wrongLookupText is which keys a lookup of addr needs, and a lookup that has them, if
 // prov says what identifies the type and lookup can be why the read ended with err: it
 // has a key that the type doesn't have, or lacks one of them. It is "" for a resource
 // that l has, because nobody wrote that lookup.
-func wrongLookupText(prov StateReader, l *Ledger, addr Address, lookup json.RawMessage, err error) string {
-	attrs := identityOf(prov, addr.Type)
-	if len(attrs) == 0 || !errors.Is(err, ErrUnknownLookupKey) && identifiedBy(prov, addr.Type, lookup) != nil {
+func wrongLookupText(prov StateReader, l *Ledger, resourceSchema any, addr Address, lookup json.RawMessage, err error) string {
+	id := identityOf(prov, resourceSchema, addr.Type)
+	if len(id.needs) == 0 || !errors.Is(err, ErrUnknownLookupKey) && id.foundBy(lookup) {
 		return ""
 	}
 	if l != nil {
@@ -517,47 +573,56 @@ func wrongLookupText(prov StateReader, l *Ledger, addr Address, lookup json.RawM
 			return ""
 		}
 	}
-	return identityText(addr.Type, attrs)
+	return identityText(addr.Type, id)
 }
 
-// identityOf is what prov says identifies a resource of the type, nil if it says
+// identityOf is what prov says identifies a resource of the type, nothing if it says
 // nothing of it. Only one of ubx's own does.
-func identityOf(prov StateReader, resourceType string) []string {
+func identityOf(prov StateReader, resourceSchema any, resourceType string) (id identity) {
 	pub, ok := prov.(ResourceIdentityPublisher)
 	if !ok {
-		return nil
+		return id
 	}
 	attrs, _ := pub.IdentityAttributes(resourceType)
-	return attrs
+	some, _ := prov.(OptionalIdentity)
+	for _, path := range attrs {
+		if some != nil && some.CanLack(resourceSchema, path) {
+			id.can = append(id.can, path)
+		} else {
+			id.needs = append(id.needs, path)
+		}
+	}
+	if len(id.needs) == 0 {
+		return identity{needs: id.can} // something has to find it
+	}
+	return id
 }
 
 // identityText says what identifies a resource of the type, and how to look it up.
-func identityText(resourceType string, attrs []string) string {
-	return fmt.Sprintf("%s is identified by %s -- pass --lookup '{%s}' (%s)", resourceType, quotedList(attrs), exampleLookupJSON(attrs), scanDocs)
+func identityText(resourceType string, id identity) string {
+	return fmt.Sprintf("%s is identified by %s -- pass --lookup '{%s}' (%s)", resourceType, id, exampleLookupJSON(id.needs), scanDocs)
 }
 
 // scanDocs is docs.ubiquex.io, not the retired ubiquex-docs repo this used to name --
 // see cli/init.go's own docsConfigRef for the same correction.
 const scanDocs = "see https://docs.ubiquex.io/cli-reference/scan"
 
-// identifiedBy is what identifies a resource of the type, if prov says that and
-// lookup has all of it.
-func identifiedBy(prov StateReader, resourceType string, lookup json.RawMessage) []string {
-	attrs := identityOf(prov, resourceType)
+// foundBy reports whether lookup has all that id needs.
+func (id identity) foundBy(lookup json.RawMessage) bool {
 	var has any
-	if len(attrs) == 0 || json.Unmarshal(lookup, &has) != nil {
-		return nil
+	if len(id.needs) == 0 || json.Unmarshal(lookup, &has) != nil {
+		return false
 	}
-	for _, path := range attrs {
+	for _, path := range id.needs {
 		keys, err := attrpath.Split(path)
 		if err != nil {
-			return nil
+			return false
 		}
 		if v, there := valueAtKeys(has, keys); !there || v == nil || v == "" {
-			return nil
+			return false
 		}
 	}
-	return attrs
+	return true
 }
 
 // lookupHintText builds ErrResourceUnreadable's teaching-error suffix
@@ -594,9 +659,9 @@ func identifiedBy(prov StateReader, resourceType string, lookup json.RawMessage)
 // knows. Two overlapping tables would be a real problem if they could
 // disagree about the same resource; they cannot, because they apply to
 // disjoint kinds of provider.
-func lookupHintText(prov StateReader, providerSource, resourceType string) string {
-	if attrs := identityOf(prov, resourceType); len(attrs) > 0 {
-		return identityText(resourceType, attrs)
+func lookupHintText(id identity, providerSource, resourceType string) string {
+	if len(id.needs) > 0 {
+		return identityText(resourceType, id)
 	}
 
 	if naturalKey, ok := lookuphints.For(providerSource, resourceType); ok {
