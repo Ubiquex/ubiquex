@@ -170,6 +170,13 @@ func TestMCPServe_Schema(t *testing.T) {
 		t.Fatalf("fake_widget not among resource types: %v", list.Providers[0].ResourceTypes)
 	}
 
+	// The provider has a data source of this name too, and no tool takes one.
+	for _, args := range []map[string]any{{"stack": "payments"}, {"stack": "payments", "search": "widget"}} {
+		if text := toolTextContent(t, callTool(t, session, "schema", args)); !strings.Contains(text, `"fake_widget"`) || strings.Contains(text, "data_source") {
+			t.Errorf("%v: %s", args, text)
+		}
+	}
+
 	var one schemaTypeJSON
 	callToolJSON(t, session, "schema", map[string]any{"stack": "payments", "type": "fake_widget"}, &one)
 	if one.Type != "fake_widget" || len(one.Block.Attributes) == 0 {
