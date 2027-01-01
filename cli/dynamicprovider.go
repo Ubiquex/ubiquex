@@ -696,7 +696,7 @@ func launchAndFetchSchema(ctx context.Context, name string, launch func() (*prov
 	// logging and unrelated warnings -- real noise, not notes. Only the
 	// lines carrying main.go's own real "ubx-provider-dynamic: " prefix
 	// (every one of its genuine skip-reason Note prints, across
-	// discoverydoc/cloudformation/resourcemap/smithy alike) are the
+	// discoverydoc/cloudformation/resourcemap alike) are the
 	// actual diagnostic surface this fix exists for.
 	for _, line := range strings.Split(client.Stderr(ctx), "\n") {
 		if strings.HasPrefix(line, "ubx-provider-dynamic: ") {
@@ -766,8 +766,7 @@ func (s *pinnedSnapshot) schema(ctx context.Context, secrets *stackSecrets, kept
 // dynamicProviderSchema above uses: go-plugin's own real handshake
 // protocol already owns that process's stdout). Returns a real, honestly
 // EMPTY (not nil, not an error) result for a schema_source this binary
-// doesn't yet extract signals for (Smithy -- AWS data sources, today),
-// matching that binary's own "skip, don't fail" answer.
+// doesn't yet extract signals for, matching that binary's own "skip, don't fail" answer.
 //
 // UBI-182: reuses dynamicProviderEnv, the identical real pinned/live
 // branch dynamicProviderSchema already goes through -- a pinned entry
@@ -800,8 +799,7 @@ func dynamicProviderSignals(ctx context.Context, binPath, name string, params ma
 // for UBI-98's fix: --dump-namespaces (ubx-provider-dynamic's own doc
 // comment on that flag has the full real account) returns a real,
 // authoritative per-resource-type service identity -- CloudFormation's
-// own namespace field for AWS resources, Smithy's own endpointPrefix
-// trait for AWS data sources later -- that sdk/codegen/ir's own
+// own namespace field for AWS resources -- that sdk/codegen/ir's own
 // ServiceAndLocalNameForType uses instead of guessing from a mechanical
 // split of the flat wire type name. Empty (real, not an error) for
 // every provider that never had this problem: Azure/GCP/Kubernetes/

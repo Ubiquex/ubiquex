@@ -152,21 +152,6 @@ func TestGroupExcludeFromParams_Absent_ReturnsNilNotError(t *testing.T) {
 	}
 }
 
-func TestMergeDynamicProviderGroupMembers_CollidingDataSource_Errors(t *testing.T) {
-	members := []dynamicProviderGroupMember{
-		{name: "a", schemas: &provider.Schemas{DataSources: map[string]*provider.Schema{"shared_ds": {}}}},
-		{name: "b", schemas: &provider.Schemas{DataSources: map[string]*provider.Schema{"shared_ds": {}}}},
-	}
-
-	_, _, _, _, err := mergeDynamicProviderGroupMembers("group", members)
-	if err == nil {
-		t.Fatal("expected an error on a real data-source collision across members, got nil")
-	}
-	if !strings.Contains(err.Error(), "shared_ds") {
-		t.Errorf("expected error to name the colliding data source, got: %v", err)
-	}
-}
-
 func TestMergeDynamicProviderGroupMembers_MergesSignalsAndDescribeExclude(t *testing.T) {
 	members := []dynamicProviderGroupMember{
 		{

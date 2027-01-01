@@ -170,8 +170,7 @@ type ResourceType struct {
 
 	// RealNamespace is UBI-98's own fix: a real, authoritative per-
 	// resource-type service identity (CloudFormation's own namespace
-	// field for AWS, e.g. "ec2"; Smithy's own endpointPrefix trait for
-	// AWS data sources later), when the schema source has one to give.
+	// field for AWS, e.g. "ec2"), when the schema source has one to give.
 	// Empty for every provider that never had this problem in the first
 	// place (Azure/GCP/Kubernetes/GitHub/Datadog build their wire type
 	// fresh from real identity already, confirmed live this session

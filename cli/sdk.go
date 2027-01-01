@@ -464,7 +464,7 @@ func generateOneProvider(ctx context.Context, secrets *stackSecrets, timeout tim
 	}
 
 	// nil signalsByType/namespacesByType: a real registry-acquired
-	// provider has no OpenAPI/Smithy/CFN document at all for this
+	// provider has no OpenAPI/CFN document at all for this
 	// codebase to have extracted either signal from in the first place
 	// -- a real, separate, unaddressed limitation of THIS source, not
 	// something writeGeneratedSDK can make up for. This is also why
@@ -562,7 +562,7 @@ func generateOneDynamicProvider(ctx context.Context, secrets *stackSecrets, time
 // sibling for a [dynamic_provider_groups.<name>] entry: fetches EVERY
 // member [dynamic_providers.<member>] entry's own real schema
 // independently (the identical per-entry fetch generateOneDynamicProvider
-// itself does), merges their Resources/DataSources/signals into one
+// itself does), merges their Resources/signals into one
 // combined provider.Schemas, and calls writeGeneratedSDK exactly ONCE
 // with shortName=repoName -- the real mechanism this pipeline was
 // missing (sdk/providers/.ubx/config's own "NAMING CAVEAT" comment on the
@@ -666,9 +666,7 @@ func generateDynamicProviderGroup(ctx context.Context, secrets *stackSecrets, ti
 
 		memberExclude := exclude[name]
 		for excludedName := range memberExclude {
-			_, inResources := schemas.Resources[excludedName]
-			_, inDataSources := schemas.DataSources[excludedName]
-			if !inResources && !inDataSources {
+			if _, ok := schemas.Resources[excludedName]; !ok {
 				return "", 0, descriptionCoverage{}, fmt.Errorf("dynamic provider group %q: member %q: exclude entry %q not found in that member's own schema -- stale or misspelled", groupName, name, excludedName)
 			}
 		}
@@ -709,21 +707,18 @@ type dynamicProviderGroupMember struct {
 	// merging -- config-declared collision resolution (groupExcludeKey),
 	// distinct from describeExclude (which still generates full
 	// bindings, only skipping description generation). A name in here
-	// never reaches merged.Resources/DataSources at all for this member.
+	// never reaches merged.Resources at all for this member.
 	exclude map[string]bool
 }
 
 // mergeDynamicProviderGroupMembers is generateDynamicProviderGroup's own
-// pure merge step: unions every member's Resources/DataSources/signals/
+// pure merge step: unions every member's Resources/signals/
 // describeExclude into one combined provider.Schemas. See
 // generateDynamicProviderGroup's own doc comment for why a collision
 // fails loud rather than silently picking one member's entry over
 // another's.
 func mergeDynamicProviderGroupMembers(groupName string, members []dynamicProviderGroupMember) (*provider.Schemas, map[string]map[string]*fieldSignal, map[string]string, map[string]bool, error) {
-	merged := &provider.Schemas{
-		Resources:   map[string]*provider.Schema{},
-		DataSources: map[string]*provider.Schema{},
-	}
+	merged := &provider.Schemas{Resources: map[string]*provider.Schema{}}
 	mergedSignals := map[string]map[string]*fieldSignal{}
 	mergedNamespaces := map[string]string{}
 	mergedDescribeExclude := map[string]bool{}
@@ -762,20 +757,6 @@ func mergeDynamicProviderGroupMembers(groupName string, members []dynamicProvide
 				return nil, nil, nil, nil, fmt.Errorf("dynamic provider group %q: resource type %q is declared by more than one member (last: %q) -- real collision, not routine overlap, refusing to silently pick one", groupName, typeName, m.name)
 			}
 			merged.Resources[typeName] = m.schemas.Resources[typeName]
-		}
-		dataSourceTypeNames := make([]string, 0, len(m.schemas.DataSources))
-		for typeName := range m.schemas.DataSources {
-			dataSourceTypeNames = append(dataSourceTypeNames, typeName)
-		}
-		sort.Strings(dataSourceTypeNames)
-		for _, typeName := range dataSourceTypeNames {
-			if m.exclude[typeName] {
-				continue
-			}
-			if _, exists := merged.DataSources[typeName]; exists {
-				return nil, nil, nil, nil, fmt.Errorf("dynamic provider group %q: data source %q is declared by more than one member (last: %q) -- real collision, not routine overlap, refusing to silently pick one", groupName, typeName, m.name)
-			}
-			merged.DataSources[typeName] = m.schemas.DataSources[typeName]
 		}
 		for typeName, sig := range m.signalsByType {
 			mergedSignals[typeName] = sig

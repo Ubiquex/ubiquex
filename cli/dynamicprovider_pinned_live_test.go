@@ -1,21 +1,16 @@
 // UBI-182's own real, final proof: a single provider kubernetes pin
-// resolves BOTH real members of the group (kubernetes resource mode,
-// kubernetes_ds data-source mode) together, against the real, live
+// resolves the group against the real, live
 // github.com/Ubiquex/ubx-schema-kubernetes release, with zero
 // schema_url network at resolution time -- the whole reason this
 // mechanism exists (see provider/acquireschema.go's own doc comment).
-// The resource/data-source split is a real, internal discovery-time
-// detail (ubx-provider-dynamic's own internal/snapshot.MergeOpenAPIGroup
-// merges every real member of the group into one served schema before
-// this test ever sees it) -- a user never needs a second
-// provider kubernetes_ds entry. Gated behind UBX_CONFORMANCE_LIVE,
+// Gated behind UBX_CONFORMANCE_LIVE,
 // matching every other real-network-touching test in this codebase
 // (conformance.RequireLive) -- go test ./... stays hermetic and
 // credential-free everywhere else.
 //
 // Checks actual type names, not just counts -- the real, live gap this
 // test's own earlier version had: v2.0.0's published release served
-// 116 data sources, the CORRECT count, every one of them wrong-prefixed
+// the CORRECT count, with names that were wrong-prefixed
 // (kubernetes_ds_ instead of kubernetes_). A count-only check passed
 // against that release for real, live, undetected -- requireDynamicProviderTypeNames
 // (below) checks a real, hand-picked set of stable type names are
@@ -81,20 +76,18 @@ func kubernetesSchemaCacheDir(t *testing.T) string {
 // type-name prefixes -- v2.0.0's real, published release asset kept
 // serving the wrong ones the whole time (#4 fixed the repo's own
 // committed content but was never followed by a real republish, caught
-// while regenerating for this collapse, not before). No separate
-// "kubernetes_ds" entry exists or is needed -- the launched process
-// resolves and merges BOTH real members from this one pin.
+// while regenerating for this collapse, not before).
 var pinnedKubernetesParams = map[string]any{
 	"source":  "ubiquex/kubernetes",
 	"version": "3.0.1",
 }
 
-// wantKubernetesResourceTypes/wantKubernetesDataSourceTypes are real,
+// wantKubernetesResourceTypes are real,
 // hand-picked, stable type names -- core Kubernetes concepts that have
 // existed for years and are in no real danger of disappearing between
 // this checkpoint and whenever this test next runs. The real, live bug
 // this check exists to catch (v2.0.0's own published release silently
-// serving kubernetes_ds_-prefixed data source names instead of the
+// serving kubernetes_ds_-prefixed names instead of the
 // intended, shared kubernetes_ prefix) would NOT have been caught by
 // counting alone -- the wrong-prefixed release still returned the
 // correct COUNT, 116, every time. requireDynamicProviderTypeNames below
@@ -107,13 +100,6 @@ var wantKubernetesResourceTypes = []string{
 	"kubernetes_core_namespace",
 	"kubernetes_core_config_map",
 	"kubernetes_apps_deployment",
-}
-
-var wantKubernetesDataSourceTypes = []string{
-	"kubernetes_core_pod",
-	"kubernetes_core_pod_list",
-	"kubernetes_core_namespace",
-	"kubernetes_core_namespace_list",
 }
 
 // requireDynamicProviderTypeNames is the real, shared check both
@@ -162,8 +148,8 @@ func requireDynamicProviderTypeNames(t *testing.T, kind string, got map[string]*
 // entry so this run proves a REAL first-time fetch from the real, live
 // GitHub Release -- downloading and extracting the real snapshot.tar.gz
 // that release actually carries, not a locally-built stand-in -- then
-// resolves the ONE pin and confirms it returns BOTH real schema shapes
-// together (resources AND data sources) from a single call.
+// resolves the ONE pin and confirms it returns real
+// resource types from a single call.
 func TestConformance_DynamicProvider_Kubernetes_Pinned_PopulatesCache(t *testing.T) {
 	requireDynamicProviderPinLive(t)
 
@@ -179,12 +165,8 @@ func TestConformance_DynamicProvider_Kubernetes_Pinned_PopulatesCache(t *testing
 	if len(schemas.Resources) == 0 {
 		t.Fatal("pinned resolution returned zero resource types")
 	}
-	if len(schemas.DataSources) == 0 {
-		t.Fatal("pinned resolution returned zero data source types -- the merge should have included kubernetes_ds too, from the SAME single pin")
-	}
-	t.Logf("real, pinned resolution from ONE entry returned %d resource types AND %d data source types together", len(schemas.Resources), len(schemas.DataSources))
+	t.Logf("real, pinned resolution from ONE entry returned %d resource types", len(schemas.Resources))
 	requireDynamicProviderTypeNames(t, "resource", schemas.Resources, wantKubernetesResourceTypes, "kubernetes_ds_")
-	requireDynamicProviderTypeNames(t, "data source", schemas.DataSources, wantKubernetesDataSourceTypes, "kubernetes_ds_")
 
 	manifestPath := filepath.Join(cacheDir, "manifest.json")
 	if _, err := os.Stat(manifestPath); err != nil {
@@ -204,8 +186,8 @@ func TestConformance_DynamicProvider_Kubernetes_Pinned_PopulatesCache(t *testing
 // AcquireSchema attempted so much as one real HTTP request (to GitHub's
 // release API, to schema_url, to anything), it would fail immediately
 // (connection refused, nothing listens on 127.0.0.1:1) rather than
-// silently succeeding. The one pin succeeding here, with both real
-// schema shapes intact, is real, observed proof of zero network at
+// silently succeeding. The one pin succeeding here
+// is real, observed proof of zero network at
 // schema resolution, not an inference from the config's own shape.
 func TestConformance_DynamicProvider_Kubernetes_Pinned_ZeroNetworkOnCacheHit(t *testing.T) {
 	requireDynamicProviderPinLive(t)
@@ -226,10 +208,6 @@ func TestConformance_DynamicProvider_Kubernetes_Pinned_ZeroNetworkOnCacheHit(t *
 	if len(schemas.Resources) == 0 {
 		t.Fatal("pinned resolution with network poisoned returned zero resource types")
 	}
-	if len(schemas.DataSources) == 0 {
-		t.Fatal("pinned resolution with network poisoned returned zero data source types")
-	}
-	t.Logf("real, pinned resolution from ONE entry succeeded with ALL network poisoned: %d resource types AND %d data source types together, served entirely from the real, verified local cache", len(schemas.Resources), len(schemas.DataSources))
+	t.Logf("real, pinned resolution from ONE entry succeeded with ALL network poisoned: %d resource types, served entirely from the real, verified local cache", len(schemas.Resources))
 	requireDynamicProviderTypeNames(t, "resource", schemas.Resources, wantKubernetesResourceTypes, "kubernetes_ds_")
-	requireDynamicProviderTypeNames(t, "data source", schemas.DataSources, wantKubernetesDataSourceTypes, "kubernetes_ds_")
 }

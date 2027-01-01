@@ -38,7 +38,7 @@ const identityFilename = "identity.json"
 // already ours and already travels with the provider. It is computed once
 // at snapshot generation time from whichever source format that provider
 // used, and published in one normalized shape, so this side never learns
-// to parse CloudFormation, Smithy, OpenAPI or discovery documents. ubx
+// to parse CloudFormation, OpenAPI or discovery documents. ubx
 // continues to treat member files as opaque payload.
 //
 // Absent is legal and returns nil: every snapshot published before this
